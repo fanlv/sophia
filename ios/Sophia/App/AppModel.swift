@@ -1125,14 +1125,23 @@ final class AppModel: ObservableObject {
     }
 
     func managedAIProviderCatalogItems() async throws -> [AIProviderCatalogItem] {
+        try await managedAIProviderDirectory().items
+    }
+
+    func managedAIProviderDirectory() async throws -> AIProviderManagedDirectory {
 #if DEBUG
-        if isRunningUITests { return try uiTestManagedAIProviderCatalogItems() }
+        if isRunningUITests {
+            return AIProviderManagedDirectory(items: try uiTestManagedAIProviderCatalogItems(), accounts: [])
+        }
 #endif
         let client = try makeClient()
         async let active = client.aiProviderCatalogItems()
         async let deleted = client.deletedAIProviderCatalogItems()
         let (activeResponse, deletedResponse) = try await (active, deleted)
-        return (activeResponse.aiProviders ?? []) + (deletedResponse.aiProviders ?? [])
+        return AIProviderManagedDirectory(
+            items: (activeResponse.aiProviders ?? []) + (deletedResponse.aiProviders ?? []),
+            accounts: activeResponse.accountProviders ?? []
+        )
     }
 
     func managedAIProviderVersions(force: Bool) async throws -> AIProviderVersionCheckResponse {
@@ -1142,11 +1151,11 @@ final class AppModel: ObservableObject {
         return try await makeClient().aiProviderVersionCheck(force: force)
     }
 
-    func upgradeManagedAIProvider(aiProviderID: String, client: APIClient? = nil) async throws -> AIProviderInstallResponse {
+    func upgradeManagedAIProvider(aiProviderID: String, component: String? = nil, client: APIClient? = nil) async throws -> AIProviderInstallResponse {
 #if DEBUG
         if isRunningUITests { return try uiTestManagedAIProviderUpgrade(aiProviderID: aiProviderID) }
 #endif
-        return try await (client ?? makeClient()).upgradeAIProvider(aiProviderID: aiProviderID)
+        return try await (client ?? makeClient()).upgradeAIProvider(aiProviderID: aiProviderID, component: component)
     }
 
     func aiProviderPreferences() async throws -> [String: AIProviderPreferences] {

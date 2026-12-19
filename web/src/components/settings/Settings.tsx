@@ -45,8 +45,7 @@ const categoryDefs = [
     labelKey: 'settings.categories.aiProviders',
     icon: '📦',
     tabs: [
-      { key: 'aiProviders', labelKey: 'settings.aiProviderManagement.tabs.catalog', anyPermissions: ['ai-provider.manage'] },
-      { key: 'codex', labelKey: 'settings.codexAccounts.title', anyPermissions: ['ai-provider.manage'] },
+      { key: 'aiProviders', labelKey: 'settings.aiProviders.directory.title', anyPermissions: ['ai-provider.manage'] },
       { key: 'ai-provider-env', labelKey: 'settings.aiProviderManagement.tabs.env', anyPermissions: ['ai-provider.manage'] },
       { key: 'ai-provider-defaults', labelKey: 'settings.aiProviderManagement.tabs.defaults', anyPermissions: ['ai-provider.manage'] },
       { key: 'ai-provider-roles', labelKey: 'settings.aiProviderManagement.tabs.roles', anyPermissions: ['ai-provider.manage'] },
@@ -138,11 +137,6 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
     if (tab !== activeTab && confirmLeavingTab()) setRequestedTab(tab);
   };
 
-  const openCodexAccounts = () => {
-    selectTab('codex');
-    document.getElementById(`${panelId}-codex`)?.focus();
-  };
-
   useEffect(() => {
     if (requestedTab !== activeTab) setRequestedTab(activeTab);
   }, [requestedTab, activeTab]);
@@ -202,7 +196,6 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
                 onAccountBusyChange={setAccountBusy}
                 onSettingsChanged={onSettingsChanged}
                 onMessagePresetsDirtyChange={setMessagePresetsDirty}
-                onOpenCodexAccounts={openCodexAccounts}
               />
             </Suspense>
           </div>

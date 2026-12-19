@@ -651,28 +651,88 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
-    func installAIProvider(aiProviderID: String) async throws -> AIProviderInstallResponse {
+    func installAIProvider(aiProviderID: String, component: String? = nil) async throws -> AIProviderInstallResponse {
         try await performAIProviderInstallAction(
             path: "api/v1/ai-provider/install",
             aiProviderID: aiProviderID,
-            body: AIProviderInstallRequest(aiProviderId: aiProviderID)
+            body: AIProviderInstallRequest(aiProviderId: aiProviderID, component: component)
         )
     }
 
-    func upgradeAIProvider(aiProviderID: String) async throws -> AIProviderInstallResponse {
+    func upgradeAIProvider(aiProviderID: String, component: String? = nil) async throws -> AIProviderInstallResponse {
         try await performAIProviderInstallAction(
             path: "api/v1/ai-provider/\(aiProviderID)/upgrade",
             aiProviderID: aiProviderID,
-            body: EmptyRequest(),
+            body: AIProviderUpgradeRequest(component: component),
             requiresSteps: true
         )
     }
 
-    func uninstallAIProvider(aiProviderID: String) async throws -> AIProviderInstallResponse {
+    func uninstallAIProvider(aiProviderID: String, component: String? = nil, force: Bool = false) async throws -> AIProviderInstallResponse {
         try await performAIProviderInstallAction(
             path: "api/v1/ai-provider/\(aiProviderID)/uninstall",
             aiProviderID: aiProviderID,
-            body: EmptyRequest()
+            body: AIProviderUninstallRequest(component: component, force: force)
+        )
+    }
+
+    func aiProviderUninstallPreview(aiProviderID: String, component: String?) async throws -> AIProviderUninstallPreview {
+        try await request(
+            path: "api/v1/ai-provider/\(aiProviderID)/uninstall/preview",
+            query: component.map { [URLQueryItem(name: "component", value: $0)] } ?? []
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
+    func aiProviderAccountNames() async throws -> AIProviderAccountNamesResponse {
+        try await request(path: "api/v1/ai-provider/account-names") { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
+    func aiProviderAccount(provider: String, profile: String? = nil) async throws -> AIProviderAccountSnapshot {
+        try await request(
+            path: "api/v1/ai-provider/\(provider)/account",
+            query: profile.map { [URLQueryItem(name: "profile", value: $0)] } ?? []
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
+    func aiProviderAccountUsage(provider: String, profile: String? = nil) async throws -> AIProviderAccountUsageSnapshot {
+        try await request(
+            path: "api/v1/ai-provider/\(provider)/account/usage",
+            query: profile.map { [URLQueryItem(name: "profile", value: $0)] } ?? []
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
+    func mutateAIProviderAccount(provider: String, body: AIProviderAccountMutation) async throws {
+        let _: AIProviderCodeResponse = try await request(
+            path: "api/v1/ai-provider/\(provider)/account", method: "POST", body: body
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
+    func aiProviderAuthentication(provider: String, attempt: String? = nil) async throws -> AIProviderAuthenticationInfo {
+        let base = "api/v1/ai-provider/\(provider)/authentication"
+        return try await request(path: attempt.map { base + "/" + $0 } ?? base)
+    }
+
+    func startAIProviderAuthentication(provider: String, revision: String, method: String) async throws -> AIProviderAuthenticationInfo {
+        try await request(
+            path: "api/v1/ai-provider/\(provider)/authentication", method: "POST",
+            body: AIProviderAuthenticationRequest(revision: revision, methodID: method)
+        )
+    }
+
+    func cancelAIProviderAuthentication(provider: String, attempt: String) async throws {
+        let _: AIProviderCodeResponse = try await request(
+            path: "api/v1/ai-provider/\(provider)/authentication/\(attempt)/cancel",
+            method: "POST", body: EmptyRequest()
         )
     }
 

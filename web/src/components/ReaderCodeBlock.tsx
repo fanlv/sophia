@@ -11,14 +11,20 @@ function nodeText(node: ReactNode): string {
   }).join('');
 }
 
-export function ReaderCodeBlock({ appearance, children, ...props }: ComponentPropsWithoutRef<'pre'> & {
+export function ReaderCodeBlock({ appearance, children, filePreview, ...props }: ComponentPropsWithoutRef<'pre'> & {
   appearance: ReaderAppearance;
+  filePreview?: boolean;
+  'data-line-start'?: number | string;
+  'data-line-end'?: number | string;
 }) {
   const child = Children.toArray(children)[0];
   if (!isValidElement<{ className?: string; children?: ReactNode }>(child)) return <pre {...props}>{children}</pre>;
   const language = child.props.className?.match(/\blanguage-([\w+.-]+)/)?.[1].toLowerCase();
   const code = child.props.children;
-  if (language === 'mermaid') return <MermaidDiagram appearance={appearance} source={nodeText(code).trimEnd()} />;
+  if (language === 'mermaid') return (
+    <MermaidDiagram appearance={appearance} source={nodeText(code).trimEnd()} filePreview={filePreview}
+      lineStart={props['data-line-start']} lineEnd={props['data-line-end']} />
+  );
   if (!language || typeof code !== 'string') return <pre {...props}>{children}</pre>;
 
   const lines = code.length <= 60_000 ? code.split('\n') : null;

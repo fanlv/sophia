@@ -37,8 +37,20 @@ func (c Checker) UpgradeTarget(installed Status, envKey string, env map[string]s
 
 // UpgradePlan chooses commands for the installation the backend can actually run.
 func (s InstallSpec) UpgradePlan(ctx context.Context, platform Platform, installed Status, env map[string]string) ([]InstallStep, error) {
+	return s.UpgradeComponentPlan(ctx, platform, installed, "", env)
+}
+
+func (s InstallSpec) UpgradeComponentPlan(ctx context.Context, platform Platform, installed Status, component string, env map[string]string) ([]InstallStep, error) {
 	bin := installed.Bin
 	steps := s.StepsForUpgradePath(platform, bin.ResolvedPath)
+	if s.ACPRegistryID != "" {
+		if component == "" && !bin.Installed {
+			component = "runtime"
+		} else if component == "" && !installed.ACPProgram.Installed {
+			component = "cli"
+		}
+		steps = AntigravityInstallSteps(steps, component)
+	}
 	if len(steps) == 0 {
 		return nil, nil
 	}
@@ -72,7 +84,7 @@ func (s InstallSpec) UpgradePlan(ctx context.Context, platform Platform, install
 			if !pathWithin(dir, expected) || !pathWithin(expected, dir) {
 				return nil, fmt.Errorf("%s at %q is outside the active global npm installation (%s); update it from its original package manager or npm environment on the Sophia server", executable.Executable, executable.ResolvedPath, npmRoot)
 			}
-		} else {
+		} else if step.Program != InternalProgramInstallAntigravityACP {
 			if err := managedUpgradeError(bin); err != nil {
 				return nil, err
 			}
@@ -191,14 +203,18 @@ func realPath(path string) string {
 }
 
 func managedUpgradeError(executable ExecutableStatus) error {
-	manager := externalPackageManager(executable.ResolvedPath)
-	if manager == "" {
-		manager = externalPackageManager(realPath(executable.ResolvedPath))
-	}
+	manager := executablePackageManager(executable)
 	if manager == "" {
 		return nil
 	}
 	return fmt.Errorf("%s at %q is managed by %s; update it through %s on the Sophia server", executable.Executable, executable.ResolvedPath, manager, manager)
+}
+
+func executablePackageManager(executable ExecutableStatus) string {
+	if manager := externalPackageManager(executable.ResolvedPath); manager != "" {
+		return manager
+	}
+	return externalPackageManager(realPath(executable.ResolvedPath))
 }
 
 func externalPackageManager(path string) string {

@@ -210,9 +210,9 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     expect(upgradeButton.compareDocumentPosition(eligibleToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(uninstallButton.compareDocumentPosition(eligibleToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('Missing AI Provider')).not.toBeInTheDocument();
-    const search = screen.getByRole('searchbox', { name: 'Search AI providers' });
-    fireEvent.change(search, { target: { value: 'missing-ai-provider' } });
-    expect(screen.queryByText('Eligible AI Provider')).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More providers' }));
+    expect(eligibleCard).toBeInTheDocument();
     const missingCard = aiProviderCard('Missing AI Provider');
     const missingToggle = within(missingCard).getByTestId('ai-provider-install-card-toggle');
     const installButton = within(missingCard).getByTestId('ai-provider-install-button');

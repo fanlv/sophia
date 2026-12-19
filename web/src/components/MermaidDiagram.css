@@ -196,6 +196,8 @@
   color: var(--fg);
 }
 .mermaid-diagram[data-appearance] .mermaid-diagram-error strong { color: var(--danger); }
+.mermaid-diagram[data-file-preview]:not(.is-loading),
+.mermaid-diagram[data-file-preview] .mermaid-diagram-canvas { min-height: 0; }
 .mermaid-diagram .mermaid-diagram-source {
   min-height: 11rem;
   margin: 0;
@@ -204,6 +206,59 @@
   font: var(--text-control)/1.6 var(--font-mono);
   white-space: pre-wrap;
 }
+
+.mermaid-diagram .mermaid-copy-error {
+  margin: 0;
+  max-height: 8rem;
+  overflow: auto;
+  color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mermaid-lightbox {
+  width: min(94vw, 80rem);
+  max-width: none;
+  height: min(88dvh, 54rem);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-soft);
+}
+
+.mermaid-lightbox::backdrop { background: rgb(10 16 24 / 65%); }
+
+.mermaid-lightbox > .mermaid-diagram {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.mermaid-lightbox .mermaid-diagram-toolbar { position: relative; z-index: 2; flex: none; }
+
+.mermaid-lightbox .mermaid-diagram-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  align-content: safe center;
+}
+
+.mermaid-lightbox .mermaid-diagram-canvas:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: -2px;
+}
+
+.mermaid-lightbox .mermaid-diagram-error { overflow: auto; }
 
 @media (pointer: coarse), (max-width: 768px) {
   .mermaid-diagram[data-appearance] .mermaid-diagram-zoom button { width: 44px; height: 44px; }

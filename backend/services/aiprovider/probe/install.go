@@ -42,16 +42,45 @@ func (s *CacheService) installEnv(def ACPAIProviderDef) map[string]string {
 // error. Errors are reserved for requests that cannot start an install at
 // all (unknown/deprecated/manual-only AI Provider, another install in flight).
 func (s *CacheService) InstallBuiltinAIProvider(ctx context.Context, aiProviderID string) (*model.AIProviderInstallResult, error) {
-	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, false)
+	return s.InstallBuiltinComponent(ctx, aiProviderID, "")
 }
 
 // UpgradeBuiltinAIProvider rechecks which CLI the host would launch and runs
 // the catalog upgrade plan for that installation.
 func (s *CacheService) UpgradeBuiltinAIProvider(ctx context.Context, aiProviderID string) (*model.AIProviderInstallResult, error) {
-	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, true)
+	return s.UpgradeBuiltinComponent(ctx, aiProviderID, "")
 }
 
-func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProviderID string, upgrade bool) (*model.AIProviderInstallResult, error) {
+func (s *CacheService) UpgradeBuiltinComponent(ctx context.Context, aiProviderID, component string) (*model.AIProviderInstallResult, error) {
+	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, component, true)
+}
+
+func (s *CacheService) InstallBuiltinComponent(ctx context.Context, aiProviderID, component string) (*model.AIProviderInstallResult, error) {
+	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, component, false)
+}
+
+func validateComponent(aiProviderID, component string) error {
+	if component == "" || aiProviderID == "agy" && (component == "cli" || component == "runtime") {
+		return nil
+	}
+	return fmt.Errorf("%w: no component %q for %q", ErrUnknownAIProviderID, component, aiProviderID)
+}
+
+func installedComponent(status aiproviderinstall.Status, component string) bool {
+	switch component {
+	case "cli":
+		return status.Bin.Installed
+	case "runtime":
+		return status.ACPProgram.Installed
+	default:
+		return status.Installed
+	}
+}
+
+func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProviderID, component string, upgrade bool) (*model.AIProviderInstallResult, error) {
+	if err := validateComponent(aiProviderID, component); err != nil {
+		return nil, err
+	}
 	def, ok := FindACPAIProviderByID(aiProviderID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownAIProviderID, aiProviderID)
@@ -72,21 +101,24 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 
 	checker := aiproviderinstall.Checker{}
 	definition := aiproviderinstall.Definition{Bin: def.Bin, ACPProgram: def.ACPProgram}
-	result := &model.AIProviderInstallResult{AIProviderID: aiProviderID, Steps: []model.AIProviderInstallStepResult{}}
 	precheck := checker.Check(definition)
-	if upgrade && !precheck.Installed {
+	if upgrade && def.Install.ACPRegistryID != "" && component == "" && precheck.Bin.Installed && !precheck.ACPProgram.Installed {
+		component = "cli"
+	}
+	result := &model.AIProviderInstallResult{AIProviderID: aiProviderID, Component: component, Steps: []model.AIProviderInstallStepResult{}}
+	if upgrade && !installedComponent(precheck, component) {
 		return nil, fmt.Errorf("%w: %q (%s): %s", ErrAIProviderNotInstalled, aiProviderID, def.DisplayName, precheck.Error)
 	}
 
-	if upgrade || !precheck.Installed {
+	if upgrade || !installedComponent(precheck, component) || def.Install.ACPRegistryID != "" && component == "" && !precheck.Bin.Installed {
 		env := s.installEnv(def)
-		stepsToRun := def.Install.StepsForInstall(platform)
+		stepsToRun := aiproviderinstall.AntigravityInstallSteps(def.Install.StepsForInstall(platform), component)
 		if upgrade {
 			target, targetErr := checker.UpgradeTarget(precheck, def.CLIExecutableEnv, env)
 			if targetErr != nil {
 				return nil, fmt.Errorf("%w: %s: %w", ErrManualUpgradeOnly, def.DisplayName, targetErr)
 			}
-			stepsToRun, err = def.Install.UpgradePlan(ctx, platform, target, env)
+			stepsToRun, err = def.Install.UpgradeComponentPlan(ctx, platform, target, component, env)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %s: %w", ErrManualUpgradeOnly, def.DisplayName, err)
 			}
@@ -102,7 +134,9 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 				DurationMs: step.DurationMs,
 			})
 		}
-		s.InvalidateAIProvider(aiProviderID)
+		if component != "cli" {
+			s.InvalidateAIProvider(aiProviderID)
+		}
 	}
 	defer func() {
 		if err := s.PersistNow(ctx); err != nil {
@@ -113,9 +147,12 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 	// Unified recheck after the steps: a zero exit status with the binaries
 	// still missing from the backend PATH still counts as not installed.
 	recheck := checker.Check(definition)
-	result.Installed = recheck.Installed
-	if !recheck.Installed {
+	result.Installed = installedComponent(recheck, component)
+	if !result.Installed {
 		result.InstallError = recheck.Error
+		if component == "cli" {
+			result.InstallError = recheck.Bin.Error
+		}
 		return result, nil
 	}
 	for _, step := range result.Steps {
@@ -132,6 +169,9 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 		return result, nil
 	}
 
+	if component == "cli" {
+		return result, nil
+	}
 	validation := &model.AIProviderValidationResult{}
 	binding := catalog.BindingForBuiltin(def)
 	entry, validateErr := ValidateBinding(ctx, binding, aiProviderEnvVersion(def.AIProviderID), nil)
@@ -153,51 +193,72 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 // cannot start an uninstall at all (unknown AI Provider, not uninstallable, another
 // install/uninstall in flight).
 func (s *CacheService) UninstallBuiltinAIProvider(ctx context.Context, aiProviderID string) (*model.AIProviderInstallResult, error) {
+	return s.UninstallBuiltinComponent(ctx, aiProviderID, "")
+}
+
+func (s *CacheService) UninstallPlan(ctx context.Context, aiProviderID, component string) ([]aiproviderinstall.InstallStep, error) {
+	if err := validateComponent(aiProviderID, component); err != nil {
+		return nil, err
+	}
 	def, ok := FindACPAIProviderByID(aiProviderID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownAIProviderID, aiProviderID)
 	}
-	platform := aiproviderinstall.CurrentPlatform()
-	if !def.Install.AutoUninstallable(platform) {
-		return nil, fmt.Errorf("%w: %q (%s)", ErrNotUninstallable, aiProviderID, def.DisplayName)
+	checker := aiproviderinstall.Checker{}
+	env := s.installEnv(def)
+	status := checker.Check(aiproviderinstall.Definition{Bin: def.Bin, ACPProgram: def.ACPProgram})
+	if !status.Bin.Installed && !status.ACPProgram.Installed ||
+		component != "" && !installedComponent(status, component) {
+		return nil, nil
 	}
+	target, err := checker.UpgradeTarget(status, def.CLIExecutableEnv, env)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrNotUninstallable, def.DisplayName, err)
+	}
+	steps, err := def.Install.UninstallPlan(ctx, aiproviderinstall.CurrentPlatform(), target, component, env)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrNotUninstallable, def.DisplayName, err)
+	}
+	return steps, nil
+}
 
+func (s *CacheService) UninstallBuiltinComponent(ctx context.Context, aiProviderID, component string) (*model.AIProviderInstallResult, error) {
 	release, err := aiproviderinstall.BeginOperation()
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 
-	checker := aiproviderinstall.Checker{}
-	definition := aiproviderinstall.Definition{Bin: def.Bin, ACPProgram: def.ACPProgram}
-	result := &model.AIProviderInstallResult{AIProviderID: aiProviderID, Steps: []model.AIProviderInstallStepResult{}}
-
-	for _, step := range aiproviderinstall.RunSteps(ctx, def.Install.StepsForUninstall(platform), s.installEnv(def)) {
+	steps, err := s.UninstallPlan(ctx, aiProviderID, component)
+	if err != nil {
+		return nil, err
+	}
+	def, _ := FindACPAIProviderByID(aiProviderID)
+	result := &model.AIProviderInstallResult{
+		AIProviderID: aiProviderID, Component: component, Steps: []model.AIProviderInstallStepResult{},
+	}
+	if len(steps) == 0 {
+		return result, nil
+	}
+	for _, step := range aiproviderinstall.RunSteps(ctx, steps, s.installEnv(def)) {
 		result.Steps = append(result.Steps, model.AIProviderInstallStepResult{
-			Display:    step.Display,
-			Stdout:     step.Stdout,
-			Stderr:     step.Stderr,
-			ExitCode:   step.ExitCode,
-			TimedOut:   step.TimedOut,
-			Error:      step.Error,
-			DurationMs: step.DurationMs,
+			Display: step.Display, Stdout: step.Stdout, Stderr: step.Stderr, ExitCode: step.ExitCode,
+			TimedOut: step.TimedOut, Error: step.Error, DurationMs: step.DurationMs,
 		})
 	}
-
-	// Recheck after removal: a zero exit status with the binaries still on the
-	// backend PATH still counts as installed (uninstall did not take effect).
-	recheck := checker.Check(definition)
-	result.Installed = recheck.Installed
-	if recheck.Installed {
+	recheck := (aiproviderinstall.Checker{}).Check(aiproviderinstall.Definition{Bin: def.Bin, ACPProgram: def.ACPProgram})
+	result.Installed = installedComponent(recheck, component)
+	if result.Installed {
 		result.InstallError = fmt.Sprintf(
 			"AI Provider remains installed after uninstall: bin=%q ACP program=%q",
-			recheck.Bin.ResolvedPath,
-			recheck.ACPProgram.ResolvedPath,
+			recheck.Bin.ResolvedPath, recheck.ACPProgram.ResolvedPath,
 		)
 	}
-	s.InvalidateAIProvider(aiProviderID)
-	if err := s.PersistNow(ctx); err != nil {
-		logger.Warnf(ctx, "[probe] persist ACP cache after uninstall failed: AI Provider=%s err=%v", aiProviderID, err)
+	if component != "cli" {
+		s.InvalidateAIProvider(aiProviderID)
+		if err := s.PersistNow(ctx); err != nil {
+			logger.Warnf(ctx, "[probe] persist ACP cache after uninstall failed: AI Provider=%s err=%v", aiProviderID, err)
+		}
 	}
 	return result, nil
 }

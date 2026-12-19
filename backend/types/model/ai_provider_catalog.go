@@ -86,6 +86,8 @@ type AIProviderCatalogItem struct {
 	InstallInstructions   string                        `json:"install_instructions,omitempty"`
 	AutoInstallable       bool                          `json:"auto_installable,omitempty"`
 	AutoUninstallable     bool                          `json:"auto_uninstallable,omitempty"`
+	CLIInstalled          *bool                         `json:"cli_installed,omitempty"`
+	RuntimeInstalled      *bool                         `json:"runtime_installed,omitempty"`
 	Installed             bool                          `json:"installed"`
 	Availability          string                        `json:"availability"`
 	AvailabilityError     string                        `json:"availability_error,omitempty"`
@@ -97,8 +99,9 @@ type AIProviderCatalogItem struct {
 }
 
 type AIProviderCatalogResponse struct {
-	Code        int                     `json:"code"`
-	AIProviders []AIProviderCatalogItem `json:"aiProviders"`
+	AccountProviders []AIProviderAccountEntry `json:"account_providers,omitempty"`
+	Code             int                      `json:"code"`
+	AIProviders      []AIProviderCatalogItem  `json:"aiProviders"`
 }
 
 type CustomAIProviderUpsertRequest struct {

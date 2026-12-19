@@ -1,0 +1,156 @@
+.file-preview-comments-toggle { gap: 5px; }
+.file-preview-comments-toggle output { font-variant-numeric: tabular-nums; }
+
+.file-comments-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 min(24rem, 32%);
+  gap: 10px;
+  min-width: 15rem;
+  min-height: 0;
+  padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font: var(--text-control)/1.5 var(--font-sans);
+}
+
+.file-comments-heading,
+.file-comment-byline,
+.file-comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.file-comments-heading h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 650;
+}
+
+.file-comments-add {
+  align-self: flex-start;
+  gap: 6px;
+}
+
+.file-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.file-comments-list li {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+}
+
+.file-comments-list li.is-active { border-color: var(--accent-deep); }
+
+.file-comment-byline {
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.file-comment-byline button {
+  min-height: 28px;
+  color: var(--accent-deep);
+}
+
+.file-comment-byline time { margin-inline-start: auto; }
+.file-comment-actions { justify-content: flex-end; }
+.file-comments-list p { margin: 8px 0 0; white-space: pre-wrap; }
+
+.file-comments-list blockquote,
+.file-comment-form blockquote {
+  max-height: 8rem;
+  margin: 6px 0 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border-strong);
+  overflow: auto;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-comments-state { margin: 0; color: var(--muted); }
+.file-comment-error, .file-comments-state pre {
+  max-height: 10rem;
+  overflow: auto;
+  color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-comment-anchor {
+  position: fixed;
+  z-index: 2;
+  min-height: 32px;
+  width: 32px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--accent-deep);
+  box-shadow: var(--shadow-soft);
+  user-select: none;
+}
+
+.file-comment-anchor.is-selection {
+  width: auto;
+  min-height: 38px;
+  gap: 6px;
+  padding: 0 9px;
+}
+
+.file-preview-document [data-commented] { box-shadow: -3px 0 var(--border-strong); }
+.file-preview-document [data-active-comment] { box-shadow: -3px 0 var(--accent-deep); }
+
+.file-comment-form {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-control);
+}
+
+.file-comment-form textarea {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--fg);
+  font: var(--text-input)/1.5 var(--font-sans);
+  resize: vertical;
+}
+
+.file-comment-form textarea:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 1px;
+}
+
+@media (max-width: 860px) {
+  .file-preview-workspace:has(> .file-comments-panel) { flex-direction: column; }
+  .file-comments-panel {
+    flex: 0 1 min(22rem, 48%);
+    max-height: 48%;
+    min-width: 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .file-comment-anchor.is-selection,
+  .file-comment-byline button { min-height: 44px; }
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/messaging/wechat/ilink"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/agent"
+	"github.com/fanlv/sophia/backend/services/aiprovider/accounts"
 	"github.com/fanlv/sophia/backend/services/aiprovider/acp"
 	"github.com/fanlv/sophia/backend/services/aiprovider/authentication"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
@@ -25,6 +26,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/config"
+	"github.com/fanlv/sophia/backend/services/filecomments"
 	"github.com/fanlv/sophia/backend/services/fileshare"
 	"github.com/fanlv/sophia/backend/services/graph"
 	imservice "github.com/fanlv/sophia/backend/services/im"
@@ -120,13 +122,16 @@ type Handler struct {
 	aiProviderCatalog        *catalog.Service
 	aiProviderExecutions     *aiProviderExecutionGate
 	aiProviderAuthentication *authentication.Service
+	aiProviderAccounts       *accounts.Service
 	codexAccounts            *codexaccounts.Service
+	codexAutoSwitch          sync.Mutex
 	settingsService          config.SettingsService
 	aiProviderProxy          *aiproviderproxy.Service
 	promptService            prompt.Service
 	graphService             graph.Service
 	jobService               job.Service
 	messagePresetService     *messagepreset.Service
+	fileCommentsService      *filecomments.Service
 	fileShareService         fileshare.Service
 	recentDirsService        agent.RecentDirsService
 	userInputService         userinput.Service
@@ -279,13 +284,21 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	fileCommentsSvc, err := filecomments.NewService()
+	if err != nil {
+		return nil, err
+	}
 
 	proxySvc := aiproviderproxy.New(ctx, !startupCheck)
 	ss, err := config.NewSettingsService(proxySvc.EnvAddress)
 	if err != nil {
 		return nil, err
 	}
-	acp.InitEnvProvider(ss.GetACPEnvVars)
+	accountService, err := accounts.NewService(ss.GetACPEnvVars)
+	if err != nil {
+		return nil, err
+	}
+	acp.InitEnvProvider(accountService.Environment)
 
 	gs, err := graph.NewService()
 	if err != nil {
@@ -334,6 +347,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		sessionServices:      make(map[string]*sessionEntry),
 		acpAIProviderService: acp.NewACPService(),
 		aiProviderCatalog:    aiProviderCatalog,
+		aiProviderAccounts:   accountService,
 		aiProviderExecutions: newAIProviderExecutionGate(),
 		settingsService:      ss,
 		aiProviderProxy:      proxySvc,
@@ -341,6 +355,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		graphService:         gs,
 		jobService:           js,
 		messagePresetService: messagePresetSvc,
+		fileCommentsService:  fileCommentsSvc,
 		fileShareService:     fileshare.NewService(),
 		recentDirsService:    recentDirs,
 		userInputService:     userinput.NewService(),
@@ -350,8 +365,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		scheduleDefinitions:  scheduleDefinitions,
 		usageStats:           usageStats,
 		systemStats:          systemstats.NewService(ctx),
-		usageService:         usage.NewService(ss, aiProviderCatalog),
-		aiProviderVersions:   aiProviderversion.NewService(aiProviderCatalog, ss.GetACPEnvVars),
+		usageService:         usage.NewService(accountService.Environment, aiProviderCatalog),
+		aiProviderVersions:   aiProviderversion.NewService(aiProviderCatalog, accountService.Environment),
 		acpProbeCache:        acpProbeCache,
 		skillsService:        skillsSvc,
 		authService:          authSvc,

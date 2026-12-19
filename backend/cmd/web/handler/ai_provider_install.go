@@ -3,9 +3,12 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
@@ -63,14 +66,14 @@ func (h *Handler) AIProviderInstall(ctx context.Context, c *app.RequestContext) 
 		return
 	}
 	defer release()
-	if h.aiProviderAuthentication != nil {
+	if h.aiProviderAuthentication != nil && req.Component != "cli" {
 		if err := h.aiProviderAuthentication.CancelAIProvider(ctx, req.AIProviderID); err != nil {
 			httputil.Conflict(c, err.Error())
 			return
 		}
 	}
 
-	result, err := h.acpProbeCache.InstallBuiltinAIProvider(ctx, req.AIProviderID)
+	result, err := h.acpProbeCache.InstallBuiltinComponent(ctx, req.AIProviderID, req.Component)
 	if err != nil {
 		switch {
 		case errors.Is(err, probe.ErrUnknownAIProviderID):
@@ -88,19 +91,66 @@ func (h *Handler) AIProviderInstall(ctx context.Context, c *app.RequestContext) 
 	c.JSON(http.StatusOK, model.AIProviderInstallResponse{Code: 0, Result: result})
 }
 
-// AIProviderUninstall runs the platform-specific automatic uninstall flow for one
-// built-in AI Provider. The request only carries the AIProviderID in the route; every
-// executed command is declared by the catalog. The
-// executed steps' full output and the post-uninstall recheck are returned
-// verbatim in the result payload.
-func (h *Handler) AIProviderUninstall(ctx context.Context, c *app.RequestContext) {
+func (h *Handler) AIProviderUninstallPreview(ctx context.Context, c *app.RequestContext) {
+	c.Header("Cache-Control", "no-store")
 	aiProviderID := c.Param("aiProviderId")
-	if aiProviderID == "" {
-		httputil.BadRequest(c, "aiProviderId is required")
+	steps, err := h.acpProbeCache.UninstallPlan(ctx, aiProviderID, c.Query("component"))
+	response := model.AIProviderUninstallPreview{Commands: []string{}, BlockingJobIDs: []string{}}
+	if errors.Is(err, probe.ErrNotUninstallable) {
+		response.ManualReason = err.Error()
+		c.JSON(http.StatusOK, response)
 		return
 	}
-	release, ok := h.acquireAIProviderSettingWrite(c, aiProviderID)
-	if !ok {
+	if err != nil {
+		httputil.BadRequest(c, err.Error())
+		return
+	}
+	for _, step := range steps {
+		response.Commands = append(response.Commands, step.Display)
+	}
+	if len(steps) > 0 && c.Query("component") != "cli" {
+		blocking, err := h.blockingJobsForAIProvider(ctx, aiProviderID)
+		if err != nil {
+			httputil.InternalErrorLog(ctx, c, "aiProvider.uninstall.preview", err)
+			return
+		}
+		response.BlockingJobIDs = append(response.BlockingJobIDs, blocking...)
+	}
+	c.JSON(http.StatusOK, response)
+}
+
+func (h *Handler) AIProviderUninstall(ctx context.Context, c *app.RequestContext) {
+	aiProviderID := c.Param("aiProviderId")
+	var req model.AIProviderUninstallRequest
+	if len(c.Request.Body()) > 0 {
+		if err := c.BindJSON(&req); err != nil {
+			httputil.BadRequest(c, "invalid uninstall request: "+err.Error())
+			return
+		}
+	}
+	steps, err := h.acpProbeCache.UninstallPlan(ctx, aiProviderID, req.Component)
+	if err != nil {
+		httputil.BadRequest(c, err.Error())
+		return
+	}
+	if len(steps) == 0 {
+		c.JSON(http.StatusOK, model.AIProviderInstallResponse{Code: 0, Result: &model.AIProviderInstallResult{
+			AIProviderID: aiProviderID, Component: req.Component, Steps: []model.AIProviderInstallStepResult{},
+		}})
+		return
+	}
+	if req.Component == "cli" {
+		release, ok := h.acquireAIProviderSettingWrite(c, aiProviderID)
+		if !ok {
+			return
+		}
+		defer release()
+		h.uninstallAIProviderComponent(ctx, c, aiProviderID, req.Component)
+		return
+	}
+	release, err := h.aiProviderExecutions.beginMaintenance(aiProviderID, req.Force)
+	if err != nil {
+		httputil.Conflict(c, err.Error())
 		return
 	}
 	defer release()
@@ -110,8 +160,34 @@ func (h *Handler) AIProviderUninstall(ctx context.Context, c *app.RequestContext
 			return
 		}
 	}
+	blocking, err := h.blockingJobsForAIProvider(ctx, aiProviderID)
+	if err != nil {
+		httputil.InternalErrorLog(ctx, c, "aiProvider.uninstall.jobs", err)
+		return
+	}
+	if len(blocking) > 0 {
+		if !req.Force {
+			httputil.Conflict(c, fmt.Sprintf("AI Provider %q is in use by jobs: %s", aiProviderID, strings.Join(blocking, ", ")))
+			return
+		}
+		results, stopErrors := h.stopJobsForAIProviderRemoval(ctx, blocking, "AI Provider uninstall")
+		if len(stopErrors) > 0 {
+			httputil.Conflict(c, strings.Join(formatAIProviderDeleteStopResults(results), "\n"))
+			return
+		}
+	}
+	releaseRuntime, err := pkgacp.BeginRuntimeMaintenance(ctx, aiProviderID, req.Force)
+	if err != nil {
+		httputil.Conflict(c, err.Error())
+		return
+	}
+	defer releaseRuntime()
 
-	result, err := h.acpProbeCache.UninstallBuiltinAIProvider(ctx, aiProviderID)
+	h.uninstallAIProviderComponent(ctx, c, aiProviderID, req.Component)
+}
+
+func (h *Handler) uninstallAIProviderComponent(ctx context.Context, c *app.RequestContext, aiProviderID, component string) {
+	result, err := h.acpProbeCache.UninstallBuiltinComponent(ctx, aiProviderID, component)
 	if err != nil {
 		switch {
 		case errors.Is(err, probe.ErrUnknownAIProviderID), errors.Is(err, probe.ErrNotUninstallable):

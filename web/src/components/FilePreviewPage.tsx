@@ -6,6 +6,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from 'react-i18next';
 import { buildConfiguredFileLink, buildFileShareUrl, filePreviewLines, requestPreviewJSON } from '../api/fileShare';
+import type { FileComment } from '../api/fileComments';
 import { copyToClipboard } from '../utils/clipboard';
 import { buildFilePreviewUrl, buildServeFileUrl, decodePathTarget, fileNameFromPath, formatFileSize, isImageFile, isPdfFile, maxEditableFileSize, maxEmbeddedFileSize, readFile, writeFile, type FileContent } from '../utils/file';
 import { detectLanguage, getLanguageLabel } from '../utils/syntaxHighlight';
@@ -13,6 +14,7 @@ import { useAuthPrincipal } from '../auth';
 import type { AgentSummary } from '../types';
 import { findMainAgent, getLastUsedAgentId } from '../utils/agent';
 import { FileBrowser } from './FileBrowser';
+import { FilePreviewComments } from './FilePreviewComments';
 import { ArticleLoadingSkeleton } from './LoadingSkeleton';
 import { ReaderCodeBlock } from './ReaderCodeBlock';
 import { ReaderIcon, ReaderOutline, ReaderSettings } from './ReaderControls';
@@ -20,6 +22,7 @@ import { SourceCode } from './FileViewer/SourceCode';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { defaultReaderPreferences, useReaderPreferences, type ReaderPreferences } from '../hooks/useReaderPreferences';
 import { assignMarkdownHeadingIds, observeMarkdownReadingPosition, type MarkdownOutlineItem } from '../utils/markdownOutline';
+import { findCommentBlock, rehypeFileCommentLines } from '../utils/fileCommentAnchor';
 import './FilePreviewPage.css';
 
 const markdownExtensions = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mkdn', '.mdx']);
@@ -446,7 +449,9 @@ export function FilePreviewPage() {
   const [markdownOutline, setMarkdownOutline] = useState<MarkdownOutlineItem[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string>();
   const [readingProgress, setReadingProgress] = useState(0);
-  const [openPanel, setOpenPanel] = useState<'settings' | 'outline' | null>(null);
+  const [openPanel, setOpenPanel] = useState<'settings' | 'outline' | 'comments' | null>(null);
+  const [commentCount, setCommentCount] = useState(0);
+  const [commentTarget, setCommentTarget] = useState<{ comment: FileComment; request: number }>();
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenRequested = useRef(false);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -455,6 +460,7 @@ export function FilePreviewPage() {
   const settingsCloseRef = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
   const outlineId = useId();
+  const commentsId = useId();
   const stageRef = useRef<HTMLElement>(null);
   const markdownArticleRef = useRef<HTMLElement>(null);
   const cancelReadingScrollRef = useRef<(() => void) | null>(null);
@@ -466,6 +472,7 @@ export function FilePreviewPage() {
   const canEdit = canWriteFiles && hasSource && !loading && !error && data.size <= maxEditableFileSize;
   const markdownReady = markdown && hasSource && !loading;
   const hasOutline = markdownReady && !showSource && markdownOutline.length > 0;
+  const commentsAvailable = !isPublic && canReadFiles && !!path && hasSource && !loading && !error && !editing;
   const defaults = useIsMobile(860) ? narrowFileReaderDefaults : fileReaderDefaults;
   const { preferences, appearance, style, setPreferences } = useReaderPreferences('quartet-file-reader', defaults);
 
@@ -511,7 +518,7 @@ export function FilePreviewPage() {
 
   const closePanel = useCallback(() => {
     setOpenPanel(null);
-    toolbarRef.current?.querySelector<HTMLButtonElement>('.reader-button[aria-expanded="true"]')?.focus({ preventScroll: true });
+    toolbarRef.current?.querySelector<HTMLButtonElement>('.reader-button[aria-expanded="true"], .file-preview-comments-toggle[aria-expanded="true"]')?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -548,7 +555,7 @@ export function FilePreviewPage() {
   useEffect(() => {
     if (!openPanel && !fullscreen && !(markdownReady && showSource && !editing)) return;
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       event.preventDefault();
       if (openPanel) closePanel();
       else if (fullscreen) changeFullscreen(false);
@@ -613,6 +620,8 @@ export function FilePreviewPage() {
     setShareToken('');
     setShareCopied(false);
     setOpenPanel(null);
+    setCommentCount(0);
+    setCommentTarget(undefined);
     setMarkdownOutline([]);
     setActiveHeadingId(undefined);
     setReadingProgress(0);
@@ -652,6 +661,7 @@ export function FilePreviewPage() {
     setSaveError('');
     setSaved(false);
     setShowSource(true);
+    setOpenPanel(null);
     setEditing(true);
   }, [canEdit, data]);
 
@@ -939,6 +949,22 @@ export function FilePreviewPage() {
     window.history.replaceState(window.history.state, '', url);
   }, []);
 
+  const handleCommentJump = (comment: FileComment) => {
+    if (!comment.startLine) return;
+    setCommentTarget(previous => ({ comment, request: (previous?.request ?? 0) + 1 }));
+    const stage = stageRef.current;
+    const article = markdownArticleRef.current;
+    const block = article && findCommentBlock(article, comment.startLine);
+    if (stage && article && block) {
+      cancelReadingScrollRef.current?.();
+      cancelReadingScrollRef.current = scrollStageToBlock(stage, article,
+        () => block.isConnected ? block : null, () => 28,
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+    } else {
+      setShowSource(true);
+    }
+  };
+
   const markdownComponents = useMemo<Components>(() => ({
     a: ({ href, children }) => {
       const target = href || '';
@@ -959,12 +985,12 @@ export function FilePreviewPage() {
   const markdownBody = useMemo(() => {
     const components: Components = {
       ...markdownComponents,
-      pre: ({ node: _node, ...props }) => <ReaderCodeBlock {...props} appearance={appearance} />,
+      pre: ({ node: _node, ...props }) => <ReaderCodeBlock {...props} appearance={appearance} filePreview />,
     };
     return (
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema]]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeFileCommentLines]}
         components={components}
       >
         {previewContent}
@@ -983,6 +1009,16 @@ export function FilePreviewPage() {
   };
 
   const fileActionClass = markdownReady ? 'reader-button' : 'file-preview-button';
+  const commentsButton = commentsAvailable && (
+    <button type="button" className={`${fileActionClass} file-preview-comments-toggle`}
+      aria-label={t('fileComments.title')} title={t('fileComments.title')}
+      aria-expanded={openPanel === 'comments'} aria-controls={openPanel === 'comments' ? commentsId : undefined}
+      onClick={() => togglePanel('comments')}>
+      <ReaderIcon name="comment" />
+      {!markdownReady && t('fileComments.title')}
+      {commentCount > 0 && <output aria-label={t('fileComments.count', { count: commentCount })}>{commentCount}</output>}
+    </button>
+  );
   const fileActionLabel = (
     key: string,
     icon: ComponentProps<typeof ReaderIcon>['name'],
@@ -1028,6 +1064,7 @@ export function FilePreviewPage() {
           <button type="button" className={fileActionClass} onClick={handleUnshare} disabled={shareLoading} {...fileActionLabel('stopSharing', 'unlink')} />
         </>
       )}
+      {!markdownReady && commentsButton}
       {!isPublic && (
         <a className={fileActionClass + (markdownReady ? '' : ' file-preview-return')} href={buildReturnUrl()} {...fileActionLabel('returnToSophia', 'back')} />
       )}
@@ -1124,6 +1161,7 @@ export function FilePreviewPage() {
                     onClick={() => togglePanel('outline')}
                   ><ReaderIcon name="contents" /></button>
                 )}
+                {commentsButton}
                 <button
                   type="button" className="reader-button"
                   aria-label={fullscreenLabel} title={fullscreenLabel}
@@ -1276,12 +1314,21 @@ export function FilePreviewPage() {
                 classPrefix="file-preview-source"
                 scrollClassName="file-preview-source-scroll"
                 wrapText={wrapText}
-                line={line}
-                endLine={endLine}
+                line={commentTarget?.comment.startLine ?? line}
+                endLine={commentTarget?.comment.endLine ?? (commentTarget ? undefined : endLine)}
+                scrollRequest={commentTarget?.request}
               />}
             </section>
           )}
         </main>
+        {commentsAvailable && principal && (
+          <FilePreviewComments key={`${principal.user.id}:${path}`} id={commentsId} path={path}
+            userId={principal.user.id} canWrite={canWriteFiles} open={openPanel === 'comments'}
+            anchored={(!openPanel || openPanel === 'comments') && (showSource || markdownReady)}
+            readingAppearance={markdownReady && !showSource ? appearance : undefined} stageRef={stageRef} lines={sourceLines}
+            active={commentTarget?.comment.id} onOpen={() => setOpenPanel('comments')}
+            onClose={closePanel} onCount={setCommentCount} onJump={handleCommentJump} />
+        )}
       </div>
     </div>
   );

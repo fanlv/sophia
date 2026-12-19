@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReaderAppearance } from '../hooks/useReaderPreferences';
+import { copyToClipboard } from '../utils/clipboard';
+import { ReaderIcon } from './ReaderControls';
 import './MermaidDiagram.css';
 
 type MermaidAPI = typeof import('mermaid')['default'];
@@ -9,15 +10,19 @@ type MermaidAPI = typeof import('mermaid')['default'];
 let mermaidPromise: Promise<MermaidAPI> | null = null;
 let renderQueue: Promise<unknown> = Promise.resolve();
 const minZoom = 0.25;
-const maxZoom = 2;
 const zoomStep = 0.25;
+const largeViewInitialZoom = 0.75;
 const dragThreshold = 4;
 
 type DragState = {
   pointerId: number;
   startX: number;
+  startY: number;
   startScrollLeft: number;
+  startScrollTop: number;
 };
+
+type DiagramSize = { width: number; height: number };
 
 const lightTheme = {
   background: '#ffffff',
@@ -83,13 +88,15 @@ function fullErrorDetail(error: unknown): string {
   return String(error);
 }
 
-function computeFitZoom(container: HTMLDivElement, naturalWidth: number): number {
-  if (naturalWidth <= 0) return 1;
+function computeFitZoom(container: HTMLDivElement, size: DiagramSize, fitHeight: boolean): number {
   const style = window.getComputedStyle(container);
   const horizontalPadding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
-  const available = container.clientWidth - horizontalPadding;
-  if (!Number.isFinite(available) || available <= 0) return 1;
-  return Math.min(1, available / naturalWidth);
+  const verticalPadding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+  const availableWidth = container.clientWidth - horizontalPadding;
+  const availableHeight = container.clientHeight - verticalPadding;
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0) return 1;
+  const heightZoom = fitHeight && availableHeight > 0 ? availableHeight / size.height : 1;
+  return Math.min(1, availableWidth / size.width, heightZoom);
 }
 
 function includeDiagramBounds(svg: SVGSVGElement) {
@@ -107,29 +114,62 @@ function includeDiagramBounds(svg: SVGSVGElement) {
   svg.setAttribute('height', String(height));
 }
 
-export function MermaidDiagram({ source, appearance }: { source: string; appearance?: ReaderAppearance }) {
+function MermaidLightbox({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   const { t } = useTranslation();
+  const ref = useRef<HTMLDialogElement>(null);
+  const backdrop = useRef(false);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="mermaid-lightbox" aria-label={t('mermaid.preview')}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onPointerDown={event => { backdrop.current = event.target === event.currentTarget; }}
+      onClick={event => { if (backdrop.current && event.target === event.currentTarget) onClose(); }}>
+      {children}
+    </dialog>
+  );
+}
+
+export function MermaidDiagram({ source, appearance, filePreview, lineStart, lineEnd, onClose }: {
+  source: string;
+  appearance?: ReaderAppearance;
+  filePreview?: boolean;
+  lineStart?: string | number;
+  lineEnd?: string | number;
+  onClose?: () => void;
+}) {
+  const { t } = useTranslation();
+  const largeView = !!onClose;
+  const maxZoom = filePreview ? 3 : 2;
   const reactId = useId();
   const renderId = useMemo(() => `mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`, [reactId]);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const draggedRef = useRef(false);
-  const autoFit = useRef(true);
+  const autoFit = useRef<'initial' | 'fit' | false>('initial');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
-  const [naturalWidth, setNaturalWidth] = useState(0);
+  const [size, setSize] = useState<DiagramSize | null>(null);
   const [zoom, setZoom] = useState(1);
   const [dragging, setDragging] = useState(false);
   const [showSource, setShowSource] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
+  const copyTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   useEffect(() => {
     let cancelled = false;
     const container = containerRef.current;
     setStatus('loading');
     setError('');
-    setNaturalWidth(0);
+    setSize(null);
     setZoom(1);
-    autoFit.current = true;
+    autoFit.current = 'initial';
     container?.replaceChildren();
 
     void renderDiagram(renderId, source, appearance)
@@ -138,14 +178,16 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
         container.innerHTML = svg;
         const svgElement = container.querySelector('svg');
         if (svgElement && appearance) includeDiagramBounds(svgElement);
-        const width = svgElement?.viewBox.baseVal.width;
-        if (svgElement && width && Number.isFinite(width)) {
-          svgElement.style.width = `${Math.ceil(width)}px`;
+        const viewBox = svgElement?.viewBox.baseVal;
+        if (svgElement && viewBox && viewBox.width > 0 && viewBox.height > 0) {
+          const natural = { width: Math.ceil(viewBox.width), height: Math.ceil(viewBox.height) };
           svgElement.style.maxWidth = 'none';
           svgElement.style.height = 'auto';
-          const natural = Math.ceil(width);
-          setNaturalWidth(natural);
-          setZoom(computeFitZoom(container, natural));
+          const fit = computeFitZoom(container, natural, largeView);
+          const initialZoom = largeView ? Math.max(largeViewInitialZoom, fit) : fit;
+          svgElement.style.width = `${Math.round(natural.width * initialZoom)}px`;
+          setSize(natural);
+          setZoom(initialZoom);
         }
         if (!appearance) bindFunctions?.(container);
         setStatus('ready');
@@ -161,45 +203,62 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
       cancelled = true;
       container?.replaceChildren();
     };
-  }, [renderId, source, appearance]);
+  }, [renderId, source, appearance, largeView]);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!appearance || !container || !naturalWidth || showSource) return;
+    if (!appearance || !container || !size || showSource) return;
     const resize = new ResizeObserver(() => {
-      if (autoFit.current) setZoom(computeFitZoom(container, naturalWidth));
+      if (!autoFit.current) return;
+      const fit = computeFitZoom(container, size, largeView);
+      setZoom(largeView && autoFit.current === 'initial' ? Math.max(largeViewInitialZoom, fit) : fit);
     });
     resize.observe(container);
     return () => resize.disconnect();
-  }, [appearance, naturalWidth, showSource]);
+  }, [appearance, largeView, size, showSource]);
 
   useEffect(() => {
     const svgElement = containerRef.current?.querySelector('svg');
-    if (!svgElement || !naturalWidth) return;
-    svgElement.style.width = `${Math.round(naturalWidth * zoom)}px`;
-  }, [naturalWidth, zoom]);
+    if (!svgElement || !size) return;
+    svgElement.style.width = `${Math.round(size.width * zoom)}px`;
+  }, [size, zoom]);
 
   const updateZoom = useCallback((nextZoom: number) => {
     autoFit.current = false;
     setZoom(Math.min(maxZoom, Math.max(minZoom, nextZoom)));
-  }, []);
+  }, [maxZoom]);
 
   const fitToWidth = useCallback(() => {
     const container = containerRef.current;
-    if (!container || !naturalWidth) return;
-    autoFit.current = true;
-    setZoom(computeFitZoom(container, naturalWidth));
-    container.scrollLeft = 0;
-  }, [naturalWidth]);
+    if (!container || !size) return;
+    autoFit.current = 'fit';
+    setZoom(computeFitZoom(container, size, largeView));
+    container.scrollTo(0, 0);
+  }, [size, largeView]);
+
+  const copySource = async () => {
+    setCopyError('');
+    try {
+      await copyToClipboard(source, containerRef.current?.closest<HTMLElement>('.mermaid-diagram') ?? document.body);
+      setCopied(true);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1800);
+    } catch (reason: unknown) {
+      setCopyError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const container = event.currentTarget;
-    if (event.pointerType !== 'mouse' || event.button !== 0 || container.scrollWidth <= container.clientWidth) return;
+    if (event.pointerType !== 'mouse' || event.button !== 0
+      || (container.scrollWidth <= container.clientWidth && container.scrollHeight <= container.clientHeight)) return;
 
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
+      startY: event.clientY,
       startScrollLeft: container.scrollLeft,
+      startScrollTop: container.scrollTop,
     };
     draggedRef.current = false;
   }, []);
@@ -209,13 +268,15 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
     if (!drag || drag.pointerId !== event.pointerId) return;
 
     const deltaX = event.clientX - drag.startX;
-    if (!draggedRef.current && Math.abs(deltaX) >= dragThreshold) {
+    const deltaY = event.clientY - drag.startY;
+    if (!draggedRef.current && Math.hypot(deltaX, deltaY) >= dragThreshold) {
       draggedRef.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
       setDragging(true);
     }
     if (!draggedRef.current) return;
     event.currentTarget.scrollLeft = drag.startScrollLeft - deltaX;
+    event.currentTarget.scrollTop = drag.startScrollTop - deltaY;
     event.preventDefault();
   }, []);
 
@@ -230,7 +291,50 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
   }, []);
 
   return (
-    <figure className={`mermaid-diagram ${status === 'loading' ? 'is-loading' : ''}`} data-appearance={appearance}>
+    <figure className={`mermaid-diagram ${status === 'loading' ? 'is-loading' : ''}`} data-appearance={appearance}
+      data-line-start={lineStart} data-line-end={lineEnd} data-file-preview={filePreview || undefined}>
+      {(status === 'ready' || largeView || (filePreview && status === 'error')) && (
+        <figcaption className="mermaid-diagram-toolbar">
+          <span>Mermaid</span>
+          <div className="mermaid-diagram-zoom" role="group" aria-label={t('mermaid.zoom')}>
+            {status === 'ready' && !showSource && <>
+            <button type="button" title={t('mermaid.zoomOut')} aria-label={t('mermaid.zoomOut')} disabled={zoom <= minZoom} onClick={() => updateZoom(zoom - zoomStep)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+            </button>
+            <button type="button" className="mermaid-diagram-percent" title={t('mermaid.resetZoom')} aria-label={t('mermaid.resetZoom')} onClick={() => updateZoom(1)}>
+              {Math.round(zoom * 100)}%
+            </button>
+            <button type="button" title={t('mermaid.zoomIn')} aria-label={t('mermaid.zoomIn')} disabled={zoom >= maxZoom} onClick={() => updateZoom(zoom + zoomStep)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+            <button type="button" title={t(largeView ? 'mermaid.fitPreview' : 'mermaid.fit')} aria-label={t(largeView ? 'mermaid.fitPreview' : 'mermaid.fit')} onClick={fitToWidth}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M21 5v14M5 12h14m-11-3-3 3 3 3m8-6 3 3-3 3" /></svg>
+            </button>
+            </>}
+            {filePreview && status === 'ready' && !showSource && !largeView && (
+              <button type="button" title={t('mermaid.openPreview')} aria-label={t('mermaid.openPreview')}
+                aria-haspopup="dialog" onClick={() => setExpanded(true)}>
+                <ReaderIcon name="expand" />
+              </button>
+            )}
+            {appearance && status === 'ready' && !largeView && (
+              <button type="button" title={t(showSource ? 'mermaid.showDiagram' : 'mermaid.viewSource')}
+                aria-label={t(showSource ? 'mermaid.showDiagram' : 'mermaid.viewSource')} aria-pressed={showSource} onClick={() => setShowSource(show => !show)}>
+                <ReaderIcon name={showSource ? 'eye' : 'code'} />
+              </button>
+            )}
+            {filePreview && !largeView && (
+              <button type="button" title={t(copied ? 'common.copySuccess' : 'mermaid.copySource')}
+                aria-label={t('mermaid.copySource')} onClick={() => void copySource()}>
+                <ReaderIcon name={copied ? 'check' : 'copy'} />
+              </button>
+            )}
+            {onClose && <button type="button" title={t('common.close')} aria-label={t('common.close')} onClick={onClose}>
+              <ReaderIcon name="close" />
+            </button>}
+          </div>
+        </figcaption>
+      )}
       {status === 'loading' && (
         <div className="mermaid-diagram-loading" role="status">
           <span className="mermaid-diagram-spinner" />
@@ -247,33 +351,7 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
           </details>
         </div>
       )}
-      {status === 'ready' && (
-        <figcaption className="mermaid-diagram-toolbar">
-          <span>Mermaid</span>
-          <div className="mermaid-diagram-zoom" role="group" aria-label={t('mermaid.zoom')}>
-            {!showSource && <>
-            <button type="button" title={t('mermaid.zoomOut')} aria-label={t('mermaid.zoomOut')} disabled={zoom <= minZoom} onClick={() => updateZoom(zoom - zoomStep)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
-            </button>
-            <button type="button" className="mermaid-diagram-percent" title={t('mermaid.resetZoom')} aria-label={t('mermaid.resetZoom')} onClick={() => updateZoom(1)}>
-              {Math.round(zoom * 100)}%
-            </button>
-            <button type="button" title={t('mermaid.zoomIn')} aria-label={t('mermaid.zoomIn')} disabled={zoom >= maxZoom} onClick={() => updateZoom(zoom + zoomStep)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
-            <button type="button" title={t('mermaid.fit')} aria-label={t('mermaid.fit')} onClick={fitToWidth}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3-5 5 5 5M3 8h7M16 3l5 5-5 5M21 8h-7M8 21l-5-5 5-5M3 16h7M16 21l5-5-5-5M21 16h-7" /></svg>
-            </button>
-            </>}
-            {appearance && (
-              <button type="button" title={t(showSource ? 'mermaid.showDiagram' : 'mermaid.viewSource')}
-                aria-label={t(showSource ? 'mermaid.showDiagram' : 'mermaid.viewSource')} aria-pressed={showSource} onClick={() => setShowSource(show => !show)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6" /></svg>
-              </button>
-            )}
-          </div>
-        </figcaption>
-      )}
+      {copyError && <pre className="mermaid-copy-error" role="alert">{copyError}</pre>}
       {status === 'ready' && showSource && <pre className="mermaid-diagram-source">{source}</pre>}
       <div
         ref={containerRef}
@@ -281,6 +359,7 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
         hidden={status === 'error' || (status === 'ready' && showSource)}
         role="img"
         aria-label={t('mermaid.diagram')}
+        tabIndex={largeView && status === 'ready' ? 0 : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -292,6 +371,11 @@ export function MermaidDiagram({ source, appearance }: { source: string; appeara
           draggedRef.current = false;
         }}
       />
+      {expanded && (
+        <MermaidLightbox onClose={() => setExpanded(false)}>
+          <MermaidDiagram source={source} appearance={appearance} filePreview onClose={() => setExpanded(false)} />
+        </MermaidLightbox>
+      )}
     </figure>
   );
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +60,23 @@ type claudeUsageResp struct {
 // model traffic, so it works for regular Claude Code accounts on macOS, Linux,
 // and Windows.
 func (s *serviceImpl) ClaudeUsage(ctx context.Context) (*model.ClaudeUsage, error) {
-	credentials, source, err := readClaudeCodeCredentials(ctx)
+	env := s.effectiveACPEnv("claude")
+	configDir, configured := env["CLAUDE_CONFIG_DIR"]
+	if !configured {
+		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
+	return s.claudeUsage(ctx, env, configDir)
+}
+
+func (s *serviceImpl) ClaudeUsageForProfile(ctx context.Context, configDir string) (*model.ClaudeUsage, error) {
+	if configDir == "" {
+		return nil, fmt.Errorf("Claude profile directory is required")
+	}
+	return s.claudeUsage(ctx, s.effectiveACPEnv("claude"), configDir)
+}
+
+func (s *serviceImpl) claudeUsage(ctx context.Context, env map[string]string, configDir string) (*model.ClaudeUsage, error) {
+	credentials, source, err := readClaudeCodeCredentials(ctx, configDir)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +89,7 @@ func (s *serviceImpl) ClaudeUsage(ctx context.Context) (*model.ClaudeUsage, erro
 	verCh := s.claudeVersionAsync(ctx)
 	client := &http.Client{
 		Timeout:   15 * time.Second,
-		Transport: proxyTransport(s.effectiveACPEnv("claude")),
+		Transport: proxyTransport(env),
 	}
 	body, err := fetchClaudeUsage(ctx, client, token)
 	if err != nil {

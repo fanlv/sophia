@@ -37,19 +37,26 @@ func (h *Handler) AIProviderUpgrade(ctx context.Context, c *app.RequestContext) 
 		httputil.BadRequest(c, "aiProviderId is required")
 		return
 	}
+	var req model.AIProviderInstallRequest
+	if len(c.Request.Body()) > 0 {
+		if err := c.BindJSON(&req); err != nil {
+			httputil.BadRequest(c, "invalid upgrade request: "+err.Error())
+			return
+		}
+	}
 	release, ok := h.acquireAIProviderSettingWrite(c, aiProviderID)
 	if !ok {
 		return
 	}
 	defer release()
-	if h.aiProviderAuthentication != nil {
+	if h.aiProviderAuthentication != nil && req.Component != "cli" {
 		if err := h.aiProviderAuthentication.CancelAIProvider(ctx, aiProviderID); err != nil {
 			httputil.Conflict(c, err.Error())
 			return
 		}
 	}
 
-	result, err := h.acpProbeCache.UpgradeBuiltinAIProvider(ctx, aiProviderID)
+	result, err := h.acpProbeCache.UpgradeBuiltinComponent(ctx, aiProviderID, req.Component)
 	if err != nil {
 		switch {
 		case errors.Is(err, probe.ErrUnknownAIProviderID),

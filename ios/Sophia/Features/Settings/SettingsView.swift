@@ -148,18 +148,10 @@ struct SettingsView: View {
     private var aiProviderSection: some View {
         settingsSection("AI 提供商") {
             settingsLink(
-                title: "安装与升级",
-                icon: "arrow.down.circle",
+                title: "AI 提供商账户",
+                icon: "person.2",
                 identifier: "settings-ai-provider-catalog"
             ) { AIProviderCatalogSettingsView() }
-            if model.can("ai-provider.manage") {
-                settingsDivider
-                settingsLink(
-                    title: "Codex 账号",
-                    icon: "person.crop.circle.badge.checkmark",
-                    identifier: "settings-codex-accounts"
-                ) { CodexAccountsSettingsView() }
-            }
             if model.can("config.read") {
                 settingsDivider
                 settingsLink(

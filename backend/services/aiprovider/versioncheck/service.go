@@ -119,7 +119,7 @@ func (s *Service) inspect(ctx context.Context, entry catalog.Entry) model.AIProv
 
 	checker := aiproviderinstall.Checker{}
 	installed := checker.Check(aiproviderinstall.Definition{Bin: definition.Bin, ACPProgram: definition.ACPProgram})
-	if !installed.Installed {
+	if !installed.Installed && !(spec.ACPRegistryID != "" && installed.Bin.Installed) {
 		return model.AIProviderVersionInfo{}
 	}
 
@@ -150,12 +150,12 @@ func (s *Service) inspect(ctx context.Context, entry catalog.Entry) model.AIProv
 			executable := spec.NPMExecutable(platform, installed, pkg)
 			info.Components = append(info.Components, inspectNPMPackage(ctx, executable, pkg, env))
 		}
-		if len(info.Components) == 0 || spec.HasNonNPMSteps(platform) {
+		if installed.Bin.Installed && (len(info.Components) == 0 || spec.HasNonNPMSteps(platform)) {
 			info.Components = append(info.Components, binaryComponent(ctx, installed.Bin, env))
 		}
 	}
 
-	if spec.ACPRegistryID != "" {
+	if spec.ACPRegistryID != "" && installed.ACPProgram.Installed {
 		current, latest, err := aiproviderinstall.OfficialAntigravityACPVersions(ctx, env)
 		info.Components = append(info.Components, withLatest(model.AIProviderVersionComponent{
 			Name: aiproviderinstall.AntigravityACPProgram, Kind: "binary", CurrentVersion: current,

@@ -598,7 +598,7 @@ func (h *Handler) DeleteCustomAIProvider(ctx context.Context, c *app.RequestCont
 	}
 	var stopResults []model.AIProviderDeleteStopResult
 	if len(blocking) > 0 && req.Force {
-		results, stopErrors := h.stopJobsForAIProviderDeletion(ctx, blocking)
+		results, stopErrors := h.stopJobsForAIProviderRemoval(ctx, blocking, "AI Provider deletion")
 		stopResults = append(stopResults, results...)
 		if len(stopErrors) > 0 {
 			if !aiProvider.DeleteCleanupStarted {
@@ -671,7 +671,7 @@ func (h *Handler) DeleteCustomAIProvider(ctx context.Context, c *app.RequestCont
 		return
 	}
 	if len(blocking) > 0 && req.Force {
-		results, stopErrors := h.stopJobsForAIProviderDeletion(ctx, blocking)
+		results, stopErrors := h.stopJobsForAIProviderRemoval(ctx, blocking, "AI Provider deletion")
 		stopResults = append(stopResults, results...)
 		if len(stopErrors) > 0 {
 			if !aiProvider.DeleteCleanupStarted {
@@ -767,9 +767,10 @@ func (h *Handler) DeleteCustomAIProvider(ctx context.Context, c *app.RequestCont
 	})
 }
 
-func (h *Handler) stopJobsForAIProviderDeletion(
+func (h *Handler) stopJobsForAIProviderRemoval(
 	ctx context.Context,
 	jobIDs []string,
+	reason string,
 ) ([]model.AIProviderDeleteStopResult, []string) {
 	results := make([]model.AIProviderDeleteStopResult, 0, len(jobIDs))
 	var stopErrors []string
@@ -779,7 +780,7 @@ func (h *Handler) stopJobsForAIProviderDeletion(
 			continue
 		}
 		if job.Mode == model.JobModeGraph && job.GraphRunID != "" {
-			_, err := h.graphService.StopRun(ctx, job.GraphRunID, "forced AI Provider deletion")
+			_, err := h.graphService.StopRun(ctx, job.GraphRunID, reason)
 			if err == nil {
 				err = h.waitForGraphJobSettled(ctx, job.ID, job.GraphRunID)
 			}

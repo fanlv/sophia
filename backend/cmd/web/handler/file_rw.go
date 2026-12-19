@@ -614,6 +614,9 @@ func isPrivateFilePath(filePath string) bool {
 	if dir, err := typepath.AgentStateDir(); err == nil && hasPathPrefix(filePath, dir) {
 		return true
 	}
+	if dir, err := typepath.FileCommentsDir(); err == nil && hasPathPrefix(filePath, dir) {
+		return true
+	}
 	return isTaskPushPrivatePath(filePath)
 }
 

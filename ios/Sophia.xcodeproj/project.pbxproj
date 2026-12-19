@@ -76,6 +76,7 @@
 		A10000000000000000000016 /* ScheduledTasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* ScheduledTasksView.swift */; };
 		A10000000000000000000040 /* AIProviderManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000040 /* AIProviderManagementView.swift */; };
 		A10000000000000000000041 /* AIProviderCatalogSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000041 /* AIProviderCatalogSettingsView.swift */; };
+		A10000000000000000000088 /* AIProviderAccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000088 /* AIProviderAccountsView.swift */; };
 		A10000000000000000000042 /* AIProviderEnvSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000042 /* AIProviderEnvSettingsView.swift */; };
 		A1000000000000000000007F /* AIProviderProxySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000007F /* AIProviderProxySettingsView.swift */; };
 		A10000000000000000000043 /* AIProviderDefaultsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* AIProviderDefaultsSettingsView.swift */; };
@@ -162,6 +163,7 @@
 		A2000000000000000000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000040 /* AIProviderManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderManagementView.swift; sourceTree = "<group>"; };
 		A20000000000000000000041 /* AIProviderCatalogSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderCatalogSettingsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000088 /* AIProviderAccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderAccountsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000042 /* AIProviderEnvSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderEnvSettingsView.swift; sourceTree = "<group>"; };
 		A2000000000000000000007F /* AIProviderProxySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderProxySettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000043 /* AIProviderDefaultsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderDefaultsSettingsView.swift; sourceTree = "<group>"; };
@@ -420,6 +422,7 @@
 				A2000000000000000000000B /* SettingsView.swift */,
 				A20000000000000000000040 /* AIProviderManagementView.swift */,
 				A20000000000000000000041 /* AIProviderCatalogSettingsView.swift */,
+				A20000000000000000000088 /* AIProviderAccountsView.swift */,
 				A20000000000000000000070 /* CodexAccountsSettingsView.swift */,
 				A20000000000000000000076 /* DataManagementView.swift */,
 				A20000000000000000000077 /* StorageHistoryCleanupSheet.swift */,
@@ -726,6 +729,7 @@
 				A1000000000000000000000B /* SettingsView.swift in Sources */,
 				A10000000000000000000040 /* AIProviderManagementView.swift in Sources */,
 				A10000000000000000000041 /* AIProviderCatalogSettingsView.swift in Sources */,
+				A10000000000000000000088 /* AIProviderAccountsView.swift in Sources */,
 				A10000000000000000000070 /* CodexAccountsSettingsView.swift in Sources */,
 				A10000000000000000000076 /* DataManagementView.swift in Sources */,
 				A10000000000000000000077 /* StorageHistoryCleanupSheet.swift in Sources */,

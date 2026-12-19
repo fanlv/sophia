@@ -1,6 +1,523 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "AI 提供商账户" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "AI provider accounts" } }
+      }
+    },
+    "运行与安装详情" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Runtime and installation details" } }
+      }
+    },
+    "仅用量" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Usage only" } }
+      }
+    },
+    "正在加载账号…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading account…" } }
+      }
+    },
+    "额度耗尽时为后续对话选择可用账号。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use another account with available quota for future conversations." } }
+      }
+    },
+    "查看用量" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View usage" } }
+      }
+    },
+    "“%@”的用量" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Usage for %@" } }
+      }
+    },
+    "删除账号“%@”及其独立目录内的登录和 CLI 会话？删除当前账号后，新会话使用服务端默认账号。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Delete %@ and the sign-in and CLI sessions in its profile? After deleting the current account, new sessions use the server default." } }
+      }
+    },
+    "刷新额度" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh quotas" } }
+      }
+    },
+    "工作区 ID（选填）" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace ID (optional)" } }
+      }
+    },
+    "OpenCode Go API 密钥或会话 Cookie" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "OpenCode Go API key or console session cookie" } }
+      }
+    },
+    "保存当前 agy 账号" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save current agy account" } }
+      }
+    },
+    "删除“%@”的已保存登录？服务端当前的 agy 登录会保留。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove the saved sign-in for %@? The server’s current agy sign-in will stay active." } }
+      }
+    },
+    "服务端 agy CLI 和 Sophia 使用 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 时可管理这些账号。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manage saved agy accounts when both Sophia and the server’s agy CLI use AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1." } }
+      }
+    },
+    "在服务端 agy CLI 切换登录后，刷新账号即可保存新的登录。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch accounts in the server’s agy CLI, then refresh accounts to save the new sign-in." } }
+      }
+    },
+    "Codex 额度耗尽时自动切换" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch Codex accounts when quota runs out" } }
+      }
+    },
+    "确认当前账号额度耗尽后，为后续对话选择另一个额度可用的已保存账号。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "After confirming the quota is exhausted, use another saved account with available quota for future conversations." } }
+      }
+    },
+    "已保存账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved accounts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存账号"
+          }
+        }
+      }
+    },
+    "添加账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加账号"
+          }
+        }
+      }
+    },
+    "刷新账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新账号"
+          }
+        }
+      }
+    },
+    "已配置凭据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credential configured"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配置凭据"
+          }
+        }
+      }
+    },
+    "服务器默认账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server default account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器默认账号"
+          }
+        }
+      }
+    },
+    "服务端登录命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server sign-in command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务端登录命令"
+          }
+        }
+      }
+    },
+    "使用系统默认账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use system default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用系统默认账号"
+          }
+        }
+      }
+    },
+    "登录命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录命令"
+          }
+        }
+      }
+    },
+    "在 Sophia 服务端登录“%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to “%@” on the Sophia server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Sophia 服务端登录“%@”"
+          }
+        }
+      }
+    },
+    "从 Sophia 移除账号“%@”，保留该目录的会话记录。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@” from Sophia? The profile’s session history will be retained."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 Sophia 移除账号“%@”，保留该目录的会话记录。"
+          }
+        }
+      }
+    },
+    "订阅凭据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscription credential"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅凭据"
+          }
+        }
+      }
+    },
+    "服务区域" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Region"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务区域"
+          }
+        }
+      }
+    },
+    "中国站" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "China"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中国站"
+          }
+        }
+      }
+    },
+    "国际站" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "International"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "国际站"
+          }
+        }
+      }
+    },
+    "OpenCode Go 会话 Cookie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenCode Go session cookie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenCode Go 会话 Cookie"
+          }
+        }
+      }
+    },
+    "移除凭据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove credential"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除凭据"
+          }
+        }
+      }
+    },
+    "移除保存的凭据？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the saved subscription credential?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除保存的凭据？"
+          }
+        }
+      }
+    },
+    "Antigravity 的 ACP 服务和 agy CLI 分别登录。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in separately to Antigravity’s ACP service and the agy CLI."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity 的 ACP 服务和 agy CLI 分别登录。"
+          }
+        }
+      }
+    },
+    "刷新用量" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新用量"
+          }
+        }
+      }
+    },
+    "已用 %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spent %@ %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已用 %@ %@"
+          }
+        }
+      }
+    },
+    "可用余额 %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available balance %@ %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用余额 %@ %@"
+          }
+        }
+      }
+    },
+    "提供商网站" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provider website"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提供商网站"
+          }
+        }
+      }
+    },
+    "Sophia 扩展与自定义提供商" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sophia extensions and custom providers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sophia 扩展与自定义提供商"
+          }
+        }
+      }
+    },
+    "将在 Sophia 服务端卸载“%@”。账号、设置和会话记录会保留。\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uninstall “%@” on the Sophia server? Accounts, settings and session history will be retained.\n\n%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将在 Sophia 服务端卸载“%@”。账号、设置和会话记录会保留。\n\n%@"
+          }
+        }
+      }
+    },
+    "卸载前将停止这些任务：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These jobs will stop before uninstalling. %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卸载前将停止这些任务：%@"
+          }
+        }
+      }
+    },
+    "手动卸载" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual uninstall"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动卸载"
+          }
+        }
+      }
+    },
+    "读取卸载方式失败" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read uninstall plan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取卸载方式失败"
+          }
+        }
+      }
+    },
     "已安装 %d 个 AI 提供商" : {
       "localizations" : {
         "en" : {
@@ -11169,23 +11686,6 @@
         }
       }
     },
-    "安装与升级" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install & Upgrade"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装与升级"
-          }
-        }
-      }
-    },
     "安装作用域跟随列表页当前选中的作用域，返回后可在那里切换。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -12952,19 +13452,19 @@
         }
       }
     },
-    "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → 安装与升级」中完成安装和可用性检查。" : {
+    "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中完成安装和可用性检查。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No AI Provider is available. Go to Settings → AI Providers → Install & Upgrade to install one and run the availability check."
+            "value" : "No AI Provider is available. Go to Settings → AI Providers → AI provider accounts to install one and run the availability check."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → 安装与升级」中完成安装和可用性检查。"
+            "value" : "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中完成安装和可用性检查。"
           }
         }
       }
@@ -12986,19 +13486,19 @@
         }
       }
     },
-    "当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → 安装与升级」中安装或新增。" : {
+    "当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中安装或新增。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No AI Provider is available to configure. Go to Settings → AI Providers → Install & Upgrade to install or add one."
+            "value" : "No AI Provider is available to configure. Go to Settings → AI Providers → AI provider accounts to install or add one."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → 安装与升级」中安装或新增。"
+            "value" : "当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中安装或新增。"
           }
         }
       }

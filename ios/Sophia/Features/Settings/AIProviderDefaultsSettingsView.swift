@@ -142,7 +142,7 @@ struct AIProviderDefaultsSettingsView: View {
     private var emptyState: some View {
         ScrollView {
             AIProviderSettingsCard("AI 提供商默认参数", systemImage: "slider.horizontal.3") {
-                aiProviderSettingsHint("当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → 安装与升级」中完成安装和可用性检查。")
+                aiProviderSettingsHint("当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中完成安装和可用性检查。")
             }
             .padding(18)
         }

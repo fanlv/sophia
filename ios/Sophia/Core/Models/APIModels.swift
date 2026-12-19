@@ -2914,6 +2914,8 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
     let installInstructions: String?
     let autoInstallable: Bool
     let autoUninstallable: Bool
+    let cliInstalled: Bool?
+    let runtimeInstalled: Bool?
     let installed: Bool
     let availability: String
     let availabilityError: String?
@@ -2973,6 +2975,8 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
         case installInstructions = "install_instructions"
         case autoInstallable = "auto_installable"
         case autoUninstallable = "auto_uninstallable"
+        case cliInstalled = "cli_installed"
+        case runtimeInstalled = "runtime_installed"
         case installed
         case availability
         case availabilityError = "availability_error"
@@ -3002,6 +3006,8 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
         installInstructions = try values.decodeIfPresent(String.self, forKey: .installInstructions)
         autoInstallable = try values.decodeIfPresent(Bool.self, forKey: .autoInstallable) ?? false
         autoUninstallable = try values.decodeIfPresent(Bool.self, forKey: .autoUninstallable) ?? false
+        cliInstalled = try values.decodeIfPresent(Bool.self, forKey: .cliInstalled)
+        runtimeInstalled = try values.decodeIfPresent(Bool.self, forKey: .runtimeInstalled)
         installed = try values.decodeIfPresent(Bool.self, forKey: .installed) ?? false
         availability = try values.decodeIfPresent(String.self, forKey: .availability) ?? ""
         availabilityError = try values.decodeIfPresent(String.self, forKey: .availabilityError)
@@ -3053,6 +3059,213 @@ extension AIProviderCatalogItem {
 struct AIProviderCatalogListResponse: Decodable, Sendable {
     let code: Int
     let aiProviders: [AIProviderCatalogItem]?
+    let accountProviders: [AIProviderAccountEntry]?
+
+    enum CodingKeys: String, CodingKey {
+        case code, aiProviders
+        case accountProviders = "account_providers"
+    }
+}
+
+struct AIProviderAccountEntry: Decodable, Hashable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let hasRuntime: Bool
+    let profiles: String?
+    let usage: Bool?
+    let credentialKind: String?
+    let regions: [String]?
+    let website: URL?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, profiles, usage, regions, website
+        case hasRuntime = "has_runtime"
+        case credentialKind = "credential_kind"
+    }
+}
+
+struct AIProviderManagedDirectory: Sendable {
+    let items: [AIProviderCatalogItem]
+    let accounts: [AIProviderAccountEntry]
+}
+
+struct AIProviderSavedAccount: Decodable, Hashable, Sendable, Identifiable {
+    let id: String
+    let name: String
+}
+
+struct AIProviderAccountIdentity: Decodable, Sendable {
+    let username: String?
+    let email: String?
+    let plan: String?
+    let method: String?
+    let status: String?
+}
+
+struct AIProviderAccountNamesResponse: Decodable, Sendable {
+    let code: Int
+    let names: [String: [String]]
+}
+
+struct AIProviderAccountSnapshot: Decodable, Sendable {
+    let code: Int
+    let revision: Int64
+    let accounts: [AIProviderSavedAccount]
+    let activeId: String?
+    let current: AIProviderAccountIdentity
+    let currentError: String?
+    let configured: Bool
+    let region: String?
+    let signInCommand: String?
+    let profileSignInCommand: String?
+    let sharedStorage: Bool?
+    let autoSwitch: Bool?
+    let systemAccountSaved: Bool?
+    let workspaceId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case code, revision, accounts, current, configured, region
+        case activeId = "active_id"
+        case currentError = "current_error"
+        case signInCommand = "sign_in_command"
+        case profileSignInCommand = "profile_sign_in_command"
+        case sharedStorage = "shared_storage"
+        case autoSwitch = "auto_switch"
+        case systemAccountSaved = "system_account_saved"
+        case workspaceId = "workspace_id"
+    }
+}
+
+struct AIProviderAccountMutation: Encodable, Sendable {
+    let action: String
+    let revision: Int64
+    var accountId: String?
+    var name: String?
+    var region: String?
+    var secret: String?
+    var enabled: Bool?
+    var workspaceId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case action, revision, name, region, secret, enabled
+        case accountId = "account_id"
+        case workspaceId = "workspace_id"
+    }
+}
+
+struct AIProviderAccountUsageSnapshot: Decodable, Sendable {
+    struct Window: Decodable, Sendable {
+        let label: String?
+        let usedPercent: Double
+        let limitWindowSeconds: Int64
+        let resetAt: Int64
+        enum CodingKeys: String, CodingKey {
+            case label
+            case usedPercent = "used_percent"
+            case limitWindowSeconds = "limit_window_seconds"
+            case resetAt = "reset_at"
+        }
+    }
+
+    struct Balance: Decodable, Sendable, Identifiable {
+        let currency: String
+        let total: String
+        var id: String { currency }
+        enum CodingKeys: String, CodingKey {
+            case currency
+            case total = "total_balance"
+        }
+    }
+
+    struct Spend: Decodable, Sendable {
+        let unit: String?
+        let limit: Double?
+        let used: Double?
+    }
+
+    struct ClaudeExtra: Decodable, Sendable {
+        let enabled: Bool
+        let monthlyLimit: Double?
+        let usedCredits: Double?
+        let currency: String?
+        enum CodingKeys: String, CodingKey {
+            case currency
+            case enabled = "is_enabled"
+            case monthlyLimit = "monthly_limit"
+            case usedCredits = "used_credits"
+        }
+    }
+
+    let code: Int
+    let identity: AIProviderAccountIdentity
+    let windows: [Window]
+    let balances: [Balance]?
+    let spendLimit: Spend?
+    let claudeExtra: ClaudeExtra?
+    enum CodingKeys: String, CodingKey {
+        case code, identity, windows, balances
+        case spendLimit = "spend_limit"
+        case claudeExtra = "claude_extra"
+    }
+}
+
+struct AIProviderAuthenticationRequest: Encodable, Sendable {
+    let revision: String
+    let methodID: String
+
+    enum CodingKeys: String, CodingKey {
+        case revision
+        case methodID = "method_id"
+    }
+}
+
+struct AIProviderAuthenticationInfo: Decodable, Sendable {
+    struct Method: Decodable, Sendable, Identifiable {
+        let id: String
+        let name: String
+        let description: String?
+        let type: String
+        let command: String?
+        let environment: [String]?
+    }
+
+    struct Attempt: Decodable, Sendable, Identifiable {
+        struct Link: Decodable, Sendable {
+            let url: String
+            let message: String?
+        }
+
+        let id: String
+        let status: String
+        let output: String?
+        let error: String?
+        let links: [Link]?
+
+        var running: Bool { ["checking", "authenticating", "validating"].contains(status) }
+    }
+
+    let code: Int
+    let revision: String?
+    let methods: [Method]?
+    let attempt: Attempt?
+}
+
+struct AIProviderUninstallRequest: Encodable, Sendable {
+    let component: String?
+    let force: Bool
+}
+
+struct AIProviderUninstallPreview: Decodable, Sendable {
+    let code: Int
+    let commands: [String]
+    let manualReason: String?
+    let blockingJobIDs: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case code, commands
+        case manualReason = "manual_reason"
+        case blockingJobIDs = "blocking_job_ids"
+    }
 }
 
 struct AIProviderCatalogDetailResponse: Decodable, Sendable {
@@ -3202,6 +3415,7 @@ struct AIProviderValidationResult: Decodable, Hashable, Sendable {
 
 struct AIProviderInstallResult: Decodable, Hashable, Sendable {
     let aiProviderId: String
+    let component: String?
     let steps: [AIProviderInstallStepResult]
     let installed: Bool
     let installError: String?
@@ -3209,7 +3423,7 @@ struct AIProviderInstallResult: Decodable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case aiProviderId = "ai_provider_id"
-        case steps
+        case steps, component
         case installed
         case installError = "install_error"
         case validation
@@ -3225,10 +3439,16 @@ struct AIProviderInstallResponse: Decodable, Sendable {
 
 struct AIProviderInstallRequest: Encodable, Sendable {
     let aiProviderId: String
+    let component: String?
 
     enum CodingKeys: String, CodingKey {
         case aiProviderId = "ai_provider_id"
+        case component
     }
+}
+
+struct AIProviderUpgradeRequest: Encodable, Sendable {
+    let component: String?
 }
 
 struct AIProviderEnvironmentItem: Codable, Hashable, Sendable {

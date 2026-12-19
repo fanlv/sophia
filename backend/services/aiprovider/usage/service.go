@@ -12,7 +12,6 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/runtimeenv"
-	"github.com/fanlv/sophia/backend/services/config"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -22,6 +21,7 @@ import (
 type Service interface {
 	CodexUsage(ctx context.Context) (*model.CodexUsage, error)
 	ClaudeUsage(ctx context.Context) (*model.ClaudeUsage, error)
+	ClaudeUsageForProfile(ctx context.Context, configDir string) (*model.ClaudeUsage, error)
 	// AntigravityUsage returns the Antigravity (agy) plan quota + agy CLI
 	// version, read from the local agy language-server RPC.
 	AntigravityUsage(ctx context.Context) (*model.AntigravityUsage, error)
@@ -48,8 +48,8 @@ type Service interface {
 }
 
 type serviceImpl struct {
-	settings config.SettingsService
-	catalog  *catalog.Service
+	environment func(string) map[string]string
+	catalog     *catalog.Service
 
 	// agy is a short-lived per-request process, so a usage poll frequently misses
 	// its live window. These fields hold the last successful Antigravity quota so
@@ -72,8 +72,8 @@ type serviceImpl struct {
 
 // NewService builds the usage service. It depends on settings for effective ACP
 // environments and on the catalog for resolving custom AI Provider binaries.
-func NewService(settings config.SettingsService, aiProviderCatalog *catalog.Service) Service {
-	return &serviceImpl{settings: settings, catalog: aiProviderCatalog}
+func NewService(environment func(string) map[string]string, aiProviderCatalog *catalog.Service) Service {
+	return &serviceImpl{environment: environment, catalog: aiProviderCatalog}
 }
 
 // acpCommandByBin resolves an ACP AI Provider's full serve command from the
@@ -88,10 +88,10 @@ func acpCommandByBin(bin string) string {
 }
 
 func (s *serviceImpl) effectiveACPEnv(aiProviderID string) map[string]string {
-	if s.settings == nil {
+	if s.environment == nil {
 		return nil
 	}
-	return (runtimeenv.Resolver{}).Effective(aiProviderID, s.settings.GetACPEnvVars(aiProviderID))
+	return (runtimeenv.Resolver{}).Effective(aiProviderID, s.environment(aiProviderID))
 }
 
 var semverRe = regexp.MustCompile(`\d+\.\d+\.\d+`)

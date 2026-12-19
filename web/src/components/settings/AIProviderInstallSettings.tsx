@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { isImageUrl, resolveIconSrc } from '../../utils/url';
 import { clearDeletedAIProviderLocalPreferences } from '../../utils/agent';
+import { AIProviderIdentityIcon } from '../AIProviderIdentityIcon';
+import { RefreshIcon } from '../RefreshButton';
+import { AIProviderAccountsPanel, type AccountProvider } from './AIProviderAccountsPanel';
 import { AIProviderAuthenticationPanel } from './AIProviderAuthenticationPanel';
+import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
+import { CodexAccountsSettings } from './CodexAccountsSettings';
 import './AIProviderInstallSettings.css';
 
 interface InstallStepResult {
@@ -17,6 +21,7 @@ interface InstallStepResult {
 }
 
 interface InstallResult {
+  component?: 'cli' | 'runtime';
   ai_provider_id: string;
   steps: InstallStepResult[];
   installed: boolean;
@@ -25,6 +30,13 @@ interface InstallResult {
 }
 
 type InstallAction = 'install' | 'upgrade' | 'uninstall';
+type InstallComponent = 'cli' | 'runtime';
+
+interface UninstallPreview {
+  commands: string[];
+  blocking_job_ids: string[];
+  manual_reason?: string;
+}
 
 interface AIProviderVersionComponent {
   name: string;
@@ -68,6 +80,8 @@ interface CatalogAIProvider {
   auto_installable?: boolean;
   auto_uninstallable?: boolean;
   installed: boolean;
+  cli_installed?: boolean;
+  runtime_installed?: boolean;
   availability: string;
   availability_error?: string;
   last_validation_status?: string;
@@ -121,6 +135,7 @@ interface InstallRequestFailure {
   action: InstallAction;
   kind: 'busy' | 'error';
   detail: string;
+  component?: InstallComponent;
 }
 
 interface BatchUpgradeProgress {
@@ -279,6 +294,8 @@ function isCatalogAIProvider(value: unknown): value is CatalogAIProvider {
     && typeof value.deprecated === 'boolean'
     && typeof value.lifecycle === 'string'
     && typeof value.installed === 'boolean'
+    && hasOptionalBoolean(value, 'cli_installed')
+    && hasOptionalBoolean(value, 'runtime_installed')
     && typeof value.availability === 'string'
     && hasOptionalString(value, 'current_revision')
     && hasOptionalString(value, 'install_method')
@@ -455,9 +472,12 @@ function readInstallResult(
 // component versions and runs catalog-controlled install/upgrade flows. The
 // backend only accepts an ai_provider_id; complete step output, recheck and
 // validation results remain visible in the UI.
-export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodexAccounts?: () => void }) {
+export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsChanged?: () => void }) {
   const { t } = useTranslation();
   const [catalog, setCatalog] = useState<CatalogAIProvider[]>([]);
+  const [accountProviders, setAccountProviders] = useState<AccountProvider[]>([]);
+  const [accountCounts, setAccountCounts] = useState<Record<string, number> | null>(null);
+  const [accountNamesError, setAccountNamesError] = useState('');
   const [loading, setLoading] = useState(true);
   const [hasLoadedCatalog, setHasLoadedCatalog] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -465,7 +485,7 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
   // Which AI Provider is currently running an install or uninstall flow. The backend
   // serializes both under one lock, so all install/uninstall buttons disable
   // while any one runs.
-  const [installBusy, setInstallBusy] = useState<{ id: string; action: InstallAction } | null>(null);
+  const [installBusy, setInstallBusy] = useState<{ id: string; action: InstallAction; component?: InstallComponent } | null>(null);
   // Results survive the catalog refresh so the user can still inspect the full
   // step output after the card's button state flips.
   const [results, setResults] = useState<Record<string, { action: InstallAction; result: InstallResult }>>({});
@@ -483,9 +503,10 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
   const [versionError, setVersionError] = useState('');
   const [versionsCheckedAt, setVersionsCheckedAt] = useState<number | null>(null);
   const [batchUpgrade, setBatchUpgrade] = useState<BatchUpgradeProgress | null>(null);
-  const [expandedAIProviderId, setExpandedAIProviderId] = useState('');
-  const [search, setSearch] = useState('');
+  const [expandedAIProviderId, setExpandedAIProviderId] = useState<string | null>(null);
+  const [accountRefresh, setAccountRefresh] = useState(0);
   const [showMoreProviders, setShowMoreProviders] = useState<boolean | null>(null);
+  const [showExtensions, setShowExtensions] = useState(false);
   const batchUpgradeRunningRef = useRef(false);
   const installActionRunningRef = useRef(false);
   const catalogRequest = useRef(0);
@@ -501,17 +522,38 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
     }
     try {
       const [catalogData, deletedData] = await Promise.all([
-        requestJSON(t, '/api/v1/ai-provider/catalog', undefined, (data, context, raw) => (
-          readCatalogAIProviders(t, data, context, raw, 'settings.aiProviders.diagnostics.shape.catalogAIProvidersArray')
-        )),
+        requestJSON(t, '/api/v1/ai-provider/catalog', undefined, (data, context, raw) => ({
+          aiProviders: readCatalogAIProviders(t, data, context, raw, 'settings.aiProviders.diagnostics.shape.catalogAIProvidersArray'),
+          accountProviders: Array.isArray(data.account_providers) ? data.account_providers as AccountProvider[] : [],
+        })),
         requestJSON(t, '/api/v1/ai-provider/catalog/deleted', undefined, (data, context, raw) => (
           readCatalogAIProviders(t, data, context, raw, 'settings.aiProviders.diagnostics.shape.catalogDeletedAIProvidersArray')
         )),
       ]);
       if (request !== catalogRequest.current) return;
-      setCatalog(prioritizeCatalogAIProviders([...catalogData, ...deletedData]));
+      const accountOrder = new Map(catalogData.accountProviders.map((entry, index) => [entry.id, index]));
+      const sorted = prioritizeCatalogAIProviders([...catalogData.aiProviders, ...deletedData]);
+      sorted.sort((left, right) =>
+        (accountOrder.get(left.ai_provider_id) ?? accountOrder.size) - (accountOrder.get(right.ai_provider_id) ?? accountOrder.size),
+      );
+      setCatalog(sorted);
+      setAccountProviders(catalogData.accountProviders);
       setHasLoadedCatalog(true);
       setCatalogRefreshError('');
+      if (catalogData.accountProviders.length) {
+        void requestJSON(t, '/api/v1/ai-provider/account-names').then((data) => {
+          if (request !== catalogRequest.current || !isRecord(data.names)) return;
+          setAccountCounts(Object.fromEntries(Object.entries(data.names).map(([id, names]) =>
+            [id, Array.isArray(names) ? names.length : 0],
+          )));
+          setAccountNamesError('');
+        }).catch((err: unknown) => {
+          if (request === catalogRequest.current) setAccountNamesError(err instanceof Error ? err.message : String(err));
+        });
+      } else {
+        setAccountCounts(null);
+        setAccountNamesError('');
+      }
     } catch (err) {
       if (request !== catalogRequest.current) return;
       if (preserveContentOnError) {
@@ -523,6 +565,11 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
       if (request === catalogRequest.current) setLoading(false);
     }
   }, [t]);
+
+  const onCodexAccountsChanged = useCallback((affectsRuntime: boolean) => {
+    if (affectsRuntime) onSettingsChanged?.();
+    void loadData(false, true);
+  }, [loadData, onSettingsChanged]);
 
   const loadVersions = useCallback(async (force = false) => {
     const request = ++versionRequest.current;
@@ -556,26 +603,34 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
     };
   }, [loadData, loadVersions]);
 
-  const installedProviders = catalog.filter((aiProvider) => aiProvider.installed && aiProvider.lifecycle === 'active' && !aiProvider.deprecated);
+  const installedProviders = catalog.filter((aiProvider) =>
+    (aiProvider.installed || aiProvider.cli_installed) && aiProvider.lifecycle === 'active' && !aiProvider.deprecated);
   const installedIds = new Set(installedProviders.map((aiProvider) => aiProvider.ai_provider_id));
-  const otherProviders = catalog.filter((aiProvider) => !installedIds.has(aiProvider.ai_provider_id));
-  const query = search.trim().toLowerCase();
-  const moreProvidersExpanded = showMoreProviders ?? installedProviders.length === 0;
-  const discoveredProviders = query
-    ? [...installedProviders, ...otherProviders].filter((aiProvider) =>
-        [aiProvider.display_name, aiProvider.ai_provider_id, aiProvider.definition.bin, aiProvider.definition.acp_program]
-          .some((value) => value.toLowerCase().includes(query)),
-      )
-    : installedProviders;
+  const catalogById = new Map(catalog.map(provider => [provider.ai_provider_id, provider]));
+  const accountById = new Map(accountProviders.map(entry => [entry.id, entry]));
+  const codexAccountEntry = accountById.get('codex');
+  const directoryIds = accountProviders.length
+    ? accountProviders.filter(entry => !entry.has_runtime || catalogById.has(entry.id)).map(entry => entry.id)
+    : catalog.map(provider => provider.ai_provider_id);
+  const showInMainList = (id: string) => id === 'codex' || installedIds.has(id) || !!accountById.get(id)?.usage;
+  const primaryProviders = directoryIds.filter(showInMainList);
+  const otherProviders = directoryIds.filter(id => !showInMainList(id));
+  const extensions = accountProviders.length ? catalog.filter(provider => !accountById.has(provider.ai_provider_id)) : [];
+  const moreProvidersExpanded = showMoreProviders ?? primaryProviders.length === 0;
   const operationPending = !!(installBusy || batchUpgrade || managementPending || form || authenticationAIProvider);
   const canUpgrade = (aiProvider: CatalogAIProvider) => {
     const version = versions[aiProvider.ai_provider_id];
+    if (aiProvider.runtime_installed !== undefined) {
+      return !!aiProvider.runtime_installed && version?.components.some((component) =>
+        component.name === aiProvider.definition.acp_program && component.update_available) === true;
+    }
     return installedIds.has(aiProvider.ai_provider_id) && aiProvider.source === 'builtin'
       && version?.update_available === true && version.upgrade_supported === true;
   };
   const batchUpgradeCandidates = installedProviders.filter(canUpgrade);
 
   const refreshDirectory = async () => {
+    setAccountRefresh(value => value + 1);
     await Promise.all([loadData(false, true), loadVersions(true)]);
   };
 
@@ -710,8 +765,9 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
       const impactURL = `/api/v1/ai-provider/custom/${encodeURIComponent(aiProvider.ai_provider_id)}/delete-impact`;
       const impactData = await requestJSON(t, impactURL);
       const impact = impactData.impact as DeleteImpact;
+      const stopJobs = force || impact.blocking_job_ids.length > 0;
       const lines = [
-        force
+        stopJobs
           ? t('settings.aiProviders.forceDeleteConfirm', { name: aiProvider.display_name })
           : t('settings.aiProviders.deleteConfirm', { name: aiProvider.display_name }),
         '',
@@ -735,7 +791,7 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
       const resultData = await requestJSON(t, deleteURL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force }),
+        body: JSON.stringify({ force: stopJobs }),
       });
       setDeleteResult(resultData.result as DeleteResult);
       setManagementMessage(t('settings.aiProviders.deleteSuccess'));
@@ -753,15 +809,20 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
     }
   };
 
-  const upgradeChanges = (aiProvider: CatalogAIProvider) => {
+  const upgradeChanges = (aiProvider: CatalogAIProvider, component?: InstallComponent) => {
+    if (component === 'cli') return 'agy update';
     const version = versions[aiProvider.ai_provider_id];
     const components = version?.components
-      .filter((component) => component.update_available)
-      .map((component) => component.name + ': ' + (component.current_version || '?') + ' → ' + (component.latest_version || '?')) ?? [];
-    return [...components, ...(version?.upgrade_commands ?? [])].join('\n');
+      .filter((item) => item.update_available && (component !== 'runtime' || item.name === aiProvider.definition.acp_program))
+      .map((item) => item.name + ': ' + (item.current_version || '?') + ' → ' + (item.latest_version || '?')) ?? [];
+    const commands = component === 'runtime'
+      ? (version?.upgrade_commands ?? []).filter(command => command.includes('ACP Registry')) : version?.upgrade_commands ?? [];
+    return [...components, ...commands].join('\n');
   };
 
-  const runInstallRequest = async (id: string, action: InstallAction): Promise<InstallRequestOutcome> => {
+  const runInstallRequest = async (
+    id: string, action: InstallAction, component?: InstallComponent, force = false,
+  ): Promise<InstallRequestOutcome> => {
     setRequestErrors((prev) => ({ ...prev, [id]: undefined }));
     setResults((prev) => {
       const next = { ...prev };
@@ -773,41 +834,59 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
       const result = await requestJSON(t, url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(action === 'install' ? { ai_provider_id: id } : {}),
+        body: JSON.stringify(action === 'install' ? { ai_provider_id: id, component } : { component, force: force || undefined }),
       }, (data, context, raw) => readInstallResult(t, data, id, action, context, raw));
       setResults((prev) => ({ ...prev, [id]: { action, result } }));
       return 'result';
     } catch (err) {
-      setRequestErrors((prev) => ({ ...prev, [id]: toInstallRequestFailure(err, action) }));
+      setRequestErrors((prev) => ({ ...prev, [id]: { ...toInstallRequestFailure(err, action), component } }));
       return err instanceof ResponseError && err.status === 409 ? 'conflict' : 'error';
     }
   };
 
-  const runAction = async (aiProvider: CatalogAIProvider, action: InstallAction, confirmed = false) => {
+  const runAction = async (
+    aiProvider: CatalogAIProvider, action: InstallAction, confirmed = false, component?: InstallComponent,
+  ) => {
     if (installActionRunningRef.current || batchUpgradeRunningRef.current || operationPending) return;
-    if (action !== 'install' && !installedIds.has(aiProvider.ai_provider_id)) return;
     if (action === 'upgrade') {
-      if (versionChecking || !canUpgrade(aiProvider)) return;
+      if (versionChecking || (component === 'cli' ? !aiProvider.cli_installed : !canUpgrade(aiProvider))) return;
       if (!confirmed && !window.confirm(t('settings.aiProviders.version.upgradeConfirm', {
-        name: aiProvider.display_name,
-        changes: upgradeChanges(aiProvider),
+        name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
+        changes: upgradeChanges(aiProvider, component),
       }))) return;
     }
-    if (action === 'uninstall' && !window.confirm(t('settings.aiProviders.uninstallConfirm', {
-      name: aiProvider.display_name,
-      commands: (aiProvider.uninstall_commands || []).join('\n'),
-    }))) return;
-
+    const id = aiProvider.ai_provider_id;
     installActionRunningRef.current = true;
-    setInstallBusy({ id: aiProvider.ai_provider_id, action });
+    setInstallBusy({ id, action, component });
     try {
-      const outcome = await runInstallRequest(aiProvider.ai_provider_id, action);
+      let force = false;
+      if (action === 'uninstall') {
+        const path = '/api/v1/ai-provider/' + encodeURIComponent(id) + '/uninstall/preview'
+          + (component ? '?component=' + component : '');
+        const preview = await authRequest(path) as unknown as UninstallPreview;
+        if (!Array.isArray(preview.commands) || !Array.isArray(preview.blocking_job_ids)) {
+          throw new Error(JSON.stringify(preview, null, 2));
+        }
+        if (preview.manual_reason) throw new Error(preview.manual_reason);
+        force = preview.blocking_job_ids.length > 0;
+        const confirmation = t('settings.aiProviders.uninstallConfirm', {
+          name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
+          commands: preview.commands.join('\n'),
+        });
+        const consequence = force ? '\n\n' + t('settings.aiProviders.accounts.stopBeforeUninstall', {
+          jobs: preview.blocking_job_ids.join(', '),
+        }) : '';
+        if (!window.confirm(confirmation + consequence)) return;
+      }
+      const outcome = await runInstallRequest(id, action, component, force);
       await refreshDirectory();
       if (outcome === 'result') {
         window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
           detail: { aiProviderId: aiProvider.ai_provider_id },
         }));
       }
+    } catch (err) {
+      setRequestErrors((prev) => ({ ...prev, [id]: { ...toInstallRequestFailure(err, action), component } }));
     } finally {
       setInstallBusy(null);
       installActionRunningRef.current = false;
@@ -820,7 +899,7 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
     batchUpgradeRunningRef.current = true;
 
     const summary = candidates.map((aiProvider) => {
-      const changes = upgradeChanges(aiProvider)
+      const changes = upgradeChanges(aiProvider, aiProvider.runtime_installed === undefined ? undefined : 'runtime')
         .split('\n')
         .filter(Boolean)
         .map((change) => `  ${change}`)
@@ -851,7 +930,8 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
           currentAIProviderId: aiProvider.ai_provider_id,
           currentAIProviderName: aiProvider.display_name,
         });
-        const outcome = await runInstallRequest(aiProvider.ai_provider_id, 'upgrade');
+        const outcome = await runInstallRequest(aiProvider.ai_provider_id, 'upgrade',
+          aiProvider.runtime_installed === undefined ? undefined : 'runtime');
         setBatchUpgrade({
           completed: index + 1,
           total: candidates.length,
@@ -885,33 +965,27 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
   };
 
   const toggleAIProviderDetails = (id: string) => {
-    setExpandedAIProviderId((current) => current === id ? '' : id);
+    setExpandedAIProviderId(expandedAIProviderId === id ? null : id);
   };
 
-  const renderIcon = (icon: string) =>
-    isImageUrl(icon) ? (
-      <img src={resolveIconSrc(icon)} alt="" className="ai-provider-install-icon" referrerPolicy="no-referrer" />
-    ) : (
-      <span className="ai-provider-install-icon ai-provider-install-icon-emoji">{icon}</span>
-    );
-
   const renderResult = (aiProviderId: string, action: InstallAction, result: InstallResult) => {
-    const aiProviderName = catalog.find((aiProvider) => aiProvider.ai_provider_id === aiProviderId)?.display_name || aiProviderId;
+    const aiProviderName = result.component === 'cli' ? 'agy CLI'
+      : catalog.find((aiProvider) => aiProvider.ai_provider_id === aiProviderId)?.display_name || aiProviderId;
     const stepsSucceeded = !result.install_error
       && result.steps.every((step) => step.exit_code === 0 && !step.error && !step.timed_out);
     const ok = action === 'uninstall'
       ? !result.installed && stepsSucceeded
-      : result.installed && stepsSucceeded && result.validation?.ok;
+      : result.installed && stepsSucceeded && (result.component === 'cli' || result.validation?.ok);
     const summaryKey = action === 'uninstall'
       ? (ok ? 'settings.aiProviders.result.uninstallSuccess' : 'settings.aiProviders.result.uninstallFailed')
       : action === 'upgrade'
         ? ok
-          ? 'settings.aiProviders.result.upgradeSuccess'
+          ? result.component === 'cli' ? 'settings.aiProviders.result.cliUpgradeSuccess' : 'settings.aiProviders.result.upgradeSuccess'
           : result.installed && stepsSucceeded
             ? 'settings.aiProviders.result.upgradeValidationFailed'
             : 'settings.aiProviders.result.upgradeFailed'
       : ok
-        ? 'settings.aiProviders.result.success'
+        ? result.component === 'cli' ? 'settings.aiProviders.result.cliInstallSuccess' : 'settings.aiProviders.result.success'
         : result.validation?.authentication_required
           ? 'settings.aiProviders.result.authenticationRequired'
           : result.installed && stepsSucceeded
@@ -964,8 +1038,8 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
     );
   };
 
-  const renderVersionInfo = (aiProvider: CatalogAIProvider, info?: AIProviderVersionInfo) => {
-    if (!aiProvider.installed) return null;
+  const renderVersionInfo = (aiProvider: CatalogAIProvider, info?: AIProviderVersionInfo, instructionsVisible = false) => {
+    if (!aiProvider.installed && !aiProvider.cli_installed) return null;
     if (!info) {
       return versionChecking ? (
         <div className="ai-provider-version-panel checking">
@@ -1010,7 +1084,7 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
             <code>{info.executable_path}</code>
           </div>
         )}
-        {info.upgrade_instructions && <pre className="ai-provider-install-output">{info.upgrade_instructions}</pre>}
+        {info.upgrade_instructions && !instructionsVisible && <pre className="ai-provider-install-output">{info.upgrade_instructions}</pre>}
         {!!info.upgrade_commands?.length && (
           <div className="ai-provider-install-row">
             <span className="ai-provider-install-label">{t('settings.aiProviders.directory.upgradeCommands')}</span>
@@ -1038,83 +1112,66 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
       .filter(Boolean);
     const expanded = expandedAIProviderId === aiProvider.ai_provider_id;
     const detailId = `ai-provider-install-details-${aiProvider.ai_provider_id}`;
+    const accountEntry = accountById.get(aiProvider.ai_provider_id);
+    const name = accountEntry?.name || aiProvider.display_name || aiProvider.ai_provider_id;
+    const accountsCount = accountEntry?.profiles && accountCounts ? accountCounts[aiProvider.ai_provider_id] ?? 0 : undefined;
+    const component: InstallComponent | undefined = aiProvider.runtime_installed !== undefined ? 'runtime' : undefined;
+    const cliInstalled = aiProvider.cli_installed;
+    const connects = aiProvider.installed && !aiProvider.deprecated && aiProvider.lifecycle === 'active';
+    const uninstalls = aiProvider.source === 'builtin' && connects && aiProvider.auto_uninstallable;
+    const connectionLabel = t(aiProvider.availability === 'needs_authentication' ? 'settings.aiProviders.auth.login' : 'settings.aiProviders.auth.manage');
     const showManual = aiProvider.source === 'builtin' && !aiProvider.deprecated
       && !aiProvider.installed && !aiProvider.auto_installable;
+    const showManualUpdate = !!accountEntry && versionInfo?.update_available && !versionInfo.upgrade_supported && !!versionInfo.upgrade_instructions;
     return (
-      <div key={aiProvider.ai_provider_id} className="ai-provider-install-card" data-testid="ai-provider-install-card" data-ai-provider-id={aiProvider.ai_provider_id}>
+      <div key={aiProvider.ai_provider_id} className="ai-provider-install-card" data-testid="ai-provider-install-card"
+        data-ai-provider-id={aiProvider.ai_provider_id} data-expanded={expanded}>
         <div className="ai-provider-install-card-head">
-          <div className="ai-provider-install-card-summary">
-            {renderIcon(aiProvider.icon_url)}
-            <span className="ai-provider-install-card-heading">
-              <span className="ai-provider-install-card-title">
-                <span className="ai-provider-install-name">{aiProvider.display_name}</span>
-                {aiProvider.source === 'builtin' && aiProvider.install_method && (
-                  <span className={`ai-provider-install-method method-${aiProvider.install_method}`}>
-                    {t(`settings.aiProviders.method.${aiProvider.install_method}`)}
-                  </span>
-                )}
-                {aiProvider.source === 'custom' && (
-                  <span className="ai-provider-install-method method-custom">{t('settings.aiProviders.source.custom')}</span>
-                )}
-              </span>
-              <span className="ai-provider-install-meta">
-                <span className={`ai-provider-status ai-provider-status-${aiProvider.availability}`}>
-                  {t(`settings.aiProviders.status.${aiProvider.availability}`)}
-                </span>
-                {aiProvider.refreshing && <span className="ai-provider-auto-check-status" role="status"><span className="ai-provider-check-spinner" aria-hidden="true" />{t('settings.aiProviders.checkingAvailability')}</span>}
-                {installedVersion && <code className="ai-provider-install-rev" title={installedVersion.name}>{installedVersion.current_version}</code>}
-                {versionInfo?.update_available && (
-                  <span className="ai-provider-version-update-badge">
-                    {t(versionInfo.upgrade_supported ? 'settings.aiProviders.version.updateAvailable' : 'settings.aiProviders.directory.manualUpdate')}
-                  </span>
-                )}
-              </span>
-            </span>
-          </div>
           <div className="ai-provider-install-card-actions">
-            {aiProvider.installed && !aiProvider.deprecated && aiProvider.lifecycle === 'active' && (
-              <button type="button" className="settings-btn settings-btn-secondary ai-provider-auth-btn"
-                disabled={operationPending}
-                onClick={() => setAuthenticationAIProvider(aiProvider)} data-testid="ai-provider-auth-button">
-                {t(aiProvider.availability === 'needs_authentication' ? 'settings.aiProviders.auth.login' : 'settings.aiProviders.auth.manage')}
-              </button>
-            )}
             {aiProvider.source === 'builtin' && !aiProvider.deprecated && !aiProvider.installed && aiProvider.auto_installable && (
               <button
                 type="button"
-                className="ai-provider-install-btn"
+                className="ai-provider-quiet-button ai-provider-install-btn"
                 disabled={operationPending}
-                onClick={() => void runAction(aiProvider, 'install')}
+                onClick={() => void runAction(aiProvider, 'install', false, component)}
                 data-testid="ai-provider-install-button"
               >
                 {busy && installBusy?.action === 'install'
-                  ? t('settings.aiProviders.installing')
-                  : t('settings.aiProviders.install')}
+                  ? <span className="ai-provider-check-spinner" aria-hidden="true" />
+                  : <AIProviderDirectoryIcon name="download" />}
+                {t('settings.aiProviders.install')}
               </button>
             )}
             {canUpgrade(aiProvider) && (
               <button
                 type="button"
-                className="settings-btn ai-provider-upgrade-btn"
+                className="ai-provider-quiet-button ai-provider-upgrade-btn"
                 disabled={operationPending || versionChecking}
-                onClick={() => void runAction(aiProvider, 'upgrade')}
+                onClick={() => void runAction(aiProvider, 'upgrade', false, component)}
                 data-testid="ai-provider-upgrade-button"
               >
                 {busy && installBusy?.action === 'upgrade'
-                  ? t('settings.aiProviders.version.upgrading')
-                  : t('settings.aiProviders.version.upgrade')}
+                  ? <span className="ai-provider-check-spinner" aria-hidden="true" />
+                  : <AIProviderDirectoryIcon name="upgrade" />}
+                {t('settings.aiProviders.version.upgrade')}
               </button>
             )}
-            {aiProvider.source === 'builtin' && !aiProvider.deprecated && aiProvider.installed && aiProvider.auto_uninstallable && (
-              <button
-                type="button"
-                className="settings-btn ai-provider-uninstall-btn"
-                disabled={operationPending}
-                onClick={() => void runAction(aiProvider, 'uninstall')}
-                data-testid="ai-provider-uninstall-button"
-              >
-                {busy && installBusy?.action === 'uninstall' ? t('settings.aiProviders.uninstalling') : t('settings.aiProviders.uninstall')}
-              </button>
+            {connects && (
+              <AIProviderActionMenu label={t('settings.aiProviders.directory.providerActions', { name })}>
+                <button type="button" disabled={operationPending} onClick={() => setAuthenticationAIProvider(aiProvider)}
+                  data-testid="ai-provider-auth-button">
+                  {connectionLabel}
+                </button>
+                <button type="button" disabled={operationPending} onClick={() => void revalidate(aiProvider)}>
+                  {t('settings.aiProviders.checkAvailability')}
+                </button>
+                {uninstalls && (
+                  <button type="button" className="ai-provider-destructive-action" disabled={operationPending}
+                    onClick={() => void runAction(aiProvider, 'uninstall', false, component)} data-testid="ai-provider-uninstall-button">
+                    {busy && installBusy?.action === 'uninstall' ? t('settings.aiProviders.uninstalling') : t('settings.aiProviders.uninstall')}
+                  </button>
+                )}
+              </AIProviderActionMenu>
             )}
           </div>
           <button
@@ -1122,17 +1179,36 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
             className="ai-provider-install-card-toggle"
             aria-expanded={expanded}
             aria-controls={detailId}
-            aria-label={t(expanded ? 'settings.aiProviders.collapseDetails' : 'settings.aiProviders.expandDetails', {
-              name: aiProvider.display_name || aiProvider.ai_provider_id,
-            })}
+            aria-label={t(expanded ? 'settings.aiProviders.collapseDetails' : 'settings.aiProviders.expandDetails', { name })}
             onClick={() => toggleAIProviderDetails(aiProvider.ai_provider_id)}
             data-testid="ai-provider-install-card-toggle"
+            aria-describedby={`${detailId}-status`}
           >
-            <span className="ai-provider-install-toggle-label">
-              {t(expanded ? 'settings.aiProviders.collapse' : 'settings.aiProviders.expand')}
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d={expanded ? 'M5 12.5 10 7.5l5 5' : 'm5 7.5 5 5 5-5'} />
-              </svg>
+            <span className="ai-provider-install-card-summary">
+              <span className="ai-provider-install-card-title">
+                <AIProviderIdentityIcon iconUrl={aiProvider.icon_url} displayName={name} className="ai-provider-install-icon" />
+                <span className="ai-provider-install-name">{name}</span>
+                {accountsCount !== undefined && (
+                  <span className="ai-provider-account-count" title={t('settings.aiProviders.accounts.savedCount', { count: accountsCount })}>
+                    <AIProviderDirectoryIcon name="accounts" />{accountsCount}
+                  </span>
+                )}
+              </span>
+              <span className="ai-provider-install-meta" id={`${detailId}-status`}>
+                <span className={`ai-provider-status ai-provider-status-${aiProvider.availability}`}>
+                  {t(`settings.aiProviders.status.${aiProvider.availability}`)}
+                </span>
+                {installedVersion && <code className="ai-provider-install-rev" title={installedVersion.name}>{installedVersion.current_version}</code>}
+                {aiProvider.refreshing && <span className="ai-provider-auto-check-status" role="status">
+                  <span className="ai-provider-check-spinner" aria-hidden="true" />{t('settings.aiProviders.checkingAvailability')}
+                </span>}
+                {versionInfo?.update_available && !canUpgrade(aiProvider) && (
+                  <span className="ai-provider-status-manual">{t('settings.aiProviders.directory.manualUpdate')}</span>
+                )}
+              </span>
+            </span>
+            <span className="ai-provider-disclosure-icon">
+              <AIProviderDirectoryIcon name="chevron" />
             </span>
           </button>
         </div>
@@ -1176,31 +1252,19 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
             id={detailId}
             className="ai-provider-install-card-body"
             role="region"
-            aria-label={t('settings.aiProviders.detailsFor', { name: aiProvider.display_name || aiProvider.ai_provider_id })}
+            aria-label={t('settings.aiProviders.detailsFor', { name })}
             data-testid="ai-provider-install-card-details"
           >
             <div className="ai-provider-install-actions">
-              {installedIds.has(aiProvider.ai_provider_id) && (
-                <button type="button" className="settings-btn settings-btn-secondary"
-                  disabled={operationPending} onClick={() => void revalidate(aiProvider)}>
-                  {t('settings.aiProviders.checkAvailability')}
-                </button>
-              )}
-              {aiProvider.ai_provider_id === 'codex' && onOpenCodexAccounts && (
-                <button type="button" className="settings-btn settings-btn-secondary"
-                  disabled={!!installBusy || !!managementPending} onClick={onOpenCodexAccounts}>
-                  {t('settings.codexAccounts.title')}
-                </button>
-              )}
               {aiProvider.source === 'custom' && aiProvider.lifecycle === 'active' && (
                 <>
-                  <button className="settings-btn settings-btn-secondary" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => openCustomForm(aiProvider)}>
+                  <button className="ai-provider-quiet-button" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => openCustomForm(aiProvider)}>
                     {t('common.edit')}
                   </button>
-                  <button className="settings-btn settings-btn-danger" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => void deleteCustom(aiProvider)}>
+                  <button className="ai-provider-quiet-button ai-provider-destructive-action" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => void deleteCustom(aiProvider)}>
                     {t('common.delete')}
                   </button>
-                  <button className="settings-btn settings-btn-danger" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => void deleteCustom(aiProvider, true)}>
+                  <button className="ai-provider-quiet-button ai-provider-destructive-action" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => void deleteCustom(aiProvider, true)}>
                     {t('settings.aiProviders.forceDelete')}
                   </button>
                 </>
@@ -1217,29 +1281,46 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
               )}
             </div>
 
-            {renderVersionInfo(aiProvider, versionInfo)}
-            <div className="ai-provider-install-row">
-              <span className="ai-provider-install-label">AIProvider ID</span>
-              <code>{aiProvider.ai_provider_id}</code>
-              {aiProvider.current_revision && <code title={t('settings.aiProviders.revisions')}>{aiProvider.current_revision}</code>}
-            </div>
-            <div className="ai-provider-install-row">
-              <span className="ai-provider-install-label">{t('settings.aiProviders.launchDefinition')}</span>
-              <code>{command}</code>
-            </div>
-            {aiProvider.install_commands && aiProvider.install_commands.length > 0 && (
-              <div className="ai-provider-install-row">
-                <span className="ai-provider-install-label">{t('settings.aiProviders.installCommands')}</span>
-                <div className="ai-provider-install-commands">
-                  {aiProvider.install_commands.map((cmd) => <code key={cmd}>{cmd}</code>)}
-                </div>
-              </div>
+            {aiProvider.ai_provider_id === 'codex' ? (
+              <>
+                <CodexAccountsSettings onChanged={onCodexAccountsChanged} refreshKey={accountRefresh} />
+                {accountEntry?.website && <a className="ai-provider-account-website" href={accountEntry.website}
+                  target="_blank" rel="noopener noreferrer">
+                  {t('settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
+                </a>}
+              </>
+            ) : accountEntry && (
+              <AIProviderAccountsPanel
+                provider={accountEntry}
+                request={authRequest}
+                availability={aiProvider.availability}
+                refreshKey={accountRefresh}
+                onConnect={connects ? () => setAuthenticationAIProvider(aiProvider) : undefined}
+                onChanged={(affectsRuntime) => {
+                  if (affectsRuntime) window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
+                    detail: { aiProviderId: aiProvider.ai_provider_id },
+                  }));
+                  void loadData(false, true);
+                }}
+              />
             )}
-            {aiProvider.uninstall_commands && aiProvider.uninstall_commands.length > 0 && (
-              <div className="ai-provider-install-row">
-                <span className="ai-provider-install-label">{t('settings.aiProviders.uninstallCommands')}</span>
-                <div className="ai-provider-install-commands">
-                  {aiProvider.uninstall_commands.map((cmd) => <code key={cmd}>{cmd}</code>)}
+            {cliInstalled !== undefined && (
+              <div className="ai-provider-account-row">
+                <span className="ai-provider-runtime-name">
+                  <strong>agy CLI</strong>
+                  <span>{t(cliInstalled ? 'settings.aiProviders.accounts.installed' : 'settings.aiProviders.status.not_installed')}</span>
+                </span>
+                <div className="ai-provider-install-actions">
+                  {cliInstalled && (
+                    <button className="ai-provider-quiet-button" type="button" disabled={operationPending || versionChecking}
+                      onClick={() => void runAction(aiProvider, 'upgrade', false, 'cli')}>
+                      {t('settings.aiProviders.version.upgrade')}
+                    </button>
+                  )}
+                  <button className={`ai-provider-quiet-button${cliInstalled ? ' ai-provider-destructive-action' : ''}`} type="button" disabled={operationPending}
+                    onClick={() => void runAction(aiProvider, cliInstalled ? 'uninstall' : 'install', false, 'cli')}>
+                    {t(cliInstalled ? 'settings.aiProviders.uninstall' : 'settings.aiProviders.install')}
+                  </button>
                 </div>
               </div>
             )}
@@ -1248,27 +1329,61 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
                 {aiProvider.install_instructions || t('settings.aiProviders.directory.manualInstall')}
               </div>
             )}
-            {aiProvider.installed && aiProvider.last_validation_status && aiProvider.last_validation_at ? (
-              <div className="ai-provider-install-meta">
-                <span>
-                  {t('settings.aiProviders.lastValidation')}: {t(`settings.aiProviders.status.${aiProvider.last_validation_status}`)}
-                </span>
-                <span>{new Date(aiProvider.last_validation_at).toLocaleString()}</span>
-              </div>
-            ) : null}
-            <details className="ai-provider-directory-revisions" onToggle={(event) => {
-              if (event.currentTarget.open) void loadRevisions(aiProvider.ai_provider_id);
-            }}>
-              <summary>{t('settings.aiProviders.revisions')}</summary>
-              {(revisionMap[aiProvider.ai_provider_id] || []).map((revision) => (
-                <div key={revision.revision} className="ai-provider-directory-revision">
-                  <code>{revision.revision}</code>
-                  <span>{revision.definition.acp_program}</span>
-                  {revision.definition.acp_args.map((arg, index) => (
-                    <code key={`${revision.revision}-${index}`}>{arg}</code>
-                  ))}
+            {showManualUpdate && <pre className="ai-provider-install-instructions">{versionInfo?.upgrade_instructions}</pre>}
+            <details className="ai-provider-runtime-details" open={accountEntry ? undefined : true}>
+              <summary>
+                {t('settings.aiProviders.directory.runtimeDetails')}
+                <AIProviderDirectoryIcon name="chevron" />
+              </summary>
+              <div className="ai-provider-runtime-fields">
+                {renderVersionInfo(aiProvider, versionInfo, showManualUpdate)}
+                <div className="ai-provider-install-row">
+                  <span className="ai-provider-install-label">AIProvider ID</span>
+                  <code>{aiProvider.ai_provider_id}</code>
+                  {aiProvider.current_revision && <code title={t('settings.aiProviders.revisions')}>{aiProvider.current_revision}</code>}
                 </div>
-              ))}
+                <div className="ai-provider-install-row">
+                  <span className="ai-provider-install-label">{t('settings.aiProviders.launchDefinition')}</span>
+                  <code>{command}</code>
+                </div>
+                {!!aiProvider.install_commands?.length && (
+                  <div className="ai-provider-install-row">
+                    <span className="ai-provider-install-label">{t('settings.aiProviders.installCommands')}</span>
+                    <div className="ai-provider-install-commands">
+                      {aiProvider.install_commands.map((cmd) => <code key={cmd}>{cmd}</code>)}
+                    </div>
+                  </div>
+                )}
+                {!!aiProvider.uninstall_commands?.length && (
+                  <div className="ai-provider-install-row">
+                    <span className="ai-provider-install-label">{t('settings.aiProviders.uninstallCommands')}</span>
+                    <div className="ai-provider-install-commands">
+                      {aiProvider.uninstall_commands.map((cmd) => <code key={cmd}>{cmd}</code>)}
+                    </div>
+                  </div>
+                )}
+                {aiProvider.installed && aiProvider.last_validation_status && aiProvider.last_validation_at ? (
+                  <div className="ai-provider-install-row">
+                    <span className="ai-provider-install-label">{t('settings.aiProviders.lastValidation')}</span>
+                    <span>{t(`settings.aiProviders.status.${aiProvider.last_validation_status}`)}</span>
+                    <span>{new Date(aiProvider.last_validation_at).toLocaleString()}</span>
+                  </div>
+                ) : null}
+                <details className="ai-provider-directory-revisions" onToggle={(event) => {
+                  if (event.currentTarget.open) void loadRevisions(aiProvider.ai_provider_id);
+                }}>
+                  <summary>{t('settings.aiProviders.revisions')}</summary>
+                  {(revisionMap[aiProvider.ai_provider_id] || []).map((revision) => (
+                    <div key={revision.revision} className="ai-provider-directory-revision">
+                      <code>{revision.revision}</code>
+                      <span>{revision.definition.acp_program}</span>
+                      {revision.definition.acp_args.map((arg, index) => (
+                        <code key={`${revision.revision}-${index}`}>{arg}</code>
+                      ))}
+                    </div>
+                  ))}
+                </details>
+              </div>
             </details>
           </div>
         )}
@@ -1304,8 +1419,9 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
               <button
                 type="button"
                 className={'settings-btn ai-provider-' + requestError.action + '-retry-btn'}
-                disabled={operationPending || (requestError.action === 'upgrade' && (versionChecking || !canUpgrade(aiProvider)))}
-                onClick={() => void runAction(aiProvider, requestError.action, true)}
+                disabled={operationPending || (requestError.action === 'upgrade' && (versionChecking
+                  || (requestError.component === 'cli' ? !cliInstalled : !canUpgrade(aiProvider))))}
+                onClick={() => void runAction(aiProvider, requestError.action, true, requestError.component)}
               >
                 {t('settings.aiProviders.request.retry')}
               </button>
@@ -1314,6 +1430,39 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
         )}
       </div>
     );
+  };
+
+  const renderAccountOnly = (entry: AccountProvider) => {
+    const expanded = expandedAIProviderId === entry.id;
+    const detailsId = `ai-provider-install-details-${entry.id}`;
+    return (
+      <div key={entry.id} className="ai-provider-install-card" data-expanded={expanded} data-ai-provider-id={entry.id}>
+        <div className="ai-provider-install-card-head">
+          <button className="ai-provider-install-card-toggle" type="button" aria-expanded={expanded} aria-controls={detailsId}
+            aria-label={t(expanded ? 'settings.aiProviders.collapseDetails' : 'settings.aiProviders.expandDetails', { name: entry.name })}
+            onClick={() => toggleAIProviderDetails(entry.id)}>
+            <span className="ai-provider-install-card-summary">
+              <span className="ai-provider-install-card-title">
+                <AIProviderIdentityIcon displayName={entry.name} className="ai-provider-install-icon" />
+                <span className="ai-provider-install-name">{entry.name}</span>
+              </span>
+              <span className="ai-provider-install-meta">{t('settings.aiProviders.accounts.usageOnly')}</span>
+            </span>
+            <span className="ai-provider-disclosure-icon"><AIProviderDirectoryIcon name="chevron" /></span>
+          </button>
+        </div>
+        {expanded && <div className="ai-provider-install-card-body" id={detailsId}>
+          <AIProviderAccountsPanel provider={entry} request={authRequest} refreshKey={accountRefresh} />
+        </div>}
+      </div>
+    );
+  };
+
+  const renderDirectoryProvider = (id: string) => {
+    const account = accountById.get(id);
+    if (account && !account.has_runtime) return renderAccountOnly(account);
+    const item = catalogById.get(id);
+    return item ? renderCard(item) : null;
   };
 
   if (loading) {
@@ -1330,9 +1479,10 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
 
   return (
     <div className="ai-provider-install">
-      <div className="ai-provider-directory-toolbar">
-        <div className="ai-provider-directory-toolbar-title">
-          <strong>{t('settings.aiProviders.installedCount', { count: installedProviders.length })}</strong>
+      <header className="ai-provider-directory-header">
+        <h2>{t('settings.aiProviders.directory.title')}</h2>
+        <div className="ai-provider-directory-overview">
+          <span>{t('settings.aiProviders.installedCount', { count: installedProviders.length })}</span>
           {batchUpgradeCandidates.length > 0 && (
             <span className="ai-provider-version-count">
               {t('settings.aiProviders.version.aiProviderUpdateCount', {
@@ -1343,32 +1493,38 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
         </div>
         <div className="ai-provider-directory-toolbar-actions">
           <button
-            className="settings-btn ai-provider-upgrade-all-btn"
+            className="ai-provider-quiet-button ai-provider-upgrade-all-btn"
+            type="button"
             disabled={batchUpgradeCandidates.length === 0 || versionChecking || operationPending}
             onClick={() => void upgradeAll()}
             data-testid="ai-provider-upgrade-all-button"
           >
-            {batchUpgrade && <span className="ai-provider-check-spinner" aria-hidden="true" />}
-            {t('settings.aiProviders.version.upgradeAll')}
+            {batchUpgrade ? <span className="ai-provider-check-spinner" aria-hidden="true" /> : <AIProviderDirectoryIcon name="upgrade" />}
+            <span className="ai-provider-toolbar-label">{t('settings.aiProviders.version.upgradeAll')}</span>
           </button>
           <button
-            className="settings-btn settings-btn-secondary ai-provider-version-check-btn"
+            className="ai-provider-quiet-button icon-only"
+            type="button"
+            aria-label={t(versionChecking ? 'settings.aiProviders.version.checking' : 'settings.aiProviders.version.check')}
+            title={t(versionChecking ? 'settings.aiProviders.version.checking' : 'settings.aiProviders.version.check')}
             disabled={versionChecking || operationPending}
             onClick={() => void refreshDirectory()}
           >
-            {versionChecking && <span className="ai-provider-check-spinner" aria-hidden="true" />}
-            {t(versionChecking ? 'settings.aiProviders.version.checking' : 'settings.aiProviders.version.check')}
+            {versionChecking ? <span className="ai-provider-check-spinner" aria-hidden="true" /> : <RefreshIcon />}
           </button>
           <button
-            className="settings-btn settings-btn-secondary ai-provider-add-btn"
+            className="ai-provider-quiet-button icon-only"
+            type="button"
+            aria-label={t('settings.aiProviders.addCustom')}
+            title={t('settings.aiProviders.addCustom')}
             disabled={operationPending}
             onClick={() => openCustomForm()}
             data-testid="ai-provider-add-button"
           >
-            {t('settings.aiProviders.addCustom')}
+            <AIProviderDirectoryIcon name="plus" />
           </button>
         </div>
-      </div>
+      </header>
 
       {batchUpgrade && (
         <div className="ai-provider-batch-upgrade-progress" role="status" aria-live="polite" data-testid="ai-provider-batch-upgrade-progress">
@@ -1448,53 +1604,58 @@ export function AIProviderInstallSettings({ onOpenCodexAccounts }: { onOpenCodex
         </details>
       )}
 
-      {catalog.length === 0 && Object.keys(results).length === 0 && (
+      {codexAccountEntry?.profiles === 'codex' && (
+        <AIProviderAccountsPanel provider={codexAccountEntry} request={authRequest} refreshKey={accountRefresh} />
+      )}
+      {catalog.length === 0 && directoryIds.length === 0 && Object.keys(results).length === 0 && (
         <div className="ai-provider-install-empty">{t('settings.aiProviders.empty')}</div>
       )}
 
-      {catalog.length > 0 && (
-        <input
-          className="settings-input ai-provider-search"
-          type="search"
-          placeholder={t('settings.aiProviders.directory.search')}
-          aria-label={t('settings.aiProviders.directory.search')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      )}
-
-      <div className="ai-provider-install-list">
-        {discoveredProviders.map(renderCard)}
-        {query && discoveredProviders.length === 0 && (
-          <div className="ai-provider-install-empty" role="status">{t('settings.aiProviders.directory.noMatches')}</div>
-        )}
-        {!query && otherProviders.length > 0 && (
+      {accountNamesError && <pre className="ai-provider-install-request-error" role="alert">{accountNamesError}</pre>}
+      <div className="ai-provider-directory-group">
+        {primaryProviders.map(renderDirectoryProvider)}
+        {otherProviders.length > 0 && (
           <>
             <button
-              className="settings-btn settings-btn-secondary ai-provider-more-toggle"
+              className="ai-provider-more-toggle"
               aria-controls="ai-provider-more-list"
               aria-expanded={moreProvidersExpanded}
               onClick={() => {
-                if (moreProvidersExpanded && expandedAIProviderId && !installedIds.has(expandedAIProviderId)) {
-                  setExpandedAIProviderId('');
+                if (moreProvidersExpanded && expandedAIProviderId && otherProviders.includes(expandedAIProviderId)) {
+                  setExpandedAIProviderId(null);
                 }
                 setShowMoreProviders(!moreProvidersExpanded);
               }}
               type="button"
             >
               {t('settings.aiProviders.directory.more')}
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d={moreProvidersExpanded ? 'M5 12.5 10 7.5l5 5' : 'm5 7.5 5 5 5-5'} />
-              </svg>
+              <AIProviderDirectoryIcon name="chevron" />
             </button>
             <div id="ai-provider-more-list" className="ai-provider-install-list">
-              {otherProviders.filter((item) =>
-                moreProvidersExpanded || installBusy?.id === item.ai_provider_id || !!requestErrors[item.ai_provider_id],
-              ).map(renderCard)}
+              {otherProviders.filter(id =>
+                moreProvidersExpanded || installBusy?.id === id || !!requestErrors[id],
+              ).map(renderDirectoryProvider)}
             </div>
           </>
         )}
       </div>
+      {extensions.length > 0 && (
+        <div className="ai-provider-directory-group">
+          <button className="ai-provider-more-toggle" type="button"
+            aria-expanded={showExtensions} aria-controls="ai-provider-extensions"
+            onClick={() => {
+              if (showExtensions && extensions.some(item => item.ai_provider_id === expandedAIProviderId)) setExpandedAIProviderId(null);
+              setShowExtensions(value => !value);
+            }}>
+            {t('settings.aiProviders.accounts.extensions')}
+            <AIProviderDirectoryIcon name="chevron" />
+          </button>
+          <div id="ai-provider-extensions" className="ai-provider-install-list">
+            {extensions.filter(item => showExtensions || installBusy?.id === item.ai_provider_id || requestErrors[item.ai_provider_id])
+              .map(renderCard)}
+          </div>
+        </div>
+      )}
 
       {form && (
         <div className="ai-provider-custom-form-overlay" onMouseDown={(event) => {

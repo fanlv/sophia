@@ -51,10 +51,11 @@ func (c Checker) Check(def Definition) Status {
 		program = c.checkExecutable(def.ACPProgram)
 	}
 
+	requiresCLI := def.ACPProgram != AntigravityACPProgram
 	status := Status{
-		Installed: bin.Installed && program.Installed,
-		MissingExecutables: (!bin.Installed || !program.Installed) &&
-			(bin.Installed || bin.Missing) &&
+		Installed: program.Installed && (!requiresCLI || bin.Installed),
+		MissingExecutables: (!requiresCLI || !bin.Installed || !program.Installed) &&
+			(!requiresCLI || bin.Installed || bin.Missing) &&
 			(program.Installed || program.Missing),
 		Bin:        bin,
 		ACPProgram: program,
@@ -68,7 +69,7 @@ func (c Checker) Check(def Definition) Status {
 		status.Error = bin.Error
 	default:
 		var failures []string
-		if !bin.Installed {
+		if requiresCLI && !bin.Installed {
 			failures = append(failures, fmt.Sprintf("bin %q: %s", def.Bin, bin.Error))
 		}
 		if !program.Installed {

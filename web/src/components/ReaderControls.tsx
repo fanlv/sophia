@@ -11,6 +11,7 @@ const readerIcons = {
   code: 'm8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
   collapse: 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6',
   contents: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  comment: 'M21 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-5 2 1.6-4.6A7.5 7.5 0 0 1 10.5 4h3A7.5 7.5 0 0 1 21 11.5ZM8 10h8m-8 4h5',
   copy: 'M8 8h12v12H8zM16 4H4v12',
   clipboard: 'M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zm-1 9h8m-8 4h5',
   copyPath: 'M3 7V5h6l2 2h10v4M3 7v12h7m4-5h7v7h-7z',

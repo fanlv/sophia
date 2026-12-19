@@ -26,6 +26,19 @@ type AIProviderInstallCandidatesResponse struct {
 // cannot supply commands.
 type AIProviderInstallRequest struct {
 	AIProviderID string `json:"ai_provider_id"`
+	Component    string `json:"component,omitempty"`
+}
+
+type AIProviderUninstallRequest struct {
+	Component string `json:"component,omitempty"`
+	Force     bool   `json:"force,omitempty"`
+}
+
+type AIProviderUninstallPreview struct {
+	Code           int      `json:"code"`
+	Commands       []string `json:"commands"`
+	ManualReason   string   `json:"manual_reason,omitempty"`
+	BlockingJobIDs []string `json:"blocking_job_ids"`
 }
 
 // AIProviderInstallStepResult is the complete outcome of one executed install
@@ -51,6 +64,7 @@ type AIProviderValidationResult struct {
 // AIProviderInstallResult carries the full install attempt: every executed step's
 // output, the post-install recheck, and the ACP validation result.
 type AIProviderInstallResult struct {
+	Component    string                        `json:"component,omitempty"`
 	AIProviderID string                        `json:"ai_provider_id"`
 	Steps        []AIProviderInstallStepResult `json:"steps"`
 	// Installed is the unified install recheck after the steps ran. A zero

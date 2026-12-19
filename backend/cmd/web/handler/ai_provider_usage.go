@@ -35,6 +35,12 @@ func (h *Handler) AIProviderUsage(ctx context.Context, c *app.RequestContext) {
 		}
 		c.JSON(http.StatusOK, model.AIProviderUsageResponse{Code: 0, Type: typ, Claude: u})
 	case "antigravity":
+		release, acquired := h.aiProviderExecutions.acquireExecution("agy")
+		if !acquired {
+			httputil.Conflict(c, "Antigravity account is changing")
+			return
+		}
+		defer release()
 		u, err := h.usageService.AntigravityUsage(ctx)
 		if err != nil {
 			httputil.InternalErrorLog(ctx, c, "[AI Provider.usage] antigravity", err)

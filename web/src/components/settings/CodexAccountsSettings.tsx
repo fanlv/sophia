@@ -164,7 +164,10 @@ function LoginOutput({ text }: { text: string }) {
   })}</pre>;
 }
 
-export function CodexAccountsSettings({ onChanged }: { onChanged?: () => void }) {
+export function CodexAccountsSettings({ onChanged, refreshKey }: {
+  onChanged: (affectsRuntime: boolean) => void;
+  refreshKey: number;
+}) {
   const { t, i18n } = useTranslation();
   const [data, setData] = useState<CodexAccountsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -234,7 +237,7 @@ export function CodexAccountsSettings({ onChanged }: { onChanged?: () => void })
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   const dialogOpen = !!form || !!switching || loginOpen || !!confirmation || !!resetIntent;
   useEffect(() => {
@@ -264,7 +267,11 @@ export function CodexAccountsSettings({ onChanged }: { onChanged?: () => void })
         const result = await codexRequest<{ login: CodexLogin }>(`/login/${encodeURIComponent(loginID)}`);
         if (stopped || !mounted.current) return;
         setLogin(result.login);
-        if (result.login.status === 'saved') { setNotice(t('settings.codexAccounts.loginSaved')); void refresh(); }
+        if (result.login.status === 'saved') {
+          setNotice(t('settings.codexAccounts.loginSaved'));
+          void refresh();
+          onChanged(false);
+        }
         if (result.login.status === 'running') timer = setTimeout(poll, 1200);
       } catch (err) {
         if (!stopped && mounted.current) { setLoginError(String(err)); setLoginPolling(false); }
@@ -272,7 +279,7 @@ export function CodexAccountsSettings({ onChanged }: { onChanged?: () => void })
     };
     timer = setTimeout(poll, 800);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [loginID, loginStatus, loginPolling, refresh, t]);
+  }, [loginID, loginStatus, loginPolling, onChanged, refresh, t]);
 
   const openForm = (mode: AccountForm['mode'], account?: CodexAccount) => {
     intentState.current = data;
@@ -320,9 +327,12 @@ export function CodexAccountsSettings({ onChanged }: { onChanged?: () => void })
       if (!mounted.current) return;
       setData(result); setForm(null); setSwitching(null); setConfirmation(null);
       setNotice(result.warning || label(action === 'activate' || action === 'restore' ? 'applied' : 'saved'));
-      if (action === 'activate' || action === 'restore' || action === 'update' && data.current.managed_id === id && ('auth_json' in payload || 'config_toml' in payload || payload.remove_config)) {
-        notifyCodexAccountChanged(); onChanged?.();
-      }
+      const affectsRuntime = action === 'activate' || action === 'restore' || (
+        action === 'update' && data.current.managed_id === id &&
+        ('auth_json' in payload || 'config_toml' in payload || !!payload.remove_config)
+      );
+      if (affectsRuntime) notifyCodexAccountChanged();
+      onChanged(affectsRuntime);
     } catch (err) {
       if (mounted.current) {
         if (inDialog) setDialogError(String(err)); else setError(String(err));
@@ -484,7 +494,7 @@ export function CodexAccountsSettings({ onChanged }: { onChanged?: () => void })
     </div>;
 
     return <CodexAccountRow key={saved ? account.id : 'local'} account={account} name={name} current={active ? current : undefined}
-      revision={active ? data.live_revision : data.revision} refresh={usageRefresh}
+      revision={active ? data.live_revision : data.revision} refresh={usageRefresh + refreshKey}
       disabled={busy || refreshing} action={action} detailActions={detailActions} formatTime={usageTime} onRedeem={active && usageRevision ? (card) => {
         setDialogError('');
         setResetIntent({ card, revision: usageRevision, accountName: name, operationId: newCodexOperationID() });

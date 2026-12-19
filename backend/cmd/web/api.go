@@ -111,11 +111,16 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	// runs a full ACP validation.
 	aiProvider.GET("/install/candidates", permit(auth.PermissionAIProviderRead), h.AIProviderInstallCandidates)
 	aiProvider.POST("/install", permit(auth.PermissionAIProviderManage), h.AIProviderInstall)
+	aiProvider.GET("/:aiProviderId/uninstall/preview", permit(auth.PermissionAIProviderManage), h.AIProviderUninstallPreview)
 	aiProvider.POST("/:aiProviderId/uninstall", permit(auth.PermissionAIProviderManage), h.AIProviderUninstall)
 	aiProvider.POST("/custom", permit(auth.PermissionAIProviderManage), h.CreateCustomAIProvider)
 	aiProvider.PUT("/custom/:aiProviderId", permit(auth.PermissionAIProviderManage), h.UpdateCustomAIProvider)
 	aiProvider.POST("/custom/:aiProviderId/restore", permit(auth.PermissionAIProviderManage), h.RestoreCustomAIProvider)
 	aiProvider.POST("/:aiProviderId/revalidate", permit(auth.PermissionAIProviderManage), h.RevalidateAIProvider)
+	aiProvider.GET("/account-names", permit(auth.PermissionAIProviderManage), h.AIProviderAccountNames)
+	aiProvider.GET("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountInfo)
+	aiProvider.POST("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountMutate)
+	aiProvider.GET("/:aiProviderId/account/usage", permit(auth.PermissionAIProviderManage), h.AIProviderAccountUsage)
 	aiProvider.GET("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationInfo)
 	aiProvider.POST("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.StartAIProviderAuthentication)
 	aiProvider.GET("/:aiProviderId/authentication/:attemptId", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationAttempt)
@@ -130,6 +135,11 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	api.GET("/serve-file", permit(auth.PermissionFileRead), h.ServeFile)
 	api.GET("/file-exists", permit(auth.PermissionFileRead), h.FileExists)
 	api.GET("/search-files", permit(auth.PermissionFileRead), h.SearchFiles)
+	fileComments := api.Group("/file-comments", permit(auth.PermissionFileRead))
+	fileComments.GET("", h.FileComments)
+	fileComments.POST("", permit(auth.PermissionFileWrite), h.FileComments)
+	fileComments.PATCH("/:commentId", permit(auth.PermissionFileWrite), h.FileComments)
+	fileComments.DELETE("/:commentId", permit(auth.PermissionFileWrite), h.FileComments)
 	// Current git branch for a directory (composer agent tag).
 	api.GET("/git-branch", permit(auth.PermissionFileRead), h.GitBranch)
 

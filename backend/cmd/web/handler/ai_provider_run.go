@@ -37,7 +37,13 @@ func (h *Handler) tryUpdateSessionTitleFromUserContent(ctx context.Context, s *m
 }
 
 // runACPInternal executes the ACP AI Provider for a Job turn.
-func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler) error {
+func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler) (runErr error) {
+	var watchCodexQuota bool
+	defer func() {
+		if watchCodexQuota && ctx.Err() == nil {
+			h.checkCodexAutomaticSwitch(runErr)
+		}
+	}()
 	ss, err := h.getOrCreateSessionService(s.AgentID, s.JobID)
 	if err != nil {
 		return fmt.Errorf("get session service: %w", err)
@@ -84,6 +90,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		)
 	}
 	if binding.AIProviderID == "codex" {
+		watchCodexQuota = true
 		defer h.saveCodexCredentials(ctx)
 	}
 

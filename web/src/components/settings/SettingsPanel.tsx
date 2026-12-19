@@ -6,7 +6,6 @@ import { RoleManagement } from './RoleManagement';
 import { PromptSettings } from './PromptSettings';
 import { SkillSettings } from './SkillSettings';
 import { AIProviderInstallSettings } from './AIProviderInstallSettings';
-import { CodexAccountsSettings } from './CodexAccountsSettings';
 import { ACPSettings } from './ACPSettings';
 import { AIProviderDefaultsSettings } from './AIProviderDefaultsSettings';
 import { AIProviderRoleSettings } from './AIProviderRoleSettings';
@@ -29,11 +28,10 @@ interface SettingsPanelProps {
   onAccountBusyChange: (busy: boolean) => void;
   onSettingsChanged?: () => void;
   onMessagePresetsDirtyChange: (dirty: boolean) => void;
-  onOpenCodexAccounts: () => void;
 }
 
 export function SettingsPanel({
-  activeTab, agentId, accountBusy, onAccountBusyChange, onSettingsChanged, onMessagePresetsDirtyChange, onOpenCodexAccounts,
+  activeTab, agentId, accountBusy, onAccountBusyChange, onSettingsChanged, onMessagePresetsDirtyChange,
 }: SettingsPanelProps): ReactElement {
   switch (activeTab) {
     case 'general':
@@ -53,9 +51,7 @@ export function SettingsPanel({
     case 'skill':
       return <SkillSettings agentId={agentId} />;
     case 'aiProviders':
-      return <AIProviderInstallSettings onOpenCodexAccounts={onOpenCodexAccounts} />;
-    case 'codex':
-      return <CodexAccountsSettings onChanged={onSettingsChanged} />;
+      return <AIProviderInstallSettings onSettingsChanged={onSettingsChanged} />;
     case 'ai-provider-env':
       return <ACPSettings />;
     case 'ai-provider-defaults':

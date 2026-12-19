@@ -370,6 +370,15 @@ func FileSharesFile() (string, error) {
 	return filepath.Join(dir, "file-shares.json"), nil
 }
 
+// FileCommentsDir contains private review data for local files.
+func FileCommentsDir() (string, error) {
+	dir, err := SophiaDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "file-comments"), nil
+}
+
 // PromptsDir returns {LOCAL_MEMORY}/sophia/config/prompts/, the
 // human-maintained prompt directory.
 func PromptsDir() (string, error) {

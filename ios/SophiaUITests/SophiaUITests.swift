@@ -327,22 +327,21 @@ final class SophiaUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["AI 提供商"].exists)
         XCTAssertTrue(app.buttons["settings-ai-provider-catalog"].exists)
+        XCTAssertFalse(app.buttons["settings-codex-accounts"].exists)
         XCTAssertTrue(app.buttons["settings-ai-provider-environment"].exists)
         XCTAssertTrue(app.buttons["settings-ai-provider-defaults"].exists)
         XCTAssertTrue(app.buttons["settings-ai-provider-roles"].exists)
 
         app.buttons["settings-ai-provider-catalog"].tap()
-        XCTAssertTrue(app.navigationBars["安装与升级"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["AI 提供商账户"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["ai-provider-catalog-upgrade-all"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["ai-provider-catalog-search"].exists)
         XCTAssertTrue(app.staticTexts["2 个可更新"].exists)
 
-        let summary = app.descendants(matching: .any)["ai-provider-catalog-summary-trae"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 3))
-        XCTAssertTrue(summary.label.contains("已安装"))
-        XCTAssertFalse(app.buttons["ai-provider-catalog-upgrade-trae"].exists)
-
         let toggle = app.buttons["ai-provider-catalog-toggle-trae"]
-        XCTAssertTrue(toggle.exists)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertTrue((toggle.value as? String)?.contains("已安装") == true)
+        XCTAssertFalse(app.buttons["ai-provider-catalog-upgrade-trae"].exists)
         toggle.tap()
         XCTAssertTrue(app.buttons["ai-provider-catalog-upgrade-trae"].waitForExistence(timeout: 3))
 
@@ -397,7 +396,7 @@ final class SophiaUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
 
-        openAIProviderSettings("settings-ai-provider-catalog", title: "安装与升级")
+        openAIProviderSettings("settings-ai-provider-catalog", title: "AI 提供商账户")
         XCTAssertTrue(app.buttons["ai-provider-catalog-check-versions"].waitForExistence(timeout: 5))
     }
 
@@ -406,7 +405,7 @@ final class SophiaUITests: XCTestCase {
         app.openHomeAction("home-settings-button")
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
         app.buttons["settings-ai-provider-catalog"].tap()
-        XCTAssertTrue(app.navigationBars["安装与升级"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["AI 提供商账户"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["ai-provider-catalog-upgrade-all"].waitForExistence(timeout: 5))
 
         app.buttons["ai-provider-catalog-upgrade-all"].tap()
@@ -429,7 +428,7 @@ final class SophiaUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["home-settings-button"].waitForExistence(timeout: 5))
         app.openHomeAction("home-settings-button")
-        openAIProviderSettings("settings-ai-provider-catalog", title: "安装与升级")
+        openAIProviderSettings("settings-ai-provider-catalog", title: "AI 提供商账户")
         XCTAssertTrue(app.staticTexts["3 个可更新"].waitForExistence(timeout: 5))
 
         app.buttons["ai-provider-catalog-upgrade-all"].tap()

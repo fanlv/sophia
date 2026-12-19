@@ -14,6 +14,7 @@ interface SourceCodeProps {
   wrapText?: boolean;
   line?: number;
   endLine?: number;
+  scrollRequest?: number;
 }
 
 interface SourceBlockProps {
@@ -100,6 +101,7 @@ const SourceBlock = memo(function SourceBlock({
             className={highlighted ? `${rowClass} ${classPrefix}-line-highlight` : rowClass}
             role="row"
             aria-rowindex={lineNumber}
+            data-line-start={classPrefix === 'file-preview-source' ? lineNumber : undefined}
           >
             <div className={`${classPrefix}-line-number`} role="cell">{lineNumber}</div>
             <div className={`${classPrefix}-line-content`} role="cell">
@@ -117,7 +119,7 @@ const SourceBlock = memo(function SourceBlock({
  * blocks retain their height but release their rows and highlighted tokens.
  * Measuring visible blocks also handles variable-height wrapped lines.
  */
-export function SourceCode({ lines, path, classPrefix, scrollClassName, wrapText = false, line, endLine }: SourceCodeProps) {
+export function SourceCode({ lines, path, classPrefix, scrollClassName, wrapText = false, line, endLine, scrollRequest }: SourceCodeProps) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLDivElement>(null);
@@ -197,7 +199,7 @@ export function SourceCode({ lines, path, classPrefix, scrollClassName, wrapText
   // Later window resizes must leave the user's current reading position alone.
   useLayoutEffect(() => {
     if (!measured || line === undefined) return;
-    const targetKey = `${path}:${line}`;
+    const targetKey = `${path}:${line}:${scrollRequest ?? 0}`;
     if (scrolledTargetRef.current === targetKey) return;
     const target = codeRef.current?.querySelector<HTMLElement>(`[aria-rowindex="${line}"]`);
     const root = scrollRef.current;
@@ -210,7 +212,7 @@ export function SourceCode({ lines, path, classPrefix, scrollClassName, wrapText
       - (root.clientHeight - target.offsetHeight) / 2;
     scrolledTargetRef.current = targetKey;
     captureAnchor();
-  }, [measured, path, line, metrics, captureAnchor]);
+  }, [measured, path, line, scrollRequest, metrics, captureAnchor]);
 
   const columns = useMemo(() => lines.map((source) => source.length
     + (source.match(/\t/g)?.length || 0) * (metrics.tabSize - 1)

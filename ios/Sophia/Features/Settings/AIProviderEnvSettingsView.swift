@@ -167,7 +167,7 @@ struct AIProviderEnvSettingsView: View {
     private var emptyState: some View {
         ScrollView {
             AIProviderSettingsCard("ACP 环境变量", systemImage: "key") {
-                aiProviderSettingsHint("当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → 安装与升级」中安装或新增。")
+                aiProviderSettingsHint("当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中安装或新增。")
             }
             .padding(18)
         }

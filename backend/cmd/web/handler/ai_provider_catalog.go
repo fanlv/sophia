@@ -29,6 +29,10 @@ func (h *Handler) AIProviderCatalog(ctx context.Context, c *app.RequestContext) 
 			ACPProgram: item.Definition.ACPProgram,
 		})
 		item.Installed = status.Installed
+		if item.AIProviderID == "agy" {
+			item.CLIInstalled = &status.Bin.Installed
+			item.RuntimeInstalled = &status.ACPProgram.Installed
+		}
 		revision := item.CurrentRevision
 		if item.Source == model.AIProviderCatalogSourceBuiltin {
 			if builtin, ok := catalog.FindBuiltinByID(item.AIProviderID); ok {
@@ -81,8 +85,9 @@ func (h *Handler) AIProviderCatalog(ctx context.Context, c *app.RequestContext) 
 		}
 	}
 	c.JSON(http.StatusOK, model.AIProviderCatalogResponse{
-		Code:        0,
-		AIProviders: aiProviders,
+		Code:             0,
+		AIProviders:      aiProviders,
+		AccountProviders: catalog.AccountDirectory(),
 	})
 }
 

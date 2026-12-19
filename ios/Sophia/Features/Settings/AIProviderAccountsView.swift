@@ -1,0 +1,745 @@
+import SwiftUI
+import UIKit
+
+@MainActor
+struct AIProviderAccountsView: View {
+    @EnvironmentObject private var model: AppModel
+    let provider: AIProviderAccountEntry
+    var installed = false
+    var availability = ""
+    var refreshKey = 0
+    var onChanged: () async -> Void = {}
+
+    @State private var snapshot: AIProviderAccountSnapshot?
+    @State private var usage: AIProviderAccountUsageSnapshot?
+    @State private var usageAccount: String?
+    @State private var pending = false
+    @State private var loadError = ""
+    @State private var usageError = ""
+    @State private var filter = ""
+    @State private var profileForm: ProfileForm?
+    @State private var deleting: AIProviderSavedAccount?
+    @State private var profileLogin: ProfileLogin?
+    @State private var secret = ""
+    @State private var region = ""
+    @State private var workspace = ""
+    @State private var clearingCredential = false
+    @State private var showsConnection = false
+    @State private var loadSequence = 0
+
+    private var shared: Bool { provider.profiles == "shared" }
+
+    private struct ProfileForm {
+        var account: AIProviderSavedAccount?
+        var name: String
+    }
+
+    private struct ProfileLogin {
+        let name: String
+        let command: String
+        let identity: AIProviderAccountIdentity
+    }
+
+    var body: some View {
+        Group {
+            if provider.profiles == "codex" {
+                autoSwitchRow
+            } else {
+                accountContent
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: model.currentConnectionGeneration) {
+            snapshot = nil
+            usage = nil
+            usageAccount = nil
+            secret = ""
+            await load()
+        }
+        .onChange(of: refreshKey) { _, _ in Task { await load() } }
+        .sheet(isPresented: $showsConnection) {
+            NavigationStack {
+                AIProviderAccountConnectionView(provider: provider.id) {
+                    await load()
+                    await model.refreshAIProviderCatalog()
+                }
+                .sophiaNavigationTitle("连接状态")
+            }
+            .sophiaSheetStyle()
+        }
+        .confirmationDialog("删除账号", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible, presenting: deleting) { account in
+            Button("删除账号", role: .destructive) {
+                Task { await mutate("delete", account: account.id) }
+            }
+            Button("关闭", role: .cancel) {}
+        } message: { account in
+            Text(shared
+                ? AppLanguage.localizedFormat("删除“%@”的已保存登录？服务端当前的 agy 登录会保留。", account.name)
+                : AppLanguage.localizedFormat("删除账号“%@”及其独立目录内的登录和 CLI 会话？删除当前账号后，新会话使用服务端默认账号。", account.name))
+        }
+        .confirmationDialog("移除保存的凭据？", isPresented: $clearingCredential, titleVisibility: .visible) {
+            Button("移除凭据", role: .destructive) {
+                Task { await mutate("clear_credential") }
+            }
+            Button("关闭", role: .cancel) {}
+        }
+    }
+
+    private var accountContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            identityRow
+            if let snapshot {
+                if usageAccount == nil && (usage != nil || !usageError.isEmpty) {
+                    usageSection
+                }
+                if provider.profiles == "isolated" || (shared && snapshot.sharedStorage == true) {
+                    profilesSection(snapshot)
+                }
+                if let command = snapshot.signInCommand {
+                    DisclosureGroup {
+                        commandRow(command)
+                    } label: {
+                        Text("服务端登录命令")
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .frame(minHeight: 44)
+                    }
+                    .tint(SophiaTheme.secondaryText)
+                    .accessibilityIdentifier("ai-provider-account-sign-in-command")
+                }
+                if provider.credentialKind != nil {
+                    credentialsSection(snapshot)
+                }
+                if usageAccount != nil && (usage != nil || !usageError.isEmpty) {
+                    usageSection
+                }
+            }
+            aiProviderAccountWebsite(provider.website)
+        }
+    }
+
+    private var identityRow: some View {
+        let currentUsageIdentity = usageAccount == nil ? usage?.identity : nil
+        let name = snapshot?.current.email ?? snapshot?.current.username ?? currentUsageIdentity?.email ?? currentUsageIdentity?.username
+        let details = [snapshot?.current.plan ?? currentUsageIdentity?.plan, snapshot?.current.method]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let connected = snapshot?.current.status == "connected" ||
+            (snapshot?.current.status != "signed_out" && availability == "available")
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
+                Image(systemName: "person")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(connected ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                    .frame(width: 29, height: 29)
+                    .background(connected ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let snapshot {
+                        Text(name ?? accountStatus(snapshot))
+                            .font(.sophia(.control, weight: .semibold))
+                            .textSelection(.enabled)
+                        if !details.isEmpty || name != nil {
+                            aiProviderSettingsHint(details.isEmpty ? accountStatus(snapshot) : details)
+                        }
+                    } else {
+                        Text((loadError.isEmpty ? "正在加载账号…" : "账号信息").localizedForApp)
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if installed {
+                    if snapshot?.current.status == "signed_out" || availability == "needs_authentication" {
+                        action("登录", id: "ai-provider-account-connect") { showsConnection = true }
+                    } else {
+                        Button { showsConnection = true } label: { accountIcon("person") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("连接状态")
+                            .accessibilityIdentifier("ai-provider-account-connect")
+                    }
+                }
+                if provider.usage == true {
+                    readAction("刷新用量", symbol: "chart.bar", id: "ai-provider-account-usage") { await loadUsage() }
+                        .disabled(provider.credentialKind != nil && snapshot?.configured != true && provider.id != "opencode")
+                }
+                readAction("刷新账号", symbol: "arrow.clockwise", id: "ai-provider-account-refresh") { await load() }
+            }
+            if let error = snapshot?.currentError, !error.isEmpty {
+                AIProviderSettingsMessageView(kind: .failure, text: error)
+                    .textSelection(.enabled)
+            }
+            if !loadError.isEmpty {
+                AIProviderSettingsMessageView(kind: .failure, text: loadError)
+                    .textSelection(.enabled)
+            }
+            if provider.id == "agy", let snapshot {
+                aiProviderSettingsHint("Antigravity 的 ACP 服务和 agy CLI 分别登录。")
+                if snapshot.sharedStorage != true {
+                    aiProviderSettingsHint("服务端 agy CLI 和 Sophia 使用 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 时可管理这些账号。")
+                }
+            }
+        }
+    }
+
+    private func accountStatus(_ snapshot: AIProviderAccountSnapshot) -> String {
+        if snapshot.current.status == "signed_out" || availability == "needs_authentication" {
+            return "需要登录".localizedForApp
+        }
+        if snapshot.current.status == "connected" || availability == "available" {
+            return "已连接".localizedForApp
+        }
+        if snapshot.configured { return "已配置凭据".localizedForApp }
+        return "服务器默认账号".localizedForApp
+    }
+
+    private var autoSwitchRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(get: { snapshot?.autoSwitch == true }, set: { value in
+                Task { await mutate("auto_switch", enabled: value) }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Codex 额度耗尽时自动切换").font(.sophia(.control, weight: .semibold))
+                    aiProviderSettingsHint("额度耗尽时为后续对话选择可用账号。")
+                }
+            }
+            .toggleStyle(SophiaCheckmarkToggleStyle())
+            .disabled(pending || snapshot == nil)
+            .accessibilityIdentifier("ai-provider-account-auto-switch")
+            if !loadError.isEmpty {
+                AIProviderSettingsMessageView(kind: .failure, text: loadError).textSelection(.enabled)
+                action("重试", id: "ai-provider-auto-switch-retry") { Task { await load() } }
+            }
+        }
+    }
+
+    private func profilesSection(_ snapshot: AIProviderAccountSnapshot) -> some View {
+        let filtersAccounts = snapshot.accounts.count > 4
+        return VStack(alignment: .leading, spacing: 5) {
+            aiProviderDirectoryDivider()
+            HStack(spacing: 8) {
+                Text("已保存账号")
+                    .font(.sophia(.control, weight: .semibold))
+                Spacer(minLength: 0)
+                if profileForm == nil {
+                    Button {
+                        profileForm = ProfileForm(name: "")
+                    } label: {
+                        Label((shared ? "保存当前 agy 账号" : "添加账号").localizedForApp, systemImage: "plus")
+                            .font(.sophia(.detail, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accent)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(pending || (shared && snapshot.activeId != nil))
+                    .accessibilityIdentifier("ai-provider-account-add")
+                }
+            }
+            .frame(minHeight: 38)
+            if shared {
+                aiProviderSettingsHint("在服务端 agy CLI 切换登录后，刷新账号即可保存新的登录。")
+            }
+            if filtersAccounts {
+                TextField("搜索账号", text: $filter)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("ai-provider-account-search")
+            }
+            if snapshot.activeId != nil && (!shared || snapshot.systemAccountSaved == true) {
+                action("使用系统默认账号", id: "ai-provider-account-system") {
+                    Task { await mutate("select") }
+                }
+            }
+            ForEach(snapshot.accounts.filter { !filtersAccounts || filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }) { account in
+                profileRow(account, active: account.id == snapshot.activeId)
+            }
+            if let profileLogin {
+                Divider()
+                Text(AppLanguage.localizedFormat("在 Sophia 服务端登录“%@”", profileLogin.name))
+                    .font(.sophia(.control, weight: .semibold))
+                if let email = profileLogin.identity.email {
+                    aiProviderSettingsHint(email).textSelection(.enabled)
+                }
+                commandRow(profileLogin.command)
+            }
+            if let form = profileForm {
+                TextField("账号名称", text: Binding(get: { profileForm?.name ?? "" }, set: { profileForm?.name = $0 }))
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("ai-provider-account-profile-name")
+                HStack {
+                    action("保存", id: "ai-provider-account-save-profile") {
+                        Task {
+                            await mutate(form.account == nil ? "add" : "rename", account: form.account?.id, name: form.name)
+                        }
+                    }
+                    .disabled(form.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    action("取消", id: "ai-provider-account-cancel-profile") { profileForm = nil }
+                }
+            }
+        }
+    }
+
+    private func profileRow(_ account: AIProviderSavedAccount, active: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            aiProviderDirectoryDivider()
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(account.name).font(.sophia(.control, weight: .semibold))
+                    if active {
+                        Label("当前账号", systemImage: "checkmark")
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                    }
+                }
+                Spacer(minLength: 0)
+                if !active {
+                    action("选择", id: "ai-provider-account-select-\(account.id)") {
+                        Task { await mutate("select", account: account.id) }
+                    }
+                }
+                if provider.id == "claude" {
+                    action("查看用量", id: "ai-provider-account-usage-\(account.id)") {
+                        Task { await loadUsage(account) }
+                    }
+                }
+                Menu {
+                    if !shared {
+                        Button {
+                            Task { await loadLogin(account) }
+                        } label: {
+                            Label("登录命令", systemImage: "terminal")
+                        }
+                        .accessibilityIdentifier("ai-provider-account-login-\(account.id)")
+                    }
+                    Button {
+                        profileForm = ProfileForm(account: account, name: account.name)
+                    } label: {
+                        Label("编辑", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("ai-provider-account-edit-\(account.id)")
+                    Button(role: .destructive) {
+                        deleting = account
+                    } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("ai-provider-account-delete-\(account.id)")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.sophia(.control, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(pending)
+                .accessibilityLabel(AppLanguage.localizedFormat("%@ 的账号操作", account.name))
+                .accessibilityIdentifier("ai-provider-account-more-\(account.id)")
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func credentialsSection(_ snapshot: AIProviderAccountSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            aiProviderDirectoryDivider()
+            Text("订阅凭据").font(.sophia(.control, weight: .semibold))
+            if let regions = provider.regions, !regions.isEmpty {
+                Picker("服务区域", selection: $region) {
+                    ForEach(regions, id: \.self) { option in
+                        Text(option == "china" ? "中国站" : "国际站").tag(option)
+                    }
+                }
+                .accessibilityIdentifier("ai-provider-account-region")
+            }
+            SecureField(provider.credentialKind == "cookie" ? "OpenCode Go API 密钥或会话 Cookie" : "API 密钥", text: $secret)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("ai-provider-account-secret")
+            if provider.id == "opencode" {
+                TextField("工作区 ID（选填）", text: $workspace, prompt: Text("wrk_…"))
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("ai-provider-account-workspace")
+            }
+            HStack {
+                action("保存", id: "ai-provider-account-save-credential") {
+                    Task {
+                        if secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            await mutate("set_workspace")
+                        } else {
+                            await mutate("save_credential", secret: secret)
+                        }
+                    }
+                }
+                .disabled(secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                    (provider.id != "opencode" || workspace.trimmingCharacters(in: .whitespacesAndNewlines) == (snapshot.workspaceId ?? "")))
+                if snapshot.configured {
+                    action("移除凭据", id: "ai-provider-account-clear-credential", tint: SophiaTheme.failed) {
+                        clearingCredential = true
+                    }
+                }
+            }
+        }
+    }
+
+    private var usageSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            aiProviderDirectoryDivider()
+            if let usageAccount {
+                Text(AppLanguage.localizedFormat("“%@”的用量", usageAccount))
+                    .font(.sophia(.control, weight: .semibold))
+            }
+            if !usageError.isEmpty {
+                AIProviderSettingsMessageView(kind: .failure, text: usageError)
+                    .textSelection(.enabled)
+            }
+            if let usage {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 12, alignment: .topLeading)], alignment: .leading, spacing: 8) {
+                    ForEach(Array(usage.windows.enumerated()), id: \.offset) { _, window in
+                        usageWindow(window)
+                    }
+                }
+                ForEach(usage.balances ?? []) { balance in
+                    aiProviderSettingsHint(AppLanguage.localizedFormat("可用余额 %@ %@", balance.total, balance.currency))
+                }
+                if let spend = usage.spendLimit, let used = spend.used {
+                    aiProviderSettingsHint(spendText(used, limit: spend.limit, unit: spend.unit))
+                }
+                if let extra = usage.claudeExtra, extra.enabled, let used = extra.usedCredits {
+                    aiProviderSettingsHint(spendText(used, limit: extra.monthlyLimit, unit: extra.currency))
+                }
+            }
+        }
+    }
+
+    private func accountIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.sophia(.control, weight: .semibold))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func readAction(_ title: String, symbol: String, id: String, run: @escaping () async -> Void) -> some View {
+        Button {
+            Task { await run() }
+        } label: {
+            accountIcon(symbol)
+        }
+        .buttonStyle(.plain)
+        .disabled(pending)
+        .accessibilityLabel(title.localizedForApp)
+        .accessibilityIdentifier(id)
+    }
+
+    private func usageWindow(_ window: AIProviderAccountUsageSnapshot.Window) -> some View {
+        let hours = window.limitWindowSeconds / 3600
+        let period = hours >= 24 && hours % 24 == 0
+            ? AppLanguage.localizedFormat("%d 天", hours / 24)
+            : hours > 0 ? AppLanguage.localizedFormat("%d 小时", hours) : ""
+        let windowLabel = [window.label ?? "", period].filter { !$0.isEmpty }.joined(separator: " · ")
+        let label = windowLabel.isEmpty ? "订阅用量".localizedForApp : windowLabel
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(window.usedPercent / 100, format: .percent.precision(.fractionLength(0)))
+            }
+            ProgressView(value: min(100, max(0, window.usedPercent)), total: 100)
+                .tint(SophiaTheme.accent)
+                .accessibilityLabel(label)
+            if window.resetAt > 0 {
+                Text(Date(timeIntervalSince1970: Double(window.resetAt)).formatted(date: .abbreviated, time: .shortened))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
+        }
+        .font(.sophia(.detail))
+    }
+
+    private func spendText(_ used: Double, limit: Double?, unit: String?) -> String {
+        let amount = [used.formatted(), limit?.formatted()].compactMap { $0 }.joined(separator: " / ")
+        return AppLanguage.localizedFormat("已用 %@ %@", amount, unit ?? "")
+    }
+
+    private func commandRow(_ command: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(command)
+                .font(.sophia(.detail, design: .monospaced))
+                .textSelection(.enabled)
+            action("复制", id: "ai-provider-account-copy-command") { UIPasteboard.general.string = command }
+        }
+    }
+
+    private func action(_ title: String, id: String, tint: Color = SophiaTheme.accent, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Text(title.localizedForApp)
+                .font(.sophia(.control, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(pending)
+        .accessibilityIdentifier(id)
+    }
+
+    private func load() async {
+        let generation = model.currentConnectionGeneration
+        loadSequence += 1
+        let sequence = loadSequence
+        loadError = ""
+        do {
+            let next = try await model.apiClient().aiProviderAccount(provider: provider.id)
+            guard generation == model.currentConnectionGeneration, sequence == loadSequence, !Task.isCancelled else { return }
+            if snapshot?.activeId != next.activeId || snapshot?.current.email != next.current.email ||
+                snapshot?.current.username != next.current.username || snapshot?.revision != next.revision {
+                usage = nil
+                usageAccount = nil
+                usageError = ""
+            }
+            snapshot = next
+            region = next.region ?? provider.regions?.first ?? ""
+            workspace = next.workspaceId ?? ""
+        } catch {
+            guard generation == model.currentConnectionGeneration, sequence == loadSequence, !Task.isCancelled else { return }
+            loadError = aiProviderSettingsErrorDetail(error)
+        }
+    }
+
+    private func loadLogin(_ account: AIProviderSavedAccount) async {
+        guard !pending else { return }
+        pending = true
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let response = try await model.apiClient().aiProviderAccount(provider: provider.id, profile: account.id)
+            guard generation == model.currentConnectionGeneration else { return }
+            if let command = response.profileSignInCommand {
+                profileLogin = ProfileLogin(name: account.name, command: command, identity: response.current)
+            }
+            loadError = response.currentError ?? ""
+        } catch {
+            if generation == model.currentConnectionGeneration { loadError = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+
+    private func loadUsage(_ account: AIProviderSavedAccount? = nil) async {
+        guard !pending else { return }
+        pending = true
+        usage = nil
+        usageAccount = account?.name
+        usageError = ""
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let next = try await model.apiClient().aiProviderAccountUsage(provider: provider.id, profile: account?.id)
+            guard generation == model.currentConnectionGeneration else { return }
+            usage = next
+        } catch {
+            guard generation == model.currentConnectionGeneration else { return }
+            usage = nil
+            usageError = aiProviderSettingsErrorDetail(error)
+        }
+    }
+
+    private func mutate(_ action: String, account: String? = nil, name: String? = nil, secret: String? = nil, enabled: Bool? = nil) async {
+        guard !pending, let snapshot else { return }
+        pending = true
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            try await model.apiClient().mutateAIProviderAccount(provider: provider.id, body: AIProviderAccountMutation(
+                action: action, revision: snapshot.revision, accountId: account, name: name,
+                region: action == "save_credential" ? region : nil, secret: secret, enabled: enabled,
+                workspaceId: provider.id == "opencode" && ["save_credential", "set_workspace"].contains(action) ? workspace : nil
+            ))
+            guard generation == model.currentConnectionGeneration else { return }
+            profileForm = nil
+            profileLogin = nil
+            usage = nil
+            usageAccount = nil
+            usageError = ""
+            self.secret = ""
+            await load()
+            await onChanged()
+            let deletedActiveProfile = action == "delete" && provider.profiles == "isolated" && account == snapshot.activeId
+            if action == "select" || deletedActiveProfile || provider.id == "deepseek" {
+                await model.refreshAIProviderCatalog()
+            }
+        } catch {
+            if generation == model.currentConnectionGeneration { loadError = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+}
+
+@MainActor @ViewBuilder
+func aiProviderAccountWebsite(_ website: URL?) -> some View {
+    if let website, website.scheme == "https" {
+        Link(destination: website) {
+            Label("提供商网站", systemImage: "arrow.up.right")
+                .font(.sophia(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("ai-provider-account-website")
+    }
+}
+
+@MainActor
+private struct AIProviderAccountConnectionView: View {
+    @EnvironmentObject private var model: AppModel
+    let provider: String
+    let onChanged: @MainActor () async -> Void
+    @State private var info: AIProviderAuthenticationInfo?
+    @State private var attempt: AIProviderAuthenticationInfo.Attempt?
+    @State private var feedback = ""
+    @State private var failure = ""
+    @State private var pending = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                AIProviderSettingsCard {
+                    if pending { ProgressView() }
+                    if !feedback.isEmpty { aiProviderSettingsHint(feedback) }
+                    if !failure.isEmpty {
+                        AIProviderSettingsMessageView(kind: .failure, text: failure).textSelection(.enabled)
+                    }
+                    ForEach(info?.methods ?? []) { method in
+                        methodRow(method)
+                    }
+                    if let output = attempt?.output, !output.isEmpty {
+                        Text(output).font(.sophia(.detail, design: .monospaced)).textSelection(.enabled)
+                    }
+                    ForEach(validLinks, id: \.self) { url in
+                        Link("打开登录链接", destination: url)
+                            .accessibilityIdentifier("ai-provider-account-auth-link")
+                        Button("复制登录链接") { UIPasteboard.general.string = url.absoluteString }
+                            .accessibilityIdentifier("ai-provider-account-auth-copy-link")
+                    }
+                    if let attempt, attempt.running {
+                        Button("取消登录") { Task { await cancel(attempt) } }
+                            .accessibilityIdentifier("ai-provider-account-auth-cancel")
+                    }
+                    Button("检查可用性") { Task { await verify() } }
+                        .disabled(pending || attempt?.running == true)
+                        .accessibilityIdentifier("ai-provider-account-auth-verify")
+                }
+            }
+            .padding(18)
+        }
+        .background(SophiaTheme.canvas)
+        .task { await open() }
+        .task(id: attempt?.id) {
+            guard let attempt, attempt.running else { return }
+            await observe(attempt.id)
+        }
+    }
+
+    private var validLinks: [URL] {
+        (attempt?.links ?? []).compactMap {
+            guard let url = URL(string: $0.url), ["https", "http"].contains(url.scheme ?? ""), url.host != nil else { return nil }
+            return url
+        }
+    }
+
+    private func methodRow(_ method: AIProviderAuthenticationInfo.Method) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if method.type == "aiProvider" {
+                Button(method.name) { Task { await start(method.id) } }
+                    .disabled(pending || attempt?.running == true)
+                    .accessibilityIdentifier("ai-provider-account-auth-\(method.id)")
+            } else {
+                Text(method.name).font(.sophia(.control, weight: .semibold))
+            }
+            if let description = method.description { aiProviderSettingsHint(description) }
+            if let command = method.command {
+                Text(command).font(.sophia(.detail, design: .monospaced)).textSelection(.enabled)
+            }
+            if let variables = method.environment, !variables.isEmpty {
+                Text(variables.joined(separator: ", ")).font(.sophia(.detail, design: .monospaced)).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func open() async {
+        pending = true
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let response = try await model.apiClient().aiProviderAuthentication(provider: provider)
+            guard generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
+            info = response
+            attempt = response.attempt
+        } catch {
+            if generation == model.currentConnectionGeneration, !Task.isCancelled { failure = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+
+    private func start(_ method: String) async {
+        guard let revision = info?.revision else { return }
+        pending = true
+        failure = ""
+        feedback = ""
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let response = try await model.apiClient().startAIProviderAuthentication(provider: provider, revision: revision, method: method)
+            guard generation == model.currentConnectionGeneration else { return }
+            attempt = response.attempt
+        } catch {
+            if generation == model.currentConnectionGeneration { failure = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+
+    private func observe(_ id: String) async {
+        let generation = model.currentConnectionGeneration
+        do {
+            let client = try model.apiClient()
+            while !Task.isCancelled && generation == model.currentConnectionGeneration {
+                try await Task.sleep(for: .seconds(1))
+                let response = try await client.aiProviderAuthentication(provider: provider, attempt: id)
+                guard generation == model.currentConnectionGeneration, !Task.isCancelled,
+                      let updated = response.attempt, updated.id == id else { return }
+                attempt = updated
+                if !updated.running {
+                    failure = updated.error ?? ""
+                    if updated.status == "available" {
+                        feedback = "已连接".localizedForApp
+                        await onChanged()
+                    }
+                    return
+                }
+            }
+        } catch {
+            if generation == model.currentConnectionGeneration, !Task.isCancelled { failure = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+
+    private func cancel(_ attempt: AIProviderAuthenticationInfo.Attempt) async {
+        let generation = model.currentConnectionGeneration
+        do {
+            try await model.apiClient().cancelAIProviderAuthentication(provider: provider, attempt: attempt.id)
+        } catch {
+            if generation == model.currentConnectionGeneration { failure = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+
+    private func verify() async {
+        pending = true
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let response = try await model.apiClient().revalidateAIProvider(aiProviderID: provider, revision: info?.revision)
+            guard generation == model.currentConnectionGeneration else { return }
+            feedback = response.validation?.success == true ? "已连接".localizedForApp : "需要登录".localizedForApp
+            failure = response.validation?.error ?? response.warning ?? ""
+            await onChanged()
+        } catch {
+            if generation == model.currentConnectionGeneration { failure = aiProviderSettingsErrorDetail(error) }
+        }
+    }
+}

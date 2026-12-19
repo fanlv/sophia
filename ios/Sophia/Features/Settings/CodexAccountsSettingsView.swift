@@ -13,9 +13,11 @@ struct CodexAccountsSettingsView: View {
     @ScaledMetric(relativeTo: .subheadline) private var summaryIdentityWidth: CGFloat = 144
     @ScaledMetric(relativeTo: .caption2) private var summaryQuotaWidth: CGFloat = 124
     @ScaledMetric(relativeTo: .footnote) private var detailFieldWidth: CGFloat = 122
+    let refreshKey: Int
+    let onChanged: (_ scrollToCurrent: Bool) -> Void
+
     @State private var snapshot: CodexAccountsResponse?
     @State private var snapshotServer: String?
-    @State private var scrollPosition = ScrollPosition()
     @State private var expandedAccounts: Set<String> = []
     @State private var isLoading = true
     @State private var isBusy = false
@@ -95,17 +97,24 @@ struct CodexAccountsSettingsView: View {
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 8) {
             if isLoading && snapshot == nil {
-                AIProviderSettingsLoadingView(title: "正在加载 Codex 账号…")
-            } else if snapshot == nil && !errorDetail.isEmpty {
-                AIProviderSettingsLoadFailure(detail: errorDetail) { Task { await load() } }
-            } else {
-                content
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).tint(SophiaTheme.accent)
+                    aiProviderSettingsHint("正在加载 Codex 账号…")
+                }
+                .frame(minHeight: 44)
+            } else if let snapshot {
+                accountToolbar
+                if let message { AIProviderSettingsMessageView(message) }
+                accountList(snapshot)
+            } else if !errorDetail.isEmpty {
+                errorButton(errorDetail, title: "查看错误详情".localizedForApp)
+                rowAction("重试", id: "ai-provider-settings-retry") { Task { await load() } }
             }
         }
-        .background(SophiaTheme.canvas)
-        .task(id: model.serverAddress) {
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: model.currentConnectionGeneration) {
             generation += 1
             snapshot = nil
             snapshotServer = model.serverAddress
@@ -122,6 +131,7 @@ struct CodexAccountsSettingsView: View {
             isBusy = false
             await load()
         }
+        .onChange(of: refreshKey) { _, _ in Task { await refreshAll() } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await refreshAll() } }
         }
@@ -153,38 +163,32 @@ struct CodexAccountsSettingsView: View {
         }
     }
 
-    private var content: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                if let message { AIProviderSettingsMessageView(message) }
-                if let snapshot {
-                    accountList(snapshot)
-                }
-            }
-            .padding(18)
-        }
-        .scrollPosition($scrollPosition)
-        .refreshable { await refreshAll() }
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                SophiaRefreshButton(title: "刷新状态") { Task { await refreshAll() } }
-                    .disabled(isBusy)
-                    .accessibilityIdentifier("codex-account-refresh")
-                accountMenu
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
-    }
-
-    private var accountMenu: some View {
-        Menu {
+    private var accountToolbar: some View {
+        HStack(spacing: 8) {
             Button {
                 if login?.status == "running" { page = .login; loginRetry += 1 }
                 else { openForm("login") }
             } label: {
                 Label(LocalizedStringKey(login?.status == "running" ? "查看登录进度" : "登录新账号"), systemImage: "person.badge.plus")
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accent)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
             .accessibilityIdentifier("codex-account-login")
+            Spacer(minLength: 0)
+            SophiaRefreshButton(title: "刷新额度") { Task { await refreshAll() } }
+                .frame(minWidth: 44, minHeight: 44)
+                .disabled(isBusy)
+                .accessibilityIdentifier("codex-account-refresh")
+            accountMenu
+        }
+    }
+
+    private var accountMenu: some View {
+        Menu {
             Button { openForm("import") } label: { Label("导入账号", systemImage: "square.and.arrow.down") }
                 .accessibilityIdentifier("codex-account-import")
             if snapshot?.current.managedId != nil {
@@ -201,7 +205,8 @@ struct CodexAccountsSettingsView: View {
             Image(systemName: "ellipsis.circle")
                 .font(.sophia(.control))
                 .foregroundStyle(SophiaTheme.accent)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isBusy)
@@ -1001,9 +1006,7 @@ struct CodexAccountsSettingsView: View {
                 message = .success(result.warning ?? (action == "activate" || action == "restore" ? "文件已应用，AI 提供商可用性将重新检查。" : "账号记录已保存。").localizedForApp)
             }
             page = nil
-            if action == "activate" || action == "restore" {
-                scrollPosition.scrollTo(edge: .top)
-            }
+            onChanged(action == "activate" || action == "restore")
             clearFiles()
         } catch {
             guard server == model.serverAddress, operationGeneration == generation else { return }
@@ -1065,7 +1068,11 @@ struct CodexAccountsSettingsView: View {
                 let result = try await model.apiClient().codexAccountLogin(id: id)
                 guard server == model.serverAddress, !Task.isCancelled else { return }
                 login = result.login
-                if result.login.status == "saved" { message = .success("新账号已保存，可在列表中选择切换。".localizedForApp); await load() }
+                if result.login.status == "saved" {
+                    message = .success("新账号已保存，可在列表中选择切换。".localizedForApp)
+                    await load()
+                    onChanged(false)
+                }
             } catch {
                 guard server == model.serverAddress, !Task.isCancelled else { return }
                 showError((error as? APIError)?.detail ?? String(describing: error))

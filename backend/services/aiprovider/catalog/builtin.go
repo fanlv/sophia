@@ -334,6 +334,32 @@ var builtinAIProviders = []BuiltinAIProvider{
 			VersionPackage: "@qodercn-ai/qoderclicn",
 		},
 	},
+	{
+		AIProviderID: "gemini", Bin: "gemini", ACPProgram: "gemini", ACPArgs: []string{"--acp"}, Command: "gemini --acp", EnvKey: "gemini",
+		DisplayName: "Gemini", IconURL: "https://avatars.githubusercontent.com/u/210016621", SupportsHeadlessPrint: true,
+		Install: npmInstallSpec("@google/gemini-cli"),
+	},
+	{
+		AIProviderID: "devin", Bin: "devin", ACPProgram: "devin", ACPArgs: []string{"acp", "--process-model", "in-process"}, Command: "devin acp --process-model in-process", EnvKey: "devin",
+		DisplayName: "Devin", IconURL: "https://avatars.githubusercontent.com/u/167252593",
+		Install: aiproviderinstall.InstallSpec{
+			Method: aiproviderinstall.InstallMethodScript,
+			InstallSteps: unixAndWindows(
+				aiproviderinstall.UnixScriptStep("https://cli.devin.ai/install.sh", "bash"),
+				aiproviderinstall.PowerShellScriptStep("https://static.devin.ai/cli/setup.ps1"),
+			),
+			UninstallSteps: aiproviderinstall.PlatformSteps{
+				Darwin:  []aiproviderinstall.InstallStep{aiproviderinstall.RemovePathsStep(".local/bin/devin")},
+				Linux:   []aiproviderinstall.InstallStep{aiproviderinstall.RemovePathsStep(".local/bin/devin")},
+				Windows: []aiproviderinstall.InstallStep{aiproviderinstall.RemovePathsStep("AppData/Local/devin/cli/devin.exe")},
+			},
+		},
+	},
+	{
+		AIProviderID: "deepseek", Bin: "dsh", ACPProgram: "dsh", ACPArgs: []string{"--profile", "acp"}, Command: "dsh --profile acp", EnvKey: "deepseek",
+		DisplayName: "DeepSeek Harness", IconURL: "https://avatars.githubusercontent.com/u/148330874",
+		Install: npmInstallSpec("@deepseek-ai/dsh"),
+	},
 }
 
 // The Windows installer registers an MSI entry. Resolve the product code from

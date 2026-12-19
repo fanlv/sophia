@@ -1,0 +1,452 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { RefreshIcon } from '../RefreshButton';
+import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
+
+export interface AccountProvider {
+  id: string;
+  name: string;
+  has_runtime: boolean;
+  profiles?: 'codex' | 'isolated' | 'shared';
+  usage?: boolean;
+  credential_kind?: 'api_key' | 'cookie';
+  regions?: string[];
+  website?: string;
+}
+
+interface SavedAccount {
+  id: string;
+  name: string;
+}
+
+interface Identity {
+  email?: string;
+  username?: string;
+  plan?: string;
+  method?: string;
+  status?: string;
+}
+
+interface Snapshot {
+  accounts: SavedAccount[];
+  revision: number;
+  active_id?: string;
+  current: Identity;
+  current_error?: string;
+  configured: boolean;
+  region?: string;
+  sign_in_command?: string;
+  profile_sign_in_command?: string;
+  shared_storage?: boolean;
+  auto_switch?: boolean;
+  system_account_saved?: boolean;
+  workspace_id?: string;
+}
+
+interface Usage {
+  identity: Identity;
+  windows: Array<{ label?: string; used_percent: number; reset_at: number; limit_window_seconds: number }>;
+  balances?: Array<{ currency: string; total_balance: string; granted_balance?: string; topped_up_balance?: string }>;
+  spend_limit?: { used?: number; limit?: number; unit?: string };
+  claude_extra?: { is_enabled: boolean; monthly_limit?: number; used_credits?: number; currency?: string };
+}
+
+interface Props {
+  provider: AccountProvider;
+  request: (url: string, init?: RequestInit) => Promise<Record<string, unknown>>;
+  availability?: string;
+  refreshKey?: number;
+  onConnect?: () => void;
+  onChanged?: (affectsRuntime: boolean) => void;
+}
+
+export function AIProviderAccountsPanel({ provider, request, availability, refreshKey, onConnect, onChanged }: Props) {
+  const { t } = useTranslation();
+  const base = '/api/v1/ai-provider/' + encodeURIComponent(provider.id) + '/account';
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [usageAccount, setUsageAccount] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [usageError, setUsageError] = useState('');
+  const [filter, setFilter] = useState('');
+  const [form, setForm] = useState<{ account?: SavedAccount; name: string } | null>(null);
+  const [secret, setSecret] = useState('');
+  const [region, setRegion] = useState('');
+  const [workspace, setWorkspace] = useState('');
+  const [profileCommand, setProfileCommand] = useState<{ name: string; command: string } | null>(null);
+  const [copied, setCopied] = useState('');
+  const lastSnapshot = useRef<Snapshot | null>(null);
+  const accountRequest = useRef(0);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const sequence = ++accountRequest.current;
+    const next = await request(base, { signal }) as unknown as Snapshot;
+    if (!Array.isArray(next.accounts) || !next.current || typeof next.revision !== 'number') {
+      throw new Error(JSON.stringify(next, null, 2));
+    }
+    if (!signal?.aborted && sequence === accountRequest.current) {
+      const previous = lastSnapshot.current;
+      if (previous && (previous.active_id !== next.active_id || previous.revision !== next.revision
+        || previous.current.email !== next.current.email || previous.current.username !== next.current.username)) {
+        setUsage(null);
+        setUsageAccount('');
+        setUsageError('');
+      }
+      lastSnapshot.current = next;
+      setSnapshot(next);
+      setRegion(next.region || provider.regions?.[0] || '');
+      setWorkspace(next.workspace_id || '');
+    }
+  }, [base, provider.regions, request]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal).catch((err: unknown) => {
+      if (!controller.signal.aborted) setError(String(err instanceof Error ? err.message : err));
+    });
+    return () => controller.abort();
+  }, [load, availability, refreshKey]);
+
+  const refreshUsage = async (account?: SavedAccount) => {
+    setBusy('usage');
+    setUsage(null);
+    setUsageAccount(account?.name || '');
+    setUsageError('');
+    try {
+      const query = account ? '?profile=' + encodeURIComponent(account.id) : '';
+      const data = await request(base + '/usage' + query) as unknown as Usage;
+      if (!Array.isArray(data.windows) || !data.identity) throw new Error(JSON.stringify(data, null, 2));
+      setUsage(data);
+    } catch (err) {
+      setUsage(null);
+      setUsageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const refreshAccount = async () => {
+    setError('');
+    setBusy('account');
+    try {
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const mutate = async (action: string, body: Record<string, unknown> = {}) => {
+    if (!snapshot || busy) return;
+    setBusy(action);
+    setError('');
+    try {
+      await request(base, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, revision: snapshot.revision, ...body }),
+      });
+      setForm(null);
+      setSecret('');
+      setProfileCommand(null);
+      setUsage(null);
+      setUsageAccount('');
+      setUsageError('');
+      await load();
+      const deletedActiveProfile = action === 'delete' && provider.profiles === 'isolated' && body.account_id === snapshot.active_id;
+      onChanged?.(action === 'select' || deletedActiveProfile || provider.id === 'deepseek');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (provider.profiles === 'codex') {
+    return (
+      <div className="ai-provider-directory-group ai-provider-switch-setting">
+        <label className="ai-provider-account-toggle">
+          <span>
+            <strong>{t('settings.aiProviders.accounts.autoSwitch')}</strong>
+            <small>{t('settings.aiProviders.accounts.autoSwitchHint')}</small>
+          </span>
+          <input type="checkbox" role="switch" aria-label={t('settings.aiProviders.accounts.autoSwitch')}
+            checked={!!snapshot?.auto_switch} disabled={!snapshot || !!busy}
+            onChange={event => void mutate('auto_switch', { enabled: event.target.checked })} />
+        </label>
+        {error && (
+          <>
+            <pre className="ai-provider-install-output error" role="alert">{error}</pre>
+            <button type="button" className="ai-provider-quiet-button" disabled={!!busy}
+              onClick={() => void refreshAccount()}>{t('common.retry')}</button>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const showSignIn = async (account: SavedAccount) => {
+    setBusy('profile');
+    setError('');
+    try {
+      const data = await request(base + '?profile=' + encodeURIComponent(account.id)) as unknown as Snapshot;
+      if (data.profile_sign_in_command) {
+        setProfileCommand({ name: account.name, command: data.profile_sign_in_command });
+      }
+      if (data.current_error) setError(data.current_error);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const copy = async (command: string) => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(command);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const command = (text: string) => (
+    <div className="ai-provider-account-command">
+      <code>{text}</code>
+      <button type="button" className="ai-provider-quiet-button" onClick={() => void copy(text)}>
+        {t(copied === text ? 'settings.aiProviders.accounts.copied' : 'settings.aiProviders.accounts.copy')}
+      </button>
+    </div>
+  );
+
+  const identity = snapshot?.current;
+  const currentUsageIdentity = usageAccount ? undefined : usage?.identity;
+  const accountName = identity?.email || identity?.username || currentUsageIdentity?.email || currentUsageIdentity?.username;
+  const signedOut = identity?.status === 'signed_out' || (!identity?.status && availability === 'needs_authentication');
+  const connected = identity?.status === 'connected' || accountName || (!signedOut && availability === 'available');
+  const shared = provider.profiles === 'shared';
+  const editableProfiles = provider.profiles === 'isolated' || shared && snapshot?.shared_storage;
+  const filterProfiles = (snapshot?.accounts.length ?? 0) > 4;
+  const profileRows = snapshot?.accounts.filter((account) =>
+    !filterProfiles || account.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const showUnavailableUsage = !!provider.credential_kind && !snapshot?.configured && provider.id !== 'opencode';
+  const identityState = t(signedOut ? 'settings.aiProviders.accounts.signedOut' : connected ? 'settings.aiProviders.accounts.connected'
+    : snapshot?.configured ? 'settings.aiProviders.accounts.credentialSaved' : 'settings.aiProviders.accounts.systemAccount');
+  const identityDetails = [identity?.plan || currentUsageIdentity?.plan, identity?.method].filter(Boolean).join(' · ');
+  const refreshLabel = t('settings.aiProviders.accounts.refresh');
+  const refreshUsageLabel = t('settings.aiProviders.accounts.refreshUsage');
+  const connectsLabel = t(signedOut ? 'settings.aiProviders.auth.login' : 'settings.aiProviders.auth.manage');
+  const usageSection = (usage || usageError) && (
+    <div className="ai-provider-account-section ai-provider-account-usage-section">
+      {usageAccount && <strong>{t('settings.aiProviders.accounts.profileUsage', { name: usageAccount })}</strong>}
+      {usageError && <pre className="ai-provider-install-output error" role="alert">{usageError}</pre>}
+      {!!usage?.windows.length && (
+        <div className="ai-provider-account-meters">
+          {usage.windows.map((window, index) => {
+            const hours = window.limit_window_seconds / 3600;
+            const period = hours >= 24 && hours % 24 === 0
+              ? t('settings.aiProviders.accounts.days', { count: hours / 24 })
+              : hours ? t('settings.aiProviders.accounts.hours', { count: hours }) : '';
+            const label = [window.label, period].filter(Boolean).join(' · ') || t('settings.aiProviders.accounts.usage');
+            return (
+              <div key={index} className="ai-provider-account-usage">
+                <span>{label}</span>
+                <strong>{Math.round(window.used_percent)}%</strong>
+                <progress value={window.used_percent} max={100} aria-label={label} />
+                {window.reset_at > 0 && <small>{t('settings.aiProviders.accounts.resetsAt', {
+                  time: new Date(window.reset_at * 1000).toLocaleString(),
+                })}</small>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {usage?.balances?.map(balance => (
+        <p key={balance.currency}>{t('settings.aiProviders.accounts.balance', {
+          value: balance.total_balance + ' ' + balance.currency,
+        })}</p>
+      ))}
+      {usage?.spend_limit?.used !== undefined && (
+        <p>{t('settings.aiProviders.accounts.spend', {
+          value: [usage.spend_limit.used, usage.spend_limit.limit].filter(value => value !== undefined).join(' / '),
+          unit: usage.spend_limit.unit || '',
+        })}</p>
+      )}
+      {usage?.claude_extra?.is_enabled && (
+        <p>{t('settings.aiProviders.accounts.spend', {
+          value: [usage.claude_extra.used_credits, usage.claude_extra.monthly_limit].filter(value => value !== undefined).join(' / '),
+          unit: usage.claude_extra.currency || '',
+        })}</p>
+      )}
+    </div>
+  );
+  return (
+    <section className="ai-provider-account-panel" aria-label={t('settings.aiProviders.accounts.title')}>
+      <div className="ai-provider-account-identity">
+        <span className="ai-provider-account-avatar" data-connected={!!connected && !signedOut}>
+          <AIProviderDirectoryIcon name="account" />
+        </span>
+        <div className="ai-provider-account-identity-copy" aria-busy={!snapshot && !error}>
+          <strong>{snapshot ? accountName || identityState : error ? t('settings.aiProviders.accounts.title') : t('common.loading')}</strong>
+          {snapshot && (identityDetails || accountName) && <span>{identityDetails || identityState}</span>}
+        </div>
+        <div className="ai-provider-install-actions">
+          {onConnect && (
+            <button type="button" className={`ai-provider-quiet-button${signedOut ? '' : ' icon-only'}`}
+              aria-label={connectsLabel} title={connectsLabel} disabled={!!busy} onClick={onConnect}>
+              {signedOut ? connectsLabel : <AIProviderDirectoryIcon name="account" />}
+            </button>
+          )}
+          {provider.usage && (
+            <button type="button" className="ai-provider-quiet-button icon-only" disabled={!!busy || showUnavailableUsage}
+              aria-label={refreshUsageLabel} title={refreshUsageLabel} onClick={() => void refreshUsage()}>
+              {busy === 'usage' ? <span className="ai-provider-check-spinner" aria-hidden="true" /> : <AIProviderDirectoryIcon name="quota" />}
+            </button>
+          )}
+          <button type="button" className="ai-provider-quiet-button icon-only" disabled={!!busy} onClick={() => void refreshAccount()}
+            aria-label={refreshLabel} title={refreshLabel}>
+            {busy === 'account' ? <span className="ai-provider-check-spinner" aria-hidden="true" /> : <RefreshIcon />}
+          </button>
+        </div>
+      </div>
+      {(error || snapshot?.current_error) && <pre className="ai-provider-install-output error" role="alert">{error || snapshot?.current_error}</pre>}
+      {snapshot && (
+        <>
+          {!usageAccount && usageSection}
+          {provider.id === 'agy' && <p className="ai-provider-account-note">{t('settings.aiProviders.auth.antigravity')}</p>}
+          {shared && !snapshot.shared_storage && <p className="ai-provider-account-note">{t('settings.aiProviders.accounts.agyStorage')}</p>}
+          {editableProfiles && (
+            <div className="ai-provider-account-section">
+              <div className="ai-provider-account-panel-head">
+                <strong>{t('settings.aiProviders.accounts.saved')}</strong>
+                <button type="button" className="ai-provider-quiet-button" disabled={!!busy || shared && !!snapshot.active_id}
+                  onClick={() => setForm({ name: '' })}>
+                  <AIProviderDirectoryIcon name="plus" />
+                  {t(shared ? 'settings.aiProviders.accounts.saveCurrent' : 'settings.aiProviders.accounts.add')}
+                </button>
+              </div>
+              {shared && <p className="ai-provider-account-note">{t('settings.aiProviders.accounts.agySaveHint')}</p>}
+              {snapshot.active_id && (!shared || snapshot.system_account_saved) && (
+                <button type="button" className="ai-provider-quiet-button" disabled={!!busy}
+                  onClick={() => void mutate('select')}>{t('settings.aiProviders.accounts.useSystem')}</button>
+              )}
+              {filterProfiles && (
+                <input type="search" className="settings-input ai-provider-account-filter" aria-label={t('settings.aiProviders.accounts.search')}
+                  placeholder={t('settings.aiProviders.accounts.search')} value={filter} onChange={event => setFilter(event.target.value)} />
+              )}
+              {profileRows?.map(account => (
+                <div className="ai-provider-account-row" key={account.id} data-current={snapshot.active_id === account.id}>
+                  <span className="ai-provider-account-row-name">
+                    <strong>{account.name}</strong>
+                    {snapshot.active_id === account.id && <span className="ai-provider-current-account">
+                      <AIProviderDirectoryIcon name="check" />{t('settings.aiProviders.accounts.active')}
+                    </span>}
+                  </span>
+                  <div className="ai-provider-install-actions">
+                    {snapshot.active_id !== account.id && (
+                      <button type="button" className="ai-provider-quiet-button" disabled={!!busy}
+                        onClick={() => void mutate('select', { account_id: account.id })}>{t('settings.aiProviders.accounts.select')}</button>
+                    )}
+                    {provider.id === 'claude' && (
+                      <button type="button" className="ai-provider-quiet-button" disabled={!!busy}
+                        onClick={() => void refreshUsage(account)}>{t('settings.aiProviders.accounts.viewUsage')}</button>
+                    )}
+                    <AIProviderActionMenu label={t('settings.aiProviders.accounts.accountActions', { name: account.name })}>
+                      {!shared && (
+                        <button type="button" disabled={!!busy}
+                          onClick={() => void showSignIn(account)}>{t('settings.aiProviders.accounts.signInCommand')}</button>
+                      )}
+                      <button type="button" disabled={!!busy} onClick={() => setForm({ account, name: account.name })}>
+                        {t('common.edit')}
+                      </button>
+                      <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={() => {
+                        if (window.confirm(t(shared ? 'settings.aiProviders.accounts.removeSavedLogin' : 'settings.aiProviders.accounts.deleteConfirm', { name: account.name }))) {
+                          void mutate('delete', { account_id: account.id });
+                        }
+                      }}>{t('common.delete')}</button>
+                    </AIProviderActionMenu>
+                  </div>
+                </div>
+              ))}
+              {form && (
+                <form className="ai-provider-account-row" onSubmit={event => {
+                  event.preventDefault();
+                  void mutate(form.account ? 'rename' : 'add', { account_id: form.account?.id, name: form.name.trim() });
+                }}>
+                  <input className="settings-input" aria-label={t('settings.aiProviders.accounts.name')} autoFocus
+                    placeholder={t('settings.aiProviders.accounts.name')} value={form.name}
+                    onChange={event => setForm({ ...form, name: event.target.value })} />
+                  <button className="settings-btn settings-btn-primary" disabled={!!busy || !form.name.trim()}>{t('common.save')}</button>
+                  <button type="button" className="ai-provider-quiet-button" onClick={() => setForm(null)}>{t('common.cancel')}</button>
+                </form>
+              )}
+              {profileCommand && (
+                <div>
+                  <p>{t('settings.aiProviders.accounts.signInOnServer', { name: profileCommand.name })}</p>
+                  {command(profileCommand.command)}
+                </div>
+              )}
+            </div>
+          )}
+          {snapshot.sign_in_command && (
+            <details className="ai-provider-account-command-disclosure">
+              <summary>{t('settings.aiProviders.accounts.signInCommand')}<AIProviderDirectoryIcon name="chevron" /></summary>
+              {command(snapshot.sign_in_command)}
+            </details>
+          )}
+          {provider.credential_kind && (
+            <form className="ai-provider-credential-form" onSubmit={event => {
+              event.preventDefault();
+              if (secret.trim()) {
+                void mutate('save_credential', { secret, region, workspace_id: workspace });
+              } else if (provider.id === 'opencode') {
+                void mutate('set_workspace', { workspace_id: workspace });
+              }
+            }}>
+              {provider.regions && (
+                <label className="settings-form-group">
+                  <span className="settings-label">{t('settings.aiProviders.accounts.region')}</span>
+                  <select className="settings-input" value={region} onChange={event => setRegion(event.target.value)}>
+                    {provider.regions.map(site => <option key={site} value={site}>{t('settings.aiProviders.accounts.regions.' + site)}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="settings-form-group">
+                <span className="settings-label">{t('settings.aiProviders.accounts.' + provider.credential_kind)}</span>
+                <input className="settings-input" type="password" autoComplete="off" value={secret}
+                  onChange={event => setSecret(event.target.value)} />
+              </label>
+              {provider.id === 'opencode' && (
+                <label className="settings-form-group">
+                  <span className="settings-label">{t('settings.aiProviders.accounts.workspace')}</span>
+                  <input className="settings-input" placeholder="wrk_…" value={workspace}
+                    onChange={event => setWorkspace(event.target.value)} />
+                </label>
+              )}
+              <div className="ai-provider-install-actions">
+                <button className="settings-btn settings-btn-primary"
+                  disabled={!!busy || !secret.trim() && (provider.id !== 'opencode' || workspace.trim() === (snapshot.workspace_id || ''))}>
+                  {t('common.save')}
+                </button>
+                {snapshot.configured && (
+                  <button type="button" className="ai-provider-quiet-button ai-provider-destructive-action" disabled={!!busy}
+                    onClick={() => {
+                      if (window.confirm(t('settings.aiProviders.accounts.clearCredential'))) void mutate('clear_credential');
+                    }}>{t('common.delete')}</button>
+                )}
+              </div>
+            </form>
+          )}
+          {usageAccount && usageSection}
+          {provider.website && (
+            <a className="ai-provider-account-website" href={provider.website} target="_blank" rel="noopener noreferrer">
+              {t('settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
+            </a>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

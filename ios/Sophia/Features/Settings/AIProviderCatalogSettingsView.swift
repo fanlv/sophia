@@ -1,6 +1,28 @@
 import SwiftUI
 import UIKit
 
+private struct AIProviderDirectoryGroup<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(SophiaTheme.surface, in: shape)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(SophiaTheme.divider.opacity(0.7)).allowsHitTesting(false) }
+    }
+}
+
+func aiProviderDirectoryDivider() -> some View {
+    Rectangle().fill(SophiaTheme.divider.opacity(0.65)).frame(height: 1)
+        .accessibilityHidden(true)
+}
+
 // MARK: - 状态载体
 
 enum AIProviderCatalogAction: String, Sendable {
@@ -46,16 +68,17 @@ private struct AIProviderCatalogActionFailure: Identifiable {
 
 private let prioritizedCatalogAIProviderIds = ["claude", "codex", "codebuddy", "opencode", "qoderclicn"]
 
-private func prioritizeCatalogItems(_ items: [AIProviderCatalogItem]) -> [AIProviderCatalogItem] {
+private func prioritizeCatalogItems(_ items: [AIProviderCatalogItem], accounts: [AIProviderAccountEntry]) -> [AIProviderCatalogItem] {
+    let orderedIDs = accounts.isEmpty ? prioritizedCatalogAIProviderIds : accounts.map(\.id)
     let priority = Dictionary(
-        uniqueKeysWithValues: prioritizedCatalogAIProviderIds.enumerated().map { ($0.element, $0.offset) }
+        uniqueKeysWithValues: orderedIDs.enumerated().map { ($0.element, $0.offset) }
     )
     return items.enumerated().sorted { left, right in
         let leftPriority = priority[left.element.aiProviderId]
         let rightPriority = priority[right.element.aiProviderId]
         if leftPriority != nil || rightPriority != nil {
-            return (leftPriority ?? prioritizedCatalogAIProviderIds.count)
-                < (rightPriority ?? prioritizedCatalogAIProviderIds.count)
+            return (leftPriority ?? orderedIDs.count)
+                < (rightPriority ?? orderedIDs.count)
         }
         return left.offset < right.offset
     }.map { $0.element }
@@ -76,7 +99,7 @@ private struct AIProviderCatalogActionResult: Identifiable {
         case .uninstall:
             return !result.installed && commandsSucceeded
         case .install, .upgrade:
-            return result.installed && commandsSucceeded && (result.validation?.ok ?? false)
+            return result.installed && commandsSucceeded && (result.component == "cli" || result.validation?.ok == true)
         }
     }
 
@@ -120,9 +143,9 @@ private struct AIProviderCatalogCheckFeedback {
 
 /// 需要二次确认的目录操作。确认弹窗只携带意图，真正的执行留在页面里。
 private enum AIProviderCatalogIntent: Hashable {
-    case upgrade(aiProviderId: String)
+    case upgrade(aiProviderId: String, component: String?)
     case upgradeAll(aiProviderIds: [String])
-    case uninstall(aiProviderId: String)
+    case uninstall(aiProviderId: String, component: String?, force: Bool)
     case delete(aiProviderId: String, force: Bool)
 }
 
@@ -192,8 +215,14 @@ struct AIProviderCatalogSettingsView: View {
     @EnvironmentObject private var model: AppModel
 
     @State private var items: [AIProviderCatalogItem] = []
+    @State private var accounts: [AIProviderAccountEntry] = []
+    @State private var accountCounts: [String: Int]?
+    @State private var accountNamesError = ""
+    @State private var accountNamesRequest = 0
+    @State private var accountRefresh = 0
+    @State private var scrollPosition = ScrollPosition()
+    @State private var showExtensions = false
     @State private var filter: AIProviderCatalogFilter = .all
-    @State private var search = ""
     @State private var showMoreProviders: Bool?
     @State private var catalogRequest = 0
     @State private var versionRequest = 0
@@ -349,17 +378,25 @@ struct AIProviderCatalogSettingsView: View {
                 ForEach(sortedResults) { result in
                     resultBanner(result)
                 }
-                if items.isEmpty {
+                if let codex = accountEntry(for: "codex"), codex.profiles == "codex", canManage {
+                    AIProviderDirectoryGroup {
+                        AIProviderAccountsView(provider: codex, refreshKey: accountRefresh)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                    }
+                }
+                if !accountNamesError.isEmpty {
+                    AIProviderSettingsMessageView(kind: .failure, text: accountNamesError)
+                }
+                if items.isEmpty && accounts.isEmpty {
                     AIProviderSettingsCard {
                         aiProviderSettingsHint("AI 提供商目录为空。安装内置 AI 提供商或新增一个自定义 AI 提供商后会出现在这里。")
                     }
-                } else if isFiltering && visibleItems.isEmpty {
+                } else if filter != .all && filteredItems.isEmpty {
                     AIProviderSettingsCard {
                         aiProviderSettingsHint("没有匹配的 AI 提供商。")
                         Button("清除筛选") {
-                            search = ""
                             filter = .all
-                            sophiaDismissKeyboard()
                         }
                             .buttonStyle(.plain)
                             .font(.sophia(.control, weight: .semibold))
@@ -367,20 +404,16 @@ struct AIProviderCatalogSettingsView: View {
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("ai-provider-catalog-clear-filters")
                     }
-                }
-                ForEach(visibleItems) { item in
-                    card(item)
-                }
-                if !isFiltering && !otherItems.isEmpty {
-                    moreProvidersButton
-                    ForEach(otherItems.filter { moreProvidersExpanded || busy?.aiProviderId == $0.aiProviderId }) { item in
-                        card(item)
-                    }
+                } else {
+                    providerDirectory
                 }
             }
-            .padding(.horizontal, 18)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .scrollPosition($scrollPosition)
         .refreshable {
             guard busy == nil, pendingAIProviderId == nil, batchProgress == nil, !isCheckingVersions else { return }
             await refreshDirectory(force: true)
@@ -395,24 +428,88 @@ struct AIProviderCatalogSettingsView: View {
         }
     }
 
-    private var installedItems: [AIProviderCatalogItem] { items.filter(isInInstalledDirectory) }
-    private var otherItems: [AIProviderCatalogItem] { items.filter { !isInInstalledDirectory($0) } }
-    private var searchQuery: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var isFiltering: Bool { filter != .all || !searchQuery.isEmpty }
-    private var moreProvidersExpanded: Bool { showMoreProviders ?? installedItems.isEmpty }
-
-    private func isInInstalledDirectory(_ item: AIProviderCatalogItem) -> Bool {
-        item.installed && item.lifecycle == "active" && !item.deprecated
+    @ViewBuilder
+    private var providerDirectory: some View {
+        let directoryIDs = directoryProviderIDs
+        let installedIDs = Set(installedItems.map(\.id))
+        let primary = directoryIDs.filter { $0 == "codex" || installedIDs.contains($0) || accountEntry(for: $0)?.usage == true }
+        let visible = filter == .all ? primary : filteredItems.map(\.id)
+        let additional = filter == .all ? directoryIDs.filter { !primary.contains($0) } : []
+        let moreExpanded = showMoreProviders ?? primary.isEmpty
+        if !visible.isEmpty || !additional.isEmpty {
+            AIProviderDirectoryGroup {
+                ForEach(visible, id: \.self) { id in
+                    if id != visible.first { aiProviderDirectoryDivider().padding(.horizontal, 14) }
+                    directoryProviderRow(id)
+                }
+                if !additional.isEmpty {
+                    if !visible.isEmpty { aiProviderDirectoryDivider() }
+                    directoryDisclosure("更多提供商", expanded: moreExpanded, identifier: "ai-provider-catalog-more-providers") {
+                        if moreExpanded, let expandedAIProviderId, additional.contains(expandedAIProviderId) {
+                            self.expandedAIProviderId = nil
+                        }
+                        showMoreProviders = !moreExpanded
+                    }
+                    ForEach(additional, id: \.self) { id in
+                        if moreExpanded || busy?.aiProviderId == id {
+                            aiProviderDirectoryDivider().padding(.horizontal, 14)
+                            directoryProviderRow(id)
+                        }
+                    }
+                }
+            }
+        }
+        if filter == .all && !extensionItems.isEmpty {
+            AIProviderDirectoryGroup {
+                directoryDisclosure(
+                    "Sophia 扩展与自定义提供商", expanded: showExtensions, identifier: "ai-provider-catalog-extensions"
+                ) {
+                    if showExtensions && extensionItems.contains(where: { $0.id == expandedAIProviderId }) {
+                        expandedAIProviderId = nil
+                    }
+                    showExtensions.toggle()
+                }
+                ForEach(extensionItems.filter { showExtensions || busy?.aiProviderId == $0.aiProviderId }) { item in
+                    aiProviderDirectoryDivider().padding(.horizontal, 14)
+                    providerRow(item)
+                }
+            }
+        }
     }
 
-    private var visibleItems: [AIProviderCatalogItem] {
-        guard isFiltering else { return installedItems }
-        let query = searchQuery
-        return (installedItems + otherItems).filter { item in
-            if !query.isEmpty {
-                let terms = [item.displayName, item.aiProviderId, item.definition.bin, item.definition.acpProgram]
-                guard terms.contains(where: { $0.localizedCaseInsensitiveContains(query) }) else { return false }
-            }
+    private var installedItems: [AIProviderCatalogItem] {
+        items.filter(isInInstalledDirectory)
+    }
+
+    private var extensionItems: [AIProviderCatalogItem] {
+        accounts.isEmpty ? [] : items.filter { accountEntry(for: $0.aiProviderId) == nil }
+    }
+
+    private var directoryProviderIDs: [String] {
+        if accounts.isEmpty { return items.map(\.id) }
+        let runtimeIDs = Set(items.map(\.id))
+        return accounts.filter { !$0.hasRuntime || runtimeIDs.contains($0.id) }.map(\.id)
+    }
+
+    @ViewBuilder
+    private func directoryProviderRow(_ id: String) -> some View {
+        if let entry = accountEntry(for: id), !entry.hasRuntime {
+            accountOnlyRow(entry)
+        } else if let item = items.first(where: { $0.id == id }) {
+            providerRow(item)
+        }
+    }
+
+    private func accountEntry(for id: String) -> AIProviderAccountEntry? {
+        accounts.first { $0.id == id }
+    }
+
+    private func isInInstalledDirectory(_ item: AIProviderCatalogItem) -> Bool {
+        (item.installed || item.cliInstalled == true) && item.lifecycle == "active" && !item.deprecated
+    }
+
+    private var filteredItems: [AIProviderCatalogItem] {
+        items.filter { item in
             switch filter {
             case .all: return true
             case .installed: return isInInstalledDirectory(item)
@@ -422,30 +519,80 @@ struct AIProviderCatalogSettingsView: View {
         }
     }
 
-    private var moreProvidersButton: some View {
-        AIProviderSettingsCard {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if moreProvidersExpanded && otherItems.contains(where: { $0.aiProviderId == expandedAIProviderId }) {
-                        expandedAIProviderId = nil
-                    }
-                    showMoreProviders = !moreProvidersExpanded
-                }
-            } label: {
-                HStack {
-                    Text("更多提供商")
-                    Spacer()
-                    Image(systemName: moreProvidersExpanded ? "chevron.up" : "chevron.down")
+    private func directoryDisclosure(_ title: String, expanded: Bool, identifier: String, toggle: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { toggle() }
+        } label: {
+            HStack {
+                Text(title.localizedForApp)
+                Spacer(minLength: 0)
+                directoryChevron(expanded)
+            }
+            .font(.sophia(.control, weight: .medium))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue((expanded ? "已展开" : "已折叠").localizedForApp)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func accountOnlyRow(_ entry: AIProviderAccountEntry) -> some View {
+        let expanded = expandedAIProviderId == entry.id
+        return VStack(spacing: 0) {
+            Button { toggleProvider(entry.id) } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "creditcard")
+                        .font(.sophia(.control))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .frame(width: 20)
                         .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.name).font(.sophia(.regular, weight: .semibold))
+                        Text("仅用量").font(.sophia(.detail)).foregroundStyle(SophiaTheme.secondaryText)
+                    }
+                    Spacer(minLength: 0)
+                    directoryChevron(expanded)
                 }
-                .font(.sophia(.control, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accent)
-                .frame(minHeight: 44)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 54)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue((moreProvidersExpanded ? "已展开" : "已折叠").localizedForApp)
-            .accessibilityIdentifier("ai-provider-catalog-more-providers")
+            .accessibilityValue((expanded ? "已展开" : "已折叠").localizedForApp)
+            .accessibilityIdentifier("ai-provider-account-directory-\(entry.id)")
+            if expanded && canManage {
+                accountDetails(entry)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private func accountDetails(_ entry: AIProviderAccountEntry, item: AIProviderCatalogItem? = nil) -> some View {
+        AIProviderAccountsView(
+            provider: entry,
+            installed: item?.installed == true,
+            availability: item?.availability ?? "",
+            refreshKey: accountRefresh,
+            onChanged: { await loadAccountNames(generation: model.currentConnectionGeneration) }
+        )
+    }
+
+    private func directoryChevron(_ expanded: Bool) -> some View {
+        Image(systemName: "chevron.down")
+            .font(.sophia(.detail, weight: .semibold))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .rotationEffect(.degrees(expanded ? 180 : 0))
+            .accessibilityHidden(true)
+    }
+
+    private func toggleProvider(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            expandedAIProviderId = expandedAIProviderId == id ? nil : id
         }
     }
 
@@ -458,11 +605,7 @@ struct AIProviderCatalogSettingsView: View {
     }
 
     private var upgradeCandidates: [AIProviderCatalogItem] {
-        items.filter { item in
-            guard item.isBuiltin, isInInstalledDirectory(item),
-                  let version = versions[item.aiProviderId] else { return false }
-            return version.updateAvailable && version.upgradeSupported
-        }
+        items.filter { canUpgrade($0) }
     }
 
     private func batchProgressText(_ progress: AIProviderCatalogBatchProgress) -> String {
@@ -476,28 +619,62 @@ struct AIProviderCatalogSettingsView: View {
 
     // MARK: 工具条
 
+    private var operationPending: Bool {
+        busy != nil || batchProgress != nil || pendingAIProviderId != nil
+    }
+
     private var toolbar: some View {
-        AIProviderSettingsCard {
-            HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            WrappingHStack(spacing: 8) {
                 Text(AppLanguage.localizedFormat("已安装 %d 个 AI 提供商", installedItems.count))
-                    .font(.sophia(.detail, weight: .semibold))
                     .foregroundStyle(SophiaTheme.secondaryText)
                 if updatableCount > 0 {
                     Text(AppLanguage.localizedFormat("%d 个可更新", updatableCount))
-                        .font(.sophia(.detail, weight: .semibold))
                         .foregroundStyle(SophiaTheme.upgradeAction)
                 }
-                Spacer(minLength: 0)
             }
-            if let versionsCheckedAt {
-                aiProviderSettingsHint(AppLanguage.localizedFormat(
-                    "版本检查时间：%@",
-                    aiProviderSettingsTimestamp(versionsCheckedAt)
-                ))
-            }
+            .font(.sophia(.detail))
+            Spacer(minLength: 0)
             toolbarButtons
-            aiProviderSettingsDivider()
-            searchField
+        }
+    }
+
+    private var toolbarButtons: some View {
+        let disabled = isCheckingVersions || operationPending
+        return HStack(spacing: 0) {
+            if canManage {
+                let upgradeDisabled = upgradeCandidates.isEmpty || disabled
+                Button { requestUpgradeAll() } label: {
+                    toolbarIcon("arrow.up.to.line", tint: SophiaTheme.upgradeAction, loading: batchProgress != nil)
+                        .opacity(upgradeDisabled ? 0.45 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(upgradeDisabled)
+                .accessibilityLabel("更新全部")
+                .accessibilityIdentifier("ai-provider-catalog-upgrade-all")
+            }
+            Button {
+                Task { await refreshDirectory(force: true) }
+            } label: {
+                toolbarIcon("arrow.clockwise", loading: isCheckingVersions)
+                    .opacity(disabled && !isCheckingVersions ? 0.45 : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .accessibilityLabel((isCheckingVersions ? "正在检查更新…" : "检查更新").localizedForApp)
+            .accessibilityIdentifier("ai-provider-catalog-check-versions")
+            if canManage {
+                Button {
+                    present(.editor(CustomAIProviderFormState()))
+                } label: {
+                    toolbarIcon("plus")
+                        .opacity(operationPending ? 0.45 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(operationPending)
+                .accessibilityLabel("新增自定义 AI 提供商")
+                .accessibilityIdentifier("ai-provider-catalog-add-custom")
+            }
             Menu {
                 Picker("筛选 AI 提供商", selection: $filter) {
                     ForEach(AIProviderCatalogFilter.allCases, id: \.self) { option in
@@ -505,288 +682,223 @@ struct AIProviderCatalogSettingsView: View {
                     }
                 }
             } label: {
-                Label(filter.rawValue.localizedForApp, systemImage: "line.3.horizontal.decrease.circle")
-                    .font(.sophia(.control, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accent)
-                    .frame(minHeight: 44)
+                toolbarIcon("line.3.horizontal.decrease", tint: filter == .all ? SophiaTheme.secondaryText : SophiaTheme.accent)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("筛选 AI 提供商".localizedForApp)
+            .accessibilityLabel("筛选 AI 提供商")
             .accessibilityValue(filter.rawValue.localizedForApp)
             .accessibilityIdentifier("ai-provider-catalog-filter")
         }
     }
 
-    private var toolbarButtons: some View {
-        let upgradeAllDisabled = upgradeCandidates.isEmpty || isCheckingVersions || busy != nil
-            || pendingAIProviderId != nil || batchProgress != nil
-        return VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Button {
-                    Task { await refreshDirectory(force: true) }
-                } label: {
-                    HStack(spacing: 6) {
-                        if isCheckingVersions {
-                            ProgressView().controlSize(.small).tint(SophiaTheme.primaryText)
-                        }
-                        Text((isCheckingVersions ? "正在检查更新…" : "检查更新").localizedForApp)
-                    }
-                    .font(.sophia(.control, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(isCheckingVersions || busy != nil || batchProgress != nil || pendingAIProviderId != nil)
-                .opacity(isCheckingVersions || busy != nil || batchProgress != nil || pendingAIProviderId != nil ? 0.5 : 1)
-                .accessibilityIdentifier("ai-provider-catalog-check-versions")
-
-                if canManage {
-                    Button { requestUpgradeAll() } label: {
-                        HStack(spacing: 6) {
-                            if batchProgress != nil {
-                                ProgressView().controlSize(.small).tint(
-                                    upgradeAllDisabled
-                                        ? SophiaTheme.onAIProviderActionDisabled
-                                        : SophiaTheme.onUpgradeAction
-                                )
-                            }
-                            Text((batchProgress == nil ? "更新全部" : "正在更新…").localizedForApp)
-                        }
-                        .font(.sophia(.control, weight: .semibold))
-                        .foregroundStyle(
-                            upgradeAllDisabled
-                                ? SophiaTheme.onAIProviderActionDisabled
-                                : SophiaTheme.onUpgradeAction
-                        )
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(
-                            upgradeAllDisabled
-                                ? SophiaTheme.aiProviderActionDisabled
-                                : SophiaTheme.upgradeAction,
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(upgradeAllDisabled)
-                    .accessibilityIdentifier("ai-provider-catalog-upgrade-all")
-                }
-            }
-
-            if canManage {
-                Button {
-                    present(.editor(CustomAIProviderFormState()))
-                } label: {
-                    Text("新增自定义 AI 提供商")
-                        .font(.sophia(.control, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.accentDeep)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(SophiaTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(SophiaTheme.accent.opacity(0.34))
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(busy != nil || pendingAIProviderId != nil || batchProgress != nil)
-                .opacity(busy != nil || pendingAIProviderId != nil || batchProgress != nil ? 0.5 : 1)
-                .accessibilityIdentifier("ai-provider-catalog-add-custom")
+    private func toolbarIcon(_ symbol: String, tint: Color = SophiaTheme.secondaryText, loading: Bool = false) -> some View {
+        Group {
+            if loading {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: symbol).font(.sophia(.control, weight: .semibold))
             }
         }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .accessibilityHidden(true)
-            TextField("搜索 AI 提供商", text: $search)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("ai-provider-catalog-search")
-            if !search.isEmpty {
-                Button {
-                    search = ""
-                    sophiaDismissKeyboard()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清除筛选")
-                .accessibilityIdentifier("ai-provider-catalog-clear-search")
-            }
-        }
-        .font(.sophia(.control))
-        .padding(.leading, 14)
-        .frame(height: 44)
-        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .foregroundStyle(tint)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
 
     // MARK: 卡片
 
-    private func card(_ item: AIProviderCatalogItem) -> some View {
-        let upgradeDisabled = isCheckingVersions || busy != nil || pendingAIProviderId != nil || batchProgress != nil
+    private func providerRow(_ item: AIProviderCatalogItem) -> some View {
         let expanded = expandedAIProviderId == item.aiProviderId
-        return AIProviderSettingsCard {
-            cardHeader(item, expanded: expanded)
-            cardPersistentDiagnostics(item)
-            if expanded {
-                aiProviderSettingsDivider()
-                if item.aiProviderId == "codex", canManage {
-                    NavigationLink {
-                        AIProviderSettingsDestination(title: "Codex 账号") { CodexAccountsSettingsView() }
-                    } label: {
-                        Label("Codex 账号", systemImage: "person.crop.circle.badge.checkmark")
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.accent)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy != nil || pendingAIProviderId != nil || batchProgress != nil)
-                    .accessibilityIdentifier("ai-provider-catalog-codex-accounts")
-                }
-                cardIdentity(item)
-                cardExpandedDiagnostics(item)
-                if canUpgrade(item) {
-                    Button { requestUpgrade(item) } label: {
-                        Label("升级", systemImage: "arrow.up.circle.fill")
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(
-                                upgradeDisabled
-                                    ? SophiaTheme.onAIProviderActionDisabled
-                                    : SophiaTheme.onUpgradeAction
-                            )
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(
-                                upgradeDisabled
-                                    ? SophiaTheme.aiProviderActionDisabled
-                                    : SophiaTheme.upgradeAction,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(upgradeDisabled)
-                    .accessibilityIdentifier("ai-provider-catalog-upgrade-\(item.aiProviderId)")
-                }
-                revisionSection(item)
+        let entry = accountEntry(for: item.id)
+        return VStack(alignment: .leading, spacing: 0) {
+            providerHeader(item, entry: entry, expanded: expanded)
+            VStack(alignment: .leading, spacing: 6) {
+                cardPersistentDiagnostics(item)
             }
+            .padding(.horizontal, 14)
+            if expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    if item.aiProviderId == "codex", canManage {
+                        CodexAccountsSettingsView(refreshKey: accountRefresh) { scrollToCurrent in
+                            if scrollToCurrent {
+                                scrollPosition.scrollTo(edge: .top)
+                                Task { await load(showLoading: false) }
+                            } else if !accounts.isEmpty {
+                                Task { await loadAccountNames(generation: model.currentConnectionGeneration) }
+                            }
+                        }
+                        aiProviderAccountWebsite(entry?.website)
+                    } else if let entry, canManage {
+                        accountDetails(entry, item: item)
+                    }
+                    if let cliInstalled = item.cliInstalled, canManage {
+                        agyCLIRow(item, installed: cliInstalled)
+                    }
+                    if canUpgrade(item) {
+                        Button { requestUpgrade(item) } label: {
+                            Label("升级", systemImage: "arrow.up")
+                                .font(.sophia(.control, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.upgradeAction)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isCheckingVersions || operationPending)
+                        .accessibilityIdentifier("ai-provider-catalog-upgrade-\(item.aiProviderId)")
+                    }
+                    if item.isBuiltin, !item.deprecated, !item.installed, !item.autoInstallable {
+                        aiProviderSettingsHint(item.installInstructions
+                            ?? "请在 Sophia 服务端安装 CLI 和 ACP 适配器，再点击「检查更新」重新检测。")
+                    }
+                    aiProviderDirectoryDivider()
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 8) {
+                            cardIdentity(item)
+                            cardExpandedDiagnostics(item)
+                            revisionSection(item)
+                        }
+                        .padding(.bottom, 4)
+                    } label: {
+                        Text("运行与安装详情")
+                            .font(.sophia(.control))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .frame(minHeight: 44)
+                    }
+                    .tint(SophiaTheme.secondaryText)
+                    .accessibilityIdentifier("ai-provider-catalog-runtime-details-\(item.id)")
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 9)
+            }
+        }
+    }
+
+    private func agyCLIRow(_ item: AIProviderCatalogItem, installed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            aiProviderDirectoryDivider()
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("agy CLI").font(.sophia(.control, weight: .semibold))
+                    Text(installed ? "已安装" : "未安装")
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+                Spacer(minLength: 0)
+                if installed {
+                    Button("升级") { requestUpgrade(item, component: "cli") }
+                        .disabled(isCheckingVersions || operationPending)
+                        .accessibilityIdentifier("ai-provider-catalog-agy-cli-upgrade")
+                }
+                Button(installed ? "卸载" : "安装") {
+                    if installed { requestUninstall(item, component: "cli") }
+                    else { install(item, component: "cli") }
+                }
+                .foregroundStyle(installed ? SophiaTheme.failed : SophiaTheme.accent)
+                .disabled(operationPending)
+                .accessibilityIdentifier("ai-provider-catalog-agy-cli-action")
+            }
+            .font(.sophia(.control))
+            .buttonStyle(.plain)
+            .frame(minHeight: 44)
         }
     }
 
     private func canUpgrade(_ item: AIProviderCatalogItem) -> Bool {
         guard canManage, item.isBuiltin, isInInstalledDirectory(item),
               let version = versions[item.aiProviderId] else { return false }
+        if let runtimeInstalled = item.runtimeInstalled {
+            return runtimeInstalled && version.components.contains {
+                $0.name == item.definition.acpProgram && $0.updateAvailable
+            }
+        }
         return version.updateAvailable && version.upgradeSupported
     }
 
-    @ViewBuilder
-    private func cardHeader(_ item: AIProviderCatalogItem, expanded: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.displayName.isEmpty ? item.aiProviderId : item.displayName)
-                    .font(.sophia(.regular, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(cardIdentitySummary(item))
-                    .font(.sophia(.compact, design: .monospaced))
+    private func providerHeader(_ item: AIProviderCatalogItem, entry: AIProviderAccountEntry?, expanded: Bool) -> some View {
+        let name = entry?.name ?? (item.displayName.isEmpty ? item.aiProviderId : item.displayName)
+        let savedCount = entry?.profiles != nil ? accountCounts.map { $0[item.id] ?? 0 } : nil
+        let status = item.availability == "available" ? "已安装".localizedForApp : item.availabilityLabel
+        let canInstall = canManage && item.isBuiltin && !item.deprecated && !item.installed && item.autoInstallable
+        return Button { toggleProvider(item.id) } label: {
+            HStack(spacing: 9) {
+                AIProviderIdentityIcon(iconUrl: item.iconUrl)
                     .foregroundStyle(SophiaTheme.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Button { present(.actions(item)) } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.sophia(.large))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .disabled(busy != nil || pendingAIProviderId != nil || batchProgress != nil)
-            .opacity(busy != nil || pendingAIProviderId != nil || batchProgress != nil ? 0.45 : 1)
-            .accessibilityLabel(AppLanguage.localizedFormat("%@ 的 AI 提供商操作", item.displayName))
-            .accessibilityIdentifier("ai-provider-catalog-more-\(item.aiProviderId)")
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    expandedAIProviderId = expanded ? nil : item.aiProviderId
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(name)
+                            .font(.sophia(.regular, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                        if let savedCount {
+                            Label("\(savedCount)", systemImage: "person.2")
+                                .font(.sophia(.compact))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .accessibilityLabel("已保存账号")
+                                .accessibilityValue("\(savedCount)")
+                        }
+                    }
+                    cardStatusSummary(item, status: status)
                 }
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.sophia(.detail, weight: .bold))
-                    Text((expanded ? "收起" : "展开").localizedForApp)
-                        .font(.sophia(.compact, weight: .semibold))
-                }
-                .foregroundStyle(SophiaTheme.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                Spacer(minLength: 44)
+                directoryChevron(expanded)
             }
-            .buttonStyle(.plain)
-            .frame(width: 44, height: 44)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
-            .accessibilityLabel(AppLanguage.localizedFormat(
-                expanded ? "收起 %@ 详情" : "展开 %@ 详情",
-                item.displayName.isEmpty ? item.aiProviderId : item.displayName
-            ))
-            .accessibilityValue((expanded ? "已展开" : "已折叠").localizedForApp)
-            .accessibilityIdentifier("ai-provider-catalog-toggle-\(item.aiProviderId)")
         }
-        cardStatusSummary(item)
-        if item.refreshing {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small).tint(SophiaTheme.secondaryText)
-                Text("正在后台刷新校验结果")
-                    .font(.sophia(.detail))
-                    .foregroundStyle(SophiaTheme.secondaryText)
+        .buttonStyle(.plain)
+        .accessibilityLabel(AppLanguage.localizedFormat(expanded ? "收起 %@ 详情" : "展开 %@ 详情", name))
+        .accessibilityValue([status, (expanded ? "已展开" : "已折叠").localizedForApp].joined(separator: " · "))
+        .accessibilityIdentifier("ai-provider-catalog-toggle-\(item.id)")
+        .overlay(alignment: .trailing) {
+            if canInstall {
+                Button { install(item) } label: {
+                    toolbarIcon("arrow.down.to.line")
+                }
+                .buttonStyle(.plain)
+                .disabled(operationPending)
+                .accessibilityLabel("安装")
+                .accessibilityIdentifier("ai-provider-catalog-install-\(item.id)")
+                .padding(.trailing, 30)
+            } else {
+                Button { present(.actions(item)) } label: {
+                    toolbarIcon("ellipsis")
+                }
+                .buttonStyle(.plain)
+                .disabled(operationPending)
+                .opacity(operationPending ? 0.45 : 1)
+                .accessibilityLabel(AppLanguage.localizedFormat("%@ 的 AI 提供商操作", name))
+                .accessibilityIdentifier("ai-provider-catalog-more-\(item.id)")
+                .padding(.trailing, 30)
             }
         }
     }
 
-    private func cardIdentitySummary(_ item: AIProviderCatalogItem) -> String {
+    private func cardStatusSummary(_ item: AIProviderCatalogItem, status: String) -> some View {
         let components = versions[item.aiProviderId]?.components ?? []
         let version = components.first { $0.name == item.definition.bin && $0.currentVersion != nil }?.currentVersion
             ?? components.compactMap(\.currentVersion).first
-        var parts = [version ?? item.aiProviderId]
-        if item.isBuiltin, let method = item.installMethodLabel {
-            parts.append(method)
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    @ViewBuilder
-    private func cardStatusSummary(_ item: AIProviderCatalogItem) -> some View {
-        WrappingHStack(spacing: 6) {
-            badge(item.sourceLabel, tint: item.isCustom ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-            badge(
-                item.installed ? "已安装" : "未安装",
-                tint: item.installed ? SophiaTheme.success : SophiaTheme.secondaryText
-            )
-            if item.availability != "not_installed", !item.availabilityLabel.isEmpty {
-                badge(item.availabilityLabel, tint: availabilityTint(item))
+        return WrappingHStack(spacing: 7) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(availabilityTint(item))
+                    .frame(width: 5, height: 5)
+                    .accessibilityHidden(true)
+                Text(status)
             }
-            if item.installed, let version = versions[item.aiProviderId] {
-                if version.updateAvailable {
-                    badge(
-                        version.upgradeSupported ? "可更新" : "手动更新",
-                        tint: SophiaTheme.upgradeAction
-                    )
-                } else if version.allComponentsCompared {
-                    badge("已是最新", tint: SophiaTheme.success)
-                }
-            } else if item.installed && isCheckingVersions {
-                badge("正在检查版本", tint: SophiaTheme.secondaryText)
+            if let version {
+                Text(version).font(.sophia(.compact, design: .monospaced))
+            }
+            if versions[item.aiProviderId]?.updateAvailable == true {
+                Text(canUpgrade(item) ? "可更新" : "手动更新")
+                    .foregroundStyle(SophiaTheme.upgradeAction)
+            }
+            if item.refreshing {
+                ProgressView().controlSize(.mini)
+                    .accessibilityLabel("正在后台刷新校验结果")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.sophia(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ai-provider-catalog-summary-\(item.aiProviderId)")
     }
@@ -843,10 +955,6 @@ struct AIProviderCatalogSettingsView: View {
 
     @ViewBuilder
     private func cardExpandedDiagnostics(_ item: AIProviderCatalogItem) -> some View {
-        if item.isBuiltin, !item.deprecated, !item.installed, !item.autoInstallable {
-            aiProviderSettingsHint(item.installInstructions
-                ?? "请在 Sophia 服务端安装 CLI 和 ACP 适配器，再点击「检查更新」重新检测。")
-        }
         if item.installed, let status = item.lastValidationStatus, let at = item.lastValidationAt, at > 0 {
             aiProviderSettingsHint(AppLanguage.localizedFormat(
                 "最近校验：%@ · %@",
@@ -896,15 +1004,6 @@ struct AIProviderCatalogSettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-    }
-
-    private func badge(_ text: String, tint: Color) -> some View {
-        Text(text.localizedForApp)
-            .font(.sophia(.compact, weight: .semibold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(tint.opacity(0.12), in: Capsule())
     }
 
     private func availabilityTint(_ item: AIProviderCatalogItem) -> Color {
@@ -1162,6 +1261,7 @@ struct AIProviderCatalogSettingsView: View {
     }
 
     private func refreshDirectory(force: Bool = false, showLoading: Bool = false) async {
+        if force { accountRefresh += 1 }
         async let catalog: Void = load(showLoading: showLoading)
         async let versionCheck: Void = loadVersions(force: force)
         _ = await (catalog, versionCheck)
@@ -1177,13 +1277,34 @@ struct AIProviderCatalogSettingsView: View {
             if request == catalogRequest { isLoading = false }
         }
         do {
-            let catalog = try await model.managedAIProviderCatalogItems()
+            let directory = try await model.managedAIProviderDirectory()
             guard request == catalogRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
-            items = prioritizeCatalogItems(catalog)
+            items = prioritizeCatalogItems(directory.items, accounts: directory.accounts)
+            accounts = directory.accounts
             hasLoadedCatalog = true
+            if canManage && !directory.accounts.isEmpty {
+                await loadAccountNames(generation: generation)
+            } else {
+                accountCounts = nil
+                accountNamesError = ""
+            }
         } catch {
             guard request == catalogRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
             loadError = aiProviderSettingsErrorDetail(error)
+        }
+    }
+
+    private func loadAccountNames(generation: UInt64) async {
+        accountNamesRequest += 1
+        let request = accountNamesRequest
+        do {
+            let result = try await model.apiClient().aiProviderAccountNames()
+            guard request == accountNamesRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
+            accountCounts = result.names.mapValues(\.count)
+            accountNamesError = ""
+        } catch {
+            guard request == accountNamesRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
+            accountNamesError = aiProviderSettingsErrorDetail(error)
         }
     }
 
@@ -1226,18 +1347,19 @@ struct AIProviderCatalogSettingsView: View {
 
     private func perform(_ intent: AIProviderCatalogIntent) {
         switch intent {
-        case .upgrade(let aiProviderId):
+        case .upgrade(let aiProviderId, let component):
             guard !isCheckingVersions,
-                  let item = items.first(where: { $0.aiProviderId == aiProviderId }), canUpgrade(item) else { return }
+                  let item = items.first(where: { $0.aiProviderId == aiProviderId }),
+                  component == "cli" ? item.cliInstalled == true : canUpgrade(item) else { return }
             runInstallAction(item, action: .upgrade) { client in
-                try await model.upgradeManagedAIProvider(aiProviderID: item.aiProviderId, client: client)
+                try await model.upgradeManagedAIProvider(aiProviderID: item.aiProviderId, component: component, client: client)
             }
         case .upgradeAll(let aiProviderIds):
             runUpgradeAll(aiProviderIds: aiProviderIds)
-        case .uninstall(let aiProviderId):
+        case .uninstall(let aiProviderId, let component, let force):
             guard let item = items.first(where: { $0.aiProviderId == aiProviderId }) else { return }
             runInstallAction(item, action: .uninstall) { client in
-                try await client.uninstallAIProvider(aiProviderID: item.aiProviderId)
+                try await client.uninstallAIProvider(aiProviderID: item.aiProviderId, component: component, force: force)
             }
         case .delete(let aiProviderId, let force):
             guard let item = items.first(where: { $0.aiProviderId == aiProviderId }) else { return }
@@ -1245,24 +1367,30 @@ struct AIProviderCatalogSettingsView: View {
         }
     }
 
-    private func install(_ item: AIProviderCatalogItem) {
+    private func install(_ item: AIProviderCatalogItem, component: String? = nil) {
+        let scope = component ?? (item.runtimeInstalled == nil ? nil : "runtime")
         runInstallAction(item, action: .install) { client in
-            try await client.installAIProvider(aiProviderID: item.aiProviderId)
+            try await client.installAIProvider(aiProviderID: item.aiProviderId, component: scope)
         }
     }
 
-    private func requestUpgrade(_ item: AIProviderCatalogItem) {
-        guard !isCheckingVersions, canUpgrade(item), let version = versions[item.aiProviderId] else { return }
-        let components = version.components
-            .filter(\.updateAvailable)
-            .map { "\($0.name)：\(componentVersionText($0))" }
-        let changes = (components + version.upgradeCommands).joined(separator: "\n")
+    private func requestUpgrade(_ item: AIProviderCatalogItem, component: String? = nil) {
+        let scope = component ?? (item.runtimeInstalled == nil ? nil : "runtime")
+        guard !isCheckingVersions, scope == "cli" ? item.cliInstalled == true : canUpgrade(item) else { return }
+        let name = scope == "cli" ? "agy CLI" : item.displayName
+        let version = versions[item.aiProviderId]
+        let components = version?.components
+            .filter { $0.updateAvailable && (scope != "runtime" || $0.name == item.definition.acpProgram) }
+            .map { "\($0.name)：\(componentVersionText($0))" } ?? []
+        let commands = version?.upgradeCommands ?? []
+        let changes = scope == "cli" ? "agy update" :
+            (components + commands.filter { scope != "runtime" || $0.contains("ACP Registry") }).joined(separator: "\n")
         queue(.confirmation(AIProviderCatalogConfirmation(
-            intent: .upgrade(aiProviderId: item.aiProviderId),
+            intent: .upgrade(aiProviderId: item.aiProviderId, component: scope),
             title: "升级这个 AI 提供商？",
             message: changes.isEmpty
-                ? AppLanguage.localizedFormat("将按目录预置流程升级“%@”。", item.displayName)
-                : AppLanguage.localizedFormat("将在 Sophia 服务端升级“%@”。\n\n%@", item.displayName, changes),
+                ? AppLanguage.localizedFormat("将按目录预置流程升级“%@”。", name)
+                : AppLanguage.localizedFormat("将在 Sophia 服务端升级“%@”。\n\n%@", name, changes),
             confirmTitle: "确认升级",
             cancelTitle: "关闭",
             destructive: false
@@ -1289,19 +1417,43 @@ struct AIProviderCatalogSettingsView: View {
         )))
     }
 
-    private func requestUninstall(_ item: AIProviderCatalogItem) {
-        queue(.confirmation(AIProviderCatalogConfirmation(
-            intent: .uninstall(aiProviderId: item.aiProviderId),
-            title: "卸载这个 AI 提供商？",
-            message: AppLanguage.localizedFormat(
-                "将按目录预置流程卸载“%@”：\n%@\n\n只移除程序文件；AI 提供商的凭据、配置、会话、Job 和工作流记录会保留，但在重新安装前无法再运行。",
-                item.displayName,
-                item.uninstallCommands.joined(separator: "\n")
-            ),
-            confirmTitle: "确认卸载",
-            cancelTitle: "保留安装",
-            destructive: true
-        )))
+    private func requestUninstall(_ item: AIProviderCatalogItem, component: String? = nil) {
+        guard pendingAIProviderId == nil, busy == nil else { return }
+        let scope = component ?? (item.runtimeInstalled == nil ? nil : "runtime")
+        let name = scope == "cli" ? "agy CLI" : item.displayName
+        let generation = model.currentConnectionGeneration
+        pendingAIProviderId = item.aiProviderId
+        Task { @MainActor in
+            defer { pendingAIProviderId = nil }
+            do {
+                let preview = try await model.apiClient().aiProviderUninstallPreview(aiProviderID: item.aiProviderId, component: scope)
+                guard generation == model.currentConnectionGeneration else { return }
+                if let reason = preview.manualReason {
+                    queue(.error(PresentedError(title: "手动卸载".localizedForApp, detail: reason)))
+                    return
+                }
+                let force = !preview.blockingJobIDs.isEmpty
+                var message = AppLanguage.localizedFormat(
+                    "将在 Sophia 服务端卸载“%@”。账号、设置和会话记录会保留。\n\n%@",
+                    name, preview.commands.joined(separator: "\n")
+                )
+                if force {
+                    message += "\n\n" + AppLanguage.localizedFormat(
+                        "卸载前将停止这些任务：%@", preview.blockingJobIDs.joined(separator: "、")
+                    )
+                }
+                queue(.confirmation(AIProviderCatalogConfirmation(
+                    intent: .uninstall(aiProviderId: item.aiProviderId, component: scope, force: force),
+                    title: "卸载这个 AI 提供商？",
+                    message: message,
+                    confirmTitle: "确认卸载",
+                    cancelTitle: "保留安装",
+                    destructive: true
+                )))
+            } catch {
+                if generation == model.currentConnectionGeneration { presentError(error, summary: "读取卸载方式失败") }
+            }
+        }
     }
 
     private func runInstallAction(
@@ -1335,7 +1487,7 @@ struct AIProviderCatalogSettingsView: View {
                 }
                 results[aiProviderId] = AIProviderCatalogActionResult(
                     aiProviderId: aiProviderId,
-                    displayName: displayName,
+                    displayName: result.component == "cli" ? "agy CLI" : displayName,
                     action: action,
                     result: result
                 )
@@ -1387,7 +1539,9 @@ struct AIProviderCatalogSettingsView: View {
                     results.removeValue(forKey: item.aiProviderId)
 
                     do {
-                        let response = try await model.upgradeManagedAIProvider(aiProviderID: item.aiProviderId, client: client)
+                        let response = try await model.upgradeManagedAIProvider(
+                            aiProviderID: item.aiProviderId, component: item.runtimeInstalled == nil ? nil : "runtime", client: client
+                        )
                         guard generation == model.currentConnectionGeneration else { return }
                         guard let result = response.result else {
                             throw APIError(
@@ -1561,11 +1715,12 @@ struct AIProviderCatalogSettingsView: View {
                         detail: AppLanguage.localizedFormat("服务端返回 code=%d，但没有带回影响范围。", response.code)
                     )
                 }
+                let stopJobs = force || !impact.blockingJobIds.isEmpty
                 queue(.confirmation(AIProviderCatalogConfirmation(
-                    intent: .delete(aiProviderId: aiProviderId, force: force),
-                    title: force ? "强制删除这个 AI 提供商？" : "删除这个 AI 提供商？",
-                    message: deleteMessage(item, impact: impact, force: force),
-                    confirmTitle: force ? "确认强制删除" : "确认删除",
+                    intent: .delete(aiProviderId: aiProviderId, force: stopJobs),
+                    title: stopJobs ? "强制删除这个 AI 提供商？" : "删除这个 AI 提供商？",
+                    message: deleteMessage(item, impact: impact, force: stopJobs),
+                    confirmTitle: stopJobs ? "确认强制删除" : "确认删除",
                     cancelTitle: "保留 AI 提供商",
                     destructive: true
                 )))
@@ -1810,17 +1965,6 @@ private struct AIProviderCatalogActionsSheet: View {
                     disabled: installLocked || pending,
                     isDestructive: true,
                     action: { onDelete(false) }
-                )
-                divider
-                row(
-                    title: "强制删除 AI 提供商",
-                    detail: "先停止运行中的 Job 再删除",
-                    systemImage: "exclamationmark.triangle.fill",
-                    tint: SophiaTheme.uninstallAction,
-                    identifier: "ai-provider-catalog-action-force-delete",
-                    disabled: installLocked || pending,
-                    isDestructive: true,
-                    action: { onDelete(true) }
                 )
             }
             if canRetryDelete {
