@@ -338,6 +338,7 @@
     "deepThinking": "Deep thinking",
     "assistant": "Assistant",
     "selectResponseText": "Select Response Text",
+    "handoffPrompt": "Handoff Prompt",
     "selectText": "Select Text",
     "replyProcess": {
       "ended": "Execution ended",
@@ -1063,6 +1064,8 @@
       "avatarDesc": "Image URL for user avatar, leave empty for default",
       "fileLinkOrigin": "File link domain",
       "fileLinkOriginDesc": "Used when copying file preview and share links. Enter an HTTP or HTTPS origin, or leave blank to use the current address.",
+      "debugHandoffPrompts": "Debug handoff prompts",
+      "debugHandoffPromptsDesc": "Record the complete prompt sent when switching AI providers. Open the corresponding message to view it.",
       "aiProviderRoles": "AI Provider Roles",
       "titleGenerationAIProvider": "Title Generation AI Provider",
       "groupReplyAIProvider": "Group Reply AI Provider",

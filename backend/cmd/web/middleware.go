@@ -297,7 +297,7 @@ func loggerMiddleware() app.HandlerFunc {
 			errMsg = extractErrMsg(c.Response.Body())
 		}
 
-		if !logHTTPBody {
+		if !logHTTPBody || (strings.HasPrefix(reqPath, "/api/v1/sessions/") && strings.HasSuffix(reqPath, "/handoff-prompt")) {
 			if errMsg != "" {
 				logFn(ctx, "[HTTP] %s %s %d %v msg=%q",
 					c.Method(), reqPath, status, elapsed, errMsg)

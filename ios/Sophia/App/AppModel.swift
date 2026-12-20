@@ -1470,13 +1470,16 @@ final class AppModel: ObservableObject {
         return UserConfig(snapshot: response.settings ?? [:])
     }
 
-    func saveUserConfig(_ config: UserConfig, includeFileLinkOrigin: Bool) async throws -> UserConfig {
+    func saveUserConfig(_ config: UserConfig, includeFileLinkOrigin: Bool, includeDebugHandoffPrompts: Bool) async throws -> UserConfig {
         if isRunningUITests {
             uiTestUserConfig = config
             return config
         }
 
-        let response = try await makeClient().saveUserConfig(config.valuesForSave(includeFileLinkOrigin: includeFileLinkOrigin))
+        let response = try await makeClient().saveUserConfig(config.valuesForSave(
+            includeFileLinkOrigin: includeFileLinkOrigin,
+            includeDebugHandoffPrompts: includeDebugHandoffPrompts
+        ))
         var saved = config
         saved.fileLinkOrigin = response.fileLinkOrigin
         return saved

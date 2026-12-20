@@ -1507,17 +1507,20 @@ struct UserConfig: Sendable {
     var endHookScript: String
     var endHookSkipWhenWatched: Bool
     var fileLinkOrigin: String
+    var debugHandoffPrompts: Bool
 
     private static let avatarURLKey = "avatar_url"
     private static let endHookScriptKey = "end_hook_script"
     private static let endHookSkipWhenWatchedKey = "end_hook_skip_when_watched"
     private static let fileLinkOriginKey = "file_link_origin"
+    private static let debugHandoffPromptsKey = "debug_handoff_prompts"
 
-    init(avatarURL: String = "", endHookScript: String = "", endHookSkipWhenWatched: Bool = true, fileLinkOrigin: String = "") {
+    init(avatarURL: String = "", endHookScript: String = "", endHookSkipWhenWatched: Bool = true, fileLinkOrigin: String = "", debugHandoffPrompts: Bool = false) {
         self.avatarURL = avatarURL
         self.endHookScript = endHookScript
         self.endHookSkipWhenWatched = endHookSkipWhenWatched
         self.fileLinkOrigin = fileLinkOrigin
+        self.debugHandoffPrompts = debugHandoffPrompts
     }
 
     init(snapshot: [String: JSONValue]) {
@@ -1525,11 +1528,12 @@ struct UserConfig: Sendable {
             avatarURL: snapshot[Self.avatarURLKey]?.stringValue ?? "",
             endHookScript: snapshot[Self.endHookScriptKey]?.stringValue ?? "",
             endHookSkipWhenWatched: snapshot[Self.endHookSkipWhenWatchedKey]?.boolValue ?? true,
-            fileLinkOrigin: snapshot[Self.fileLinkOriginKey]?.stringValue ?? ""
+            fileLinkOrigin: snapshot[Self.fileLinkOriginKey]?.stringValue ?? "",
+            debugHandoffPrompts: snapshot[Self.debugHandoffPromptsKey]?.boolValue ?? false
         )
     }
 
-    func valuesForSave(includeFileLinkOrigin: Bool) -> [String: JSONValue] {
+    func valuesForSave(includeFileLinkOrigin: Bool, includeDebugHandoffPrompts: Bool) -> [String: JSONValue] {
         var values: [String: JSONValue] = [
             Self.avatarURLKey: .string(avatarURL),
             Self.endHookScriptKey: .string(endHookScript),
@@ -1537,6 +1541,9 @@ struct UserConfig: Sendable {
         ]
         if includeFileLinkOrigin {
             values[Self.fileLinkOriginKey] = .string(fileLinkOrigin)
+        }
+        if includeDebugHandoffPrompts {
+            values[Self.debugHandoffPromptsKey] = .bool(debugHandoffPrompts)
         }
         return values
     }
@@ -1967,6 +1974,16 @@ struct HistoryMessage: Decodable, Identifiable, Hashable, Sendable {
     let thoughtStartedAt: Int64?
     let thoughtFinishedAt: Int64?
     let roundUsage: RoundUsage?
+    let handoffPrompt: HandoffPromptReference?
+}
+
+struct HandoffPromptReference: Decodable, Hashable, Sendable {
+    let sessionId: String
+    let messageId: String
+}
+
+struct HandoffPromptResponse: Decodable, Sendable {
+    let prompt: String
 }
 
 struct HistoryToolCall: Decodable, Hashable, Sendable {
@@ -2039,6 +2056,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
     var roundUsage: RoundUsage?
     var roundStartedAt: Int64?
     var roundFinishedAt: Int64?
+    var handoffPrompt: HandoffPromptReference?
 
     init(
         id: String,
@@ -2064,7 +2082,8 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         isOptimistic: Bool = false,
         sourceSessionID: String? = nil,
         isRoundHeadPinned: Bool = false,
-        roundUsage: RoundUsage? = nil
+        roundUsage: RoundUsage? = nil,
+        handoffPrompt: HandoffPromptReference? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -2091,6 +2110,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         self.sourceSessionID = sourceSessionID
         self.isRoundHeadPinned = isRoundHeadPinned
         self.roundUsage = roundUsage
+        self.handoffPrompt = handoffPrompt
     }
 
     init(history: HistoryMessage, idPrefix: String? = nil) {
@@ -2139,6 +2159,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         sourceSessionID = idPrefix
         isRoundHeadPinned = false
         roundUsage = history.roundUsage
+        handoffPrompt = history.handoffPrompt
     }
 }
 
@@ -2214,6 +2235,7 @@ struct ServerEventValue: Decodable, Sendable {
     let estimated: Bool?
     let version: Int64?
     let roundUsage: RoundUsage?
+    let handoffPrompt: HandoffPromptReference?
 }
 
 struct CreateJobResponse: Decodable, Sendable {
@@ -2381,6 +2403,7 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
     let replying: Bool?
     let activity: [GroupChatActivity]?
     let references: [String]?
+    let handoffPrompt: HandoffPromptReference?
 
     var id: String { "\(jobId):\(sessionId):\(messageID)" }
     var referenceID: String { messageID }
@@ -2390,6 +2413,7 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
         case jobId, sessionId, agentId, workdir, title, agent, timestamp, role, content
         case questionId, question, replyTo, replyToSessionId, quote, state, error, imageUrls, fileAttachments
         case aiProviderId, modelId, thoughtLevel, startedAt, finishedAt, roundUsage, replying, activity, references
+        case handoffPrompt
     }
 }
 

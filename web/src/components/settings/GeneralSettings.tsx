@@ -37,6 +37,8 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
   const [avatarUrl, setAvatarUrl] = useState('');
   const [fileLinkOrigin, setFileLinkOrigin] = useState('');
   const savedFileLinkOrigin = useRef('');
+  const [debugHandoffPrompts, setDebugHandoffPrompts] = useState(false);
+  const savedDebugHandoffPrompts = useRef(false);
   const [endHookScript, setEndHookScript] = useState('');
   // Absent in settings means enabled — see the backend's EndHookSkipWhenWatched.
   const [endHookSkipWhenWatched, setEndHookSkipWhenWatched] = useState(true);
@@ -58,6 +60,7 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
           file_link_origin?: string;
           end_hook_script?: string;
           end_hook_skip_when_watched?: boolean;
+          debug_handoff_prompts?: boolean;
         };
       }>(res);
       setAvatarUrl(settings.avatar_url ?? '');
@@ -65,6 +68,8 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
       setFileLinkOrigin(savedFileLinkOrigin.current);
       setEndHookScript(settings.end_hook_script ?? '');
       setEndHookSkipWhenWatched(settings.end_hook_skip_when_watched !== false);
+      savedDebugHandoffPrompts.current = settings.debug_handoff_prompts === true;
+      setDebugHandoffPrompts(savedDebugHandoffPrompts.current);
       setHasLoaded(true);
     } catch (err) {
       setMessage({ type: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -101,10 +106,12 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
           end_hook_script: endHookScript,
           end_hook_skip_when_watched: endHookSkipWhenWatched,
           file_link_origin: origin !== savedFileLinkOrigin.current ? origin : undefined,
+          debug_handoff_prompts: debugHandoffPrompts !== savedDebugHandoffPrompts.current ? debugHandoffPrompts : undefined,
         }),
       });
       const { file_link_origin: savedOrigin } = await readAPIResponse<{ file_link_origin: string }>(res);
       savedFileLinkOrigin.current = savedOrigin;
+      savedDebugHandoffPrompts.current = debugHandoffPrompts;
       setFileLinkOrigin((current) => current === fileLinkOrigin ? savedOrigin : current);
       setMessage({ type: 'success', text: t('common.saveSuccess') });
       onSettingsChanged?.();
@@ -174,6 +181,18 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
           />
           <span className="settings-switch-desc" id="general-file-link-origin-hint">
             {t('settings.general.fileLinkOriginDesc')}
+          </span>
+        </div>
+
+        <div className="settings-form-group">
+          <label className="settings-check-row">
+            <input type="checkbox" checked={debugHandoffPrompts}
+              aria-describedby="general-handoff-prompt-debug-hint" data-testid="handoff-prompt-debug-toggle"
+              onChange={event => setDebugHandoffPrompts(event.target.checked)} />
+            <span>{t('settings.general.debugHandoffPrompts')}</span>
+          </label>
+          <span className="settings-switch-desc" id="general-handoff-prompt-debug-hint">
+            {t('settings.general.debugHandoffPromptsDesc')}
           </span>
         </div>
 

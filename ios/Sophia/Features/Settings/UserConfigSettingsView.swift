@@ -8,6 +8,7 @@ struct UserConfigSettingsView: View {
 
     @State private var config = UserConfig()
     @State private var savedFileLinkOrigin = ""
+    @State private var savedDebugHandoffPrompts = false
     @State private var isLoading = true
     @State private var hasLoaded = false
     @State private var loadError = ""
@@ -103,6 +104,14 @@ struct UserConfigSettingsView: View {
                 )
                 .disabled(!canWrite)
                 aiProviderSettingsHint("复制文件预览和分享链接时使用。填写带 http:// 或 https:// 的域名，留空时使用当前访问地址。")
+                aiProviderSettingsDivider()
+                Toggle("交接提示词调试".localizedForApp, isOn: binding(\.debugHandoffPrompts))
+                    .font(.sophia(.control, weight: .medium))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .toggleStyle(SophiaCheckmarkToggleStyle())
+                    .disabled(!canWrite)
+                    .accessibilityIdentifier("handoff-prompt-debug-toggle")
+                aiProviderSettingsHint("开启后，切换 AI 提供商时会记录实际发送的完整提示词，可从对应消息打开查看。")
             }
             if !canRead {
                 aiProviderSettingsHint("当前账号没有 config.read 权限，无法查看实例配置。")
@@ -224,6 +233,7 @@ struct UserConfigSettingsView: View {
             if editRevision == startingEditRevision, !isDirty {
                 config = loaded
                 savedFileLinkOrigin = loaded.fileLinkOrigin
+                savedDebugHandoffPrompts = loaded.debugHandoffPrompts
                 isDirty = false
             }
             hasLoaded = true
@@ -242,14 +252,20 @@ struct UserConfigSettingsView: View {
         payload.avatarURL = payload.avatarURL.trimmingCharacters(in: .whitespacesAndNewlines)
         payload.fileLinkOrigin = payload.fileLinkOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
         let includeFileLinkOrigin = payload.fileLinkOrigin != savedFileLinkOrigin
+        let includeDebugHandoffPrompts = payload.debugHandoffPrompts != savedDebugHandoffPrompts
         let submittedOrigin = config.fileLinkOrigin
         let submittedEditRevision = editRevision
         isSaving = true
         message = nil
         Task { @MainActor in
             do {
-                let saved = try await model.saveUserConfig(payload, includeFileLinkOrigin: includeFileLinkOrigin)
+                let saved = try await model.saveUserConfig(
+                    payload,
+                    includeFileLinkOrigin: includeFileLinkOrigin,
+                    includeDebugHandoffPrompts: includeDebugHandoffPrompts
+                )
                 savedFileLinkOrigin = saved.fileLinkOrigin
+                savedDebugHandoffPrompts = saved.debugHandoffPrompts
 
                 if editRevision == submittedEditRevision {
                     config = saved
@@ -266,6 +282,7 @@ struct UserConfigSettingsView: View {
                         || currentOrigin != saved.fileLinkOrigin
                         || config.endHookScript != saved.endHookScript
                         || config.endHookSkipWhenWatched != saved.endHookSkipWhenWatched
+                        || config.debugHandoffPrompts != saved.debugHandoffPrompts
                     message = .success(
                         isDirty
                             ? "用户配置已保存；保存期间的新修改尚未保存".localizedForApp

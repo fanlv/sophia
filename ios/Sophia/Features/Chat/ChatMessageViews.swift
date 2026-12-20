@@ -105,6 +105,7 @@ struct UserMessageBubble<FooterActions: View>: View {
     let message: ChatMessage
     let contentWidth: CGFloat
     @ViewBuilder let footerActions: () -> FooterActions
+    @State private var showsHandoffPrompt = false
 
     private var displayContent: String {
         if message.content == "[image]", !message.imagePaths.isEmpty { return "" }
@@ -143,6 +144,17 @@ struct UserMessageBubble<FooterActions: View>: View {
                         CopyIconButton(text: displayContent, appearance: .plain, hitTarget: 44)
                             .accessibilityIdentifier("chat-message-copy")
                     }
+                    if message.handoffPrompt != nil {
+                        Button { showsHandoffPrompt = true } label: {
+                            Text("交接提示词".localizedForApp)
+                                .font(.chat(.compact))
+                                .padding(.horizontal, 6)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("handoff-prompt-button")
+                    }
                     footerActions()
                 }
             }
@@ -150,6 +162,64 @@ struct UserMessageBubble<FooterActions: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
+        .sheet(isPresented: $showsHandoffPrompt) {
+            if let reference = message.handoffPrompt {
+                HandoffPromptSheet(reference: reference)
+                    .presentationDetents([.large])
+                    .sophiaSheetStyle()
+            }
+        }
+    }
+}
+
+private struct HandoffPromptSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var appModel: AppModel
+    @State private var prompt: String?
+    @State private var errorDetail: String?
+    let reference: HandoffPromptReference
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let prompt {
+                    SelectableChatTextView(text: prompt)
+                        .accessibilityIdentifier("handoff-prompt-content")
+                } else if let errorDetail {
+                    SelectableChatTextView(text: errorDetail)
+                        .accessibilityIdentifier("handoff-prompt-error")
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("交接提示词".localizedForApp)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+                .sharedBackgroundVisibility(.hidden)
+                if let prompt {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        CopyIconButton(text: prompt, appearance: .plain, hitTarget: 44)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+        }
+        .task {
+            let revision = appModel.connectionRevision
+            do {
+                let response = try await appModel.apiClient().handoffPrompt(reference)
+                guard !Task.isCancelled, revision == appModel.connectionRevision else { return }
+                prompt = response.prompt
+            } catch {
+                guard !Task.isCancelled, revision == appModel.connectionRevision else { return }
+                errorDetail = (error as? APIError)?.detail ?? error.localizedDescription
+            }
+        }
+        .onChange(of: appModel.connectionRevision) { _, _ in dismiss() }
     }
 }
 
@@ -376,7 +446,7 @@ private struct AssistantTextSelectionSheet: View {
 
     var body: some View {
         NavigationStack {
-            SelectableAssistantTextView(text: text)
+            SelectableChatTextView(text: text)
                 .background(SophiaTheme.canvas)
                 .sophiaNavigationTitle("选择文本".localizedForApp)
                 .toolbar {
@@ -392,7 +462,7 @@ private struct AssistantTextSelectionSheet: View {
 /// Assistant Markdown 会拆成标题、段落、列表和代码块分别渲染，SwiftUI 的选区无法跨越
 /// 这些 `Text`。专用只读文本视图保留完整原文，让用户能跨块选择任意片段，同时继续使用
 /// 系统的复制、查询和翻译菜单。
-private struct SelectableAssistantTextView: UIViewRepresentable {
+private struct SelectableChatTextView: UIViewRepresentable {
     let text: String
 
     func makeUIView(context: Context) -> UITextView {

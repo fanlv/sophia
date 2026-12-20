@@ -9,6 +9,9 @@ import (
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/strutil"
+	"github.com/fanlv/sophia/backend/repository"
+	"github.com/fanlv/sophia/backend/services/aiprovider/acp"
+	"github.com/fanlv/sophia/backend/services/aiprovider/handoff"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/session"
@@ -48,7 +51,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	if err != nil {
 		return fmt.Errorf("get session service: %w", err)
 	}
-	var instructions, conversationContext string
+	var instructions string
 	if h.agents != nil {
 		agentID, instructionsAsset := s.NodeAgentID, s.NodeAgentInstructionsAsset
 		if job, ok := h.jobService.Get(s.JobID); ok {
@@ -62,14 +65,28 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 			return errors.Join(loadErr, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
 		}
 	}
-	if s.CarryConversationContext && (s.ACPSessionID == "" || s.AgentInstructionsSessionID != s.ACPSessionID) {
-		job, ok := h.jobService.Get(s.JobID)
-		if !ok {
-			return fmt.Errorf("load conversation context: job %q not found", s.JobID)
+	var conversationHandoff acp.Handoff
+	if s.CarryConversationContext {
+		conversationHandoff.LoadPrefix = func(ctx context.Context) (string, error) {
+			job, ok := h.jobService.Get(s.JobID)
+			if !ok {
+				return "", fmt.Errorf("load AI Provider handoff: job %q not found", s.JobID)
+			}
+			return handoff.LoadPromptPrefix(ctx, h.transcriptStore, job, s.ID)
 		}
-		conversationContext, err = session.ProviderHandoffContext(ctx, h.transcriptStore, s, job.SessionIDs)
-		if err != nil {
-			return errors.Join(err, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
+		conversationHandoff.RecordPrompt = func(ctx context.Context, messageID, prompt string) error {
+			if !h.handoffPromptDebugEnabled(ctx) {
+				return nil
+			}
+			if err := repository.SaveHandoffPrompt(s.JobID, s.ID, messageID, prompt); err != nil {
+				return err
+			}
+			h.jobService.Publish(s.JobID, &model.CustomEvent{
+				BaseEvent: model.BaseEvent{Type: model.EventTypeCustom, JobID: s.JobID, SessionID: s.ID, Timestamp: time.Now().UnixMilli()},
+				Name:      model.CustomNameHandoffPrompt,
+				Value:     map[string]any{"handoffPrompt": model.HandoffPromptReference{SessionID: s.ID, MessageID: messageID}},
+			})
+			return nil
 		}
 	}
 	releaseExecution, err := h.acquireSessionExecution(ctx, s)
@@ -138,7 +155,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	// AI Provider under us via concurrent eviction or Delete.
 	defer lease.Release()
 
-	return lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationContext, report)
+	return lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationHandoff, report)
 }
 
 func (h *Handler) acquireSessionExecution(

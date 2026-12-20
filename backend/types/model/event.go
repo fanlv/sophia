@@ -192,6 +192,7 @@ type CustomEvent struct {
 // semantics.
 const CustomNameAIProviderPhase = "ai_provider_phase"
 const CustomNameRoundUsage = "round_usage"
+const CustomNameHandoffPrompt = "handoff_prompt"
 
 const (
 	// AIProviderPhaseStarting — a new ACP subprocess is being launched and the

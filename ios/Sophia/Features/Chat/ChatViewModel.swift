@@ -1989,6 +1989,15 @@ final class ChatViewModel: ObservableObject {
 
     private func applyCustomEvent(_ event: ServerEvent) {
         switch event.name {
+        case "handoff_prompt":
+            if let reference = event.value?.handoffPrompt,
+               let index = messages.lastIndex(where: { message in
+                   message.kind == .user &&
+                       (message.sourceSessionID == nil || message.sourceSessionID == reference.sessionId) &&
+                       (message.id == reference.messageId || message.id == "\(reference.sessionId):\(reference.messageId)")
+               }) {
+                messages[index].handoffPrompt = reference
+            }
         case "token_usage":
             if let tokens = event.value?.totalTokens {
                 totalTokens = tokens

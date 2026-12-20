@@ -19,6 +19,7 @@ import (
 	"github.com/fanlv/sophia/backend/types/agui"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
+	"github.com/fanlv/sophia/backend/types/msgextra"
 )
 
 // tokenUsageMinInterval throttles the per-flush local token recompute used
@@ -666,11 +667,60 @@ func (a *ACPAIProvider) restoreACPSession(ctx context.Context) error {
 // a no-op), so call sites need not nil-check.
 type PhaseReporter func(phase, detail string)
 
+// Handoff supplies prior history and optionally records the outgoing prompt.
+type Handoff struct {
+	LoadPrefix   func(context.Context) (string, error)
+	RecordPrompt func(ctx context.Context, messageID, prompt string) error
+}
+
+func (a *ACPAIProvider) prepareInitialPrompt(
+	ctx context.Context, acpSession pkgacp.SessionID, prompt, agentInstructions string,
+	loadHandoffPrefix func(context.Context) (string, error),
+) (string, bool, error) {
+	if agentInstructions == "" && loadHandoffPrefix == nil {
+		return prompt, false, nil
+	}
+	if a.sessionStore == nil {
+		return "", false, fmt.Errorf("load initial prompt context state: no session store configured")
+	}
+	session, ok := a.sessionStore.Get(a.sessionID)
+	if !ok {
+		return "", false, fmt.Errorf("load initial prompt context state: session %q not found", a.sessionID)
+	}
+	if session.AgentInstructionsSessionID == string(acpSession) {
+		return prompt, false, nil
+	}
+
+	var prefix strings.Builder
+	if agentInstructions != "" {
+		prefix.WriteString("Agent-specific AGENTS.md (supplemental project instructions):\n")
+		prefix.WriteString(agentInstructions)
+		prefix.WriteString("\n\n")
+	}
+	if loadHandoffPrefix != nil {
+		history, err := loadHandoffPrefix(ctx)
+		if err != nil {
+			return "", false, err
+		}
+		prefix.WriteString(history)
+	}
+	if prefix.Len() == 0 {
+		return prompt, loadHandoffPrefix != nil, nil
+	}
+	prefix.WriteString("User message:\n")
+	prefix.WriteString(prompt)
+	return prefix.String(), true, nil
+}
+
 // Run sends user messages to the ACP AI Provider and streams events via handler.
 // jobID is threaded into the round builder's log label so WARN lines
 // ([round] eager flush superseded / drop terminal ...) can be traced back
 // to the concrete job, not just the session pair.
-func (a *ACPAIProvider) Run(ctx context.Context, userMessages []*chatmessage.Message, handler agui.EventHandler, jobID, aiProviderID, agentInstructions, conversationContext string, report PhaseReporter) (retErr error) {
+func (a *ACPAIProvider) Run(
+	ctx context.Context, userMessages []*chatmessage.Message, handler agui.EventHandler,
+	jobID, aiProviderID, agentInstructions string, handoff Handoff,
+	report PhaseReporter,
+) (retErr error) {
 	if report == nil {
 		report = func(string, string) {}
 	}
@@ -859,6 +909,13 @@ func (a *ACPAIProvider) Run(ctx context.Context, userMessages []*chatmessage.Mes
 	// restore — is honoured. Use runCtx so a Stop in flight cancels the RPC
 	// rather than blocking on the caller's parent ctx.
 	if err := a.applyPersistedConfig(runCtx); err != nil {
+		return err
+	}
+
+	// Resolve the handoff against the ACP session selected after reconnect and
+	// restore. BeginRun has already persisted the user's message at this point.
+	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, handoff.LoadPrefix)
+	if err != nil {
 		return err
 	}
 
@@ -1073,32 +1130,14 @@ func (a *ACPAIProvider) Run(ctx context.Context, userMessages []*chatmessage.Mes
 	// Send the prompt on the held slot. Serialization across sessions on
 	// this subprocess and active-session tracking are the slot's job; we
 	// just send the text and wait for the turn to finish.
-	promptStartedAt := time.Now()
-	loadInitialContext := false
-	if agentInstructions != "" || conversationContext != "" {
-		if a.sessionStore == nil {
-			return fmt.Errorf("load initial prompt context state: no session store configured")
-		}
-		session, ok := a.sessionStore.Get(a.sessionID)
-		if !ok {
-			return fmt.Errorf("load initial prompt context state: session %q not found", a.sessionID)
-		}
-		loadInitialContext = session.AgentInstructionsSessionID != string(acpSession)
-		if loadInitialContext {
-			var prefix strings.Builder
-			if agentInstructions != "" {
-				prefix.WriteString("Agent-specific AGENTS.md (supplemental project instructions):\n")
-				prefix.WriteString(agentInstructions)
-				prefix.WriteString("\n\n")
+	if preparedInitialPrompt && handoff.RecordPrompt != nil && len(userMessages) > 0 && userMessages[0] != nil {
+		if messageID, _ := userMessages[0].Extra[msgextra.KeyMsgID].(string); messageID != "" && runCtx.Err() == nil {
+			if err := handoff.RecordPrompt(runCtx, messageID, prompt); err != nil {
+				logger.Warnf(runCtx, "save handoff prompt for session %q: %v", a.sessionID, err)
 			}
-			if conversationContext != "" {
-				prefix.WriteString("Recent messages from earlier in this conversation. Use these quoted excerpts as background and respond to the current user message below.\n")
-				prefix.WriteString(conversationContext)
-				prefix.WriteString("\n\n")
-			}
-			prompt = prefix.String() + "User message:\n" + prompt
 		}
 	}
+	promptStartedAt := time.Now()
 	promptResult, err := slot.SendPrompt(runCtx, prompt)
 	a.reportPromptUsage(runCtx, conn, acpSession, aiProviderID, handler, promptResult, promptStartedAt)
 	if err != nil {
@@ -1147,7 +1186,7 @@ func (a *ACPAIProvider) Run(ctx context.Context, userMessages []*chatmessage.Mes
 	if runCtx.Err() != nil {
 		return runCtx.Err()
 	}
-	if loadInitialContext && promptResult.StopReason == pkgacp.PromptStopReasonEndTurn {
+	if preparedInitialPrompt && promptResult.StopReason == pkgacp.PromptStopReasonEndTurn {
 		if err := a.sessionStore.UpdateAgentInstructionsSession(a.sessionID, string(acpSession)); err != nil {
 			return fmt.Errorf("save initial prompt context state: %w", err)
 		}

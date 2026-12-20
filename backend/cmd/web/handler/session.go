@@ -136,6 +136,14 @@ func (h *Handler) GetSessionMessages(ctx context.Context, c *app.RequestContext)
 		}
 		messages = appendHistoryMessage(messages, msg, sessionID, fallbackPosition)
 	}
+	if !isPublic && s.CarryConversationContext && h.canViewHandoffPrompts(ctx, c) {
+		index := handoffPromptIndex(ctx, j.ID, s.ID)
+		for i := range messages {
+			if messages[i].Role == model.MessageRoleUser {
+				messages[i].HandoffPrompt = handoffPromptReference(index, s.ID, messages[i].ID)
+			}
+		}
+	}
 
 	var tokenUsage *model.TokenUsage
 	if !paged {

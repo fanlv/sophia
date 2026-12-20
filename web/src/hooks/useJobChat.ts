@@ -18,6 +18,7 @@ import {
   type GraphRunStatusResponse,
   type GraphEvent,
   type JobAgentIdentity,
+  type HandoffPromptReference,
   type RoundUsage,
 } from '../types';
 import { SSEClient } from '../utils/sse-client';
@@ -1487,6 +1488,18 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         break;
 
       case EventTypeEnum.CUSTOM:
+        if (event.name === 'handoff_prompt') {
+          const reference = (event.value as { handoffPrompt?: HandoffPromptReference } | undefined)?.handoffPrompt;
+          if (reference) {
+            setMessages(previous => previous.map(message =>
+              message.role === MessageRoleEnum.USER &&
+              (message.id === reference.messageId || message.clientMessageId === reference.messageId) &&
+              (!message.sessionId || message.sessionId === reference.sessionId)
+                ? { ...message, handoffPrompt: reference }
+                : message));
+          }
+          break;
+        }
         if (event.name === 'ai_provider_phase') {
           const value = event.value as { phase?: string } | null;
           setBackendPhase(backendPhaseKind(value?.phase));
@@ -1650,7 +1663,12 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         const msg = historyMessages[messageIndex];
         const messageStartedAt = msg.startedAt || startedAtFallbacks[messageIndex];
         if (msg.role === 'user') {
-          converted.push({ id: msg.id, role: MessageRoleEnum.USER, content: msg.content, createdAt: messageStartedAt, status: MessageStatusEnum.Finished, sessionId: messageSessionId, pending: false, failed: false, imageUrls: msg.imageUrls || undefined, fileAttachments: msg.fileAttachments || undefined, isShellOutput: msg.isShellOutput || false });
+          converted.push({
+            id: msg.id, role: MessageRoleEnum.USER, content: msg.content, createdAt: messageStartedAt,
+            status: MessageStatusEnum.Finished, sessionId: messageSessionId, pending: false, failed: false,
+            imageUrls: msg.imageUrls, fileAttachments: msg.fileAttachments,
+            isShellOutput: !!msg.isShellOutput, handoffPrompt: msg.handoffPrompt,
+          });
         } else if (msg.role === 'assistant') {
           converted.push({
             id: msg.id,

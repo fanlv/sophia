@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
@@ -85,10 +86,11 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 		next = groupChatKey(jobs[len(jobs)-1])
 	}
 	page := groupChatPage{Messages: make([]groupChatMessage, 0), NextCursor: next}
+	showHandoffPrompts := h.canViewHandoffPrompts(ctx, c)
 	type eventRange struct{ start, tail uint64 }
 	events := make([]eventRange, len(jobs))
 	revision := sha256.New()
-	fmt.Fprintf(revision, "%s\n", next)
+	fmt.Fprintf(revision, "%s:%t\n", next, showHandoffPrompts)
 	if before == "" {
 		page.RunningSessions = h.runningChatSessions()
 		if err := json.NewEncoder(revision).Encode(page.RunningSessions); err != nil {
@@ -119,7 +121,7 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 		// Read the bounded live suffix first. If the turn finishes during the
 		// snapshot, the subsequent transcript read already contains the flush.
 		run := h.groupChatLiveRun(ctx, job.ID, events[i].start, events[i].tail)
-		rows, err := h.groupChatJobMessages(ctx, job, run)
+		rows, err := h.groupChatJobMessages(ctx, job, run, showHandoffPrompts)
 		if err != nil {
 			httputil.InternalError(c, err.Error())
 			return
@@ -154,7 +156,7 @@ func (h *Handler) groupChatRunningReply(ctx context.Context, c *app.RequestConte
 		start, tail := h.jobService.SnapshotSeq(jobID), h.jobService.BufferStats(jobID).NextSeq
 		if run := h.groupChatLiveRun(ctx, jobID, start, tail); run != nil {
 			job.SessionIDs = []string{run.sessionID}
-			rows, err := h.groupChatJobMessages(ctx, job, run)
+			rows, err := h.groupChatJobMessages(ctx, job, run, false)
 			if err != nil {
 				httputil.InternalError(c, err.Error())
 				return
@@ -183,7 +185,7 @@ func (h *Handler) runningChatSessions() []model.RunningChatSession {
 	return sessions
 }
 
-func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run *groupChatRun) ([]groupChatMessage, error) {
+func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run *groupChatRun, showHandoffPrompts bool) ([]groupChatMessage, error) {
 	agent := job.Agent
 	if h.agents != nil && agent.ID == "" {
 		if entry, err := h.agents.Read(job.AgentID); err == nil {
@@ -206,11 +208,15 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 	for _, sessionID := range sessionIDs {
 		sessionBase := base
 		sessionBase.SessionID = sessionID
+		var promptIndex repository.HandoffPromptIndex
 		if session, ok := h.lookupSession(sessionID); ok {
 			sessionBase.Workdir = firstNonEmptyString(session.Workdir, base.Workdir)
 			sessionBase.AIProviderID = firstNonEmptyString(session.AIProviderID, session.Type)
 			sessionBase.ModelID = session.ModelID
 			sessionBase.ThoughtLevel = session.ACPThoughtLevel
+			if showHandoffPrompts && session.CarryConversationContext {
+				promptIndex = handoffPromptIndex(ctx, job.ID, sessionID)
+			}
 		}
 		bases[sessionID] = sessionBase
 
@@ -233,6 +239,7 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 			if stored.Role == chatmessage.User {
 				row := sessionBase
 				row.HistoryMessage = projected[len(projected)-1]
+				row.HandoffPrompt = handoffPromptReference(promptIndex, sessionID, row.ID)
 				row.Timestamp = row.StartedAt
 				if row.Timestamp <= 0 {
 					row.Timestamp = createdAt

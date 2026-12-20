@@ -25,7 +25,8 @@ type Settings struct {
 	Username  string `json:"username"`
 	AvatarURL string `json:"avatar_url"`
 
-	FileLinkOrigin string `json:"file_link_origin,omitempty"`
+	FileLinkOrigin      string `json:"file_link_origin,omitempty"`
+	DebugHandoffPrompts bool   `json:"debug_handoff_prompts,omitempty"`
 
 	// Language is the interface language preference ("zh" or "en"). It is
 	// persisted so every client that reaches this instance shares one choice
@@ -55,6 +56,7 @@ type GeneralSettingsUpdate struct {
 	EndHookScript          string  `json:"end_hook_script"`
 	EndHookSkipWhenWatched bool    `json:"end_hook_skip_when_watched"`
 	FileLinkOrigin         *string `json:"file_link_origin,omitempty"`
+	DebugHandoffPrompts    *bool   `json:"debug_handoff_prompts,omitempty"`
 }
 
 // EndHookSkipsWatchedJob reports whether an interactive end hook should stay

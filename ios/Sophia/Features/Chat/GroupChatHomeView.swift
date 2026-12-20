@@ -779,7 +779,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     UserMessageBubble(message: ChatMessage(
                         id: row.id, kind: .user, content: row.content, detail: nil,
                         isFinished: true, isFailed: row.error != nil, timestamp: row.timestamp,
-                        imagePaths: row.imageUrls ?? [], fileAttachments: row.fileAttachments ?? []
+                        imagePaths: row.imageUrls ?? [], fileAttachments: row.fileAttachments ?? [], handoffPrompt: row.handoffPrompt
                     ), contentWidth: width) { messageActions(row) }
                 } else {
                     GroupChatReplyContent(row: row, width: width, onBrowse: beginBrowsing) {

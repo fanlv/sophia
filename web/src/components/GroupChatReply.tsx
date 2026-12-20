@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum,
-  type AssistantMessage, type FileAttachment, type JobAgentIdentity, type Message, type RoundUsage,
+  type AssistantMessage, type FileAttachment, type HandoffPromptReference, type JobAgentIdentity, type Message, type RoundUsage,
 } from '../types';
 import { projectChatTimeline } from '../utils/chatTimeline';
 import { ReplyProcessSummary, ToolActivityGroup } from './ChatExecution';
@@ -42,6 +42,7 @@ export interface GroupMessage {
   questionId?: string;
   imageUrls?: string[];
   fileAttachments?: FileAttachment[];
+  handoffPrompt?: HandoffPromptReference;
   aiProviderId?: string;
   modelId?: string;
   thoughtLevel?: string;

@@ -1222,6 +1222,13 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/sessions/\(id)/token-usage")
     }
 
+    func handoffPrompt(_ reference: HandoffPromptReference) async throws -> HandoffPromptResponse {
+        try await request(
+            path: "api/v1/sessions/\(reference.sessionId)/handoff-prompt",
+            query: [URLQueryItem(name: "messageId", value: reference.messageId)]
+        )
+    }
+
     func resolveAIProviderDisplayInfo(ids: [String]) async throws -> ResolveAIProviderDisplayInfoResponse {
         try await request(
             path: "api/v1/ai-provider/display-info/resolve",

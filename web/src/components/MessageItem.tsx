@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
-import { Message, UserMessage, AssistantMessage, ToolMessage, SystemMessage, MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum, type CommandSystemMessageEvent, type FileAttachment } from '../types';
+import { Message, UserMessage, AssistantMessage, ToolMessage, SystemMessage, MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum, type CommandSystemMessageEvent, type FileAttachment, type HandoffPromptReference } from '../types';
+import { readAPIResponse } from '../api/response';
 import { copyToClipboard } from '../utils/clipboard';
 import { buildFilePreviewUrl, decodePathTarget, fileNameFromPath, formatFileSize, isImageFile } from '../utils/file';
 import { fileMentionLabel } from '../utils/fileMentions';
@@ -196,6 +197,7 @@ function resolveFilePath(filePath: string, workdir: string): string {
 
 function UserMessageContent({ message, footerActions }: { message: UserMessage; footerActions?: React.ReactNode }) {
   const { t } = useTranslation();
+  const shareInfo = useContext(ShareInfoContext);
   const userMsg = message as UserMessage;
   const imageUrls = userMsg.imageUrls;
   const fileAttachments = userMsg.fileAttachments;
@@ -210,6 +212,7 @@ function UserMessageContent({ message, footerActions }: { message: UserMessage; 
   const isSending = userMsg.deliveryStatus === 'sending'
     || (!userMsg.deliveryStatus && !!userMsg.pending && !userMsg.failed);
   const isSendFailed = userMsg.deliveryStatus === 'failed' || !!userMsg.failed;
+  const handoffPrompt = shareInfo ? undefined : userMsg.handoffPrompt;
   const sendStatusText = isSending
     ? t('chat.messageSending')
     : userMsg.sendError
@@ -255,8 +258,9 @@ function UserMessageContent({ message, footerActions }: { message: UserMessage; 
         )}
         <div className="message-footer user-message-footer">
           {timeStr && <span className="message-timestamp">{timeStr}</span>}
-          {(content.trim() || footerActions) && <div className="message-footer-actions">
+          {(content.trim() || footerActions || handoffPrompt) && <div className="message-footer-actions">
             {content.trim() && <CopyMessageButton content={content} />}
+            {handoffPrompt && <HandoffPromptButton reference={handoffPrompt} />}
             {footerActions}
           </div>}
         </div>
@@ -415,6 +419,47 @@ function CopyMessageButton({ content }: { content: string }) {
         </svg>
       )}
     </button>
+  );
+}
+
+function HandoffPromptButton({ reference }: { reference: HandoffPromptReference }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const title = t('chat.handoffPrompt');
+  return (
+    <>
+      <button type="button" className="message-action-btn handoff-prompt-button" aria-haspopup="dialog"
+        data-testid="handoff-prompt-button" onClick={() => setOpen(true)}>{title}</button>
+      {open && createPortal(<HandoffPromptDialog reference={reference} title={title} onClose={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
+
+function HandoffPromptDialog({ reference: { sessionId, messageId }, title, onClose }: {
+  reference: HandoffPromptReference; title: string; onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [result, setResult] = useState<{ prompt: string } | { error: string } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ messageId });
+    const endpoint = `/api/v1/sessions/${encodeURIComponent(sessionId)}/handoff-prompt?${query}`;
+    void fetch(endpoint, { signal: controller.signal, cache: 'no-store' })
+      .then(readAPIResponse<{ prompt: string }>)
+      .then(data => { if (!controller.signal.aborted) setResult(data); })
+      .catch(error => {
+        if (!controller.signal.aborted) setResult({ error: error instanceof Error ? error.message : String(error) });
+      });
+    return () => controller.abort();
+  }, [sessionId, messageId]);
+
+  return (
+    <PanelDialog title={title} onClose={onClose} className="assistant-text-selection-dialog" testId="handoff-prompt"
+      headerActions={result && 'prompt' in result ? <CopyMessageButton content={result.prompt} /> : undefined}>
+      {!result ? <p className="assistant-text-selection" role="status">{t('common.loading')}</p> : 'prompt' in result ? (
+        <textarea className="assistant-text-selection handoff-prompt-text" aria-label={title} value={result.prompt} spellCheck={false} readOnly />
+      ) : <pre className="assistant-text-selection handoff-prompt-text" role="alert">{result.error}</pre>}
+    </PanelDialog>
   );
 }
 

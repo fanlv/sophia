@@ -359,6 +359,19 @@
   outline-offset: -2px;
 }
 
+.handoff-prompt-button {
+  padding-inline: 6px;
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.handoff-prompt-text {
+  font-family: var(--font-mono, monospace);
+  white-space: pre-wrap;
+  overflow: auto;
+  margin: 0;
+}
+
 @media (min-width: 769px) {
   .panel-dialog.assistant-text-selection-dialog {
     width: 760px;

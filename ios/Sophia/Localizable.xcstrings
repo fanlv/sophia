@@ -7776,6 +7776,54 @@
         }
       }
     },
+    "交接提示词" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handoff Prompt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交接提示词"
+          }
+        }
+      }
+    },
+    "交接提示词调试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debug handoff prompts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交接提示词调试"
+          }
+        }
+      }
+    },
+    "开启后，切换 AI 提供商时会记录实际发送的完整提示词，可从对应消息打开查看。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record the complete prompt sent when switching AI providers. Open the corresponding message to view it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，切换 AI 提供商时会记录实际发送的完整提示词，可从对应消息打开查看。"
+          }
+        }
+      }
+    },
     "交互任务" : {
       "extractionState" : "stale",
       "localizations" : {

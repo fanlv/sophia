@@ -102,6 +102,7 @@ func (s *settingsServiceImpl) SaveSettings(settings *model.Settings) error {
 		// stale general-settings form must not roll it back.
 		settings.Language = current.Language
 		settings.FileLinkOrigin = current.FileLinkOrigin
+		settings.DebugHandoffPrompts = current.DebugHandoffPrompts
 		// AI Provider role settings have dedicated owners. Preserve the latest
 		// service-side values so an old or concurrently opened general page
 		// cannot overwrite them with a stale snapshot.
@@ -159,6 +160,9 @@ func (s *settingsServiceImpl) SaveGeneralSettings(update model.GeneralSettingsUp
 	settings.EndHookSkipWhenWatched = &update.EndHookSkipWhenWatched
 	if update.FileLinkOrigin != nil {
 		settings.FileLinkOrigin = *update.FileLinkOrigin
+	}
+	if update.DebugHandoffPrompts != nil {
+		settings.DebugHandoffPrompts = *update.DebugHandoffPrompts
 	}
 	return settings.FileLinkOrigin, s.repo.Save(settings)
 }

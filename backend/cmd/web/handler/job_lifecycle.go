@@ -544,6 +544,10 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 		terminalIdleSince = time.Time{}
 
 		for _, entry := range entries {
+			if event, ok := entry.Event.(*model.CustomEvent); ok && event.Name == model.CustomNameHandoffPrompt &&
+				(isPublicShare || !h.canViewHandoffPrompts(ctx, c)) {
+				continue
+			}
 			if isPublicShare {
 				switch event := entry.Event.(type) {
 				case *model.CommandSystemMessageEvent:
