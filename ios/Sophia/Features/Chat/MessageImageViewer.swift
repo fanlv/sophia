@@ -202,7 +202,6 @@ private struct MessageImageViewer: View {
     @State private var original: ChatImageLoader.LoadedImage?
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
-    @State private var chromeVisible = true
     @State private var loadError: PresentedError?
     @State private var errorDetails: PresentedError?
     @State private var saveStatus = SaveStatus.idle
@@ -223,14 +222,10 @@ private struct MessageImageViewer: View {
 
                 imageCanvas(in: proxy.size)
 
-                if chromeVisible {
-                    chrome(safeAreaInsets: proxy.safeAreaInsets, containerSize: proxy.size)
-                        .transition(.opacity)
-                }
+                chrome(safeAreaInsets: proxy.safeAreaInsets, containerSize: proxy.size)
             }
         }
         .preferredColorScheme(.dark)
-        .statusBarHidden(!chromeVisible)
         .task(id: path) {
             await loadOriginalImage()
         }
@@ -344,7 +339,7 @@ private struct MessageImageViewer: View {
 
                 saveButton
 
-                Text("双指缩放 · 放大后拖动 · 双击切换".localizedForApp)
+                Text("轻点关闭 · 双指或双击缩放 · 放大后拖动".localizedForApp)
                     .font(.sophia(.compact))
                     .foregroundStyle(.white.opacity(0.56))
             }
@@ -471,9 +466,7 @@ private struct MessageImageViewer: View {
                         resetView()
                     }
                 case .second:
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                        chromeVisible.toggle()
-                    }
+                    dismiss()
                 }
             }
     }

@@ -665,7 +665,7 @@ private struct AgentEditorView: View {
                             .font(.sophia(.control, weight: .semibold))
                             .foregroundStyle(SophiaTheme.accentDeep)
                             .frame(width: 48, height: 48)
-                            .sophiaSettingsFieldSurface()
+                            .sophiaFieldSurface()
                     }
                     .buttonStyle(.plain)
                     .disabled(browseStartPath.isEmpty || !canBrowseDirectories)

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { readFile, writeFile } from '../utils/file';
+import { ConfirmDialog } from './ConfirmDialog';
+import { FileTypeIcon } from './FileTypeIcon';
 import { PanelDialog } from './PanelDialog';
 import './AgentInstructionsEditor.css';
 
@@ -29,6 +32,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [discardIntent, setDiscardIntent] = useState<InstructionsFile | 'close' | null>(null);
   // lastSavedAt records the wall-clock time of the most recent successful
   // write. It persists across typing so that a user who keeps editing after
   // a Save still sees confirmation that their earlier click went through —
@@ -110,81 +114,107 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
     }
   }, [filePath, content, jobId]);
 
-  const handleTargetChange = useCallback((next: InstructionsFile) => {
-    if (next === target) return;
-    // 切换文件前若有未保存改动，先确认，避免静默丢失正在编辑的内容。
-    if (dirty && !window.confirm(t('filePreview.discardChanges'))) {
-      return;
-    }
+  const changeTarget = (next: InstructionsFile) => {
     setLoading(true);
     setSelectedFile(next);
-  }, [target, dirty, t]);
+  };
+
+  const handleTargetChange = (next: InstructionsFile) => {
+    if (next === target) return;
+    if (dirty) setDiscardIntent(next);
+    else changeTarget(next);
+  };
 
   const requestClose = () => {
-    if (!dirty || window.confirm(t('filePreview.discardChanges'))) onClose();
+    if (dirty) setDiscardIntent('close');
+    else onClose();
   };
 
   return (
-    <PanelDialog title={t('chat.headerActions.instructions')} onClose={requestClose}>
-      <div className="instructions-editor-header">
-        {file ? (
-          <span className="instructions-editor-file">{filePath}</span>
-        ) : (
-          <div className="instructions-editor-target-tabs">
-            {INSTRUCTIONS_FILES.map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                className={`instructions-editor-target-tab ${target === opt ? 'active' : ''}`}
-                aria-pressed={target === opt}
-                onClick={() => handleTargetChange(opt)}
-                disabled={saving || loading}
-              >
-                {opt}
-              </button>
-            ))}
-          </div>
-        )}
-        <button
-          type="button"
-          className="instructions-editor-save-btn"
-          onClick={handleSave}
-          disabled={loading || !!loadError || saving || !dirty}
-        >
-          {t(saving ? 'common.saving' : 'common.save')}
-        </button>
-      </div>
-      {loading ? (
-        <div className="instructions-editor-loading" role="status">{t('common.loading')}</div>
-      ) : loadError ? (
-        <div className="instructions-editor-load-error" role="alert">
-          {t('common.loadFailed')}{'\n'}{loadError}
-        </div>
-      ) : (
-        <textarea
-          className="instructions-editor-textarea"
-          aria-label={target}
-          value={content}
-          onChange={handleChange}
-          spellCheck={false}
-        />
-      )}
-      {saveError ? (
-        <div className="instructions-editor-status instructions-editor-error" role="alert">
-          {t('common.saveFailed')}
-          {'\n'}{saveError}
-        </div>
-      ) : (
-        <div className="instructions-editor-status" role="status">
-          {saving && t('common.saving')}
-          {!saving && lastSavedAt !== null && (
-            <>
-              {t('filePreview.saved')} {new Date(lastSavedAt).toLocaleTimeString()}
-              {dirty && ` · ${t('filePreview.unsaved')}`}
-            </>
+    <>
+      <PanelDialog title={t('chat.headerActions.instructions')} onClose={requestClose}
+        insetOnMobile className="instructions-editor-dialog">
+        <div className="instructions-editor-header">
+          {file ? (
+            <div className="instructions-editor-file">
+              <FileTypeIcon name={target} boxed />
+              <span>{filePath}</span>
+            </div>
+          ) : (
+            <div className="instructions-editor-target-tabs">
+              {INSTRUCTIONS_FILES.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  className="instructions-editor-target-tab"
+                  aria-pressed={target === opt}
+                  onClick={() => handleTargetChange(opt)}
+                  disabled={saving || loading}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
           )}
         </div>
+        {loading ? (
+          <div className="instructions-editor-loading" role="status">{t('common.loading')}</div>
+        ) : loadError ? (
+          <div className="instructions-editor-load-error" role="alert">
+            {t('common.loadFailed')}{'\n'}{loadError}
+          </div>
+        ) : (
+          <textarea
+            className="instructions-editor-textarea"
+            aria-label={target}
+            value={content}
+            onChange={handleChange}
+            spellCheck={false}
+          />
+        )}
+        {saveError && (
+          <div className="instructions-editor-error" role="alert">
+            {t('common.saveFailed')}{'\n'}{saveError}
+          </div>
+        )}
+        <footer className="instructions-editor-footer">
+          <div className="instructions-editor-status" role="status">
+            {saving ? t('common.saving') : (
+              <>
+                {lastSavedAt !== null && `${t('filePreview.saved')} ${new Date(lastSavedAt).toLocaleTimeString()}`}
+                {dirty && `${lastSavedAt !== null ? ' · ' : ''}${t('filePreview.unsaved')}`}
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            className="instructions-editor-save-btn"
+            onClick={handleSave}
+            disabled={loading || !!loadError || saving || !dirty}
+          >
+            {t(saving ? 'common.saving' : 'common.save')}
+          </button>
+        </footer>
+      </PanelDialog>
+      {discardIntent && (
+        <ConfirmDialog
+          title={t('filePreview.discardChanges')}
+          message={t('filePreview.discardChangesDetail')}
+          confirmLabel={t('settings.agent.discard')}
+          destructive
+          onClose={() => setDiscardIntent(null)}
+          onConfirm={() => {
+            if (discardIntent === 'close') {
+              // Dismiss the native dialog before the panel restores focus to its trigger.
+              flushSync(() => setDiscardIntent(null));
+              onClose();
+            } else {
+              setDiscardIntent(null);
+              changeTarget(discardIntent);
+            }
+          }}
+        />
       )}
-    </PanelDialog>
+    </>
   );
 }

@@ -1,88 +1,190 @@
+.filebrowser-dialog {
+  --panel-width: 520px;
+  --fb-disclosure-width: var(--inline-control-height);
+}
+
+.filebrowser-dialog.is-previewing {
+  --panel-width: 780px;
+}
+
+.filebrowser-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.filebrowser-content[hidden] {
+  display: none;
+}
+
 .filebrowser-path {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
+  padding: 2px var(--panel-gutter) 0;
+}
+
+.fb-icon-button,
+.fb-go-button {
+  display: inline-grid;
   flex: none;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.filebrowser-path input,
-.filebrowser-path button {
-  min-height: var(--compact-control-height);
-  border: 1px solid var(--border);
+  place-items: center;
+  min-height: var(--inline-control-height);
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--fg);
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
 }
 
-.filebrowser-path input {
+.fb-icon-button {
+  width: var(--inline-control-height);
+}
+
+.fb-icon-button svg,
+.fb-path-field > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.fb-icon-button:hover:not(:disabled),
+.fb-go-button:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+
+.fb-icon-button:disabled,
+.fb-go-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fb-parent-button {
+  width: var(--control-height);
+  min-height: var(--control-height);
+  background: var(--field-bg);
+}
+
+.fb-path-field {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding-inline: 8px;
-  border-color: var(--control-border);
+  min-height: var(--control-height);
+  padding: 0 3px 0 9px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-menu);
+  color: var(--muted);
+  background: var(--field-bg);
+  transition: border-color var(--motion-fast), background-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+.fb-path-field:hover {
+  border-color: var(--field-border-hover);
+}
+
+.fb-path-field:focus-within {
+  border-color: var(--focus-ring);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.fb-path-field input {
+  flex: 1;
+  width: 0;
+  min-height: calc(var(--control-height) - 2px);
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--fg);
   background: transparent;
   font-family: var(--font-mono);
   font-size: var(--text-compact-input);
 }
 
-.filebrowser-path button {
-  padding-inline: 8px;
-  font: inherit;
-  font-size: var(--text-control);
+.fb-go-button {
+  padding-inline: 7px;
+  color: var(--accent-deep);
+}
+
+.fb-list-toolbar {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--inline-control-height);
+  margin: 6px var(--panel-gutter) 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.fb-entry-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-hidden-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--inline-control-height);
+  padding-inline: 4px;
   cursor: pointer;
 }
 
-.filebrowser-path button:hover:not(:disabled) {
-  background: var(--surface-hover);
+.fb-hidden-toggle input {
+  width: 14px;
+  height: 14px;
+  cursor: inherit;
 }
 
-.filebrowser-path button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.filebrowser-path :is(input, button):focus-visible,
-.fb-directory-toggle:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.filebrowser-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* Tree panel */
 .filebrowser-tree {
   flex: 1;
-  overflow-y: auto;
-  padding: 4px 0;
   min-height: 0;
+  padding: 6px var(--panel-gutter) max(8px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
-.filebrowser-tree::-webkit-scrollbar {
-  width: 6px;
+.filebrowser-tree:focus-visible {
+  outline-offset: -2px;
 }
 
-.filebrowser-tree::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 3px;
+.fb-entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-/* Tree items */
 .fb-tree-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-inline: 10px;
-  font-size: var(--text-control);
+  min-width: 0;
+  min-height: max(38px, var(--inline-control-height));
+  padding-inline-end: 4px;
+  border-radius: var(--radius-menu);
   color: var(--fg);
-  white-space: nowrap;
-  user-select: none;
+  font-size: var(--text-control);
+}
+
+.fb-tree-item::after {
+  position: absolute;
+  inset: auto 4px 0 calc(var(--fb-disclosure-width) + 34px);
+  height: 1px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  pointer-events: none;
+  content: '';
 }
 
 .fb-tree-item:hover,
@@ -91,12 +193,8 @@
 }
 
 .fb-tree-item.active {
-  background: var(--accent-soft);
   color: var(--accent-deep);
-}
-
-.fb-parent-item {
-  min-height: var(--compact-control-height);
+  background: var(--accent-soft);
 }
 
 .fb-row-label {
@@ -104,253 +202,156 @@
   flex: 1;
   align-self: stretch;
   align-items: center;
-  gap: inherit;
   min-width: 0;
-  padding: 5px 0;
+  padding: 4px 0;
   border: 0;
-  background: transparent;
+  border-radius: inherit;
   color: inherit;
+  background: transparent;
   font: inherit;
   text-align: start;
   cursor: pointer;
 }
 
 .fb-row-label:focus-visible {
-  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.fb-row-label:disabled,
-.fb-directory-toggle:disabled,
-.fb-row-label[aria-disabled='true'] {
+.fb-row-label:disabled {
   cursor: default;
 }
 
-.fb-directory-toggle {
+.fb-disclosure {
   display: grid;
-  place-items: center;
-  align-self: stretch;
   flex: none;
-  width: 20px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+  place-items: center;
+  width: var(--fb-disclosure-width);
+  color: var(--muted);
 }
 
-.fb-tree-item .fb-icon {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-}
-
-.fb-tree-item .fb-arrow {
-  flex-shrink: 0;
+.fb-disclosure .fb-chevron {
   width: 14px;
   height: 14px;
-  transition: transform 0.15s;
+  transition: transform var(--motion-fast);
 }
 
-.fb-tree-item .fb-arrow.expanded {
+.fb-chevron.expanded {
   transform: rotate(90deg);
 }
 
-.fb-tree-item .fb-arrow.placeholder {
-  visibility: hidden;
+.fb-folder-icon,
+.fb-tree-item .file-type-icon.boxed {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  font-size: 15px;
 }
 
-.fb-tree-item .fb-name {
-  flex: 1;
+.fb-folder-icon {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+}
+
+.fb-folder-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.fb-name {
   min-width: 0;
+  margin-inline-start: 8px;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.fb-tree-item .fb-row-actions {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.fb-tree-item .fb-row-action.is-hover-only {
-  display: none;
-}
-
-.fb-tree-item:hover .fb-row-action.is-hover-only,
-.fb-tree-item:focus-within .fb-row-action.is-hover-only,
-.fb-tree-item .fb-row-actions.is-active .fb-row-action.is-hover-only {
-  display: flex;
-}
-
-.fb-tree-item .fb-row-action {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  padding: 2px;
-  cursor: pointer;
-  color: #87958b;
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
-.fb-tree-item .fb-row-action:hover:not(:disabled) {
-  color: #29362d;
-  background: #e0e0e0;
-}
-
-.fb-tree-item .fb-row-action:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.fb-tree-item .fb-size {
-  margin-left: 8px;
+.fb-size {
+  flex: none;
+  margin-inline: 8px 4px;
+  color: var(--muted);
   font-size: 11px;
-  color: #87958b;
-  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
-.fb-tree-item:hover .fb-size {
-  margin-left: 8px;
+.fb-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
 }
 
-.fb-tree-loading {
-  padding: 6px 10px 6px 40px;
-  font-size: var(--text-caption);
-  color: #87958b;
+@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+  .fb-tree-item:not(:hover, :focus-within, .active) .fb-row-actions:not([data-downloading]) {
+    opacity: 0;
+  }
+}
+
+.fb-tree-message {
+  padding: 32px 0;
+  color: var(--muted);
+  font-size: var(--text-control);
+  text-align: center;
 }
 
 .fb-tree-error {
-  margin: 8px 10px;
+  margin: 8px 0;
   padding: 10px;
-  color: #7f1d1d;
-  background: #fff1f2;
+  border-radius: var(--radius-menu);
+  color: var(--on-danger-soft);
+  background: var(--danger-soft);
   font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Desktop modal viewer */
-.fb-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
-  z-index: 1000;
-  animation: fb-fv-fade-in 0.15s ease;
-}
-
-@keyframes fb-fv-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes fb-fv-slide-in {
-  from { opacity: 0; transform: translate(-50%, -50%) scale(0.96); }
-  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-}
-
-.fb-modal.file-viewer-modal {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 70vw;
-  max-width: 900px;
-  height: 80vh;
-  height: 80dvh;
-  background: #1e1e2e;
-  border-radius: 14px;
-  z-index: 1001;
+.filebrowser-viewer {
   display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  animation: fb-fv-slide-in 0.2s ease;
-}
-
-/* Mobile inline viewer (inside panel) */
-.fb-viewer-modal-inline {
-  display: flex;
-  flex-direction: column;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow: hidden;
   background: #1e1e2e;
 }
 
-@media (max-width: 768px) {
-  .filebrowser-path :is(input, button) {
-    min-height: 44px;
-  }
+.filebrowser-viewer .file-viewer-header {
+  padding: 2px var(--panel-gutter) 8px;
+}
 
-  .fb-directory-toggle {
-    width: 44px;
-  }
+.filebrowser-viewer .file-viewer-footer {
+  padding-block-end: max(6px, env(safe-area-inset-bottom));
+  border-color: var(--border);
+  background: var(--surface);
+}
 
-  /* Larger tap targets on mobile */
+.filebrowser-viewer :is(.file-viewer-path, .file-viewer-line-count) {
+  color: var(--muted);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
   .fb-tree-item {
-    padding-inline: 12px;
+    padding-inline-end: 0;
     font-size: var(--text-small);
-    gap: 8px;
-    min-height: 44px;
   }
 
-  .fb-tree-item .fb-icon {
-    width: 20px;
-    height: 20px;
-  }
-
-  .fb-tree-item .fb-arrow {
-    width: 18px;
-    height: 18px;
-  }
-
-  .fb-tree-item .fb-size {
+  .fb-size {
+    margin-inline: 4px 0;
     font-size: var(--text-caption);
   }
 
-  .fb-tree-item .fb-row-action.is-hover-only {
-    display: flex;
+  .filebrowser-viewer .file-viewer-header-btn {
+    width: var(--inline-control-height);
+    height: var(--inline-control-height);
   }
 
-  .fb-tree-item .fb-row-action {
-    width: 44px;
-    height: 44px;
-  }
-
-  .fb-tree-loading {
-    font-size: var(--text-control);
-    padding: 10px 12px 10px 44px;
-  }
-
-  /* Mobile full-screen file viewing */
-  .filebrowser-content.mobile-viewing {
-    position: relative;
-  }
-
-  .filebrowser-content.mobile-viewing .filebrowser-tree {
-    display: none;
-  }
-
-  .filebrowser-content.mobile-viewing .fb-viewer-modal-inline {
-    flex: 1;
-    min-height: 0;
+  .filebrowser-viewer .file-viewer-header-right {
+    gap: 0;
   }
 }
 
-/* --- iPad --- */
-@media (min-width: 769px) and (max-width: 1200px) {
-  .fb-modal.file-viewer-modal {
-    width: 80vw;
-    height: 82vh;
-    height: 82dvh;
+@media (max-width: 460px) {
+  .filebrowser-viewer :is(.file-viewer-file-icon, .file-viewer-lang-badge) {
+    display: none;
   }
 }

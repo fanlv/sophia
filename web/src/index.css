@@ -51,6 +51,9 @@
   --control-border: #8b948e;
   --control-border-active: #66746b;
   --control-border-invalid: #b76c79;
+  --field-bg: color-mix(in srgb, var(--elevated) 72%, var(--surface));
+  --field-border: var(--border);
+  --field-border-hover: var(--border-strong);
   --focus-ring: #247b52;
   --overlay: rgba(20, 29, 23, 0.27);
 
@@ -287,6 +290,13 @@ button {
     --control-height: 44px;
     --inline-control-height: 44px;
     --menu-row-height: 44px;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --field-border: var(--control-border);
+    --field-border-hover: var(--control-border-active);
   }
 }
 

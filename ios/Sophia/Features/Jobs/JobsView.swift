@@ -191,12 +191,11 @@ struct JobsView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .sheet(item: $directoryAgent) { agent in
+            .fullScreenCover(item: $directoryAgent) { agent in
                 AgentDirectoryBrowserView(
                     agentTitle: agent.displayName,
                     agentRoot: agent.workdir
                 )
-                .sophiaSheetStyle()
             }
             .fullScreenCover(item: $terminalAgent) { agent in
                 TerminalView(target: .agent(id: agent.id))

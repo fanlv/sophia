@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import './ImageViewer.css';
 
@@ -23,6 +23,8 @@ interface PinchStart {
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 5;
 const ZOOM_STEP = 0.25;
+const DRAG_THRESHOLD = 5;
+const DOUBLE_CLICK_DELAY = 300;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -79,6 +81,8 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   const pointersRef = useRef(new Map<number, Point>());
   const dragStartRef = useRef<{ pointer: Point; position: Point } | null>(null);
   const pinchStartRef = useRef<PinchStart | null>(null);
+  const movedRef = useRef(false);
+  const closeTimerRef = useRef<number | undefined>(undefined);
   const scaleRef = useRef(1);
   const positionRef = useRef<Point>({ x: 0, y: 0 });
   const [scale, setScale] = useState(1);
@@ -88,6 +92,11 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   const [errorDetails, setErrorDetails] = useState('');
   const name = useMemo(() => imageName(src, alt), [src, alt]);
   const downloadName = useMemo(() => imageDownloadName(src), [src]);
+
+  const cancelPendingClose = useCallback(() => {
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+  }, []);
 
   useEffect(() => {
     if (!loadError || !/^\/api\/v1\/(?:public\/)?serve-file\?/.test(src)) return;
@@ -107,11 +116,12 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   }, [loadError, src]);
 
   const commitScale = useCallback((nextScale: number) => {
+    cancelPendingClose();
     const clamped = clamp(nextScale, MIN_SCALE, MAX_SCALE);
     scaleRef.current = clamped;
     setScale(clamped);
     return clamped;
-  }, []);
+  }, [cancelPendingClose]);
 
   const clampPosition = useCallback((next: Point, nextScale = scaleRef.current): Point => {
     const stage = stageRef.current;
@@ -195,7 +205,8 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   useEffect(() => {
     resetView();
     setLoadError(false);
-  }, [resetView, src]);
+    return cancelPendingClose;
+  }, [cancelPendingClose, resetView, src]);
 
   useEffect(() => {
     const handleResize = () => commitPosition(positionRef.current);
@@ -210,14 +221,17 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.target !== event.currentTarget) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const points = [...pointersRef.current.values()];
 
     if (points.length === 1) {
+      movedRef.current = false;
       dragStartRef.current = { pointer: points[0], position: positionRef.current };
       setDragging(scaleRef.current > 1);
     } else if (points.length === 2) {
+      movedRef.current = true;
       dragStartRef.current = null;
       pinchStartRef.current = {
         distance: distanceBetween(points),
@@ -258,16 +272,23 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
       return;
     }
 
-    if (points.length === 1 && dragStartRef.current && scaleRef.current > 1) {
-      commitPosition({
-        x: dragStartRef.current.position.x + event.clientX - dragStartRef.current.pointer.x,
-        y: dragStartRef.current.position.y + event.clientY - dragStartRef.current.pointer.y,
-      });
+    const dragStart = dragStartRef.current;
+    if (points.length === 1 && dragStart) {
+      const deltaX = event.clientX - dragStart.pointer.x;
+      const deltaY = event.clientY - dragStart.pointer.y;
+      if (Math.hypot(deltaX, deltaY) >= DRAG_THRESHOLD) movedRef.current = true;
+      if (movedRef.current && scaleRef.current > 1) {
+        commitPosition({
+          x: dragStart.position.x + deltaX,
+          y: dragStart.position.y + deltaY,
+        });
+      }
     }
   };
 
   const handlePointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
-    pointersRef.current.delete(event.pointerId);
+    if (!pointersRef.current.delete(event.pointerId)) return;
+    if (event.type !== 'pointerup') movedRef.current = true;
     const points = [...pointersRef.current.values()];
     pinchStartRef.current = null;
 
@@ -280,6 +301,21 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
     }
   };
 
+  const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || movedRef.current) return;
+
+    const bounds = imageRef.current?.getBoundingClientRect();
+    if (!bounds || event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+      onClose();
+      return;
+    }
+
+    // Give a second click on the image time to trigger zoom.
+    cancelPendingClose();
+    closeTimerRef.current = window.setTimeout(onClose, DOUBLE_CLICK_DELAY);
+  };
+
   return (
     <div
       ref={dialogRef}
@@ -288,6 +324,7 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
       aria-modal="true"
       aria-label={t('chat.imageViewer.dialogLabel')}
       tabIndex={-1}
+      onPointerDown={cancelPendingClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -367,7 +404,10 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={handlePointerEnd}
+        onClick={handleStageClick}
         onDoubleClick={(event) => {
+          if (!imageRef.current || movedRef.current) return;
           if (scaleRef.current === 1) {
             zoomAt(2, { x: event.clientX, y: event.clientY });
           } else {

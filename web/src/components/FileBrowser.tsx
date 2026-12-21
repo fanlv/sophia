@@ -1,13 +1,13 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import './FileBrowser.css';
-import { useIsMobile } from '../hooks/useIsMobile';
 import { useFileViewer } from '../hooks/useFileViewer';
 import { copyToClipboard } from '../utils/clipboard';
 import { downloadAgentFile, formatFileSize } from '../utils/file';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
 import { FileViewer } from './FileViewer/FileViewer';
+import { FileTypeIcon } from './FileTypeIcon';
 import { PanelDialog } from './PanelDialog';
 import { RefreshButton } from './RefreshButton';
 
@@ -48,10 +48,26 @@ function directoryNode(path: string, contents?: DirContents): DirNode {
 
 function DirectoryChevron({ expanded }: { expanded: boolean }) {
   return (
-    <svg className={`fb-arrow ${expanded ? 'expanded' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M9 18l6-6-6-6" />
+    <svg className={`fb-chevron ${expanded ? 'expanded' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 4 4 4-4 4" />
     </svg>
   );
+}
+
+function FolderIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
+  );
+}
+
+function visibleEntries(node: DirNode, showHidden: boolean) {
+  if (showHidden) return node;
+  return {
+    dirs: node.dirs.filter((dir) => !dir.name.startsWith('.')),
+    files: node.files.filter((file) => !file.name.startsWith('.')),
+  };
 }
 
 // Deep-update a node in the tree by path, returning a new root (immutable
@@ -140,12 +156,22 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
   const [error, setError] = useState('');
   const [locatingPath, setLocatingPath] = useState(selectedPath);
   const [pathDraft, setPathDraft] = useState<string | null>(null);
+  const [showHiddenOverride, setShowHiddenOverride] = useState<boolean>();
   const directoryRequests = useRef<AbortController | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
-  const selectedFileRef = useRef<HTMLDivElement>(null);
+  const selectedFileRef = useRef<HTMLLIElement>(null);
+  const previewTriggerRef = useRef<HTMLButtonElement>(null);
   const { file: viewingFile, open: openViewer, close: closeViewer } = useFileViewer(jobId);
   const [downloadingPath, setDownloadingPath] = useState('');
-  const isMobile = useIsMobile();
+  const previewing = viewingFile !== null;
+  const directoryPath = root?.path || rootPath;
+  const directoryPrefix = directoryPath.endsWith('/') ? directoryPath : directoryPath + '/';
+  const relativeSelection = selectedPath?.startsWith(directoryPrefix) ? selectedPath.slice(directoryPrefix.length) : '';
+  const showHidden = showHiddenOverride ?? relativeSelection.split('/').some((name) => name.startsWith('.'));
+
+  useLayoutEffect(() => {
+    if (!previewing) previewTriggerRef.current?.focus({ preventScroll: true });
+  }, [previewing]);
 
   const loadTree = useCallback(async (path: string, previous: DirNode | null, fallbackPath?: string) => {
     directoryRequests.current?.abort();
@@ -258,17 +284,16 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
 
   // Images vs text, stale-response guarding and blob lifecycle all live in
   // useFileViewer, shared with the chat message viewer.
-  const openFile = useCallback((dirPath: string, file: FileEntry) => {
-    const fullPath = dirPath === '/' ? '/' + file.name : dirPath + '/' + file.name;
+  const openFile = useCallback((fullPath: string, file: FileEntry, trigger: HTMLButtonElement) => {
     if (onFileSelect) {
       onFileSelect(fullPath);
       return;
     }
+    previewTriggerRef.current = trigger;
     void openViewer(fullPath, { name: file.name, size: file.size });
   }, [onFileSelect, openViewer]);
 
-  const handleCopyAbsolutePath = (e: React.MouseEvent, absPath: string) => {
-    e.stopPropagation();
+  const handleCopyAbsolutePath = (absPath: string) => {
     copyToClipboard(absPath).then(() => {
       showToast(t('fileBrowser.copiedAbsolutePath'));
     }).catch((reason: unknown) => {
@@ -276,8 +301,7 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
     });
   };
 
-  const handleDownload = (e: React.MouseEvent, filePath: string, fileName: string) => {
-    e.stopPropagation();
+  const handleDownload = (filePath: string, fileName: string) => {
     if (downloadingPath) return;
     setDownloadingPath(filePath);
     setError('');
@@ -288,7 +312,8 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
     });
   };
 
-  const navigate = async (path: string) => {
+  const navigate = async (path: string, focusList = false) => {
+    if (focusList) treeRef.current?.focus({ preventScroll: true });
     setLocatingPath(undefined);
     const tree = await loadTree(path, null);
     if (!tree) return;
@@ -301,18 +326,34 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
     }
   };
 
+  const renderCopyButton = (path: string) => (
+    <button
+      type="button"
+      className="fb-icon-button"
+      title={t('fileBrowser.copyAbsolutePath')}
+      aria-label={t('fileBrowser.copyAbsolutePath')}
+      onClick={() => handleCopyAbsolutePath(path)}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="9" y="9" width="12" height="12" rx="2" />
+        <path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2" />
+      </svg>
+    </button>
+  );
+
   const renderTree = (node: DirNode, depth: number) => {
-    const indent = depth * 16;
+    const { dirs, files } = visibleEntries(node, showHidden);
+    if (!dirs.length && !files.length) return null;
+    const rowInset = { paddingInlineStart: `min(${depth * 14}px, 16%)` };
     return (
-      <div key={node.path}>
-        {/* Directories */}
-        {node.dirs.map((dir) => (
-          <div key={dir.path}>
-            <div className="fb-tree-item" style={{ paddingLeft: indent + 10 }}>
+      <ul className="fb-entries" role="list">
+        {dirs.map((dir) => (
+          <li key={dir.path}>
+            <div className="fb-tree-item" style={rowInset}>
               {directoryStorageKey && (
                 <button
                   type="button"
-                  className="fb-directory-toggle"
+                  className="fb-icon-button fb-disclosure"
                   aria-label={t('fileBrowser.toggleDirectory', { name: dir.name })}
                   aria-expanded={dir.expanded}
                   disabled={loadingTree}
@@ -326,111 +367,81 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
                 className="fb-row-label"
                 aria-expanded={directoryStorageKey ? undefined : dir.expanded}
                 disabled={loadingTree}
-                onClick={() => directoryStorageKey ? void navigate(dir.path) : void toggleDir(dir)}
+                onClick={() => directoryStorageKey ? void navigate(dir.path, true) : void toggleDir(dir)}
               >
-                {!directoryStorageKey && <DirectoryChevron expanded={dir.expanded} />}
-                <svg className="fb-icon" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2">
-                  <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
-                </svg>
+                {!directoryStorageKey && <span className="fb-disclosure"><DirectoryChevron expanded={dir.expanded} /></span>}
+                <span className="fb-folder-icon"><FolderIcon /></span>
                 <span className="fb-name" title={dir.path}>{dir.name}</span>
               </button>
-              <span className="fb-row-actions">
-                <button
-                  type="button"
-                  className="fb-row-action is-hover-only"
-                  title={t('fileBrowser.copyAbsolutePath')}
-                  aria-label={t('fileBrowser.copyAbsolutePath')}
-                  onClick={(e) => handleCopyAbsolutePath(e, dir.path)}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-                  </svg>
-                </button>
-              </span>
+              <span className="fb-row-actions">{renderCopyButton(dir.path)}</span>
             </div>
-            {dir.expanded && dir.loaded && renderTree(dir, depth + 1)}
-            {dir.expanded && !dir.loaded && (
-              <div className="fb-tree-loading" style={{ paddingLeft: indent + 40 }}>{t('common.loading')}</div>
-            )}
-          </div>
+            {dir.expanded && renderTree(dir, depth + 1)}
+          </li>
         ))}
-        {/* Files */}
-        {node.files.map((file) => {
+        {files.map((file) => {
           const filePath = node.path === '/' ? '/' + file.name : node.path + '/' + file.name;
+          const selected = (selectedPath ?? viewingFile?.path) === filePath;
           return (
-            <div
-              key={filePath}
-              ref={selectedPath === filePath ? selectedFileRef : undefined}
-              className={`fb-tree-item ${(selectedPath ?? viewingFile?.path) === filePath ? 'active' : ''}`}
-              style={{ paddingLeft: indent + 10 }}
-            >
-              <button type="button" className="fb-row-label" onClick={() => openFile(node.path, file)}>
-                <svg className="fb-arrow placeholder" viewBox="0 0 24 24"><path /></svg>
-                <svg className="fb-icon" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2">
-                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                </svg>
+            <li key={filePath} ref={selectedPath === filePath ? selectedFileRef : undefined}
+              className={`fb-tree-item${selected ? ' active' : ''}`} style={rowInset}>
+              <button type="button" className="fb-row-label" aria-current={selected ? 'true' : undefined}
+                onClick={(event) => openFile(filePath, file, event.currentTarget)}>
+                <span className="fb-disclosure" aria-hidden="true" />
+                <FileTypeIcon name={file.name} boxed />
                 <span className="fb-name" title={filePath}>{file.name}</span>
               </button>
-              <span className={`fb-row-actions${downloadingPath === filePath ? ' is-active' : ''}`}>
+              <span className="fb-size">{formatFileSize(file.size)}</span>
+              <span className="fb-row-actions" data-downloading={downloadingPath === filePath || undefined}>
+                {renderCopyButton(filePath)}
                 <button
                   type="button"
-                  className="fb-row-action is-hover-only"
-                  title={t('fileBrowser.copyAbsolutePath')}
-                  aria-label={t('fileBrowser.copyAbsolutePath')}
-                  onClick={(e) => handleCopyAbsolutePath(e, filePath)}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="fb-row-action"
+                  className="fb-icon-button"
                   title={downloadingPath === filePath ? t('fileBrowser.downloading') : t('fileBrowser.download')}
                   aria-label={downloadingPath === filePath ? t('fileBrowser.downloading') : t('fileBrowser.download')}
                   aria-busy={downloadingPath === filePath}
                   disabled={downloadingPath !== ''}
-                  onClick={(e) => handleDownload(e, filePath, file.name)}
+                  onClick={() => handleDownload(filePath, file.name)}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
                     <polyline points="7 10 12 15 17 10" />
                     <line x1="12" y1="15" x2="12" y2="3" />
                   </svg>
                 </button>
               </span>
-              <span className="fb-size">{formatFileSize(file.size)}</span>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     );
   };
 
-  const directoryPath = root?.path || rootPath;
   const pathInput = pathDraft ?? directoryPath;
   const parentPath = root?.parent;
+  const entries = root && visibleEntries(root, showHidden);
+  const hasVisibleEntries = entries && (entries.dirs.length > 0 || entries.files.length > 0);
+  const hasEntries = root && (root.dirs.length > 0 || root.files.length > 0);
 
   return (
     <PanelDialog
       title={t('chat.headerActions.files')}
+      insetOnMobile
+      className={previewing ? 'filebrowser-dialog is-previewing' : 'filebrowser-dialog'}
       onClose={onClose}
       onEscape={viewingFile ? closeViewer : onClose}
-      headerActions={
+      headerActions={!previewing && (
         <RefreshButton
+          className="panel-dialog-action"
           label={t('fileBrowser.refresh')}
           loading={loadingTree}
-          aria-disabled={loadingTree}
+          disabled={loadingTree}
           onClick={() => {
             if (!loadingTree) void loadTree(directoryPath, root);
           }}
         />
-      }
+      )}
     >
-      {!(isMobile && viewingFile) && (
+      <div className="filebrowser-content" hidden={previewing}>
         <form
           className="filebrowser-path"
           onSubmit={(event) => {
@@ -442,69 +453,58 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
             void navigate(path);
           }}
         >
-          <input
-            aria-label={t('fileBrowser.directoryPath')}
-            placeholder={t('fileBrowser.directoryPath')}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            enterKeyHint="go"
-            value={pathInput}
-            onChange={(event) => setPathDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && isImeComposing(event)) event.preventDefault();
-            }}
-          />
-          <button type="submit" disabled={!pathInput.trim()}>{t('fileBrowser.goToPath')}</button>
+          <button
+            className="fb-icon-button fb-parent-button"
+            type="button"
+            aria-label={t('fileBrowser.goToParent')}
+            title={t('fileBrowser.goToParent')}
+            disabled={loadingTree || !parentPath || parentPath === directoryPath}
+            onClick={() => { if (parentPath) void navigate(parentPath, true); }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5m-6 6 6-6 6 6" />
+            </svg>
+          </button>
+          <div className="fb-path-field">
+            <FolderIcon />
+            <input
+              aria-label={t('fileBrowser.directoryPath')}
+              placeholder={t('fileBrowser.directoryPath')}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="go"
+              value={pathInput}
+              title={pathInput}
+              onChange={(event) => setPathDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && isImeComposing(event)) event.preventDefault();
+              }}
+            />
+            <button className="fb-go-button" type="submit" disabled={!pathInput.trim()}>{t('fileBrowser.goToPath')}</button>
+          </div>
         </form>
-      )}
-      <div className={`filebrowser-content ${isMobile && viewingFile ? 'mobile-viewing' : ''}`}>
-        <div className="filebrowser-tree" ref={treeRef} aria-busy={loadingTree}>
+        <div className="fb-list-toolbar">
+          <span className="fb-entry-count">
+            {entries && <>{t('fileBrowser.folderCount', { count: entries.dirs.length })} · {t('fileBrowser.fileCount', { count: entries.files.length })}</>}
+          </span>
+          <label className="fb-hidden-toggle">
+            <input type="checkbox" checked={showHidden} onChange={(event) => setShowHiddenOverride(event.target.checked)} />
+            {t('fileBrowser.showHidden')}
+          </label>
+        </div>
+        <div className="filebrowser-tree" ref={treeRef} tabIndex={-1} role="group"
+          aria-label={t('fileBrowser.files')} aria-busy={loadingTree}>
           {error && <pre className="fb-tree-error" role="alert">{error}</pre>}
-          {!root && !error && <div className="fb-tree-loading">{t('common.loading')}</div>}
-          {parentPath && parentPath !== directoryPath && (
-            <div className="fb-tree-item fb-parent-item">
-              <button
-                type="button"
-                className="fb-row-label"
-                aria-label={t('fileBrowser.goToParent')}
-                aria-disabled={loadingTree}
-                onClick={() => { if (!loadingTree) void navigate(parentPath); }}
-              >
-                <span className="fb-arrow placeholder" aria-hidden="true" />
-                <svg className="fb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2zM10 14h.01M14 14h.01" />
-                </svg>
-                <span className="fb-name" title={parentPath}>..</span>
-              </button>
-            </div>
+          {!root && !error && <p className="fb-tree-message" role="status">{t('common.loading')}</p>}
+          {root && !loadingTree && !error && !hasVisibleEntries && (
+            <p className="fb-tree-message" role="status">{t(hasEntries ? 'fileBrowser.noVisibleEntries' : 'fileBrowser.empty')}</p>
           )}
           {root && renderTree(root, 0)}
         </div>
-
-        {/* Mobile: inline viewer */}
-        {isMobile && viewingFile && (
-          <FileViewer
-            file={viewingFile}
-            jobId={jobId}
-            className="fb-viewer-modal-inline"
-            onBack={closeViewer}
-            onClose={closeViewer}
-          />
-        )}
       </div>
-
-      {/* Desktop: centered modal viewer */}
-      {!isMobile && viewingFile && (
-        <>
-          <div className="fb-modal-overlay" onClick={closeViewer} />
-          <FileViewer
-            file={viewingFile}
-            jobId={jobId}
-            className="fb-modal file-viewer-modal"
-            onClose={closeViewer}
-          />
-        </>
+      {viewingFile && (
+        <FileViewer file={viewingFile} jobId={jobId} className="filebrowser-viewer" onBack={closeViewer} />
       )}
     </PanelDialog>
   );

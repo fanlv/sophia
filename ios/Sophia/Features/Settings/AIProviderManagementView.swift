@@ -77,20 +77,11 @@ func aiProviderSettingsDivider() -> some View {
 }
 
 extension View {
-    func sophiaSettingsField() -> some View {
+    func sophiaSettingsField(focused: Bool = false) -> some View {
         padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(minHeight: 48)
-            .sophiaSettingsFieldSurface()
-    }
-
-    func sophiaSettingsFieldSurface() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return background(SophiaTheme.elevated, in: shape)
-            .overlay {
-                shape.strokeBorder(SophiaTheme.divider)
-                    .allowsHitTesting(false)
-            }
+            .sophiaFieldSurface(focused: focused)
     }
 }
 
@@ -199,7 +190,7 @@ struct AIProviderSettingsTextEditor: View {
                 .scrollContentBackground(.hidden)
                 .padding(10)
                 .frame(minHeight: minHeight)
-                .sophiaSettingsFieldSurface()
+                .sophiaFieldSurface()
                 .accessibilityLabel(title.localizedForApp)
                 .accessibilityIdentifier(identifier)
             if !hint.isEmpty { aiProviderSettingsHint(hint) }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isImeComposing } from '../utils/keyboard';
 import './PanelDialog.css';
 
 interface PanelDialogProps {
@@ -10,9 +11,10 @@ interface PanelDialogProps {
   children: ReactNode;
   testId?: string;
   className?: string;
+  insetOnMobile?: boolean;
 }
 
-export function PanelDialog({ title, onClose, onEscape = onClose, headerActions, children, testId, className }: PanelDialogProps) {
+export function PanelDialog({ title, onClose, onEscape = onClose, headerActions, children, testId, className, insetOnMobile }: PanelDialogProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -71,6 +73,7 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
     <div
       className="panel-dialog-overlay"
       ref={overlayRef}
+      data-inset-on-mobile={insetOnMobile || undefined}
       data-keyboard-open={keyboardOpen || undefined}
       data-testid={testId && `${testId}-overlay`}
       onPointerDown={(event) => { pressedBackdropRef.current = event.target === event.currentTarget; }}
@@ -90,7 +93,8 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
         onKeyDown={(event) => {
           if (event.defaultPrevented || !(event.target instanceof Element)) return;
           if (event.target.closest('dialog, [role="dialog"]') !== event.currentTarget) return;
-          if (event.key === 'Escape' && !event.target.closest('select:is(:open)')) {
+          if (event.key === 'Escape' && !isImeComposing(event) && !event.target.closest('select:is(:open)')) {
+            event.preventDefault();
             event.stopPropagation();
             onEscape();
           }
@@ -116,12 +120,15 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
             {headerActions}
             <button
               type="button"
-              className="panel-dialog-action panel-dialog-close"
+              className="panel-dialog-action"
               aria-label={t('common.close')}
+              title={t('common.close')}
               onClick={onClose}
               data-testid={testId && `${testId}-close-button`}
             >
-              ×
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
             </button>
           </div>
         </header>

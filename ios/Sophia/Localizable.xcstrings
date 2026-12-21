@@ -10124,23 +10124,6 @@
         }
       }
     },
-    "双指缩放 · 放大后拖动 · 双击切换" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pinch to zoom · Drag when enlarged · Double-tap to toggle"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "双指缩放 · 放大后拖动 · 双击切换"
-          }
-        }
-      }
-    },
     "发布前检查流水线" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -13454,6 +13437,23 @@
         }
       }
     },
+    "此目录仅包含隐藏项" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder contains only hidden items"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此目录仅包含隐藏项"
+          }
+        }
+      }
+    },
     "当前筛选下还没有任务。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15499,6 +15499,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示密码"
+          }
+        }
+      }
+    },
+    "显示隐藏项" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show hidden items"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示隐藏项"
           }
         }
       }
@@ -21884,6 +21901,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "运行配置"
+          }
+        }
+      }
+    },
+    "轻点关闭 · 双指或双击缩放 · 放大后拖动" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to close · Pinch or double-tap to zoom · Drag to pan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点关闭 · 双指或双击缩放 · 放大后拖动"
           }
         }
       }

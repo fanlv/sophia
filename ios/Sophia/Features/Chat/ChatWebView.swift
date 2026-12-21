@@ -39,6 +39,11 @@ struct ChatWebDestination: Identifiable {
     let url: URL
     let title: String
     let copyTarget: CopyTarget
+
+    var isFilePreview: Bool {
+        if case .filePath = copyTarget { return true }
+        return false
+    }
 }
 
 /// 与 Web `MessageItem` 保持一致的聊天链接判定和文件路径转换。
@@ -311,6 +316,26 @@ final class ChatLinkOpener {
     }
 }
 
+struct ChatWebPreview: View {
+    let destination: ChatWebDestination
+    let onError: (APIError) -> Void
+    var usesSheetStyleForLinks = false
+
+    var body: some View {
+        if destination.isFilePreview {
+            page.sophiaCenteredDialog()
+        } else if usesSheetStyleForLinks {
+            page.sophiaSheetStyle()
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
+        NavigationStack { ChatWebViewPage(destination: destination, onError: onError) }
+    }
+}
+
 struct ChatWebViewPage: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
@@ -322,13 +347,8 @@ struct ChatWebViewPage: View {
     /// 保持纯预览。
     var onEdit: (() -> Void)? = nil
 
-    private var isFilePreview: Bool {
-        if case .filePath = destination.copyTarget { return true }
-        return false
-    }
-
     var body: some View {
-        SophiaWebView(url: destination.url, allowsElementFullscreen: isFilePreview, onError: onError)
+        SophiaWebView(url: destination.url, allowsElementFullscreen: destination.isFilePreview, onError: onError)
             .ignoresSafeArea(.container, edges: .bottom)
             .sophiaNavigationTitle(destination.title)
             .toolbar {
@@ -339,7 +359,7 @@ struct ChatWebViewPage: View {
                 // 文件预览页已经在正文工具栏里提供「复制内容」和「复制路径」，
                 // 原生导航栏只保留编辑入口。普通网页没有这套正文工具栏，继续在
                 // 导航栏提供复制 URL。
-                if !isFilePreview {
+                if !destination.isFilePreview {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { copyDestination() } label: {
                             Label(

@@ -73,7 +73,7 @@ export function LarkSettings() {
       <section className="settings-section">
         <h3 className="settings-section-title">{t('settings.lark.sectionTitle')}</h3>
 
-        <div className="form-fields">
+        <div className="form-fields lark-fields">
           <div className="settings-field">
             <label htmlFor="lark-appId" className="settings-label">{t('settings.lark.appId')}</label>
             <input

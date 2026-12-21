@@ -132,7 +132,13 @@ private struct MessagePresetConfigurationFields: View {
 
 @MainActor
 struct MessagePresetSettingsView: View {
+    private enum Field: Hashable {
+        case name(UUID)
+        case content(UUID)
+    }
+
     @EnvironmentObject private var model: AppModel
+    @FocusState private var focusedField: Field?
 
     @State private var revision = ""
     @State private var rows: [MessagePresetRow] = []
@@ -296,9 +302,10 @@ struct MessagePresetSettingsView: View {
                 .font(.sophia(.control))
                 .autocorrectionDisabled()
                 .disabled(!canEditPresets)
-                .sophiaSettingsField()
+                .focused($focusedField, equals: .name(row.id))
+                .sophiaSettingsField(focused: focusedField == .name(row.id))
                 .accessibilityIdentifier("message-preset-name-field")
-            contentEditor(binding.content)
+            contentEditor(binding.content, rowID: row.id)
             MessagePresetConfigurationFields(row: binding, providers: providers, isEditable: canEditPresets)
         }
     }
@@ -331,7 +338,7 @@ struct MessagePresetSettingsView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func contentEditor(_ text: Binding<String>) -> some View {
+    private func contentEditor(_ text: Binding<String>, rowID: UUID) -> some View {
         ZStack(alignment: .topLeading) {
             if text.wrappedValue.isEmpty {
                 Text("消息正文".localizedForApp)
@@ -345,10 +352,11 @@ struct MessagePresetSettingsView: View {
                 .font(.sophia(.control))
                 .scrollContentBackground(.hidden)
                 .disabled(!canEditPresets)
+                .focused($focusedField, equals: .content(rowID))
                 .padding(10)
                 .frame(minHeight: 120)
         }
-        .sophiaSettingsFieldSurface()
+        .sophiaFieldSurface(focused: focusedField == .content(rowID))
         .accessibilityLabel("消息正文".localizedForApp)
         .accessibilityIdentifier("message-preset-content-field")
     }

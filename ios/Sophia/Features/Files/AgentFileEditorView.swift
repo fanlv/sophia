@@ -13,7 +13,7 @@ struct AgentFileDestination: Identifiable {
     }
 }
 
-/// 目录浏览打开单个文件时的全屏浮层。同一层浮层里在「网页预览」和「编辑」之间切换：
+/// 目录浏览打开单个文件时的居中弹窗。同一弹窗内在「网页预览」和「编辑」之间切换。
 /// 预览沿用后端的 Web 预览页（Markdown 渲染、语法高亮、分享），编辑是 App 内的纯文本
 /// 编辑器，保存直接写回后端。两种模式各自持有自己的导航栏动作，不再叠加第二层浮层；
 /// 从编辑切回预览时 WebView 会重建并重新加载，所以看到的是保存后的内容。
@@ -302,7 +302,9 @@ private struct AgentFileEditorView: View {
                     identifier: "file-editor-text"
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(SophiaTheme.surface)
+                .sophiaFieldSurface()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
         }
     }

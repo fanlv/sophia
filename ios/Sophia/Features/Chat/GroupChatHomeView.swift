@@ -437,7 +437,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .background(SophiaTheme.canvas)
         .fullScreenCover(item: $webDestination) { destination in
-            NavigationStack { ChatWebViewPage(destination: destination, onError: { model.present($0) }) }
+            ChatWebPreview(destination: destination, onError: { model.present($0) })
         }
         .task(id: loadContext) {
             let context = loadContext

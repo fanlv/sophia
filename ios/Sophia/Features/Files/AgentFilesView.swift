@@ -26,14 +26,13 @@ struct AgentDirectoryToolbarButton: View {
         .accessibilityLabel(directoryAccessibilityLabel ?? "查看当前Agent目录".localizedForApp)
         .accessibilityHint(remembersHomeDirectory ? "" : agentRoot ?? "当前Agent没有可浏览的目录。".localizedForApp)
         .accessibilityIdentifier(identifier)
-        .sheet(isPresented: $presentsDirectory) {
+        .fullScreenCover(isPresented: $presentsDirectory) {
             AgentDirectoryBrowserView(
                 agentTitle: agentTitle,
                 agentRoot: agentRoot ?? "",
                 remembersHomeDirectory: remembersHomeDirectory
             )
             .id(agentRoot)
-            .sophiaSheetStyle()
         }
     }
 }
@@ -41,6 +40,7 @@ struct AgentDirectoryToolbarButton: View {
 /// Agent目录浏览弹窗。
 struct AgentDirectoryBrowserView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     let agentTitle: String
     let agentRoot: String
@@ -49,6 +49,7 @@ struct AgentDirectoryBrowserView: View {
     @State private var routes: [AgentDirectoryRoute] = []
     @State private var listedRoot: String?
     @State private var fileDestination: AgentFileDestination?
+    @State private var showsHiddenItems = false
     /// 文件保存成功后 +1，触发已经打开的目录列表重新读取。
     @State private var directoryReloadToken = 0
 
@@ -61,12 +62,19 @@ struct AgentDirectoryBrowserView: View {
             rootContent
                 .background(SophiaTheme.canvas)
                 .sophiaNavigationTitle(agentTitle)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("关闭") { dismiss() }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
                 .navigationDestination(for: AgentDirectoryRoute.self) { route in
                     directoryView(route)
                         .sophiaNavigationTitle(route.name)
                         .sophiaPlainNavigationBackButton()
                 }
         }
+        .sophiaCenteredDialog(maxWidth: 540)
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .fullScreenCover(item: $fileDestination) { destination in
             NavigationStack {
@@ -76,7 +84,7 @@ struct AgentDirectoryBrowserView: View {
                     onSaved: { directoryReloadToken += 1 }
                 )
             }
-            .sophiaSheetStyle()
+            .sophiaCenteredDialog()
         }
     }
 
@@ -109,6 +117,7 @@ struct AgentDirectoryBrowserView: View {
             directory: route?.path ?? normalizedRoot,
             initialListing: route?.listing,
             restoresHomeDirectory: remembersHomeDirectory && route == nil,
+            showsHiddenItems: $showsHiddenItems,
             onOpenFile: openFile,
             onOpenParent: { openParent($0, from: route) },
             onJump: { listing in
@@ -184,6 +193,7 @@ private struct AgentDirectoryView: View {
     let directory: String
     let initialListing: DirectoryListingResponse?
     let restoresHomeDirectory: Bool
+    @Binding var showsHiddenItems: Bool
     let onOpenFile: (String) -> Void
     let onOpenParent: (String) -> Void
     let onJump: (DirectoryListingResponse) -> Void
@@ -204,15 +214,16 @@ private struct AgentDirectoryView: View {
         listedPath ?? directory
     }
 
-    private var isEmptyDirectory: Bool {
-        directories.isEmpty && files.isEmpty
-    }
+    private var visibleDirectories: [String] { showsHiddenItems ? directories : directories.filter { !$0.hasPrefix(".") } }
+    private var visibleFiles: [DirectoryFileEntry] { showsHiddenItems ? files : files.filter { !$0.name.hasPrefix(".") } }
+    private var hasVisibleEntries: Bool { !visibleDirectories.isEmpty || !visibleFiles.isEmpty }
+    private var hasEntries: Bool { !directories.isEmpty || !files.isEmpty }
 
     private var entryCountSummary: String {
         AppLanguage.localizedFormat(
             "%lld 个目录 · %lld 个文件",
-            Int64(directories.count),
-            Int64(files.count)
+            Int64(visibleDirectories.count),
+            Int64(visibleFiles.count)
         )
     }
 
@@ -228,7 +239,7 @@ private struct AgentDirectoryView: View {
             }
             .refreshable { await load() }
         }
-        .background(SophiaTheme.canvas)
+        .background(SophiaTheme.surface)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 SophiaRefreshButton(isLoading: isLoading) {
@@ -264,11 +275,11 @@ private struct AgentDirectoryView: View {
     private var directoryContent: some View {
         if let parentPath {
             AgentBrowserRow(
-                title: "..",
+                title: "返回上级目录".localizedForApp,
                 detail: parentPath,
-                systemImage: "folder",
+                systemImage: "arrow.up",
                 tint: SophiaTheme.secondaryText,
-                showsDivider: !isEmptyDirectory,
+                showsDivider: hasVisibleEntries,
                 path: parentPath,
                 pathKind: .directory,
                 actionAccessibilityLabel: "返回上级目录".localizedForApp,
@@ -285,7 +296,7 @@ private struct AgentDirectoryView: View {
             .padding(.top, 10)
         }
 
-        if !isEmptyDirectory {
+        if hasVisibleEntries {
             entryRows
         } else if isLoading {
             loadingCard
@@ -299,20 +310,23 @@ private struct AgentDirectoryView: View {
             path: currentPath,
             detail: failure == nil && !isLoading ? entryCountSummary : nil,
             pathInput: Binding(get: { pathDraft ?? currentPath }, set: { pathDraft = $0 }),
-            onSubmitPath: submitPath
+            onSubmitPath: submitPath,
+            showsHiddenItems: $showsHiddenItems
         )
         .accessibilityIdentifier("files-location-card")
     }
 
     @ViewBuilder
     private var entryRows: some View {
+        let directories = visibleDirectories
+        let files = visibleFiles
         ForEach(directories, id: \.self) { name in
             let path = Self.join(currentPath, name)
             AgentBrowserRow(
                 title: name,
                 detail: nil,
                 systemImage: "folder.fill",
-                tint: SophiaTheme.running,
+                tint: SophiaTheme.accentDeep,
                 showsDivider: name != directories.last || !files.isEmpty,
                 path: path,
                 pathKind: .directory,
@@ -356,11 +370,8 @@ private struct AgentDirectoryView: View {
 
     private var emptyCard: some View {
         ContentUnavailableView {
-            Label("当前目录为空".localizedForApp, systemImage: "folder")
+            Label((hasEntries ? "此目录仅包含隐藏项" : "当前目录为空").localizedForApp, systemImage: "folder")
                 .font(.sophia(.control, weight: .semibold))
-        } description: {
-            Text("这个目录下没有子目录或文件。".localizedForApp)
-                .font(.sophia(.detail))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
@@ -484,9 +495,10 @@ private struct AgentDirectoryView: View {
     }
 }
 
-/// 文件页与路径选择器共用的目录列表表头。第一行说明列表语义与条目数量，第二行显示
-/// 当前路径；进入子目录后再用一行提示浏览边界。表头保持扁平，便于滚动时固定在列表顶部。
+/// 文件页与路径选择器共用的固定表头，提供路径、条目数和当前页面可用的路径操作。
 struct AgentBrowserLocationHeader: View {
+    @FocusState private var isPathFocused: Bool
+
     let path: String
     var title = "当前目录"
     var systemImage = "folder.fill"
@@ -496,34 +508,29 @@ struct AgentBrowserLocationHeader: View {
     var detail: String? = nil
     var pathInput: Binding<String>? = nil
     var onSubmitPath: (() -> Void)? = nil
+    var showsHiddenItems: Binding<Bool>? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 7) {
-                Image(systemName: systemImage)
-                    .font(.sophia(.compact, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accent)
-                    .accessibilityHidden(true)
+            if showsHiddenItems == nil {
+                HStack(alignment: .center, spacing: 7) {
+                    Image(systemName: systemImage)
+                        .font(.sophia(.compact, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accent)
+                        .accessibilityHidden(true)
 
-                Text(title.localizedForApp)
-                    .font(.sophia(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .layoutPriority(1)
+                    Text(title.localizedForApp)
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .layoutPriority(1)
 
-                Spacer(minLength: 6)
+                    Spacer(minLength: 6)
 
-                if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.sophia(.compact, weight: .medium, design: .monospaced))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
+                    summary
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(SophiaTheme.elevated.opacity(0.72))
-
             HStack(alignment: .center, spacing: 4) {
                 if let pathInput, let onSubmitPath {
                     TextField("目录路径".localizedForApp, text: pathInput)
@@ -533,9 +540,10 @@ struct AgentBrowserLocationHeader: View {
                         .autocorrectionDisabled()
                         .submitLabel(.go)
                         .onSubmit(onSubmitPath)
+                        .focused($isPathFocused)
                         .padding(.horizontal, 8)
                         .frame(minHeight: 44)
-                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                        .sophiaFieldSurface(cornerRadius: 8, focused: isPathFocused)
                         .accessibilityIdentifier("files-directory-path")
 
                     Button(action: onSubmitPath) {
@@ -565,6 +573,21 @@ struct AgentBrowserLocationHeader: View {
             .padding(.vertical, 3)
             .frame(minHeight: 48)
 
+            if let showsHiddenItems {
+                HStack(spacing: 6) {
+                    summary
+                    Spacer(minLength: 0)
+                    Toggle(isOn: showsHiddenItems) {
+                        Text("显示隐藏项".localizedForApp)
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                    }
+                    .toggleStyle(SophiaCheckmarkToggleStyle(layout: .compact))
+                    .accessibilityIdentifier("files-show-hidden")
+                }
+                .padding(.horizontal, 16)
+            }
+
             if let agentRoot, agentRoot != path {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "arrow.turn.up.left")
@@ -593,6 +616,17 @@ struct AgentBrowserLocationHeader: View {
         }
         .zIndex(1)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        if let detail, !detail.isEmpty {
+            Text(detail)
+                .font(.sophia(.compact, weight: .medium, design: .monospaced))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+        }
     }
 }
 
@@ -630,7 +664,7 @@ struct AgentBrowserRow: View {
                         } else {
                             Image(systemName: "square.and.arrow.down")
                                 .font(.sophia(.detail, weight: .semibold))
-                                .foregroundStyle(SophiaTheme.accent)
+                                .foregroundStyle(SophiaTheme.secondaryText)
                         }
                     }
                     .frame(width: 44, height: 44)
@@ -651,13 +685,13 @@ struct AgentBrowserRow: View {
                 .padding(.trailing, 14)
                 .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .background(SophiaTheme.surface)
         .overlay(alignment: .bottom) {
             if showsDivider {
                 Divider()
                     .overlay(SophiaTheme.divider)
-                    .padding(.leading, 62)
+                    .padding(.leading, 56)
             }
         }
     }
@@ -678,11 +712,11 @@ struct AgentBrowserRow: View {
     }
 
     private var rowLabel: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: systemImage)
                 .font(.sophia(.control, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 34, height: 34)
+                .frame(width: 30, height: 30)
                 .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
 
@@ -704,8 +738,8 @@ struct AgentBrowserRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, 16)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
@@ -818,7 +852,7 @@ struct AgentPathCopyButton: View {
         Button(action: copyPath) {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(copied ? SophiaTheme.running : SophiaTheme.accent)
+                .foregroundStyle(copied ? SophiaTheme.running : SophiaTheme.secondaryText)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

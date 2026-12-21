@@ -9,6 +9,9 @@ enum SophiaTheme {
     static let primaryText = dynamic(light: 0x142019, dark: 0xF0F7F2)
     static let secondaryText = dynamic(light: 0x5D6C62, dark: 0xA3B2A7)
     static let divider = dynamic(light: 0xCDD9D0, dark: 0x2C3A30)
+    static let fieldFill = dynamic(light: 0xF1F5F2, dark: 0x18221B)
+    static let fieldBorder = dynamic(light: 0xE0E7E1, dark: 0x2C3A30)
+    static let dialogBackdrop = Color.black.opacity(0.24)
 
     // Forest green owns brand and primary actions; amber remains semantic warning.
     private static let lightAccent: UInt32 = 0x16A34A
@@ -725,8 +728,30 @@ private struct RunningSweepSegment: Shape {
 }
 
 extension View {
+    func sophiaFieldSurface(cornerRadius: CGFloat = 12, focused: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background(focused ? SophiaTheme.surface : SophiaTheme.fieldFill, in: shape)
+            .overlay {
+                shape.strokeBorder(focused ? SophiaTheme.accentDeep : SophiaTheme.fieldBorder)
+                    .allowsHitTesting(false)
+            }
+    }
+
     func sophiaSheetStyle() -> some View {
         modifier(SophiaSheetStyleModifier())
+    }
+
+    func sophiaCenteredDialog(maxWidth: CGFloat = 780) -> some View {
+        GeometryReader { geometry in
+            let width = min(maxWidth, max(0, geometry.size.width - 24))
+            let height = min(720, max(0, geometry.size.height - 24))
+            self.frame(width: width, height: height)
+                .background(SophiaTheme.canvas)
+                .clipShape(.rect(cornerRadius: 18))
+                .shadow(color: SophiaTheme.dialogBackdrop, radius: 20, y: 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .presentationBackground(SophiaTheme.dialogBackdrop)
     }
 
     /// Keeps navigation titles on the same typeface and size as the dashboard's

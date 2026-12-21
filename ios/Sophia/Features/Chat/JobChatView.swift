@@ -288,13 +288,11 @@ struct JobChatView<HomeActions: View>: View {
             .sophiaSheetStyle()
         }
         .fullScreenCover(item: $webDestination) { destination in
-            NavigationStack {
-                ChatWebViewPage(
-                    destination: destination,
-                    onError: { appModel.present($0) }
-                )
-            }
-            .sophiaSheetStyle()
+            ChatWebPreview(
+                destination: destination,
+                onError: { appModel.present($0) },
+                usesSheetStyleForLinks: true
+            )
         }
     }
 
