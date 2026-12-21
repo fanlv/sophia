@@ -43,6 +43,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var timelineTracking = TimelineTracking()
     @State private var pendingScroll: TimelineScroll?
     @State private var scrollRequests = 0
+    @State private var navigatorTargetID: String?
+    @State private var visibleUserMessageID: String?
     @State private var webDestination: ChatWebDestination?
     @State private var serverClock = ChatServerClock()
     @State private var showsRunningSessions = false
@@ -483,6 +485,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             failedHistoryCursor = nil
             timelineTracking.userIsScrolling = false
             timelineTracking.visibleIDs = []
+            navigatorTargetID = nil
+            visibleUserMessageID = nil
             providerCatalog = []
             draft = ""
             resetTarget()
@@ -541,23 +545,34 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func timelineView(width: CGFloat, horizontalPadding: CGFloat, presentation: RowPresentation) -> some View {
         let rows = visibleRows
+        let userMessages = history.rows.compactMap { row -> ChatUserMessageLink? in
+            guard row.role == "user" else { return nil }
+            return ChatUserMessageLink(id: row.id, content: row.content, timestamp: row.timestamp,
+                                       hasImages: row.imageUrls?.isEmpty == false, attachmentName: row.fileAttachments?.first?.name)
+        }
+        let showsNavigator = isVisible && canRead && (!userMessages.isEmpty || nextCursor != nil)
+        let navigatorWidth = showsNavigator ? ChatUserMessageNavigator.width : 0
+        let rowWidth = max(0, width - navigatorWidth)
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
                     // Eager layout keeps row anchors precise when prepending variable-height messages.
                     VStack(spacing: 12) {
                         ForEach(rows) { row in
-                            MessageRow(message: row, width: width, presentation: presentation) {
-                                messageRow(row, width: width) { reference in
+                            MessageRow(message: row, width: rowWidth, presentation: presentation) {
+                                messageRow(row, width: rowWidth) { reference in
                                     revealReference(reference, for: row)
                                 }
                             }
                             .equatable()
                             .id(row.id)
+                            .background(navigatorTargetID == row.id ? SophiaTheme.accent.opacity(0.12) : .clear,
+                                        in: .rect(cornerRadius: 8))
                         }
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, horizontalPadding)
+                    .padding(.trailing, navigatorWidth)
                     .padding(.vertical, 14)
                     .frame(maxWidth: .infinity)
 
@@ -569,7 +584,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .defaultScrollAnchor(isFollowing ? .bottom : nil, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             .accessibilityIdentifier("group-chat-timeline")
-            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { timelineTracking.visibleIDs = $0 }
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+                timelineTracking.visibleIDs = ids
+                let visible = Set(ids)
+                if let user = userMessages.first(where: { visible.contains($0.id) }) {
+                    visibleUserMessageID = user.id
+                }
+            }
             .onScrollGeometryChange(for: TimelineEdges.self) { geometry in
                 let range = max(0, geometry.contentSize.height - geometry.containerSize.height)
                 return TimelineEdges(
@@ -591,6 +612,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 let wasScrolling = timelineTracking.userIsScrolling
                 timelineTracking.userIsScrolling = phase == .interacting || phase == .decelerating
                 if timelineTracking.userIsScrolling, timelineEdges.scrollable == true {
+                    navigatorTargetID = nil
                     beginBrowsing()
                     if timelineEdges.atTop { loadEarlier() }
                 } else if phase == .idle, wasScrolling, timelineEdges.atBottom, !isFollowing {
@@ -604,6 +626,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 restoreTimelineScroll(reader)
             }
             .overlay(alignment: .top) { earlierHistoryControl }
+            .overlay(alignment: .trailing) {
+                if showsNavigator {
+                    ChatUserMessageNavigator(
+                        entries: userMessages,
+                        currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
+                        accessibilityPrefix: "group-chat",
+                        loadingEarlier: isLoadingOlder,
+                        onLoadEarlier: nextCursor != nil && loadContext.connected
+                            ? { loadEarlier(manually: true, fromNavigator: true) } : nil,
+                        onSelect: revealUserMessage
+                    )
+                }
+            }
             .overlay(alignment: .bottom) {
                 let hasPending = livePages.first?.messages != history.pages.first?.messages
                 if !isFollowing, !timelineEdges.atBottom || hasPending || history.locatedReply != nil {
@@ -648,11 +683,24 @@ struct GroupChatHomeView<HomeActions: View>: View {
             Task { await openConversation(jobID: row.jobId, sessionID: sessionID) }
             return
         }
+        navigatorTargetID = nil
+        revealTimelineRow(at: index, alignment: .center)
+    }
+
+    private func revealUserMessage(_ id: String) {
+        guard let index = history.rows.firstIndex(where: { $0.id == id && $0.role == "user" }) else { return }
+        composerFocused = false
+        navigatorTargetID = id
+        revealTimelineRow(at: index, alignment: .top)
+    }
+
+    private func revealTimelineRow(at index: Int, alignment: UnitPoint) {
+        timelineTracking.locateGeneration &+= 1
         cancelEarlierPage()
         beginBrowsing()
         let id = history.rows[index].id
         if index < hiddenRows { windowStart = WindowStart(id: id, earlierRows: 0) }
-        requestTimelineScroll(.row(id, .center))
+        requestTimelineScroll(.row(id, alignment))
     }
 
     private func timelineStatusCard(_ status: TimelineCardStatus, compact: Bool) -> some View {
@@ -1363,6 +1411,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 return
             }
             cancelEarlierPage()
+            navigatorTargetID = nil
             isFollowing = false
             history = History(pages: livePages, locatedReply: latest == nil ? locatedReply : nil)
             windowStart = WindowStart(id: row.id, earlierRows: groupChatPageRows - 1)
@@ -1411,6 +1460,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func followLatest() {
         timelineTracking.locateGeneration &+= 1
         cancelEarlierPage()
+        navigatorTargetID = nil
         if !isFollowing {
             followingRowCount = max(groupChatPageRows, history.rows.count - hiddenRows)
             windowStart = nil
@@ -1451,15 +1501,15 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return rows.first { visible.contains($0.id) }?.id
     }
 
-    private func loadEarlier(manually: Bool = false, fillingViewport: Bool = false) {
+    private func loadEarlier(manually: Bool = false, fillingViewport: Bool = false, fromNavigator: Bool = false) {
         let context = loadContext
         guard context.active, model.can("job.read"), !isLoadingOlder, pendingScroll == nil else { return }
         let hidden = hiddenRows
-        guard hidden > 0 || nextCursor != nil else { return }
+        guard nextCursor != nil || (!fromNavigator && hidden > 0) else { return }
         if manually, timelineEdges.scrollable == true { beginBrowsing() }
         if fillingViewport { automaticHistoryPages += 1 }
 
-        if hidden > 0 {
+        if hidden > 0, !fromNavigator {
             if isFollowing {
                 followingRowCount += groupChatPageRows
             } else {
@@ -1491,12 +1541,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     throw APIError(summary: "加载更多", detail: "GET /api/v1/job/group-chat?before=\(before)\nnextCursor: \(page.nextCursor)")
                 }
                 let anchor = isFollowing || page.messages.isEmpty ? nil : firstVisibleRowID()
-                if !isFollowing, let first = history.rows.first {
-                    windowStart = WindowStart(id: first.id, earlierRows: groupChatPageRows)
+                let previousWindow = history.rows.dropFirst(hiddenRows)
+                let first = fromNavigator ? previousWindow.first : history.rows.first
+                if !isFollowing, let first, !page.messages.isEmpty {
+                    windowStart = WindowStart(id: first.id, earlierRows: fromNavigator ? 0 : groupChatPageRows)
                 }
                 if livePages.last?.nextCursor == before { livePages.append(page) }
                 history = History(pages: history.pages + [page], locatedReply: history.locatedReply)
-                if let anchor { requestTimelineScroll(.row(anchor, .top)) }
+                if let anchor {
+                    let rowsAbove = previousWindow.prefix { $0.id != anchor }.count
+                    let updatedRowsAbove = history.rows.dropFirst(hiddenRows).prefix { $0.id != anchor }.count
+                    if !fromNavigator || rowsAbove != updatedRowsAbove {
+                        requestTimelineScroll(.row(anchor, .top))
+                    }
+                }
             } catch {
                 guard !Task.isCancelled, loadContext == context, generation == timelineTracking.earlierGeneration,
                       nextCursor == before else { return }

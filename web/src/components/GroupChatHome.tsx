@@ -37,6 +37,7 @@ import { ComposerBackdrop } from './SlashCompletion';
 import { SystemStatsRings } from './stats/SystemStatsRings';
 import { TaskListButton, TaskListDialog } from './TaskListDialog';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
+import { UserMessageNavigator } from './UserMessageNavigator';
 import './ChatInput.css';
 import './MessageList.css';
 import './GroupChatHome.css';
@@ -136,10 +137,14 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
   const agentPickerElement = useRef<HTMLDivElement>(null);
   const agentPickerId = useId();
   const {
-    timeline, content, rows, visibleRows, head, hasEarlier, loadError, earlierFailure, loadingEarlier, showEarlierButton,
+    timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow,
     jumpToRunningReply, loadEarlier,
   } = useGroupChatTimeline(active, canRead, groupPage);
+  const userMessages = useMemo(() => rows.filter((row) => row.role === MessageRoleEnum.USER).map((row) => ({
+    id: groupChatRowID(row), content: row.content, createdAt: row.timestamp,
+    imageUrls: row.imageUrls, fileAttachments: row.fileAttachments,
+  })), [rows]);
 
   const agents = agentList?.agents ?? [];
   const mainAgent = findMainAgent(agents);
@@ -496,7 +501,8 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
       }}>{t('groupChat.continue')}</button>}
     </>;
     return (
-      <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={groupChatRowID(row)} id={groupChatRowID(row)} tabIndex={-1}>
+      <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={groupChatRowID(row)}
+        id={groupChatRowID(row)} data-user-message-id={assistant ? undefined : groupChatRowID(row)} tabIndex={-1}>
         <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
           <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
           {assistant ? (
@@ -562,6 +568,12 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
               {messageRows}
             </div>
           </div>
+          {active && canRead && <UserMessageNavigator entries={userMessages} timeline={timeline} content={content}
+            loadingEarlier={loadingEarlier} onLoadEarlier={hasEarlierPage ? () => { void loadEarlier('navigator'); } : undefined}
+            onJump={(id) => {
+              const row = rows.find((item) => groupChatRowID(item) === id);
+              if (row) jumpToRow(row);
+            }} />}
           {showTimelineStatus && (isLoadingTimeline ? (
             <ChatLoadingSkeleton className="group-chat-loading" label={t(isConnecting ? 'connection.connecting' : 'groupChat.loading')} />
           ) : (
@@ -592,7 +604,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
                 </div>
               ) : (
                 <button type="button" className="group-chat-button group-chat-history-button"
-                  onClick={() => void loadEarlier(true)}>{t('groupChat.older')}</button>
+                  onClick={() => void loadEarlier('manual')}>{t('groupChat.older')}</button>
               )}
             </div>
           )}

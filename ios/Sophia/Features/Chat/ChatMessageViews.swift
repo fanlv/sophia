@@ -35,6 +35,135 @@ struct ChatBackToBottomButton: View {
     }
 }
 
+struct ChatUserMessageLink: Identifiable {
+    let id: String
+    let content: String
+    let timestamp: Int64?
+    let hasImages: Bool
+    let attachmentName: String?
+
+    @MainActor var preview: String {
+        let attachmentOnly = (content == "[image]" && hasImages) || (content == "[file]" && attachmentName != nil)
+        if !attachmentOnly {
+            let text = ChatComposerReferences(content, includeAgents: true).display
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !text.isEmpty { return text }
+        }
+        if let attachmentName { return attachmentName.isEmpty ? "附件".localizedForApp : attachmentName }
+        return hasImages ? "图片".localizedForApp : "用户消息".localizedForApp
+    }
+}
+
+struct ChatUserMessageNavigator: View {
+    static let width: CGFloat = 44
+    private static let maxMarks = 5
+
+    let entries: [ChatUserMessageLink]
+    let currentID: String?
+    let accessibilityPrefix: String
+    let loadingEarlier: Bool
+    let onLoadEarlier: (() -> Void)?
+    let onSelect: (String) -> Void
+
+    @State private var isOpen = false
+
+    private var activeIndex: Int {
+        entries.firstIndex { $0.id == currentID } ?? entries.count - 1
+    }
+
+    var body: some View {
+        let markCount = max(1, min(Self.maxMarks, entries.count))
+        let firstMark = max(0, min(activeIndex - markCount / 2, entries.count - markCount))
+        Button { isOpen = true } label: {
+            VStack(alignment: .trailing, spacing: 5) {
+                ForEach(0..<markCount, id: \.self) { index in
+                    let active = firstMark + index == activeIndex
+                    Capsule()
+                        .fill(active ? SophiaTheme.primaryText : SophiaTheme.secondaryText.opacity(0.55))
+                        .frame(width: active ? 16 : 9, height: 3)
+                }
+            }
+            .frame(width: Self.width)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("跳转到用户消息")
+        .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation")
+        .popover(isPresented: $isOpen, arrowEdge: .trailing) {
+            ScrollViewReader { reader in
+                VStack(spacing: 0) {
+                    if let onLoadEarlier {
+                        Button {
+                            if let first = entries.first { reader.scrollTo(first.id, anchor: .top) }
+                            onLoadEarlier()
+                        } label: {
+                            Text(loadingEarlier ? "加载更多".localizedForApp : "查看更早消息".localizedForApp)
+                                .font(.chat(.detail))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(loadingEarlier)
+                        .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-earlier")
+                    }
+                    if !entries.isEmpty {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                    entryButton(entry, active: index == activeIndex)
+                                }
+                            }
+                            .scrollTargetLayout()
+                        }
+                        .frame(height: CGFloat(min(6, entries.count)) * 44)
+                    }
+                }
+                .padding(5)
+                .frame(width: 264)
+                .onAppear {
+                    if entries.indices.contains(activeIndex) {
+                        reader.scrollTo(entries[activeIndex].id, anchor: .center)
+                    }
+                }
+            }
+            .presentationCompactAdaptation(.popover)
+            .presentationBackground(SophiaTheme.surface)
+        }
+    }
+
+    private func entryButton(_ entry: ChatUserMessageLink, active: Bool) -> some View {
+        Button {
+            isOpen = false
+            onSelect(entry.id)
+        } label: {
+            HStack(spacing: 8) {
+                Text(entry.preview)
+                    .font(.chat(.control, weight: active ? .semibold : .regular))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let timestamp = entry.timestamp, timestamp > 0 {
+                    Text(chatTimeLabel(timestamp))
+                        .font(.chat(.compact))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .background(active ? SophiaTheme.accent.opacity(0.12) : .clear, in: .rect(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-\(entry.id)")
+        .id(entry.id)
+    }
+}
+
 /// 工具与思考流在执行期间只展示尾部预览。复制仍使用完整原文，完成后手动展开
 /// 也会渲染完整内容；这里只给频繁变化的过渡布局设上限。
 private func chatStreamingTail(_ text: String) -> String {

@@ -90,6 +90,8 @@ struct JobChatView<HomeActions: View>: View {
     @State private var earlierPageLoadInFlight = false
     @State private var earlierPageTask: Task<Void, Never>?
     @State private var followBottomRequests = 0
+    @State private var navigatorTargetID: String?
+    @State private var visibleUserMessageID: String?
     /// 时间线内容区的实际宽度（已扣掉列表的水平内边距），气泡按它算宽度上限。
     @State private var timelineContentWidth: CGFloat = 0
     @State private var openReplyProcesses: Set<String> = []
@@ -458,6 +460,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private func resumeTimelineFollow(_ proxy: ScrollViewProxy) {
+        navigatorTargetID = nil
         enterTimelineFollow()
         scrollTimelineToBottom(proxy)
     }
@@ -470,13 +473,13 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     /// 列表填满前逐页补齐。在顶部翻页时，合并够一批对话轮后再恢复阅读位置。
-    private func loadEarlierTimelineMessages(automatically: Bool = false) {
+    private func loadEarlierTimelineMessages(automatically: Bool = false, fromNavigator: Bool = false) {
         guard !earlierPageLoadInFlight, pendingTimelineAnchorID == nil else { return }
-        guard hasEarlierTimelineHistory else { return }
+        guard fromNavigator ? chat.hasMoreEarlierMessages : hasEarlierTimelineHistory else { return }
         let anchorID = automatically ? nil : timelineMessages.first(where: { !$0.isRoundHeadPinned })?.id
         let hidden = hiddenTimelineMessageCount
         let pinnedCount = pinnedRoundHeadCount
-        var nextIndex = pinnedCount + hidden
+        var nextIndex = pinnedCount + (fromNavigator ? 0 : hidden)
         var remainingTurns = automatically ? 1 : ChatTimelineWindow.earlierTurnCount
         while nextIndex > pinnedCount, remainingTurns > 0 {
             nextIndex -= 1
@@ -500,7 +503,12 @@ struct JobChatView<HomeActions: View>: View {
             }
             guard !Task.isCancelled else { return }
             earlierPageTask = nil
-            if loadedCount > 0 || nextSkip < hidden {
+            if fromNavigator {
+                if loadedCount > 0, let anchorID, let index = chat.messages.firstIndex(where: { $0.id == anchorID }) {
+                    hiddenEarlierMessageCount = max(0, index - pinnedRoundHeadCount)
+                }
+                earlierPageLoadInFlight = false
+            } else if loadedCount > 0 || nextSkip < hidden {
                 revealEarlierHistory(skipping: nextSkip, anchorID: anchorID)
             } else {
                 earlierPageLoadInFlight = false
@@ -541,6 +549,19 @@ struct JobChatView<HomeActions: View>: View {
         }
     }
 
+    private func revealUserMessage(_ id: String) {
+        guard let index = chat.messages.firstIndex(where: { $0.id == id && $0.kind == .user }) else { return }
+        cancelEarlierPageLoad()
+        composerFocused = false
+        let skip = index - pinnedRoundHeadCount
+        if timelineScrollable == true || (skip >= 0 && skip < hiddenTimelineMessageCount) {
+            beginTimelineBrowsing()
+        }
+        if skip >= 0, skip < hiddenTimelineMessageCount { hiddenEarlierMessageCount = skip }
+        navigatorTargetID = id
+        requestTimelineAnchorRestore(id)
+    }
+
     private var messageList: some View {
         GeometryReader { viewport in
             messageList(viewportHeight: viewport.size.height)
@@ -554,6 +575,12 @@ struct JobChatView<HomeActions: View>: View {
         ScrollViewReader { proxy in
             let timeline = self.timeline
             let rowSpacing: CGFloat = 10
+            let userMessages = chat.messages.compactMap { message -> ChatUserMessageLink? in
+                guard message.kind == .user else { return nil }
+                return ChatUserMessageLink(id: message.id, content: message.content, timestamp: message.timestamp,
+                                           hasImages: !message.imagePaths.isEmpty, attachmentName: message.fileAttachments.first?.name)
+            }
+            let showsNavigator = !userMessages.isEmpty || chat.hasMoreEarlierMessages
             ScrollView {
                 // 聊天气泡高度会在流式输出时持续变化。这里必须使用完整测量的 VStack；
                 // LazyVStack 会估算离屏高度，工具/思考卡收起时可能把视口留在没有 cell 的空白区。
@@ -626,9 +653,12 @@ struct JobChatView<HomeActions: View>: View {
                                         }
                                     }
                                     .id(row.id)
+                                    .background(navigatorTargetID == row.id ? SophiaTheme.accent.opacity(0.12) : .clear,
+                                                in: .rect(cornerRadius: 8))
                                     .padding(.bottom, needsSpacing ? rowSpacing : 0)
                                 }
                             }
+                            .scrollTargetLayout()
                         }
                         ForEach(chat.timelineOutboxItems) { item in
                             OutboxBubble(item: item, contentWidth: timelineContentWidth)
@@ -655,7 +685,7 @@ struct JobChatView<HomeActions: View>: View {
                             .id("chat-bottom")
                             .onScrollVisibilityChange { isVisible in
                                 timelineBottomIsVisible = isVisible
-                                guard !userIsScrollingTimeline else { return }
+                                guard !userIsScrollingTimeline, navigatorTargetID == nil else { return }
                                 if isVisible {
                                     enterTimelineFollow()
                                 }
@@ -668,6 +698,7 @@ struct JobChatView<HomeActions: View>: View {
                     timelineContentWidth = width
                 }
                 .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+                .padding(.trailing, showsNavigator ? ChatUserMessageNavigator.width : 0)
                 .padding(.vertical, 18)
                 // 至少撑满可视区并把自然内容放在顶部。这样短会话不会被初始的底部滚动
                 // 锚点整体下推；长会话仍可依靠该锚点打开在最新消息处。
@@ -679,6 +710,12 @@ struct JobChatView<HomeActions: View>: View {
             // 浏览态交回默认行为（保持内容偏移），新内容不会把视口从阅读位置拽走。
             .defaultScrollAnchor(timelineMode.isFollowing ? .bottom : nil, for: .sizeChanges)
             .accessibilityIdentifier("chat-timeline")
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+                let visible = Set(ids)
+                if let user = userMessages.first(where: { visible.contains($0.id) }) {
+                    visibleUserMessageID = user.id
+                }
+            }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let controlHeight = showEarlierHistoryControl ? ChatTimelineWindow.earlierControlHeight + rowSpacing : 0
                 let overflow = geometry.contentSize.height - geometry.containerSize.height
@@ -702,6 +739,19 @@ struct JobChatView<HomeActions: View>: View {
                 }
             }
             .overlay(alignment: .bottom) { backToBottomButton(proxy) }
+            .overlay(alignment: .trailing) {
+                if showsNavigator {
+                    ChatUserMessageNavigator(
+                        entries: userMessages,
+                        currentID: navigatorTargetID ?? (timelineBottomIsVisible ? nil : visibleUserMessageID),
+                        accessibilityPrefix: "chat",
+                        loadingEarlier: earlierPageLoadInFlight,
+                        onLoadEarlier: chat.hasMoreEarlierMessages ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
+                        onSelect: revealUserMessage
+                    )
+                    .id(route.summary.mode == "graph" ? chat.sessionID : route.summary.id)
+                }
+            }
             // 链接拦截统一在列表这一层注入，动作由 `linkOpener` 持有、全程同一个值。
             .environment(\.openURL, linkOpener.action)
             .environment(\.chatMarkdownWorkdir, agentWorkdir)
@@ -718,6 +768,8 @@ struct JobChatView<HomeActions: View>: View {
                 openToolCalls.removeAll()
                 automaticHistoryPages = 0
                 if route.summary.mode == "graph" {
+                    navigatorTargetID = nil
+                    visibleUserMessageID = nil
                     cancelEarlierPageLoad()
                     hiddenEarlierMessageCount = nil
                     timelineMode = .following
@@ -732,6 +784,7 @@ struct JobChatView<HomeActions: View>: View {
                 let isUserScrolling = newPhase.isScrolling && newPhase != .animating
                 userIsScrollingTimeline = isUserScrolling
                 if isUserScrolling, timelineScrollable == true {
+                    navigatorTargetID = nil
                     beginTimelineBrowsing()
                     // 可见性回调只在「变化」时触发，用户停在顶部再次起滑时不会重放，
                     // 所以这里按当前状态补一次。
@@ -753,6 +806,8 @@ struct JobChatView<HomeActions: View>: View {
             }
             .onChange(of: route.summary.id) { _, _ in
                 cancelEarlierPageLoad()
+                navigatorTargetID = nil
+                visibleUserMessageID = nil
                 timelineMode = .following
                 hiddenEarlierMessageCount = nil
                 automaticHistoryPages = 0
@@ -766,7 +821,7 @@ struct JobChatView<HomeActions: View>: View {
 
     @ViewBuilder
     private func backToBottomButton(_ proxy: ScrollViewProxy) -> some View {
-        if !timelineMode.isFollowing, !timelineBottomIsVisible {
+        if !timelineMode.isFollowing, !timelineBottomIsVisible || timelineHasPendingUpdates {
             ChatBackToBottomButton(hasPending: timelineHasPendingUpdates, accessibilityID: "chat-back-to-bottom") {
                 composerFocused = false
                 resumeTimelineFollow(proxy)

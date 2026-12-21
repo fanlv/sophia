@@ -1892,6 +1892,28 @@
         }
       }
     },
+    "跳转到用户消息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Jump to a user message" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "跳转到用户消息" }
+        }
+      }
+    },
+    "用户消息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": { "state": "translated", "value": "User message" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "用户消息" }
+        }
+      }
+    },
     "展开思考内容和工具调用": {
       "extractionState": "manual",
       "localizations": {
