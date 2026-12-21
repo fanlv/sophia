@@ -1107,13 +1107,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func applyPresetConfiguration(_ preset: MessagePreset, to text: String) {
-        guard reply == nil else { return }
-        let nextPrimaryID = ChatComposerReferences(text, includeAgents: true).agentIDs.first ?? targetID
+        let nextPrimaryID = reply == nil
+            ? ChatComposerReferences(text, includeAgents: true).agentIDs.first ?? targetID
+            : primaryID
         guard preset.hasConfiguration || nextPrimaryID != primaryID else { return }
         let current = configuration
         let selected = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: providers, matching: $0) }
             ?? (preset.aiProviderId == nil ? current.provider : nil)
-        guard let selected else {
+        guard let selected, selected.available else {
             if preset.hasConfiguration {
                 reportPresetConfigurationError(AppLanguage.localizedFormat(
                     "预置消息的 AI 提供商不可用（%@）。", preset.aiProviderId ?? "AI 提供商".localizedForApp

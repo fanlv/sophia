@@ -294,6 +294,79 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await expect(composer).toHaveValue('Quoted @Alpha')
 })
 
+for (const switchProvider of [false, true]) {
+  test(`group chat applies preset configuration to a quoted reply (${switchProvider ? 'switch provider' : 'same provider'})`, async ({ page }) => {
+    const quote = {
+      id: 'quoted-message', jobId: 'quoted-job', sessionId: 'quoted-session', agentId: 'agent-1',
+      agent: { id: 'agent-1', name: 'Main Agent' }, workdir: '/tmp', title: 'Quoted conversation',
+      role: 'assistant', content: 'Original group reply', timestamp: Date.now(),
+      aiProviderId: 'original-provider', modelId: 'original-model', thoughtLevel: 'low',
+    }
+    const preset = {
+      id: 'reply-preset', name: 'Review findings', content: 'Review the findings.',
+      aiProviderId: switchProvider ? 'preset-provider' : undefined, modelId: 'preset-model', thoughtLevel: 'high',
+    }
+    const textOnly = { id: 'text-only', name: 'Add examples', content: 'Include examples.' }
+    const aiProviders = [
+      { ai_provider_id: 'preset-provider', display_name: 'Preset Provider' },
+      { ai_provider_id: 'original-provider', display_name: 'Original Provider' },
+    ].map(provider => ({
+      ...provider, type: provider.ai_provider_id, available: true,
+      models: { currentModelId: 'original-model', availableModels: [
+        { modelId: 'original-model', name: 'Original Model' }, { modelId: 'preset-model', name: 'Preset Model' },
+      ] },
+      thoughtLevels: { currentThoughtLevelId: 'low', availableThoughtLevels: [
+        { id: 'low', name: 'Low' }, { id: 'high', name: 'High' },
+      ] },
+    }))
+    await page.route('**/api/v1/ai-provider/list', route =>
+      route.fulfill({ json: { code: 0, job_enable: true, ai_provider_list: aiProviders } }))
+    await page.route('**/api/v1/config/message-presets/global', route =>
+      route.fulfill({ json: { code: 0, revision: 'test-presets', config: { messages: [preset, textOnly] } } }))
+    await page.route(url => url.pathname === '/api/v1/job/group-chat', route =>
+      route.fulfill({ json: { messages: [quote], nextCursor: '', revision: 'test-quote' } }))
+    const messagePath = `/api/v1/job/${quote.jobId}/message`
+    await page.route(`**${messagePath}`, route =>
+      route.fulfill({ json: { clientMessageId: route.request().postDataJSON().clientMessageId } }))
+
+    await openAppWithAuth(page)
+    const groupChat = page.getByTestId('group-chat-home')
+    await groupChat.locator('.group-chat-message').filter({ hasText: quote.content })
+      .getByRole('button', { name: 'Reply', exact: true }).click()
+    const composer = groupChat.getByRole('textbox', { name: 'Message' })
+    const draft = 'Existing draft'
+    await composer.fill(draft)
+    const footer = groupChat.getByTestId('chat-input-footer')
+    const providerPicker = footer.getByRole('button', { name: 'AI provider' })
+    await expect(providerPicker).toHaveText('Original Provider')
+    const library = footer.getByRole('button', { name: 'Presets and history' })
+    const presets = groupChat.getByRole('listbox', { name: 'Presets and history' })
+    await library.click()
+    await presets.getByRole('option', { name: preset.name }).click()
+    await library.click()
+    await presets.getByRole('option', { name: textOnly.name }).click()
+    const content = [draft, preset.content, textOnly.content].join('\n\n')
+    await expect(composer).toHaveValue(content)
+    await expect(groupChat.locator('.group-chat-quote-preview')).toHaveText(quote.content)
+    await expect(providerPicker).toHaveText(switchProvider ? 'Preset Provider' : 'Original Provider')
+    await expect(footer.getByRole('button', { name: 'Model' })).toHaveText('Preset Model')
+    await expect(footer.getByRole('button', { name: 'Thinking level' })).toHaveText('High')
+
+    const [sent] = await Promise.all([
+      page.waitForRequest(request => new URL(request.url()).pathname === messagePath && request.method() === 'POST'),
+      footer.getByRole('button', { name: 'Send', exact: true }).click(),
+    ])
+    const payload = sent.postDataJSON()
+    expect(payload).toMatchObject({
+      modelId: preset.modelId, acpThoughtLevel: preset.thoughtLevel,
+      messages: [{ content, replyTo: quote.id, quote: quote.content }],
+    })
+    expect(payload.aiProviderType).toBe(preset.aiProviderId)
+    expect(payload.sessionId).toBe(switchProvider ? undefined : quote.sessionId)
+    expect(payload.messages[0].replyToSessionId).toBe(switchProvider ? quote.sessionId : undefined)
+  })
+}
+
 test('running sessions reveal home replies and conversation links open the Job', async ({ page }) => {
   const session = {
     jobId: e2ePagedHistoryJobID,

@@ -296,14 +296,16 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
     const text = draft ? draft + '\n\n' + preset.content : preset.content;
     resetHistoryNavigation();
     applyComposerText(text);
-    if (reply) return;
 
-    const firstMention = projectComposerMentions(text, true).mentions.find(item => item.kind === 'agent');
+    const firstMention = reply ? undefined : projectComposerMentions(text, true).mentions.find(item => item.kind === 'agent');
     const nextPrimaryId = firstMention?.agentId ?? targetId;
     const hasConfiguration = hasMessagePresetConfiguration(preset);
     if (!hasConfiguration && nextPrimaryId === primaryId) return;
-    const selected = preset.aiProviderId ? findMessagePresetAIProvider(providers, preset.aiProviderId) : provider;
-    if (!selected) {
+    const currentProvider = reply ? quotaProvider : provider;
+    const currentModel = reply ? replyModelId : modelId;
+    const currentThought = reply ? replyThoughtLevel : thoughtLevel;
+    const selected = preset.aiProviderId ? findMessagePresetAIProvider(providers, preset.aiProviderId) : currentProvider;
+    if (!selected || selected.available === false) {
       if (hasConfiguration) setError(t('chat.presetProviderUnavailable', { id: preset.aiProviderId || t('groupChat.provider') }));
       return;
     }
@@ -311,15 +313,19 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
       setError(t('chat.presetModelUnavailable', { id: preset.modelId, provider: selected.display_name || providerID(selected) }));
       return;
     }
-    const nextModel = preset.modelId || (supportsMessagePresetModel(selected, modelId) ? modelId : undefined);
-    const sameModel = selected === provider && (nextModel ?? '') === modelId;
-    const keepThought = sameModel || selected.thoughtLevels?.availableThoughtLevels.some(level => level.id === thoughtLevel);
-    setConfigurationChoices({
-      primaryId: nextPrimaryId,
+    const nextModel = preset.modelId || (supportsMessagePresetModel(selected, currentModel) ? currentModel : undefined);
+    const sameModel = selected === currentProvider && (nextModel ?? '') === currentModel;
+    const keepThought = sameModel || selected.thoughtLevels?.availableThoughtLevels.some(level => level.id === currentThought);
+    const nextChoices = {
       aiProviderId: providerID(selected),
       modelId: nextModel,
-      thoughtLevel: preset.thoughtLevel || (keepThought ? thoughtLevel : undefined),
-    });
+      thoughtLevel: preset.thoughtLevel || (keepThought ? currentThought : undefined),
+    };
+    if (reply) {
+      setReplyConfigurationChoices({ replyId: reply.id, ...nextChoices });
+    } else {
+      setConfigurationChoices({ primaryId: nextPrimaryId, ...nextChoices });
+    }
     if (hasConfiguration) setError('');
   }
 
