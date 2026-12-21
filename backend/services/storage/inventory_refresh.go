@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,6 +45,10 @@ func (s *Service) StartInventory(ctx context.Context, dependencies func() []mode
 		state.cacheError = err.Error()
 		logger.Warnf(ctx, "[storage] load inventory cache: %v", err)
 	case cached.Root == memory && cached.ScannedAt != nil && cached.Items != nil:
+		// Old inventories included Agent working directories as dependencies.
+		cached.Items = slices.DeleteFunc(cached.Items, func(item model.StorageItem) bool {
+			return item.Kind == dependencyStorage && strings.HasPrefix(item.ID, "agent-")
+		})
 		state.snapshot = cached
 	}
 

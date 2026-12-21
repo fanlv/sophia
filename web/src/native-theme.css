@@ -1,7 +1,5 @@
 /*
- * Web expression of the native Sophia visual language. SophiaTheme.swift
- * remains the color and type reference; this layer consolidates the legacy
- * component styles without changing component behavior or page structure.
+ * Shared Web styles for page headers, conversation layout and navigation.
  */
 
 #root :is(.home-page, .chatbot-container, .graph-page) {
@@ -10,17 +8,16 @@
 }
 
 #root .chatbot-header {
-  min-height: 60px;
-  padding: calc(env(safe-area-inset-top) + 11px) 24px 11px;
-  background: color-mix(in srgb, var(--canvas) 90%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--border-strong) 76%, transparent);
+  min-height: 48px;
+  padding: calc(env(safe-area-inset-top) + 8px) 20px 8px;
+  background: var(--canvas);
+  border-bottom-color: var(--border);
   box-shadow: none;
-  backdrop-filter: saturate(130%) blur(20px);
-  -webkit-backdrop-filter: saturate(130%) blur(20px);
 }
 
 #root :is(.header-logo, .header-logo-text, .graph-editor-title) {
   color: var(--fg);
+  font-family: var(--font-heading);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -32,13 +29,13 @@
   .graph-sidebar-icon-btn,
   .graph-session-sidebar-toggle
 ) {
-  width: 38px;
-  height: 38px;
+  width: var(--inline-control-height);
+  height: var(--inline-control-height);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   color: var(--muted);
   background: transparent;
-  transition: color var(--motion-fast), background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast);
+  transition: color var(--motion-fast), background var(--motion-fast), border-color var(--motion-fast);
 }
 
 #root :is(
@@ -49,12 +46,8 @@
   .graph-session-sidebar-toggle
 ):hover:not(:disabled) {
   color: var(--fg);
-  background: var(--elevated);
+  background: var(--surface-hover);
   border-color: var(--border);
-}
-
-#root :is(button, [role='button']):active:not(:disabled) {
-  transform: translateY(1px) scale(0.985);
 }
 
 /* Keep agent pages on the same measure as the dashboard. */
@@ -121,19 +114,15 @@
 
 #root .chat-input-wrapper {
   background: var(--surface);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-card);
   box-shadow: 0 8px 24px rgba(20, 32, 25, 0.055);
   transition: border-color var(--motion-base), box-shadow var(--motion-base), transform var(--motion-base);
 }
 
 #root .chat-input-wrapper:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 10px 30px rgba(20, 32, 25, 0.075), 0 0 0 3px var(--accent-ring);
-}
-
-#root .chat-input-footer {
-  border-top-color: var(--border);
+  border-color: var(--control-border-active);
+  box-shadow: var(--shadow-soft);
 }
 
 /* Conversation timeline and message hierarchy. */
@@ -179,11 +168,11 @@
 }
 
 #root .user-bubble {
-  color: var(--accent-fg);
-  background: var(--accent);
-  border-radius: 17px 17px 5px 17px;
+  color: var(--user-bubble-fg);
+  background: var(--user-bubble-bg);
+  border-radius: var(--radius-card) var(--radius-card) 5px var(--radius-card);
   padding: var(--user-bubble-pad-y) var(--user-bubble-pad-x);
-  box-shadow: 0 5px 15px color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: 0 5px 15px color-mix(in srgb, var(--user-bubble-bg) 13%, transparent);
 }
 
 #root .assistant-bubble {

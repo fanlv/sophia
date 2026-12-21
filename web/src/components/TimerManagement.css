@@ -32,9 +32,9 @@
 .timer-tabs .timer-tab,
 :is(.timer-toolbar, .timer-content) .timer-button {
   gap: 5px;
-  min-height: var(--compact-control-height);
-  padding: 4px 10px;
-  border-radius: 8px;
+  min-height: var(--inline-control-height);
+  padding: 3px 8px;
+  border-radius: var(--radius-control);
   font-size: var(--text-control);
 }
 
@@ -43,9 +43,9 @@
 }
 
 .timer-tabs .timer-tab[aria-current='page'] {
-  border-color: var(--accent-border);
+  border-color: var(--border);
   color: var(--accent-deep);
-  background: var(--accent-soft);
+  background: var(--surface);
 }
 
 .timer-toolbar > .timer-button-primary {
@@ -101,12 +101,12 @@
   gap: 6px;
   max-width: min(100%, 248px);
   min-width: 0;
-  min-height: var(--compact-control-height);
-  padding-inline: 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  min-height: var(--inline-control-height);
+  padding-inline: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
   color: var(--muted);
-  background: var(--surface);
+  background: transparent;
   font-size: var(--text-control);
   font-weight: 500;
   line-height: 1.4;
@@ -442,8 +442,8 @@
 }
 
 .timer-feedback-error {
-  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
-  color: var(--danger);
+  border-color: var(--control-border-invalid);
+  color: var(--on-danger-soft);
   background: var(--danger-soft);
 }
 

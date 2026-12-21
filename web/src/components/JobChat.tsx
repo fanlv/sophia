@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useJobChat, type JobSnapshotIdentity } from '../hooks/useJobChat';
@@ -11,6 +11,7 @@ import { GraphSessionSidebar } from './GraphSessionSidebar';
 import { StepOutline } from './StepOutline';
 import { FileBrowser } from './FileBrowser';
 import { AgentInstructionsEditor } from './AgentInstructionsEditor';
+import { FormDialog } from './FormDialog';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { BackButton } from './BackButton';
@@ -21,7 +22,6 @@ import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type UserMessa
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { registerAgentColors } from '../utils/agent';
 import { aiProviderConfigurationLabels, ensureAIProviderDisplays, invalidateAIProviderDisplays, peekAIProviderDisplay, useAIProviderDisplayVersion } from '../utils/aiProviderDisplay';
-import { fetchAIProviderPrefs, prefsForAIProvider, type AIProviderPrefsMap } from '../utils/aiProviderPrefs';
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
@@ -66,7 +66,6 @@ interface JobChatProps {
   initialFileAttachments?: FileAttachment[];
   initialWorkdir?: string;
   initialSessionId?: string;
-  opensLatestSession?: boolean;
   initialModelId?: string;
   initialAIProviderType?: string;
   initialAcpThoughtLevel?: string;
@@ -161,7 +160,6 @@ export function JobChat(props: JobChatProps) {
     lastJobFinishedAt,
     sessionWorkdir,
     isGraph,
-    isGroupChat,
     graphRunId,
     graphRunStatusSnapshot,
     graphStreamError,
@@ -189,14 +187,13 @@ export function JobChat(props: JobChatProps) {
     getSessionMeta,
     getServerNow,
   } = useJobChat({
-    existingJobId, initialSessionId, opensLatestSession: props.opensLatestSession,
+    existingJobId, initialSessionId,
     shareToken, initialUserMessage, onJobLoaded, onJobNotFound,
   });
 
   const [aiProviders, setAIProviders] = useState<AIProviderInfo[]>([]);
   const [draftAIProviderId, setDraftAIProviderId] = useState<string | null>(null);
   const [aiProviderListLoaded, setAIProviderListLoaded] = useState(false);
-  const [aiProviderPrefs, setAIProviderPrefs] = useState<AIProviderPrefsMap>({});
   const [workdir, setWorkdir] = useState(initialWorkdir || '');
   const [hasUserSelected, setHasUserSelected] = useState(false);
   const [hasUserSelectedThoughtLevel, setHasUserSelectedThoughtLevel] = useState(false);
@@ -213,8 +210,11 @@ export function JobChat(props: JobChatProps) {
   const activeAIProviderReference = isGraph
     ? activeGraphSessionMeta?.type
     : sessionType || jobInitialAIProviderId || initialAIProviderType;
-  const canChooseAIProvider = canExecuteJobs && !isGraph && !isGroupChat && !activeSessionId;
-  const draftAIProvider = canChooseAIProvider ? draftAIProviderId : null;
+  const canChooseAIProvider = canExecuteJobs && !isGraph;
+  const draftMatchesSession = !!draftAIProviderId && !!sessionType
+    && (draftAIProviderId === sessionType || aiProviders.some((provider) =>
+      provider.ai_provider_id === draftAIProviderId && matchesAIProviderReference(provider, sessionType)));
+  const draftAIProvider = canChooseAIProvider && !draftMatchesSession ? draftAIProviderId : null;
   const selectedAIProviderIndex = (() => {
     if (draftAIProvider) {
       return aiProviders.findIndex((a) => matchesAIProviderReference(a, draftAIProvider));
@@ -300,6 +300,7 @@ export function JobChat(props: JobChatProps) {
   const [shareShowAgentName, setShareShowAgentName] = useState(false);
   const [shareSettingsSaving, setShareSettingsSaving] = useState(false);
   const [shareSettingsError, setShareSettingsError] = useState<string | null>(null);
+  const shareDescriptionId = useId();
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editingTitleValue, setEditingTitleValue] = useState('');
   const [savingTitle, setSavingTitle] = useState(false);
@@ -350,14 +351,6 @@ export function JobChat(props: JobChatProps) {
         }
       })
       .catch(() => {});
-  }, [canReadConfig]);
-
-  // Per-ai-provider favorites for the model dropdown grouping. Skip in readonly/
-  // shared views (no settings access). Defaults are not applied here — they
-  // were resolved on ChatPage before this Job existed.
-  useEffect(() => {
-    if (!canReadConfig) return;
-    fetchAIProviderPrefs().then(setAIProviderPrefs).catch(() => {});
   }, [canReadConfig]);
 
   useEffect(() => {
@@ -586,6 +579,20 @@ export function JobChat(props: JobChatProps) {
   ]);
   const publicAIProviderIdentity = isReadonly ? resolveAIProviderForSession(activeSessionId || undefined) : null;
 
+  const resolveHandoffProvider = (reference: string) => {
+    const provider = aiProviders.find((item) => matchesAIProviderReference(item, reference));
+    if (provider) return { displayName: provider.display_name, iconUrl: provider.icon_url };
+    const info = peekAIProviderDisplay(reference);
+    return {
+      displayName: info?.displayName || t('chat.unknownAIProvider'),
+      iconUrl: info?.iconUrl,
+    };
+  };
+
+  useEffect(() => {
+    if (draftMatchesSession) setDraftAIProviderId(null);
+  }, [draftMatchesSession]);
+
   useEffect(() => {
     if (shareToken) return;
     const refresh = (event: Event) => {
@@ -612,6 +619,11 @@ export function JobChat(props: JobChatProps) {
     const refs: string[] = [];
     if (activeAIProviderReference && !listed.has(activeAIProviderReference)) refs.push(activeAIProviderReference);
     for (const message of messages) {
+      if (message.role === MessageRoleEnum.USER && message.providerHandoff) {
+        const { fromAIProviderId, toAIProviderId } = message.providerHandoff;
+        if (!listed.has(fromAIProviderId)) refs.push(fromAIProviderId);
+        if (!listed.has(toAIProviderId)) refs.push(toAIProviderId);
+      }
       if (!message.sessionId) continue;
       const type = getSessionMeta(message.sessionId)?.type;
       if (type && !listed.has(type)) refs.push(type);
@@ -642,7 +654,8 @@ export function JobChat(props: JobChatProps) {
   const handleSelectAIProvider = (index: number) => {
     const provider = aiProviders[index];
     if (!provider || provider.available === false || provider === selectedAIProvider) return;
-    setDraftAIProviderId(provider.ai_provider_id || provider.type);
+    setDraftAIProviderId(activeAIProviderReference && matchesAIProviderReference(provider, activeAIProviderReference)
+      ? null : provider.ai_provider_id || provider.type);
     setHasUserSelected(false);
     setHasUserSelectedThoughtLevel(false);
     setAcpConfigError(null);
@@ -790,7 +803,7 @@ export function JobChat(props: JobChatProps) {
         });
         return;
       }
-      sendMessage(content, effectiveModelId, activeSessionId, imageUrls, fileAttachments, aiProviderType, selectedAIProvider.thoughtLevels?.currentThoughtLevelId);
+      sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, selectedAIProvider.thoughtLevels?.currentThoughtLevelId);
     },
     [canChooseAIProvider, canExecuteJobs, jobEnable, sendMessage, queueMessage, isLoading, effectiveModelId, isGraph, activeSessionId, selectedAIProvider]
   );
@@ -1024,6 +1037,7 @@ export function JobChat(props: JobChatProps) {
                   disabled={savingTitle}
                   maxLength={JOB_TITLE_MAX_LEN * 4}
                   aria-label={t('chat.renameTitle')}
+                  aria-invalid={!!titleEditError}
                 />
                 <button
                   type="button"
@@ -1056,7 +1070,7 @@ export function JobChat(props: JobChatProps) {
                     <line x1="6" y1="6" x2="18" y2="18" />
                   </svg>
                 </button>
-                {titleEditError && <span className="header-title-error" data-testid="job-title-error">{titleEditError}</span>}
+                {titleEditError && <span role="alert" className="header-title-error" data-testid="job-title-error">{titleEditError}</span>}
               </span>
             ) : (
               <>
@@ -1379,6 +1393,7 @@ export function JobChat(props: JobChatProps) {
             loadingLabel={backendPhase ? t(`chat.preparationPhase.${backendPhase}`) : undefined}
             onSendMessage={canExecuteJobs && !aiProviderSendDisabled ? handleSendMessage : undefined}
             resolveAIProviderForSession={resolveAIProviderForSession}
+            resolveHandoffProvider={resolveHandoffProvider}
             agent={jobAgent}
             jobId={jobId || undefined}
             workdir={workdir || undefined}
@@ -1491,7 +1506,6 @@ export function JobChat(props: JobChatProps) {
             canQueueWhileRunning={!isGraph && canExecuteJobs}
             onSelectModel={!aiProviderSendDisabled && selectedAIProvider?.models ? handleSelectModel : undefined}
             onSelectThoughtLevel={!aiProviderSendDisabled && selectedAIProvider?.thoughtLevels ? handleSelectThoughtLevel : undefined}
-            favoriteModelIds={prefsForAIProvider(aiProviderPrefs, selectedAIProvider)?.favorite_model_ids}
             overrideModelId={hasUserSelected || !usesSessionConfiguration ? undefined : sessionModelId}
             overrideThoughtLevelId={hasUserSelectedThoughtLevel || !usesSessionConfiguration ? undefined : sessionACPThoughtLevel}
           />}
@@ -1529,41 +1543,48 @@ export function JobChat(props: JobChatProps) {
           document.body
         )}
 
-        {shareSettingsOpen && createPortal(
-          <div className="share-settings-overlay" onMouseDown={() => !shareSettingsSaving && setShareSettingsOpen(false)}>
-            <section className="share-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="share-settings-title" onMouseDown={(event) => event.stopPropagation()}>
-              <div className="share-settings-kicker">{t('chat.publicShare.dialogKicker')}</div>
-              <h2 id="share-settings-title">{t('chat.publicShare.dialogTitle')}</h2>
-              <p>{t('chat.publicShare.dialogDescription')}</p>
-              <label className="share-settings-option">
-                <input
-                  type="checkbox"
-                  checked={shareShowAgentName}
-                  onChange={(event) => setShareShowAgentName(event.target.checked)}
-                  disabled={shareSettingsSaving}
-                />
-                <span>
-                  <strong>{t('chat.publicShare.showAgentName')}</strong>
-                  <small>{t('chat.publicShare.showAgentNameHint')}</small>
-                </span>
-              </label>
-              <div className="share-settings-privacy">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                  <rect x="5" y="10" width="14" height="10" rx="2" />
-                  <path d="M8 10V7a4 4 0 018 0v3" />
-                </svg>
-                {t('chat.publicShare.pathNeverShared')}
-              </div>
-              {shareSettingsError && <pre className="share-settings-error">{shareSettingsError}</pre>}
-              <div className="share-settings-actions">
-                <button type="button" className="share-settings-cancel" onClick={() => setShareSettingsOpen(false)} disabled={shareSettingsSaving}>{t('common.cancel')}</button>
-                <button type="button" className="share-settings-confirm" onClick={() => void saveShareSettings()} disabled={shareSettingsSaving}>
+        {shareSettingsOpen && (
+          <FormDialog
+            title={t('chat.publicShare.dialogTitle')}
+            descriptionId={shareDescriptionId}
+            busy={shareSettingsSaving}
+            compact
+            onClose={() => setShareSettingsOpen(false)}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!shareSettingsSaving) void saveShareSettings();
+            }}
+            actions={
+              <>
+                <button type="button" className="timer-button timer-button-quiet" onClick={() => setShareSettingsOpen(false)} disabled={shareSettingsSaving}>{t('common.cancel')}</button>
+                <button type="submit" className="timer-button timer-button-primary" disabled={shareSettingsSaving}>
                   {shareSettingsSaving ? t('common.saving') : jobShareToken ? t('chat.publicShare.saveAndCopy') : t('chat.publicShare.createAndCopy')}
                 </button>
-              </div>
-            </section>
-          </div>,
-          document.body
+              </>
+            }
+          >
+            <p id={shareDescriptionId} className="share-settings-description form-dialog-message">{t('chat.publicShare.dialogDescription')}</p>
+            <label className="share-settings-option">
+              <input
+                type="checkbox"
+                checked={shareShowAgentName}
+                onChange={(event) => setShareShowAgentName(event.target.checked)}
+                disabled={shareSettingsSaving}
+              />
+              <span>
+                <strong>{t('chat.publicShare.showAgentName')}</strong>
+                <small>{t('chat.publicShare.showAgentNameHint')}</small>
+              </span>
+            </label>
+            <div className="share-settings-privacy">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                <rect x="5" y="10" width="14" height="10" rx="2" />
+                <path d="M8 10V7a4 4 0 018 0v3" />
+              </svg>
+              {t('chat.publicShare.pathNeverShared')}
+            </div>
+            {shareSettingsError && <pre className="timer-feedback timer-feedback-error" role="alert">{shareSettingsError}</pre>}
+          </FormDialog>
         )}
       </div>
       )}

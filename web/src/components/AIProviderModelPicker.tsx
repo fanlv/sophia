@@ -2,7 +2,6 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKe
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type { ACPThoughtLevel, AIProviderInfo, ModelInfoACP } from '../types';
-import { splitFavoriteModels } from '../utils/aiProviderPrefs';
 import { isImageUrl, resolveIconSrc } from '../utils/url';
 import { ConfigurationIcon } from './ComposerIcons';
 
@@ -23,11 +22,6 @@ interface PickerOption {
   description?: string;
 }
 
-interface PickerGroup {
-  label?: string;
-  options: PickerOption[];
-}
-
 export function AIProviderIcon({ url, inMenu = false }: { url?: string; inMenu?: boolean }) {
   if (!url) return inMenu ? <span className="model-dropdown-icon-placeholder" aria-hidden="true" /> : null;
   const prefix = inMenu ? 'model-dropdown' : 'model-tag';
@@ -36,17 +30,16 @@ export function AIProviderIcon({ url, inMenu = false }: { url?: string; inMenu?:
     : <span className={`${prefix}-emoji`} aria-hidden="true">{url}</span>;
 }
 
-function ConfigurationPicker({ id, label, value, onChange, disabled, kind, groups, emptyLabel, valueLabel }: SelectionProps & {
+function ConfigurationPicker({ id, label, value, onChange, disabled, kind, options, emptyLabel, valueLabel }: SelectionProps & {
   kind: 'aiProvider' | 'model' | 'thought';
-  groups: PickerGroup[];
+  options: PickerOption[];
 }) {
   const [open, setOpen] = useState(false);
-  const options = groups.flatMap(group => group.options);
   const selected = options.find(item => item.value === value);
   const defaults = emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : [];
   if (defaults.length && value && !selected) defaults.push({ value, label: valueLabel || value });
-  const optionGroups: PickerGroup[] = defaults.length ? [{ options: defaults }, ...groups] : groups;
   const canChoose = !disabled && (options.length > 0 || defaults.length > 0);
+  if (open && !canChoose) setOpen(false);
   const isOpen = open && canChoose;
   const isMobile = useIsMobile();
   const menuId = useId();
@@ -74,12 +67,12 @@ function ConfigurationPicker({ id, label, value, onChange, disabled, kind, group
       if (!trigger || !menu || isMobile) return;
       // Fixed positioning lets the same menu open inside scrollable dialogs.
       const { left, top, bottom, width } = trigger.getBoundingClientRect();
-      const gap = 8;
+      const gap = Number.parseFloat(getComputedStyle(menu).getPropertyValue('--menu-gap')) || 4;
       const viewportMargin = 12;
       const dialogBounds = dialog?.getBoundingClientRect();
       const above = top - (dialogBounds?.top ?? 0) - gap - viewportMargin;
       const below = (dialogBounds?.bottom ?? window.innerHeight) - bottom - gap - viewportMargin;
-      if (formField) menu.style.width = `${Math.min(Math.max(width, 220), window.innerWidth - viewportMargin * 2)}px`;
+      if (formField) menu.style.width = `${Math.min(width, window.innerWidth - viewportMargin * 2)}px`;
       const menuHeight = Math.min(320, menu.scrollHeight);
       const openAbove = formField ? below < menuHeight && above > below : above >= menuHeight || above >= below;
       menu.style.left = `${Math.max(viewportMargin, Math.min(left, window.innerWidth - menu.offsetWidth - viewportMargin))}px`;
@@ -170,12 +163,7 @@ function ConfigurationPicker({ id, label, value, onChange, disabled, kind, group
     );
   };
 
-  const items = isOpen && optionGroups.filter(group => group.options.length > 0).map(group => (
-    <div key={group.label ?? group.options[0].value}>
-      {group.label && <div className="model-dropdown-group-label">{group.label}</div>}
-      {group.options.map(renderOption)}
-    </div>
-  ));
+  const items = isOpen && [...defaults, ...options].map(renderOption);
 
   return (
     <div
@@ -230,24 +218,23 @@ export function AIProviderPicker({ aiProviders, ...props }: SelectionProps & { a
     label: aiProvider.display_name || aiProvider.ai_provider_id || aiProvider.type,
     iconUrl: aiProvider.icon_url,
   }));
-  return <ConfigurationPicker {...props} kind="aiProvider" groups={[{ options }]} />;
+  return <ConfigurationPicker {...props} kind="aiProvider" options={options} />;
 }
 
-export function ModelPicker({ models, favoriteIds, ...props }: SelectionProps & { models: ModelInfoACP[]; favoriteIds?: string[] }) {
-  const { t } = useTranslation();
-  const { favorites, rest } = splitFavoriteModels(models, favoriteIds);
-  const toOption = (model: ModelInfoACP): PickerOption => ({
+export function ModelPicker({ models, ...props }: SelectionProps & { models: ModelInfoACP[] }) {
+  const options = models.map(model => ({
     value: model.modelId,
     label: model.name || model.modelId,
     description: model.description,
-  });
-  const groups: PickerGroup[] = favorites.length ? [{ label: t('chat.favoriteModels'), options: favorites.map(toOption) }] : [];
-  if (rest.length) groups.push({ label: favorites.length ? t('chat.otherModels') : undefined, options: rest.map(toOption) });
-  return <ConfigurationPicker {...props} kind="model" groups={groups} />;
+  }));
+  return <ConfigurationPicker {...props} kind="model" options={options} />;
 }
 
-export function ThoughtLevelPicker({ levels, emptyLabel, ...props }: SelectionProps & { levels: ACPThoughtLevel[] }) {
+export function ThoughtLevelPicker({ levels, emptyLabel, includeDefault = true, ...props }: SelectionProps & {
+  levels: ACPThoughtLevel[];
+  includeDefault?: boolean;
+}) {
   const { t } = useTranslation();
   const options = levels.map(level => ({ value: level.id, label: level.name || level.id, description: level.description }));
-  return <ConfigurationPicker {...props} emptyLabel={emptyLabel ?? t('common.default')} kind="thought" groups={[{ options }]} />;
+  return <ConfigurationPicker {...props} emptyLabel={includeDefault ? (emptyLabel ?? t('common.default')) : undefined} kind="thought" options={options} />;
 }

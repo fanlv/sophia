@@ -240,13 +240,7 @@ func (s *Service) load() {
 			s.setRecovery(fmt.Errorf("duplicate role id %s", role.ID))
 			return
 		}
-		for i, permission := range role.Permissions {
-			switch permission {
-			case "agent.manage":
-				role.Permissions[i] = string(PermissionAIProviderManage)
-			}
-		}
-		role.Permissions = uniqueSorted(role.Permissions)
+		role.Permissions = storedRolePermissions(role.Permissions)
 		s.roles[role.ID] = role
 	}
 	for _, user := range users {
@@ -293,7 +287,7 @@ func allPermissionIDs() []string {
 
 func memberPermissions() []string {
 	return []string{
-		"agent.read", "agent.write", "job.read", "job.execute", "job.manage", "job.share",
+		"agent.read", "message-presets.read", "recent-dirs.read", "job.read", "job.execute", "job.manage", "job.share",
 		"workflow.read", "workflow.write", "workflow.execute", "schedule.read", "schedule.write", "schedule.execute",
 		"file.read", "file.write", "file.share", "ai-provider.read", "config.read", "stats.read", "logs.report", "skills.read",
 	}
@@ -333,7 +327,13 @@ func (s *Service) Initialize(req model.InitAdminRequest) (string, *model.AuthPri
 		return "", nil, err
 	}
 	now := time.Now().UTC()
-	for _, role := range builtInRoles(now) {
+	roles := builtInRoles(now)
+	for _, role := range roles {
+		if _, err := validatePermissions(role.Permissions); err != nil {
+			return "", nil, fmt.Errorf("built-in role %s: %w", role.ID, err)
+		}
+	}
+	for _, role := range roles {
 		if err := s.repo.SaveRole(role); err != nil {
 			return "", nil, err
 		}
@@ -1083,6 +1083,29 @@ func validatePassword(value string) error {
 	}
 	return nil
 }
+
+func storedRolePermissions(values []string) []string {
+	permissions := make([]string, 0, len(values))
+	for _, value := range values {
+		switch value {
+		case "agent.manage":
+			permissions = append(permissions, string(PermissionAIProviderManage))
+		case "workspace.read":
+			permissions = append(permissions, string(PermissionAgentRead), string(PermissionMessagePresetsRead), string(PermissionRecentDirsRead))
+		case "workspace.write":
+			permissions = append(permissions, string(PermissionRecentDirsWrite))
+		case "agent.write":
+			// Agent settings are managed through config.write. Retire the obsolete permission.
+		case string(PermissionJobExecute):
+			// These reads were part of the composer before they became explicit dependencies.
+			permissions = append(permissions, value, string(PermissionMessagePresetsRead), string(PermissionRecentDirsRead))
+		default:
+			permissions = append(permissions, value)
+		}
+	}
+	return uniqueSorted(permissions)
+}
+
 func validatePermissions(values []string) ([]string, error) {
 	values = uniqueSorted(values)
 	set := map[Permission]bool{}

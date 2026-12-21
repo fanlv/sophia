@@ -57,7 +57,6 @@ struct UserConfigSettingsView: View {
                 }
                 if canRead {
                     avatarCard
-                    endHookCard
                 }
             }
             .padding(.horizontal, 18)
@@ -87,7 +86,7 @@ struct UserConfigSettingsView: View {
 
     private var userConfigCard: some View {
         AIProviderSettingsCard("用户配置", systemImage: "person.crop.circle") {
-            aiProviderSettingsHint("与 Web 端设置的“用户配置”是同一份配置。显示语言只作用于本机，头像、文件链接域名和 Hook 脚本对所有客户端生效。")
+            aiProviderSettingsHint("显示语言只作用于本机。头像、文件链接域名和交接提示词调试对所有客户端生效。")
             AIProviderSettingsSelectionRow(
                 title: "显示语言",
                 value: model.appLanguage.localizationKey,
@@ -132,50 +131,6 @@ struct UserConfigSettingsView: View {
             )
             .disabled(!canWrite)
             aiProviderSettingsHint("用户头像的图片链接，留空则使用默认头像。")
-        }
-    }
-
-    private var endHookCard: some View {
-        AIProviderSettingsCard("结束 Hook", systemImage: "bell.badge") {
-            AIProviderSettingsTextEditor(
-                title: "任务结束默认 Hook（Shell）",
-                text: binding(\.endHookScript),
-                identifier: "user-config-end-hook",
-                hint: "任务结束时执行的默认副作用脚本，一般用来发通知。输出会被忽略，失败只打日志，不影响任务本身。"
-            )
-            .disabled(!canWrite)
-            aiProviderSettingsDivider()
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle("仅在无人实时查看该任务时执行（对话）".localizedForApp, isOn: binding(\.endHookSkipWhenWatched))
-                    .font(.sophia(.control, weight: .medium))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .toggleStyle(SophiaCheckmarkToggleStyle())
-                    .disabled(!canWrite)
-                    .accessibilityIdentifier("user-config-end-hook-skip-watched")
-                aiProviderSettingsHint("对话轮次结束时，如果有页面正在实时看这个任务的输出（Web 前台标签页、iOS 前台对话页、图运行页），就不执行脚本；已跳过的通知不会延迟补发，之后在无人查看时结束的轮次才会通知。图工作流终点 Hook 不受影响。")
-            }
-            aiProviderSettingsDivider()
-            VStack(alignment: .leading, spacing: 6) {
-                aiProviderSettingsFieldLabel("触发点")
-                aiProviderSettingsHint("· 图工作流走到“使用全局默认脚本”的终点结点")
-                aiProviderSettingsHint("· 对话每一轮结束——完成 / 失败 / 停止都会触发")
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                aiProviderSettingsFieldLabel("Hook 环境变量")
-                AIProviderSettingsMonoRow(
-                    label: "公共",
-                    value: "$QUARTET_HOOK_SOURCE\n$QUARTET_JOB_TITLE\n$QUARTET_JOB_ID\n$QUARTET_LAST_ASSISTANT"
-                )
-                AIProviderSettingsMonoRow(
-                    label: "仅图工作流",
-                    value: "$QUARTET_RUN_ID\n$QUARTET_NODE_ID\n$QUARTET_NODE_TITLE\n$QUARTET_NODE_TYPE"
-                )
-                AIProviderSettingsMonoRow(
-                    label: "仅对话",
-                    value: "$QUARTET_SESSION_ID\n$QUARTET_JOB_MODE\n$QUARTET_JOB_STATUS\n$QUARTET_RUN_OUTCOME\n$QUARTET_ERROR_MESSAGE\n$QUARTET_JOB_WATCHED"
-                )
-                aiProviderSettingsHint("$QUARTET_HOOK_SOURCE 取值：end（工作流终点）/ prompt（结点 Hook）/ interactive（对话轮次）；图工作流还会注入结点可见的业务变量。$QUARTET_JOB_WATCHED 为 1 表示本轮结束时有人正在实时查看。")
-            }
         }
     }
 
@@ -280,8 +235,6 @@ struct UserConfigSettingsView: View {
                     let currentOrigin = config.fileLinkOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
                     isDirty = currentAvatar != saved.avatarURL
                         || currentOrigin != saved.fileLinkOrigin
-                        || config.endHookScript != saved.endHookScript
-                        || config.endHookSkipWhenWatched != saved.endHookSkipWhenWatched
                         || config.debugHandoffPrompts != saved.debugHandoffPrompts
                     message = .success(
                         isDirty

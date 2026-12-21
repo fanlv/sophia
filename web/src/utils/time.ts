@@ -29,3 +29,20 @@ export function formatMessageTime(ts: number | undefined | null): string {
 
   return `${date.getFullYear()}-${mmdd} ${hhmm}`;
 }
+
+export function formatDateTimeInput(date: Date, zone?: string): string {
+  if (Number.isNaN(date.getTime())) return '';
+  const options: Intl.DateTimeFormatOptions = {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  };
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-CA', { ...options, timeZone: zone && zone !== 'Local' ? zone : undefined });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    // The time zone field can contain a partially typed value while editing.
+    formatter = new Intl.DateTimeFormat('en-CA', options);
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}

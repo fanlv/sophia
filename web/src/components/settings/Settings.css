@@ -1,11 +1,11 @@
 .settings-dialog .panel-dialog-header {
-  min-height: 52px;
-  padding: 6px 18px;
+  min-height: 48px;
+  padding: 6px 14px;
 }
 
 .settings-dialog .panel-dialog-action {
-  width: var(--compact-control-height);
-  height: var(--compact-control-height);
+  width: var(--inline-control-height);
+  height: var(--inline-control-height);
 }
 
 .settings-body {
@@ -252,7 +252,7 @@
 
 .settings-content :is(input[type='checkbox'], input[type='radio']),
 .form-dialog :is(input[type='checkbox'], input[type='radio']) {
-  accent-color: var(--accent-deep);
+  accent-color: var(--accent);
 }
 
 .settings-hook-doc {

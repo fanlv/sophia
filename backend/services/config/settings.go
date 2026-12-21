@@ -32,7 +32,6 @@ type SettingsService interface {
 	SaveACPProxyBinding(aiProviderID string, bound bool) (version int64, changed bool, err error)
 	StageACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (int64, error)
 	RestoreACPEnvState(aiProviderID string, expectedVersion int64, entries []model.ACPEnvVarEntry, version int64) error
-	SaveAIProviderPrefs(aiProviderID string, prefs model.AIProviderPrefs) error
 	ClearAIProviderSettings(aiProviderID string) error
 	GetACPEnvVars(aiProviderType string) map[string]string
 	GetACPEnvVersion(aiProviderType string) int64
@@ -81,7 +80,6 @@ func (s *settingsServiceImpl) GetSettings() (*model.Settings, error) {
 		return nil, err
 	}
 	normalizeACPEnvVars(settings)
-	normalizeAIProviderPrefs(settings)
 	return settings, nil
 }
 
@@ -98,11 +96,13 @@ func (s *settingsServiceImpl) SaveSettings(settings *model.Settings) error {
 		// whitelist here so a stale web snapshot cannot overwrite a concurrent
 		// IM-triggered admin add/remove.
 		settings.WeChatAdminIDs = append([]string(nil), current.WeChatAdminIDs...)
-		// The language preference has its own endpoint (SaveLanguage), so a
-		// stale general-settings form must not roll it back.
+		// Language, user preferences, and the Shell hook have dedicated editors.
 		settings.Language = current.Language
+		settings.AvatarURL = current.AvatarURL
 		settings.FileLinkOrigin = current.FileLinkOrigin
 		settings.DebugHandoffPrompts = current.DebugHandoffPrompts
+		settings.EndHookScript = current.EndHookScript
+		settings.EndHookSkipWhenWatched = current.EndHookSkipWhenWatched
 		// AI Provider role settings have dedicated owners. Preserve the latest
 		// service-side values so an old or concurrently opened general page
 		// cannot overwrite them with a stale snapshot.
@@ -112,10 +112,8 @@ func (s *settingsServiceImpl) SaveSettings(settings *model.Settings) error {
 		settings.ACPEnvVars = cloneACPEnvVarMap(current.ACPEnvVars)
 		settings.ACPEnvVersions = cloneInt64Map(current.ACPEnvVersions)
 		settings.ACPProxyBindings = maps.Clone(current.ACPProxyBindings)
-		settings.AIProviderPrefs = cloneAIProviderPrefsMap(current.AIProviderPrefs)
 	}
 	normalizeACPEnvVars(settings)
-	normalizeAIProviderPrefs(settings)
 	return s.repo.Save(settings)
 }
 
@@ -155,9 +153,15 @@ func (s *settingsServiceImpl) SaveGeneralSettings(update model.GeneralSettingsUp
 	if err != nil {
 		return "", err
 	}
-	settings.AvatarURL = update.AvatarURL
-	settings.EndHookScript = update.EndHookScript
-	settings.EndHookSkipWhenWatched = &update.EndHookSkipWhenWatched
+	if update.AvatarURL != nil {
+		settings.AvatarURL = *update.AvatarURL
+	}
+	if update.EndHookScript != nil {
+		settings.EndHookScript = *update.EndHookScript
+	}
+	if update.EndHookSkipWhenWatched != nil {
+		settings.EndHookSkipWhenWatched = update.EndHookSkipWhenWatched
+	}
 	if update.FileLinkOrigin != nil {
 		settings.FileLinkOrigin = *update.FileLinkOrigin
 	}
@@ -349,50 +353,6 @@ func (s *settingsServiceImpl) RestoreACPEnvState(
 	return s.repo.Save(settings)
 }
 
-func (s *settingsServiceImpl) SaveAIProviderPrefs(aiProviderID string, prefs model.AIProviderPrefs) error {
-	aiProviderID = strings.TrimSpace(aiProviderID)
-	if aiProviderID == "" {
-		return fmt.Errorf("AIProviderID is required")
-	}
-	entry, found, err := s.findAIProvider(context.Background(), aiProviderID)
-	if err != nil {
-		return fmt.Errorf("validate AI Provider defaults AIProviderID %q failed: %w", aiProviderID, err)
-	}
-	if !found {
-		return fmt.Errorf("validate AI Provider defaults AIProviderID %q failed: AI Provider does not exist", aiProviderID)
-	}
-	if err := validateAIProviderRoleEntry(entry, false); err != nil {
-		return fmt.Errorf("validate AI Provider defaults AIProviderID %q failed: %w", aiProviderID, err)
-	}
-	if err := s.validateAIProviderAvailable(entry); err != nil {
-		return fmt.Errorf("validate AI Provider defaults AIProviderID %q failed: %w", aiProviderID, err)
-	}
-
-	s.settingsMu.Lock()
-	defer s.settingsMu.Unlock()
-	settings, err := s.repo.Get()
-	if err != nil {
-		return err
-	}
-	if settings.AIProviderPrefs == nil {
-		settings.AIProviderPrefs = make(map[string]model.AIProviderPrefs)
-	}
-	resolved, _, _ := s.findAIProvider(context.Background(), aiProviderID)
-	if resolved.Command != "" && resolved.Command != aiProviderID {
-		delete(settings.AIProviderPrefs, resolved.Command)
-	}
-	if resolved.Bin != "" && resolved.Bin != aiProviderID {
-		delete(settings.AIProviderPrefs, resolved.Bin)
-	}
-	prefs.FavoriteModelIDs = uniqueStrings(prefs.FavoriteModelIDs)
-	if aiProviderPrefsEmpty(prefs) {
-		delete(settings.AIProviderPrefs, aiProviderID)
-	} else {
-		settings.AIProviderPrefs[aiProviderID] = prefs
-	}
-	return s.repo.Save(settings)
-}
-
 func (s *settingsServiceImpl) ClearAIProviderSettings(aiProviderID string) error {
 	aiProviderID = strings.TrimSpace(aiProviderID)
 	if aiProviderID == "" {
@@ -412,7 +372,6 @@ func (s *settingsServiceImpl) ClearAIProviderSettings(aiProviderID string) error
 		delete(settings.ACPEnvVars, key)
 		delete(settings.ACPEnvVersions, key)
 		delete(settings.ACPProxyBindings, key)
-		delete(settings.AIProviderPrefs, key)
 	}
 	if settings.TitleGenerationAIProvider != nil && settings.TitleGenerationAIProvider.AIProviderID == aiProviderID {
 		settings.TitleGenerationAIProvider = nil
@@ -583,48 +542,6 @@ func normalizeACPEnvVars(settings *model.Settings) {
 	settings.ACPEnvVars = normalized
 }
 
-func normalizeAIProviderPrefs(settings *model.Settings) {
-	if settings == nil || len(settings.AIProviderPrefs) == 0 {
-		return
-	}
-	type source struct {
-		key          string
-		aiProviderID string
-		priority     int
-		prefs        model.AIProviderPrefs
-	}
-	sources := make([]source, 0, len(settings.AIProviderPrefs))
-	for key, prefs := range settings.AIProviderPrefs {
-		aiProviderID, priority := probe.ACPAIProviderEnvKeyPriority(key)
-		sources = append(sources, source{key: key, aiProviderID: aiProviderID, priority: priority, prefs: prefs})
-	}
-	sort.Slice(sources, func(i, j int) bool {
-		if sources[i].aiProviderID != sources[j].aiProviderID {
-			return sources[i].aiProviderID < sources[j].aiProviderID
-		}
-		if sources[i].priority != sources[j].priority {
-			return sources[i].priority > sources[j].priority
-		}
-		return sources[i].key < sources[j].key
-	})
-	normalized := make(map[string]model.AIProviderPrefs)
-	for _, source := range sources {
-		current := normalized[source.aiProviderID]
-		current.FavoriteModelIDs = uniqueStrings(append(current.FavoriteModelIDs, source.prefs.FavoriteModelIDs...))
-		if current.DefaultModelID == "" {
-			current.DefaultModelID = source.prefs.DefaultModelID
-		}
-		if current.DefaultMode == "" {
-			current.DefaultMode = source.prefs.DefaultMode
-		}
-		if current.DefaultThoughtLevel == "" {
-			current.DefaultThoughtLevel = source.prefs.DefaultThoughtLevel
-		}
-		normalized[source.aiProviderID] = current
-	}
-	settings.AIProviderPrefs = normalized
-}
-
 func envVarsForAIProvider(envMap map[string][]model.ACPEnvVarEntry, aiProviderType string) []model.ACPEnvVarEntry {
 	type source struct {
 		key      string
@@ -689,18 +606,6 @@ func cloneInt64Map(in map[string]int64) map[string]int64 {
 	return out
 }
 
-func cloneAIProviderPrefsMap(in map[string]model.AIProviderPrefs) map[string]model.AIProviderPrefs {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]model.AIProviderPrefs, len(in))
-	for key, prefs := range in {
-		prefs.FavoriteModelIDs = append([]string(nil), prefs.FavoriteModelIDs...)
-		out[key] = prefs
-	}
-	return out
-}
-
 func normalizeEnvEntries(entries []model.ACPEnvVarEntry) []model.ACPEnvVarEntry {
 	out := make([]model.ACPEnvVarEntry, 0, len(entries))
 	seen := make(map[string]bool, len(entries))
@@ -751,27 +656,6 @@ func stringMapEqual(a, b map[string]string) bool {
 		}
 	}
 	return true
-}
-
-func uniqueStrings(values []string) []string {
-	seen := make(map[string]bool, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" || seen[value] {
-			continue
-		}
-		seen[value] = true
-		out = append(out, value)
-	}
-	return out
-}
-
-func aiProviderPrefsEmpty(prefs model.AIProviderPrefs) bool {
-	return len(prefs.FavoriteModelIDs) == 0 &&
-		prefs.DefaultModelID == "" &&
-		prefs.DefaultMode == "" &&
-		prefs.DefaultThoughtLevel == ""
 }
 
 func (s *settingsServiceImpl) findAIProvider(ctx context.Context, identifier string) (catalog.ResolvedAIProvider, bool, error) {

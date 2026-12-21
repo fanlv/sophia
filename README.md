@@ -245,7 +245,7 @@ shared set of Agents, jobs, and sessions.
   rankings by Agent, model, and tool.
 - **AI Providers** - inspect built-in and custom AI Providers, check availability
   and versions, run supported install/upgrade/uninstall flows, and configure
-  environment variables, defaults, favorite models, and role-specific AI Providers.
+  environment variables and role-specific AI Providers.
 - **Connection management** - inspect the active endpoint and last successful
   sync, restart the web service, reconfigure the connection, or sign out and
   clear it.
@@ -349,8 +349,8 @@ process, and writes logs to `/tmp/quartet-backend.log`.
 
 On first launch, create the administrator account; later visits require a
 Sophia login. Create or select an Agent, choose an available AI Provider and
-model, then send a message. AI Provider installation, environment variables, favorite
-models, defaults, and role-specific AI Providers are managed under
+model, then send a message. AI Provider installation, environment variables, and
+role-specific AI Providers are managed under
 **Settings > AI Providers**.
 
 ## External ACP AI Providers

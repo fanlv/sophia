@@ -24,14 +24,13 @@
   padding: 0;
   margin: 0;
   border: 1px solid var(--terminal-line);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   box-shadow: 0 22px 82px #03070880, 0 4px 18px #03070845;
   overflow: hidden;
 }
 
 .terminal-dialog::backdrop {
-  background: #071014a3;
-  backdrop-filter: blur(5px);
+  background: var(--overlay);
 }
 
 .terminal-page {
@@ -318,7 +317,8 @@
 
   .terminal-icon-button,
   .terminal-key {
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .terminal-titlebar {

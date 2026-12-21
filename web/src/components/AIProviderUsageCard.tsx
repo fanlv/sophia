@@ -219,7 +219,7 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fallbackVersion, setFallbackVersion] = useState(() => getCachedVersion(command));
-  const requestSequence = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
   const [codex, setCodex] = useState<CodexUsage | null>(
     () => (getCachedUsage('codex') as CodexUsage | null) ?? null,
   );
@@ -243,21 +243,24 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
   );
 
   const load = useCallback((p: AIProviderUsageProvider) => {
-    const sequence = ++requestSequence.current;
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError(null);
     const probeVersion = () => {
-      void fetchAIProviderVersion(command).then((version) => {
-        if (sequence !== requestSequence.current) return;
+      void fetchAIProviderVersion(command, signal).then((version) => {
+        if (signal.aborted) return;
         setCachedVersion(command, version);
         setFallbackVersion(version);
       }).catch(() => {
         // The quota response and its error remain usable without version metadata.
       });
     };
-    fetchAIProviderUsage(p)
+    fetchAIProviderUsage(p, signal)
       .then((data) => {
-        if (sequence !== requestSequence.current) return;
+        if (signal.aborted) return;
         setCachedUsage(p, data);
         if (p === 'codex') setCodex(data.codex ?? null);
         else if (p === 'claude') setClaude(data.claude ?? null);
@@ -269,25 +272,21 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         if (!data[p]?.version) probeVersion();
       })
       .catch((reason: unknown) => {
-        if (sequence !== requestSequence.current) return;
+        if (signal.aborted) return;
         // Preserve the last successful snapshot, but do not hide the live
         // refresh failure. The warning exposes the complete server message.
         setError(reason instanceof Error ? reason.message : String(reason));
         probeVersion();
       })
       .finally(() => {
-        if (sequence === requestSequence.current) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
-    return () => {
-      if (sequence === requestSequence.current) requestSequence.current += 1;
-    };
   }, [command]);
-
-  useEffect(() => () => { requestSequence.current += 1; }, []);
 
   useEffect(() => {
     setFallbackVersion(getCachedVersion(command));
-    return load(provider);
+    load(provider);
+    return () => requestRef.current?.abort();
   }, [command, provider, load, refreshKey]);
 
   useEffect(() => {
@@ -579,37 +578,36 @@ function AIProviderVersionChip({ command, refreshKey }: { command: string; refre
   const [version, setVersion] = useState<string>(() => getCachedVersion(command));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const requestSequence = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
 
   const load = useCallback((cmd: string) => {
-    const sequence = ++requestSequence.current;
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError(null);
-    fetchAIProviderVersion(cmd)
+    fetchAIProviderVersion(cmd, signal)
       .then((v) => {
-        if (sequence !== requestSequence.current) return;
+        if (signal.aborted) return;
         setCachedVersion(cmd, v);
         setVersion(v);
       })
       .catch((reason: unknown) => {
-        if (sequence !== requestSequence.current) return;
+        if (signal.aborted) return;
         setError(reason instanceof Error ? reason.message : String(reason));
       })
       .finally(() => {
-        if (sequence === requestSequence.current) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
-    return () => {
-      if (sequence === requestSequence.current) requestSequence.current += 1;
-    };
   }, []);
-
-  useEffect(() => () => { requestSequence.current += 1; }, []);
 
   useEffect(() => {
     // Swap to the cached version for the newly-selected AI Provider instantly, then
     // refresh it in the background.
     setVersion(getCachedVersion(command));
-    return load(command);
+    load(command);
+    return () => requestRef.current?.abort();
   }, [command, load, refreshKey]);
 
   if (!version && !error) return null;

@@ -13,18 +13,28 @@ import UIKit
 final class ChatImageLoader {
     static let shared = ChatImageLoader()
 
+    final class LoadedImage: Sendable {
+        let image: UIImage
+        let originalData: Data?
+
+        init(image: UIImage, originalData: Data?) {
+            self.image = image
+            self.originalData = originalData
+        }
+    }
+
     /// 头像等小图的展示边长上限，用于降采样。传 `nil` 表示按原图解码。
     typealias PixelSize = CGFloat
 
-    private let cache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, LoadedImage> = {
+        let cache = NSCache<NSString, LoadedImage>()
         cache.countLimit = 120
-        // 以解码后位图字节数计费，约 48MB 上限。
+        // 位图和原图数据共用约 48MB 的缓存预算。
         cache.totalCostLimit = 48 * 1024 * 1024
         return cache
     }()
 
-    private var inFlight: [String: Task<UIImage, Error>] = [:]
+    private var inFlight: [String: Task<LoadedImage, Error>] = [:]
     /// 缩略图上一次渲染出来的高度。位图会被 `NSCache` 在内存压力下逐出，但一个高度只有
     /// 几个字节，留着就能让「还没加载出来」的占位按同样高度预留空间：图片落地时不再撑开
     /// 内容。撑开如果发生在视口上方，会把用户正在读的位置顶走。
@@ -35,7 +45,7 @@ final class ChatImageLoader {
     /// 同步取已解码的图片。命中时视图第一帧就能用真实图片渲染，不必先摆一个高度不同的
     /// 占位、加载完再换。
     func cachedImage(path: String, namespace: String, maxPixelSize: PixelSize?) -> UIImage? {
-        cache.object(forKey: cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize) as NSString)
+        cache.object(forKey: cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize) as NSString)?.image
     }
 
     /// 这张缩略图之前渲染过的高度，供占位预留出一致的空间。
@@ -50,14 +60,22 @@ final class ChatImageLoader {
         thumbnailHeights[cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize)] = height
     }
 
-    /// 载入并缓存图片。`maxPixelSize` 为展示区域的最大边长（point 会在内部换成 pixel）；
-    /// 传 `nil` 表示不降采样。
     func image(
         path: String,
         namespace: String,
         maxPixelSize: PixelSize?,
         loader: @escaping @Sendable () async throws -> Data
     ) async throws -> UIImage {
+        try await loadImage(path: path, namespace: namespace, maxPixelSize: maxPixelSize, loader: loader).image
+    }
+
+    /// 按目标尺寸载入并缓存图片。全尺寸请求也保留原始数据，供查看器直接写入相册。
+    func loadImage(
+        path: String,
+        namespace: String,
+        maxPixelSize: PixelSize?,
+        loader: @escaping @Sendable () async throws -> Data
+    ) async throws -> LoadedImage {
         let key = cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize)
         if let cached = cache.object(forKey: key as NSString) {
             return cached
@@ -68,17 +86,19 @@ final class ChatImageLoader {
         // 屏幕缩放只能在主线程读，先取出来交给下面的解码用。
         let scale = max(UITraitCollection.current.displayScale, 1)
 
-        let task = Task<UIImage, Error> {
+        let task = Task<LoadedImage, Error> {
             let data = try await loader()
-            return try await Self.decode(data, maxPixelSize: maxPixelSize, scale: scale, path: path)
+            let image = try await Self.decode(data, maxPixelSize: maxPixelSize, scale: scale, path: path)
+            return LoadedImage(image: image, originalData: maxPixelSize == nil ? data : nil)
         }
         inFlight[key] = task
 
         do {
-            let image = try await task.value
+            let result = try await task.value
             inFlight[key] = nil
-            cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
-            return image
+            let cost = Self.cost(of: result.image) + (result.originalData?.count ?? 0)
+            cache.setObject(result, forKey: key as NSString, cost: cost)
+            return result
         } catch {
             inFlight[key] = nil
             throw error

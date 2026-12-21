@@ -93,13 +93,12 @@ export function DataManagementSettings({ onHistoryChanged }: { onHistoryChanged?
   const bytes = (value: number) => formatBytes(value, locale);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   const itemTitle = (item: Pick<StorageItem, 'id' | 'name'>) => {
-    if (item.id.startsWith('agent-')) return t(`${key}.agent`, { name: item.name || item.id.slice(10) });
     if (item.name) return item.name;
     const id = item.id.startsWith('skills-') ? 'skills' : item.id;
     return t(`${key}.items.${id}.name`, { defaultValue: item.id });
   };
   const managed = report?.items.filter((item) => item.kind === 'quartet') ?? [];
-  const dependencies = report?.items.filter((item) => item.kind === 'dependency') ?? [];
+  const dependencies = report?.items.filter((item) => item.kind === 'dependency' && !item.id.startsWith('agent-')) ?? [];
   const cleanupItems = managed.filter((item) => (item.cleanupBytes ?? 0) > 0);
   const totalBytes = managed.reduce((total, item) => total + (item.bytes ?? 0), 0);
   const cleanupBytes = cleanupItems.reduce((total, item) => total + (item.cleanupBytes ?? 0), 0);

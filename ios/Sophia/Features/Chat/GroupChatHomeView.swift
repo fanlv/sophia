@@ -755,7 +755,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                                 aiProviderName: provider?.displayName ?? row.aiProviderId,
                                                 iconUrl: provider?.iconUrl, modelID: row.modelId, thoughtLevelID: row.thoughtLevel),
                     aiProviders: providerCatalog,
-                    agent: row.agent
+                    agent: row.agent,
+                    labelWeight: .regular
                 )
             }
             if isUser, let reference = row.replyTo {
@@ -1508,11 +1509,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func openConversation(jobID: String, sessionID: String?) async {
         guard isVisible, !isOpeningConversation else { return }
         if let summary = model.jobSummary(id: jobID) {
-            onOpen(ChatRoute(summary: summary, targetSessionID: sessionID))
+            onOpen(ChatRoute(summary: summary, targetSessionID: summary.mode == "graph" ? sessionID : nil))
             return
         }
         await withJobDetail(jobID) { detail in
-            onOpen(ChatRoute(summary: detail.summary, targetSessionID: sessionID))
+            onOpen(ChatRoute(summary: detail.summary, targetSessionID: detail.mode == "graph" ? sessionID : nil))
         }
     }
 

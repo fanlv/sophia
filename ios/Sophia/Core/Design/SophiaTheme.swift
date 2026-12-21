@@ -1223,7 +1223,6 @@ struct SophiaChoiceSheet: View {
     private let sections: [Section]
     @Binding var selection: String
     let accessibilityPrefix: String
-    let favoriteIDs: Set<String>
     let statusMessage: String?
     let dismissOnSelection: Bool
 
@@ -1237,7 +1236,6 @@ struct SophiaChoiceSheet: View {
         sections: [Section] = [],
         selection: Binding<String>,
         accessibilityPrefix: String,
-        favoriteIDs: Set<String> = [],
         statusMessage: String? = nil,
         dismissOnSelection: Bool = true
     ) {
@@ -1246,17 +1244,8 @@ struct SophiaChoiceSheet: View {
         self.sections = sections
         _selection = selection
         self.accessibilityPrefix = accessibilityPrefix
-        self.favoriteIDs = favoriteIDs
         self.statusMessage = statusMessage
         self.dismissOnSelection = dismissOnSelection
-    }
-
-    private var favoriteChoices: [SophiaChoice] {
-        choices.filter { favoriteIDs.contains($0.id) }
-    }
-
-    private var otherChoices: [SophiaChoice] {
-        choices.filter { !favoriteIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -1274,13 +1263,8 @@ struct SophiaChoiceSheet: View {
                             let section = sections[index]
                             choiceGroup(section.choices, title: section.title?.localizedForApp)
                         }
-                    } else if favoriteChoices.isEmpty {
-                        choiceGroup(choices)
                     } else {
-                        choiceGroup(favoriteChoices, title: "收藏".localizedForApp)
-                        if !otherChoices.isEmpty {
-                            choiceGroup(otherChoices, title: "其他模型".localizedForApp)
-                        }
+                        choiceGroup(choices)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -1341,12 +1325,10 @@ struct SophiaChoiceSheet: View {
                 if dismissOnSelection { dismiss() }
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: choiceIcon(choice, selected: selected))
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(.sophia(.regular, weight: .semibold))
                         .foregroundStyle(
-                            selected || favoriteIDs.contains(choice.id)
-                                ? SophiaTheme.accent
-                                : choice.tint ?? SophiaTheme.secondaryText
+                            selected ? SophiaTheme.accent : choice.tint ?? SophiaTheme.secondaryText
                         )
                         .frame(width: 28)
                         .accessibilityHidden(true)
@@ -1467,12 +1449,6 @@ struct SophiaChoiceSheet: View {
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
-    }
-
-    private func choiceIcon(_ choice: SophiaChoice, selected: Bool) -> String {
-        if selected { return "checkmark.circle.fill" }
-        if favoriteIDs.contains(choice.id) { return "star.fill" }
-        return "circle"
     }
 }
 

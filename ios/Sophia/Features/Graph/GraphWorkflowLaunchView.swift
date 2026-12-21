@@ -1831,7 +1831,7 @@ struct GraphNodeConfigurationView: View {
             return agents.map { SophiaChoice(id: $0.id, title: $0.displayName) }
         case .endHook:
             return [
-                SophiaChoice(id: "default", title: "使用全局默认脚本", detail: "跟随工作流的默认结束 Hook"),
+                SophiaChoice(id: "default", title: "使用全局默认脚本", detail: "执行「设置 → 通知与集成 → Shell 通知」中的默认脚本"),
                 SophiaChoice(id: "custom", title: "使用自定义脚本", detail: "只在该节点执行自定义 Shell 脚本"),
                 SophiaChoice(id: "off", title: "关闭", detail: "结束时不执行任何 Hook")
             ]

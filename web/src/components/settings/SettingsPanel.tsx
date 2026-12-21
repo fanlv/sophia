@@ -7,7 +7,6 @@ import { PromptSettings } from './PromptSettings';
 import { SkillSettings } from './SkillSettings';
 import { AIProviderInstallSettings } from './AIProviderInstallSettings';
 import { ACPSettings } from './ACPSettings';
-import { AIProviderDefaultsSettings } from './AIProviderDefaultsSettings';
 import { AIProviderRoleSettings } from './AIProviderRoleSettings';
 import { LarkSettings } from './LarkSettings';
 import { WeChatSettings } from './WeChatSettings';
@@ -15,6 +14,7 @@ import { AgentsSettings } from './AgentsSettings';
 import { LogsSettings } from './LogsSettings';
 import { DataManagementSettings } from './DataManagementSettings';
 import { APNSSettings } from './APNSSettings';
+import { ShellNotificationSettings } from './ShellNotificationSettings';
 import { AIProviderProxySettings } from './AIProviderProxySettings';
 import { MessagePresetSettings } from './MessagePresetSettings';
 import type { SettingsTab } from './Settings';
@@ -54,8 +54,6 @@ export function SettingsPanel({
       return <AIProviderInstallSettings onSettingsChanged={onSettingsChanged} />;
     case 'ai-provider-env':
       return <ACPSettings />;
-    case 'ai-provider-defaults':
-      return <AIProviderDefaultsSettings />;
     case 'ai-provider-roles':
       return <AIProviderRoleSettings />;
     case 'lark':
@@ -68,6 +66,8 @@ export function SettingsPanel({
       return <AIProviderProxySettings />;
     case 'apns':
       return <APNSSettings />;
+    case 'shell-notifications':
+      return <ShellNotificationSettings />;
     case 'logs':
       return <LogsSettings />;
   }

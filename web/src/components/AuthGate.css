@@ -8,9 +8,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: max(24px, env(safe-area-inset-top, 0px) + 24px) 16px max(24px, env(safe-area-inset-bottom, 0px) + 24px);
-  background:
-    radial-gradient(circle at 50% 34%, var(--accent-soft) 0, transparent 28rem),
-    var(--color-bg, #f3f7f4);
+  background: var(--canvas);
   color: var(--color-fg, #f0f7f2);
   z-index: 9999;
   overflow-y: auto;
@@ -25,7 +23,7 @@
   background: var(--color-bg-card, #0f1712);
   border: 1px solid color-mix(in srgb, var(--color-border) 82%, transparent);
   border-radius: var(--radius-sheet);
-  padding: 42px 38px 34px;
+  padding: 28px 24px 24px;
   box-shadow: var(--shadow-raised);
   text-align: center;
 }
@@ -93,21 +91,18 @@
   flex: 1;
   min-width: 0;
   min-height: var(--control-height);
-  padding: 10px 13px;
+  padding: 4px 8px;
   font-size: var(--text-input);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: transparent;
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-control);
   color: inherit;
-  outline: none;
-  transition: border-color var(--motion-fast), box-shadow var(--motion-fast), background var(--motion-fast);
+  transition: border-color var(--motion-fast);
   scroll-margin-block: 24px;
 }
 
-.auth-gate-input:focus {
-  border-color: var(--color-accent, #62ff98);
-  background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-ring);
+.auth-gate-input:is(:hover, :focus) {
+  border-color: var(--control-border-active);
 }
 
 .auth-gate-actions {
@@ -118,12 +113,12 @@
 
 .auth-gate-btn {
   min-height: var(--control-height);
-  padding: 9px 16px;
-  font-size: var(--text-body);
+  padding: 4px 8px;
+  font-size: var(--text-control);
   border-radius: var(--radius-control);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast), box-shadow var(--motion-fast);
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
 .auth-gate-btn:disabled {
@@ -132,18 +127,16 @@
 }
 
 .auth-gate-btn-primary {
-  background: var(--accent-deep);
+  background: var(--accent);
   color: var(--accent-fg);
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .auth-gate-btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-deep) 88%, var(--fg));
-  transform: translateY(-1px);
+  background: var(--accent-hover);
 }
 
-.auth-gate-btn:active:not(:disabled) {
-  transform: translateY(1px) scale(0.995);
+.auth-gate-btn-primary:active:not(:disabled) {
+  background: var(--accent-pressed);
 }
 
 .auth-gate-btn-secondary {

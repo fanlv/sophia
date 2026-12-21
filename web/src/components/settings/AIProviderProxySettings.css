@@ -6,13 +6,6 @@
   margin-inline: auto;
 }
 
-.ai-provider-proxy-overview {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
-  align-items: start;
-  gap: 12px;
-}
-
 .ai-provider-proxy-card,
 .ai-provider-proxy-subscription,
 .ai-provider-proxy-empty {
@@ -337,37 +330,16 @@
   font-weight: 600;
 }
 
-.ai-provider-proxy-muted,
-.ai-provider-proxy-help {
+.ai-provider-proxy-muted {
   color: var(--muted);
   font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
-.ai-provider-proxy-help summary,
 .ai-provider-proxy-subscription-meta summary {
   width: fit-content;
   padding-block: 4px;
   cursor: pointer;
-}
-
-.ai-provider-proxy-help summary {
-  color: var(--accent-deep);
-  font-weight: 600;
-}
-
-.ai-provider-proxy-help[data-warning] summary {
-  color: var(--warn);
-}
-
-.ai-provider-proxy-help p + :is(p, pre) {
-  margin-top: 4px;
-}
-
-.ai-provider-proxy-help a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
 }
 
 .ai-provider-proxy-nodes {
@@ -558,7 +530,6 @@
   grid-column: 1 / -1;
 }
 
-.ai-provider-proxy-card-body label,
 .ai-provider-proxy-form label {
   display: grid;
   gap: 4px;
@@ -567,63 +538,12 @@
   color: var(--muted);
 }
 
-.ai-provider-proxy-field-actions,
-.ai-provider-proxy-links {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-
-.ai-provider-proxy-field-actions {
-  align-items: end;
-}
-
-.ai-provider-proxy-field-actions label {
-  flex: 1 1 9rem;
-}
-
-.ai-provider-proxy-port-value {
-  align-self: center;
-  flex: 1 1 auto;
-}
-
-.ai-provider-proxy-warp-port label {
-  flex: 0 1 9rem;
-}
-
-.ai-provider-proxy-registration {
-  gap: 8px;
-}
-
-.ai-provider-proxy-card-body label.ai-provider-proxy-warp-terms {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: fit-content;
-  min-height: 34px;
-  cursor: pointer;
-}
-
-.ai-provider-proxy-warp-terms input {
-  accent-color: var(--accent-deep);
-}
-
-.ai-provider-proxy-help a,
-.ai-provider-proxy-registration a {
-  color: var(--accent-deep);
-  font-size: var(--text-control);
-}
-
 @media (max-width: 768px), (pointer: coarse) {
   .ai-provider-proxy-actions > button,
   .ai-provider-proxy-more,
   .ai-provider-proxy-menu button,
   .ai-provider-proxy-disclosure,
-  .ai-provider-proxy-card-body label.ai-provider-proxy-warp-terms,
-  .ai-provider-proxy-latency-error,
-  .ai-provider-proxy-help a,
-  .ai-provider-proxy-registration a {
+  .ai-provider-proxy-latency-error {
     min-height: 44px;
   }
 
@@ -631,16 +551,9 @@
     width: 44px;
   }
 
-  .ai-provider-proxy-help summary,
   .ai-provider-proxy-subscription-meta summary {
     display: list-item;
     align-content: center;
     min-height: 44px;
-  }
-
-  .ai-provider-proxy-registration a {
-    display: inline-flex;
-    align-items: center;
-    width: fit-content;
   }
 }

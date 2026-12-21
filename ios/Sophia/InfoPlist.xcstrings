@@ -81,13 +81,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save images you choose from a file preview to your photo library."
+            "value" : "Save images you choose to your photo library."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将你在文件预览中选择保存的图片添加到相册。"
+            "value" : "将你选择保存的图片添加到相册。"
           }
         }
       }

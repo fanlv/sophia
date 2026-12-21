@@ -21,9 +21,9 @@ import { agentColor } from '../utils/agent';
 import { TokenUsageBadge } from './TokenUsageBadge';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
-import { AIProviderPicker, ModelPicker } from './AIProviderModelPicker';
+import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
 import { DurationBadge } from './DurationBadge';
-import { ClockIcon, ConfigurationIcon, SendIcon } from './ComposerIcons';
+import { ClockIcon, SendIcon } from './ComposerIcons';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { useLocalComposerDraft } from '../hooks/useLocalComposerDraft';
@@ -60,7 +60,6 @@ interface ChatInputProps {
   /** Favorite model ids for the currently selected AI Provider. When non-empty the
    *  model dropdown renders a pinned "favorites" group on top, then the rest.
    *  Undefined/empty → flat list (preserves shared/readonly behaviour). */
-  favoriteModelIds?: string[];
   /** Override model ID display (per-session, takes priority over AI Provider.models.currentModelId) */
   overrideModelId?: string | null;
   /** Override thought-level ID display (per-session, takes priority over AI Provider.thoughtLevels.currentThoughtLevelId) */
@@ -121,7 +120,6 @@ export function ChatInput({
   onSelectAIProvider,
   onSelectModel,
   onSelectThoughtLevel,
-  favoriteModelIds,
   overrideModelId,
   overrideThoughtLevelId,
   totalTokens = 0,
@@ -170,10 +168,8 @@ export function ChatInput({
       fileAttachments: typeof update === 'function' ? update(current.fileAttachments) : update,
     }));
   }, [setComposerDraft]);
-  const [showThoughtLevelDropdown, setShowThoughtLevelDropdown] = useState(false);
   const isMobile = useIsMobile();
   const isTabletLayout = useIsMobile(1024);
-  const thoughtLevelDropdownRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [tabletBottomGap, setTabletBottomGap] = useState(0);
@@ -254,22 +250,7 @@ export function ChatInput({
   const { isDraggingAttachment, attachmentDropHandlers } = useAttachmentDrop(addAttachments, composerLocked);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      // Don't close dropdowns when clicking inside mobile portal overlays
-      if (target.closest?.('.mobile-dropdown-overlay')) return;
-
-      if (thoughtLevelDropdownRef.current && !thoughtLevelDropdownRef.current.contains(target)) {
-        setShowThoughtLevelDropdown(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  useEffect(() => {
     if (!interactionDisabled) return;
-    setShowThoughtLevelDropdown(false);
     closeSlash();
   }, [interactionDisabled, closeSlash]);
 
@@ -452,7 +433,6 @@ export function ChatInput({
   };
 
   const selectedAIProvider = aiProviders && selectedAIProviderIndex != null ? aiProviders[selectedAIProviderIndex] ?? null : null;
-  const canSelectThoughtLevel = !!selectedAIProvider?.thoughtLevels && (selectedAIProvider.thoughtLevels.availableThoughtLevels?.length ?? 0) > 1 && !!onSelectThoughtLevel && !controlsDisabled;
   // Effective model and thought level IDs: prefer per-session override over ai-provider-level value
   const effectiveModelId = overrideModelId ?? selectedAIProvider?.models?.currentModelId;
   const effectiveThoughtLevelId = overrideThoughtLevelId ?? selectedAIProvider?.thoughtLevels?.currentThoughtLevelId;
@@ -634,78 +614,19 @@ export function ChatInput({
                 label={t('chat.selectModel')}
                 value={effectiveModelId ?? ''}
                 models={selectedAIProvider.models.availableModels}
-                favoriteIds={favoriteModelIds}
                 disabled={controlsDisabled}
                 onChange={onSelectModel}
               />
             ) : null}
             {selectedAIProvider?.thoughtLevels && (selectedAIProvider.thoughtLevels.availableThoughtLevels?.length ?? 0) > 1 && onSelectThoughtLevel && (
-              <div className="chat-model-selector" ref={thoughtLevelDropdownRef}>
-                <div
-                  className={`model-tag ${canSelectThoughtLevel ? '' : 'disabled'}`}
-                  onClick={() => {
-                    if (canSelectThoughtLevel) {
-                      setShowThoughtLevelDropdown(!showThoughtLevelDropdown);
-                    }
-                  }}
-                >
-                  <ConfigurationIcon kind="thought" />
-                  <span>{selectedAIProvider.thoughtLevels.availableThoughtLevels.find(m => m.id === effectiveThoughtLevelId)?.name || effectiveThoughtLevelId}</span>
-                  <span className="dropdown-chevron" data-open={showThoughtLevelDropdown} aria-hidden="true" />
-                </div>
-                {showThoughtLevelDropdown && (
-                  isMobile ? createPortal(
-                    <div className="mobile-dropdown-overlay" onClick={() => setShowThoughtLevelDropdown(false)}>
-                      <div className="mobile-dropdown-sheet" onClick={e => e.stopPropagation()}>
-                        {selectedAIProvider.thoughtLevels.availableThoughtLevels.map((m) => (
-                          <div
-                            key={m.id}
-                            className={`model-dropdown-item ${m.id === effectiveThoughtLevelId ? 'active' : ''}`}
-                            onClick={() => {
-                              onSelectThoughtLevel(m.id);
-                              setShowThoughtLevelDropdown(false);
-                            }}
-                          >
-                            <div className="model-dropdown-info">
-                              <span className="model-dropdown-name">{m.name}</span>
-                              {m.description && <span className="model-dropdown-provider">{m.description}</span>}
-                            </div>
-                            {m.id === effectiveThoughtLevelId && (
-                              <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M20 6L9 17l-5-5" />
-                              </svg>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>,
-                    document.body
-                  ) : (
-                  <div className="model-dropdown">
-                    {selectedAIProvider.thoughtLevels.availableThoughtLevels.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`model-dropdown-item ${m.id === effectiveThoughtLevelId ? 'active' : ''}`}
-                        onClick={() => {
-                          onSelectThoughtLevel(m.id);
-                          setShowThoughtLevelDropdown(false);
-                        }}
-                      >
-                        <div className="model-dropdown-info">
-                          <span className="model-dropdown-name">{m.name}</span>
-                          {m.description && <span className="model-dropdown-provider">{m.description}</span>}
-                        </div>
-                        {m.id === effectiveThoughtLevelId && (
-                          <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M20 6L9 17l-5-5" />
-                          </svg>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  )
-                )}
-              </div>
+              <ThoughtLevelPicker
+                label={t('groupChat.thoughtLevel')}
+                value={effectiveThoughtLevelId ?? ''}
+                levels={selectedAIProvider.thoughtLevels.availableThoughtLevels}
+                includeDefault={false}
+                disabled={controlsDisabled || interactionDisabled}
+                onChange={onSelectThoughtLevel}
+              />
             )}
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (
               <DurationBadge startedAt={totalDurationRunningStartedAts} baseMs={totalDurationBaseMs ?? 0} variant="total" showIcon showZero />

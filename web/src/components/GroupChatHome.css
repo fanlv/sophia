@@ -236,7 +236,11 @@
   font-size: var(--text-control);
 }
 
-.group-chat-message-meta span:not(.agent-avatar) {
+.group-chat-reply-label {
+  font-weight: 400;
+}
+
+.group-chat-message-meta span:not(.agent-avatar, .group-chat-reply-label) {
   font-size: var(--text-caption);
 }
 
@@ -426,8 +430,7 @@
   }
 
   .group-chat-message .message-footer-actions .group-chat-button,
-  .group-chat-member,
-  #root .group-chat-composer .model-tag {
+  .group-chat-member {
     min-height: 44px;
   }
 

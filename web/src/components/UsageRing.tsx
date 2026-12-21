@@ -116,7 +116,7 @@ const stroke = 3;
 const center = size / 2;
 const radius = (size - stroke) / 2;
 
-export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, placement }: {
+export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, fitLabel, placement }: {
   percent?: number;
   label?: string;
   icon?: ReactNode;
@@ -125,10 +125,14 @@ export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption
   caption?: string;
   tone?: 'credit' | 'credit-empty' | 'pct-lo' | 'pct-mid' | 'pct-hi';
   labelOutside?: boolean;
+  fitLabel?: boolean;
   placement?: TipPlacement;
 }) {
   const used = Math.max(0, Math.min(100, percent ?? 0));
   const color = tone ?? (used >= 80 ? 'pct-hi' : used >= 50 ? 'pct-mid' : 'pct-lo');
+  const labelStyle = fitLabel
+    ? { fontFamily: 'var(--font-mono)', fontSize: Math.min(8, size / Math.max(1, label.length)) }
+    : undefined;
 
   return (
     <HoverTip tip={title} ariaLabel={ariaLabel ?? (typeof title === 'string' ? title : undefined)} placement={placement}>
@@ -161,8 +165,9 @@ export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption
               y={center}
               dominantBaseline="central"
               textAnchor="middle"
-              textLength={label.length > 2 ? 13 : undefined}
-              lengthAdjust="spacingAndGlyphs"
+              style={labelStyle}
+              textLength={!fitLabel && label.length > 2 ? 13 : undefined}
+              lengthAdjust={fitLabel ? undefined : 'spacingAndGlyphs'}
             >{label}</text>
           )}
         </svg>

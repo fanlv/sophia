@@ -3,7 +3,6 @@ import { readAPIResponse } from './response';
 export interface AIProviderProxySummary {
   status: 'uninstalled' | 'disabled' | 'starting' | 'ready' | 'maintenance' | 'error';
   enabled: boolean;
-  source?: 'warp';
   address?: string;
   node_name?: string;
   error?: string;
@@ -45,38 +44,16 @@ export interface AIProviderProxyStatus extends AIProviderProxySummary {
   subscriptions: ProxySubscription[];
   operation?: {
     id: string; kind: string; phase: string; completed: number; total: number;
-    can_cancel?: boolean; cancelled?: boolean; error?: string;
-  };
-  warp?: {
-    port: number;
-    manager: boolean;
-    manager_needs_update?: boolean;
-    can_authorize?: boolean;
-    version?: string;
-    registered: boolean;
-    connected: boolean;
-    local_proxy: boolean;
-    local_proxy_port?: number;
-    account?: string;
-    login_pending?: boolean;
-    login_url?: string;
-    latency_ms?: number;
     error?: string;
   };
 }
 
 export interface ProxyAction {
-  kind: 'install' | 'check-update' | 'update' | 'uninstall' | 'add' | 'refresh' | 'test' | 'select' | 'start' | 'stop'
-    | 'warp-authorize' | 'warp-authorize-install' | 'warp-install' | 'warp-update' | 'warp-uninstall'
-    | 'warp-register' | 'warp-login' | 'warp-login-complete'
-    | 'warp-logout' | 'warp-connect' | 'warp-disconnect' | 'warp-test' | 'warp-use';
+  kind: 'install' | 'check-update' | 'update' | 'uninstall' | 'add' | 'refresh' | 'test' | 'select' | 'start' | 'stop';
   name?: string;
   url?: string;
   subscription_id?: string;
   node_id?: string;
-  warp_port?: number;
-  team?: string;
-  accepted?: boolean;
 }
 
 const systemProxyPath = '/api/v1/system/ai-provider-proxy';
@@ -89,12 +66,6 @@ export async function fetchAIProviderProxy(signal: AbortSignal) {
 export async function startProxyOperation(action: ProxyAction, signal: AbortSignal) {
   return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath + '/operations', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal,
-  }));
-}
-
-export async function cancelProxyDownload(id: string, signal: AbortSignal) {
-  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath + '/operations/' + encodeURIComponent(id) + '/cancel', {
-    method: 'POST', signal,
   }));
 }
 

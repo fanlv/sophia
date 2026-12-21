@@ -14,6 +14,7 @@ type HistoryMessage struct {
 	IsShellOutput    bool                    `json:"isShellOutput,omitempty"`
 	IsThinking       bool                    `json:"isThinking,omitempty"`
 	HandoffPrompt    *HandoffPromptReference `json:"handoffPrompt,omitempty"`
+	ProviderHandoff  *AIProviderHandoff      `json:"providerHandoff,omitempty"`
 	// Failed is true for role=tool messages whose stored content carries
 	// the "[failed] " prefix. The server detects the prefix once and
 	// surfaces this flag so the frontend can paint the tool bubble with
@@ -43,6 +44,11 @@ type HandoffPromptReference struct {
 	MessageID string `json:"messageId"`
 }
 
+type AIProviderHandoff struct {
+	FromAIProviderID string `json:"fromAIProviderId"`
+	ToAIProviderID   string `json:"toAIProviderId"`
+}
+
 type ToolCallInfo struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -50,6 +56,7 @@ type ToolCallInfo struct {
 }
 
 type GetMessagesResponse struct {
+	SessionID       string           `json:"sessionId,omitempty"`
 	ModelID         string           `json:"modelId"`
 	Type            string           `json:"type,omitempty"`
 	Messages        []HistoryMessage `json:"messages"`
@@ -73,6 +80,7 @@ type SessionTokenUsageResponse struct {
 // identity needed to render it. Runtime selections, token usage and workdir
 // remain private even when the Job itself is shared.
 type PublicGetMessagesResponse struct {
+	SessionID   string                           `json:"sessionId,omitempty"`
 	Type        string                           `json:"type,omitempty"`
 	Messages    []HistoryMessage                 `json:"messages"`
 	AIProviders map[string]AIProviderDisplayInfo `json:"aiProviders,omitempty"`

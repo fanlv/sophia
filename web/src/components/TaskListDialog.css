@@ -49,11 +49,11 @@
 .home-job-list-filter select {
   min-width: 0;
   max-width: 200px;
-  min-height: var(--compact-control-height);
+  min-height: var(--inline-control-height);
   padding: 4px 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background-color: transparent;
   color: var(--fg);
   font-size: var(--text-compact-input);
 }
@@ -71,7 +71,7 @@
 .home-job-history-empty {
   padding: 24px 12px;
   text-align: center;
-  color: #7a897f;
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -88,7 +88,7 @@
   align-items: center;
   min-height: 32px;
   padding: 8px 4px 4px;
-  color: #7a897f;
+  color: var(--muted);
 }
 
 .home-job-loadmore-spinner {

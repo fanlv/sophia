@@ -16,10 +16,6 @@ type saveAIProviderEnvRequest struct {
 	Entries []model.ACPEnvVarEntry `json:"entries"`
 }
 
-type saveAIProviderPrefsRequest struct {
-	Prefs model.AIProviderPrefs `json:"prefs"`
-}
-
 func (h *Handler) GetTitleGenerationAIProvider(ctx context.Context, c *app.RequestContext) {
 	settings, err := h.settingsService.GetSettings()
 	if err != nil {
@@ -183,29 +179,6 @@ func appendAIProviderSettingWarning(response map[string]any, warning string) {
 		return
 	}
 	response["warning"] = warning
-}
-
-func (h *Handler) SaveAIProviderPrefs(ctx context.Context, c *app.RequestContext) {
-	aiProviderID := c.Param("aiProviderId")
-	if aiProviderID == "" {
-		httputil.BadRequest(c, "aiProviderId is required")
-		return
-	}
-	var req saveAIProviderPrefsRequest
-	if err := c.BindJSON(&req); err != nil {
-		httputil.BadRequest(c, "invalid request: "+err.Error())
-		return
-	}
-	release, ok := h.acquireAIProviderSettingWrite(c, aiProviderID)
-	if !ok {
-		return
-	}
-	defer release()
-	if err := h.settingsService.SaveAIProviderPrefs(aiProviderID, req.Prefs); err != nil {
-		httputil.BadRequest(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, map[string]any{"code": 0})
 }
 
 func (h *Handler) acquireAIProviderSettingWrite(c *app.RequestContext, aiProviderID string) (func(), bool) {

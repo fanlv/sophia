@@ -100,24 +100,24 @@
 }
 
 .record-list-status:is([data-status='enabled'], [data-status='completed']) {
-  color: var(--accent-deep);
+  color: var(--success);
   background: var(--success-soft);
 }
 
 .record-list-status:is(
-  [data-status='accepted'], [data-status='dispatching'], [data-status='pending'],
+  [data-status='accepted'], [data-status='dispatching'],
   [data-status='running'], [data-status='recovering']
 ) {
-  color: var(--chart-blue);
-  background: color-mix(in srgb, var(--chart-blue) 9%, var(--surface));
+  color: var(--connecting);
+  background: var(--connecting-soft);
 }
 
-.record-list-status:is([data-status='pendingApproval'], [data-status='awaitingInput'], [data-status='skipped'], [data-status='missed']) {
+.record-list-status:is([data-status='pendingApproval'], [data-status='awaitingInput'], [data-status='missed']) {
   color: var(--warn);
   background: var(--warn-soft);
 }
 
 .record-list-status:is([data-status='failed'], [data-status='timedOut'], [data-status='interrupted']) {
-  color: var(--danger);
+  color: var(--on-danger-soft);
   background: var(--danger-soft);
 }

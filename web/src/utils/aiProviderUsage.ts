@@ -75,12 +75,15 @@ export function codexSpendUsed(spend: CodexSpendLimit): number | undefined {
   }
 }
 
-export function formatCodexSpendAmount(value: number, unit: string | undefined, locale: string | undefined, t: TFunction) {
+export function formatCodexSpendAmount(
+  value: number, unit: string | undefined, locale: string | undefined, t: TFunction, wholeUnits = false,
+) {
   const trimmedUnit = unit?.trim();
   const kind = trimmedUnit?.toLowerCase();
+  const precision = wholeUnits ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : undefined;
   const amount = new Intl.NumberFormat(locale, kind === 'usd'
-    ? { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' }
-    : { maximumFractionDigits: 2 }).format(value);
+    ? { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', ...precision }
+    : { maximumFractionDigits: 2, ...precision }).format(wholeUnits ? Math.trunc(value) : value);
   const suffix = kind === 'credit' || kind === 'credits' ? t('aiProviderUsage.codexCredits') : trimmedUnit;
   return kind === 'usd' || !suffix ? amount : `${amount} ${suffix}`;
 }
@@ -253,7 +256,7 @@ async function readJSONResponse(response: Response, operation: string): Promise<
   return data;
 }
 
-export async function fetchAIProviderUsage(provider: AIProviderUsageProvider): Promise<AIProviderUsagePayload> {
+export async function fetchAIProviderUsage(provider: AIProviderUsageProvider, signal?: AbortSignal): Promise<AIProviderUsagePayload> {
   // `cache: 'no-store'` is required: this quota reading changes continuously
   // (Codex windows especially), so a browser/intermediary HTTP-cache hit
   // would serve an old snapshot and — since the result is re-written to the
@@ -262,7 +265,7 @@ export async function fetchAIProviderUsage(provider: AIProviderUsageProvider): P
   const operation = `GET ${new URL(url, window.location.href).toString()}`;
   let res: Response;
   try {
-    res = await fetch(url, { cache: 'no-store' });
+    res = await fetch(url, { cache: 'no-store', signal });
   } catch (error) {
     throw new Error(`${operation} failed: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -283,12 +286,12 @@ export async function fetchAIProviderUsage(provider: AIProviderUsageProvider): P
 // every known AI Provider that has no quota view of its own — the backend resolves
 // the command to a binary and runs `<bin> --version`. Returns "" when the AI Provider
 // advertises no parseable version; throws on request / unknown-command errors.
-export async function fetchAIProviderVersion(command: string): Promise<string> {
+export async function fetchAIProviderVersion(command: string, signal?: AbortSignal): Promise<string> {
   const url = `/api/v1/ai-provider/version?command=${encodeURIComponent(command)}`;
   const operation = `GET ${new URL(url, window.location.href).toString()}`;
   let res: Response;
   try {
-    res = await fetch(url, { cache: 'no-store' });
+    res = await fetch(url, { cache: 'no-store', signal });
   } catch (error) {
     throw new Error(`${operation} failed: ${error instanceof Error ? error.message : String(error)}`);
   }

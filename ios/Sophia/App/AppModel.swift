@@ -193,7 +193,8 @@ final class AppModel: ObservableObject {
     /// UI 测试模式下的技能存档，键同样是作用域（`global` 或 `agent:<id>`）。
     private var uiTestSkills: [String: [SkillInfo]] = [:]
     /// UI 测试模式下的用户配置存档。
-    private var uiTestUserConfig: UserConfig?
+    private var uiTestUserConfig = UserConfig(avatarURL: "https://example.com/avatar.png")
+    private var uiTestShellNotificationConfig = ShellNotificationConfig(script: "echo \"$QUARTET_JOB_TITLE 已完成\"")
     private var optimisticJobExecutions: [String: OptimisticJobExecution] = [:]
     private var pendingTaskPush: TaskPushRoute?
     private var isOpeningTaskPush = false
@@ -1158,30 +1159,9 @@ final class AppModel: ObservableObject {
         return try await (client ?? makeClient()).upgradeAIProvider(aiProviderID: aiProviderID, component: component)
     }
 
-    func aiProviderPreferences() async throws -> [String: AIProviderPreferences] {
-        if isRunningUITests {
-            return [
-                "trae": AIProviderPreferences(
-                    favoriteModelIDs: ["gpt-5.6"],
-                    defaultModelID: "gpt-5.4",
-                    defaultMode: "default",
-                    defaultThoughtLevel: "medium"
-                )
-            ]
-        }
-        let response = try await makeClient().aiProviderPreferences()
-        guard response.code == 0 else {
-            throw APIError(
-                summary: "无法读取 AI 提供商默认设置",
-                detail: "GET /api/v1/config/settings/get 返回 code=\(response.code)。"
-            )
-        }
-        return response.settings?.aiProviderPreferences ?? [:]
-    }
-
     func aiProviderEnvironmentSettings() async throws -> [String: [AIProviderEnvironmentItem]] {
         if isRunningUITests { return [:] }
-        let response = try await makeClient().aiProviderPreferences()
+        let response = try await makeClient().aiProviderEnvironmentSettings()
         guard response.code == 0 else {
             throw APIError(
                 summary: "无法读取 AI 提供商环境变量",
@@ -1458,7 +1438,7 @@ final class AppModel: ObservableObject {
     }
 
     func userConfig() async throws -> UserConfig {
-        if isRunningUITests { return uiTestUserConfigSnapshot() }
+        if isRunningUITests { return uiTestUserConfig }
         let response = try await makeClient().settingsSnapshot()
         guard response.code == 0 else {
             let serverMessage = response.msg.map { "\n\n服务端消息：\n\($0)" } ?? ""
@@ -1476,7 +1456,7 @@ final class AppModel: ObservableObject {
             return config
         }
 
-        let response = try await makeClient().saveUserConfig(config.valuesForSave(
+        let response = try await makeClient().updateGeneralSettings(config.valuesForSave(
             includeFileLinkOrigin: includeFileLinkOrigin,
             includeDebugHandoffPrompts: includeDebugHandoffPrompts
         ))
@@ -1485,14 +1465,18 @@ final class AppModel: ObservableObject {
         return saved
     }
 
-    private func uiTestUserConfigSnapshot() -> UserConfig {
-        if let uiTestUserConfig { return uiTestUserConfig }
-        let config = UserConfig(
-            avatarURL: "https://example.com/avatar.png",
-            endHookScript: "echo \"$QUARTET_JOB_TITLE 已完成\""
-        )
-        uiTestUserConfig = config
-        return config
+    func shellNotificationConfig() async throws -> ShellNotificationConfig {
+        if isRunningUITests { return uiTestShellNotificationConfig }
+        let response = try await makeClient().settingsSnapshot()
+        return ShellNotificationConfig(snapshot: response.settings ?? [:])
+    }
+
+    func saveShellNotificationConfig(_ config: ShellNotificationConfig, previous: ShellNotificationConfig) async throws {
+        if isRunningUITests {
+            uiTestShellNotificationConfig = config
+            return
+        }
+        _ = try await makeClient().updateGeneralSettings(config.changes(from: previous))
     }
 
     func relinkACPThoughtLevels(aiProviderType: String, modelID: String) async throws -> AIProviderThoughtLevelState {

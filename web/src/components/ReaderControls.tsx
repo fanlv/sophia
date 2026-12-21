@@ -18,16 +18,19 @@ const readerIcons = {
   download: 'M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4',
   eye: 'M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   expand: 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6',
+  folder: 'M3 6h6l2 2h10v12H3z',
   link: 'M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7m2.4 4.5a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   share: 'M20.5 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm-12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.2 10.7l7.6-4.4m-7.6 7 7.6 4.4',
   top: 'm6 10 6-6 6 6m-6-6v16',
+  type: 'M3 5h12M9 5v14m6-8h6m-3 0v8',
   unlink: 'm10 7.5 3-3a4.24 4.24 0 0 1 6 6l-3 3m-2 3-3 3a4.24 4.24 0 0 1-6-6l3-3M4.5 5l2 2m11 10 2 2',
   wrap: 'M4 6h16M4 12h13a3 3 0 0 1 0 6h-5m2-2-2 2 2 2M4 18h4',
 };
 
 export function ReaderIcon({ name }: { name: keyof typeof readerIcons }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? '3' : '1.8'} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={readerIcons[name]} />
     </svg>
   );

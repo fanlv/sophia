@@ -30,6 +30,11 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 	// as the persisted job.StartedAt to keep live vs reload consistent.
 	s.mu.RLock()
 	runStartedAt := job.StartedAt
+	var previousSessionID string
+	if opts != nil && opts.SessionID == "" && job.Mode == model.JobModeInteractive &&
+		len(job.SessionIDs) > 1 && job.SessionIDs[len(job.SessionIDs)-1] == sessionID {
+		previousSessionID = job.SessionIDs[len(job.SessionIDs)-2]
+	}
 	s.mu.RUnlock()
 	if runStartedAt <= 0 {
 		runStartedAt = s.nowMillis()
@@ -47,6 +52,18 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 		started.AIProviderID = opts.AIProviderBinding.AIProviderID
 		started.ModelID = resolveUsageSessionModelID(runner, sessionID)
 		started.ACPThoughtLevel = opts.ACPThoughtLevel
+	}
+	if previousSessionID != "" {
+		if resolver, ok := runner.(interface {
+			ProviderHandoff(context.Context, string, string) *model.AIProviderHandoff
+		}); ok {
+			started.ProviderHandoff = resolver.ProviderHandoff(ctx, previousSessionID, sessionID)
+			if started.ProviderHandoff != nil && started.AIProviderID == "" {
+				started.AIProviderID = started.ProviderHandoff.ToAIProviderID
+				started.ModelID = resolveUsageSessionModelID(runner, sessionID)
+				started.ACPThoughtLevel = opts.ACPThoughtLevel
+			}
+		}
 	}
 	s.Publish(job.ID, started)
 

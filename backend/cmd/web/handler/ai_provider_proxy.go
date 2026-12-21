@@ -24,11 +24,6 @@ func (h *Handler) AIProviderProxyStatus(_ context.Context, c *app.RequestContext
 		httputil.InternalError(c, err.Error())
 		return
 	}
-	if status.Warp != nil && status.Warp.LoginPending {
-		c.Header("Cache-Control", "no-store")
-		c.Data(http.StatusOK, "application/json", data)
-		return
-	}
 	etag := fmt.Sprintf(`W/"%x"`, sha256.Sum256(data))
 	c.Header("Cache-Control", "private, no-cache")
 	c.Header("ETag", etag)
@@ -52,15 +47,6 @@ func (h *Handler) StartAIProviderProxyOperation(_ context.Context, c *app.Reques
 		} else {
 			httputil.BadRequest(c, err.Error())
 		}
-		return
-	}
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusAccepted, h.aiProviderProxy.Status())
-}
-
-func (h *Handler) CancelAIProviderProxyDownload(_ context.Context, c *app.RequestContext) {
-	if err := h.aiProviderProxy.CancelWarpDownload(c.Param("operationId")); err != nil {
-		httputil.Conflict(c, err.Error())
 		return
 	}
 	c.Header("Cache-Control", "no-store")

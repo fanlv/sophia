@@ -454,7 +454,7 @@ struct AIProviderSettingsErrorSheet: View {
 // MARK: - 思考等级联动
 
 /// 思考等级随“AI 提供商 + 模型”变化，必须重新选一次模型才能拿到当前对的可选列表。
-/// 默认参数页和 AI 提供商角色页都要用，所以把请求与缓存放在一处。
+/// AI 提供商角色和配置消息共用这里的思考等级请求与缓存。
 @MainActor
 final class AIProviderThoughtLevelStore: ObservableObject {
     @Published private(set) var states: [String: AIProviderThoughtLevelState] = [:]

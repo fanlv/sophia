@@ -145,6 +145,7 @@
     "lines_other": "{{count}} lines",
     "viewMode": "Preview mode",
     "actions": "File actions",
+    "moreActions": "More actions",
     "readingActions": "Reading tools",
     "source": "Source",
     "wrapText": "Wrap lines",
@@ -278,8 +279,6 @@
   "chat": {
     "placeholder": "What can I help you?",
     "selectModel": "Select model",
-    "favoriteModels": "Favorites",
-    "otherModels": "Others",
     "slashCommands": "Commands",
     "slashSkills": "Skills",
     "fileMention": {
@@ -339,6 +338,7 @@
     "assistant": "Assistant",
     "selectResponseText": "Select Response Text",
     "handoffPrompt": "Handoff Prompt",
+    "providerHandoff": "Switched from {{from}} to {{to}}",
     "selectText": "Select Text",
     "replyProcess": {
       "ended": "Execution ended",
@@ -407,6 +407,7 @@
       "zoomIn": "Zoom in",
       "resetZoom": "Fit to window",
       "openOriginal": "Open original in a new window",
+      "download": "Download original image",
       "close": "Close image viewer",
       "hint": "Scroll or pinch to zoom · Drag to pan · Double-click to reset",
       "loadFailed": "Failed to load image: {{error}}"
@@ -493,57 +494,6 @@
   },
   "settings": {
     "proxy": {
-      "warp": {
-        "missing": "Not installed",
-        "connected": "Local proxy connected",
-        "connectedOutsideProxy": "Connected · Local proxy unavailable",
-        "disconnected": "Disconnected",
-        "unregistered": "Device is not registered",
-        "active": "Current Sophia proxy",
-        "scope": "The local proxy only forwards requests explicitly sent through it.",
-        "configureManaged": "In Cloudflare Zero Trust, select Local proxy and MASQUE in the device profile for this backend host, then return here to connect.",
-        "configureOnHost": "Configure Local proxy with MASQUE in the Cloudflare WARP client on the backend host, then return here to connect.",
-        "setupGuide": "Cloudflare setup guide",
-        "setupRequired": "Local proxy setup required",
-        "connectionHelp": "Connection help",
-        "managerSetup": "WARP manager setup",
-        "connectFirst": "Connect the local proxy before testing it or making it the AI Provider proxy.",
-        "aiProviderBinding": "After setting the proxy, enable Use Sophia proxy in the environment settings for each AI Provider that needs it.",
-        "install": "Install WARP",
-        "authorizeManager": "Authorize WARP management",
-        "authorizeAndInstall": "Authorize and install WARP",
-        "updateManager": "Update WARP manager",
-        "update": "Update WARP",
-        "uninstall": "Uninstall WARP",
-        "authorize": "Authorize WARP management from the backend checkout using the system account that runs Sophia.",
-        "updateManagerManually": "To show download progress, update the WARP manager from the backend checkout using the system account that runs Sophia.",
-        "cancelDownload": "Cancel download",
-        "phase": {
-          "downloading": "Downloading the WARP installer…",
-          "verifying": "Verifying the WARP installer…",
-          "installing": "Installing WARP…",
-          "cancelling": "Cancelling WARP download…",
-          "cancelled": "WARP download cancelled"
-        },
-        "accept": "I accept Cloudflare’s terms and privacy policy",
-        "terms": "Terms of use",
-        "privacy": "Privacy policy",
-        "register": "Register personal device",
-        "team": "Zero Trust team name",
-        "login": "Sign in to organization",
-        "openLogin": "Open Cloudflare sign-in",
-        "loginPending": "If the device is still unregistered after signing in, paste the authorization link from the Cloudflare success page below, then select Complete registration.",
-        "authorization": "Cloudflare authorization link",
-        "completeLogin": "Complete registration",
-        "port": "Local WARP port",
-        "disconnect": "Disconnect WARP",
-        "connect": "Connect local proxy",
-        "logout": "Deregister device",
-        "test": "Test connection",
-        "use": "Set as AI Provider proxy",
-        "uninstallConfirm": "This removes WARP from the backend host and affects other applications using it.",
-        "logoutConfirm": "This deregisters WARP on the backend host. Register again before reconnecting."
-      },
       "title": "Proxy",
       "binding": "Sophia proxy",
       "loading": "Loading proxy settings…",
@@ -610,7 +560,6 @@
       },
       "phase": {
         "working": "Working…",
-        "authorizing": "Confirm system authorization on the Mac running Sophia…",
         "downloading": "Downloading the core…",
         "verifying": "Verifying the core…",
         "draining": "Waiting for existing connections…",
@@ -640,6 +589,7 @@
       "wechat": "WeChat",
       "storage": "Data Management",
       "apns": "APNs Push",
+      "shellNotifications": "Shell Notifications",
       "logs": "Logs"
     },
     "apns": {
@@ -690,7 +640,7 @@
       "reclaimable": "Available for quick cleanup",
       "managed": "Sophia data",
       "dependencies": "External storage",
-      "measurement": "Totals use regular file sizes. Agent and tool directories are measured separately.",
+      "measurement": "Totals use regular file sizes.",
       "agent": "Agent · {{name}}",
       "resolvedPath": "Resolved path",
       "standardOutput": "The launch environment manages standard output.",
@@ -1069,7 +1019,9 @@
       "aiProviderRoles": "AI Provider Roles",
       "titleGenerationAIProvider": "Title Generation AI Provider",
       "groupReplyAIProvider": "Group Reply AI Provider",
-      "imSessionAIProvider": "IM Session AI Provider",
+      "imSessionAIProvider": "IM Session AI Provider"
+    },
+    "shellNotifications": {
       "endHookScript": "Task end default hook (Shell)",
       "endHookScriptPlaceholder": "# e.g. send a Lark message when a task finishes\ncurl -s \"$WEBHOOK\" -d \"$SOPHIA_JOB_TITLE finished\"",
       "endHookScriptDesc": "The default side-effect shell script run when a task ends, typically to send a notification. Its output is ignored and a failure only logs, never affecting the task itself.",
@@ -1194,7 +1146,6 @@
     "aiProviderManagement": {
       "tabs": {
         "env": "Environment",
-        "defaults": "Defaults",
         "roles": "Roles"
       }
     },
@@ -1218,17 +1169,6 @@
         "custom": "Custom path",
         "customDesc": "Use the command or path entered in {{variable}} below"
       }
-    },
-    "aiProviderDefaults": {
-      "sectionTitle": "AI Provider Defaults & Favorites",
-      "sectionDesc": "Configure favorite models and the default model and thought level for each ACP AI Provider. Favorite models are pinned to the top of the model list; defaults are applied first when starting a new conversation or switching to this AI Provider, falling back to the first available entry if a saved default is no longer in the list.",
-      "noAIProviders": "No AI Provider is available. Go to Settings → AI Providers → AI provider accounts to install one and run the availability check.",
-      "noModels": "This AI Provider does not expose a selectable model list.",
-      "favoritesLabel": "Favorite Models",
-      "favoritesDesc": "Pick models to favorite from the dropdown. Favorites are pinned to the top of the model dropdown.",
-      "addFavoritePlaceholder": "Select a model to favorite…",
-      "defaultModelLabel": "Default Model",
-      "defaultThoughtLevelLabel": "Default Thought Level"
     },
     "lark": {
       "sectionTitle": "Lark Bot Configuration",
@@ -2106,7 +2046,7 @@
       "endHookModeDefault": "Use global default script",
       "endHookModeCustom": "Custom script",
       "endHookModeOff": "Off",
-      "endHookModeDesc": "Runs when this end node is reached. \"Use global default script\" runs the script configured in Settings → General; \"Custom script\" runs the script below; \"Off\" disables it.",
+      "endHookModeDesc": "Triggered when this end node is reached. \"Use global default script\" runs the script from Settings → Notifications & Integrations → Shell Notifications. \"Custom script\" runs the script below. \"Off\" disables this node's hook.",
       "duplicateNode": "Duplicate node",
       "deleteNode": "Delete node",
       "frozenBanner": "This node has already started / finished in this run, so its execution config cannot be changed. Nodes inside loop bodies are exempt and apply changes on the next round.",
@@ -2219,6 +2159,9 @@
     "repeat": "Repeating",
     "single": "One time",
     "runAt": "Scheduled time",
+    "openDateTimePicker": "Open date and time picker",
+    "clockTime": "Time",
+    "clearDateTime": "Clear",
     "nextRun": "Next run",
     "lastStatus": "Last result",
     "triggered": "Triggered at",

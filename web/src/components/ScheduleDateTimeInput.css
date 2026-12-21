@@ -1,0 +1,94 @@
+.schedule-date-time {
+  position: relative;
+  min-width: 0;
+}
+
+.schedule-date-time-trigger,
+.schedule-calendar-popover {
+  display: none;
+}
+
+.schedule-calendar-popover:popover-open {
+  display: block;
+}
+
+.schedule-calendar-popover[data-ready] {
+  animation: surface-enter var(--motion-base) var(--ease-out);
+}
+
+@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+  @supports selector(:popover-open) and selector(input::-webkit-calendar-picker-indicator) {
+    .schedule-date-time-native {
+      padding-inline-end: var(--control-height);
+    }
+
+    .schedule-date-time-native::-webkit-calendar-picker-indicator {
+      display: none;
+    }
+
+    .schedule-date-time-trigger {
+      position: absolute;
+      inset-block: 2px;
+      inset-inline-end: 2px;
+      display: grid;
+      place-items: center;
+      width: var(--inline-control-height);
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-control);
+      color: var(--muted);
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .schedule-date-time-trigger:is(:hover, [aria-expanded='true']):not(:disabled) {
+      color: var(--fg);
+      background: var(--surface-hover);
+    }
+  }
+}
+
+.schedule-calendar-popover {
+  position: fixed;
+  inset: auto;
+  width: min(240px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  color: var(--fg);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.schedule-calendar-popover:not([data-ready]) {
+  visibility: hidden;
+}
+
+.date-calendar .schedule-calendar-clock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.schedule-calendar-clock input {
+  width: 84px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--fg);
+  background: var(--elevated);
+  font-size: var(--text-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-calendar-clock input::-webkit-calendar-picker-indicator {
+  display: none;
+}

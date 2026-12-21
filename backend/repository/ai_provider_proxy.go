@@ -18,8 +18,6 @@ type AIProviderProxyState struct {
 	Version       string                        `json:"version,omitempty"`
 	Port          int                           `json:"port,omitempty"`
 	Enabled       bool                          `json:"enabled,omitempty"`
-	Source        string                        `json:"source,omitempty"`
-	WarpPort      int                           `json:"warp_port,omitempty"`
 	Selection     *AIProviderProxySelection     `json:"selection,omitempty"`
 	Subscriptions []AIProviderProxySubscription `json:"subscriptions,omitempty"`
 }
@@ -81,18 +79,32 @@ func (r AIProviderProxyRepo) Prepare() error {
 	return os.Chmod(r.Dir, 0700)
 }
 
-func (r AIProviderProxyRepo) Load() (AIProviderProxyState, error) {
-	var state AIProviderProxyState
+func (r AIProviderProxyRepo) Load(migrateLegacy bool) (AIProviderProxyState, error) {
 	data, err := os.ReadFile(filepath.Join(r.Dir, "settings.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return state, nil
+		return AIProviderProxyState{}, nil
 	}
 	if err != nil {
-		return state, fmt.Errorf("read proxy settings: %w", err)
+		return AIProviderProxyState{}, fmt.Errorf("read proxy settings: %w", err)
 	}
-	if err := json.Unmarshal(data, &state); err != nil {
+	var stored struct {
+		AIProviderProxyState
+		Source   string          `json:"source"`
+		WarpPort json.RawMessage `json:"warp_port"`
+	}
+	if err := json.Unmarshal(data, &stored); err != nil {
 		// Unmarshal errors can include unexpected values from credential fields.
 		return AIProviderProxyState{}, errors.New("proxy settings contain invalid JSON or an invalid field")
+	}
+	state := stored.AIProviderProxyState
+	if stored.Source == "warp" {
+		// Enabled referred to the removed proxy. A saved Mihomo node can be started explicitly.
+		state.Enabled = false
+	}
+	if migrateLegacy && (stored.Source == "warp" || stored.WarpPort != nil) {
+		if err := r.Save(state); err != nil {
+			return state, fmt.Errorf("remove retired proxy settings: %w", err)
+		}
 	}
 	return state, nil
 }

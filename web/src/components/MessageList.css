@@ -41,6 +41,47 @@
   background: rgba(0, 0, 0, 0.3);
 }
 
+.provider-handoff {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  margin-block: 8px;
+}
+
+.provider-handoff::before,
+.provider-handoff::after {
+  content: '';
+  flex: 1 0 8px;
+  border-top: 1px solid var(--border);
+}
+
+.provider-handoff-endpoint {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+
+.provider-handoff-endpoint > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+strong.provider-handoff-endpoint {
+  color: var(--fg);
+}
+
+.provider-handoff-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  object-fit: contain;
+}
+
 .message-list-content {
   display: flow-root;
 }

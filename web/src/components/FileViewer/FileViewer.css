@@ -20,8 +20,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
+  background: var(--overlay);
   z-index: 10000;
   animation: fv-fade-in 0.15s ease;
 }
@@ -36,7 +35,7 @@
   height: 80vh;
   height: 80dvh;
   background: #1e1e2e;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   z-index: 10001;
   display: flex;
   flex-direction: column;
@@ -51,9 +50,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 16px;
-  background: #181825;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 8px 12px;
+  color: var(--fg);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -74,7 +74,7 @@
 
 .file-viewer-file-icon {
   flex-shrink: 0;
-  color: #34d399;
+  color: var(--accent-deep);
   display: flex;
   align-items: center;
 }
@@ -82,7 +82,7 @@
 .file-viewer-filename {
   font-weight: 600;
   font-size: var(--text-control);
-  color: #cdd6f4;
+  color: var(--fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -96,14 +96,14 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.3px;
-  background: rgba(52, 211, 153, 0.12);
-  color: #34d399;
-  border: 1px solid rgba(52, 211, 153, 0.15);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border: 1px solid var(--accent-border);
 }
 
 .file-viewer-size {
   font-size: 11px;
-  color: #6c7086;
+  color: var(--muted);
   flex-shrink: 0;
 }
 
@@ -111,25 +111,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: var(--inline-control-height);
+  height: var(--inline-control-height);
   background: none;
   border: none;
   cursor: pointer;
   padding: 0;
-  border-radius: 6px;
-  color: #6c7086;
-  transition: all 0.15s ease;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  transition: color var(--motion-fast), background var(--motion-fast);
 }
 
 .file-viewer-header-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #cdd6f4;
+  background: var(--surface-hover);
+  color: var(--fg);
 }
 
 .file-viewer-close-btn:hover {
-  background: rgba(243, 139, 168, 0.15);
-  color: #f38ba8;
+  background: var(--danger-soft);
+  color: var(--on-danger-soft);
 }
 
 .file-viewer-notice {

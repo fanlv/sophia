@@ -78,6 +78,44 @@ async function createAIProvider(api: APIRequestContext) {
   return aiProvider.ai_provider_id
 }
 
+test('edits one-time timer dates and times from the desktop calendar', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
+  await page.goto('/')
+  await showNewConversation(page)
+  const newTimer = /^(New timer|新增定时器)$/
+  await page.getByRole('button', { name: /^(Timer management|定时任务管理)$/ }).click()
+  await page.getByRole('button', { name: newTimer }).click()
+
+  const modal = page.getByRole('dialog', { name: newTimer })
+  await modal.getByRole('combobox', { name: /^(Schedule type|计划类型)$/ }).selectOption('single')
+  const scheduledTime = modal.getByLabel(/^(Scheduled time|计划时间)$/)
+  const picker = modal.getByRole('button', { name: /^(Open date and time picker|打开日期和时间选择器)$/ })
+  const grid = modal.getByRole('grid')
+  await scheduledTime.fill('2032-03-15T09:30')
+  await picker.click()
+  await expect(scheduledTime).toHaveCSS('height', '32px')
+  await expect(modal.locator('.schedule-calendar-popover')).toHaveCSS('width', '240px')
+  await expect(grid.locator('[data-date="2032-03-15"]')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(scheduledTime).toHaveValue('2032-03-16T09:30')
+
+  await modal.locator('input[type="time"]').fill('10:25')
+  await expect(scheduledTime).toHaveValue('2032-03-16T10:25')
+  await page.keyboard.press('Escape')
+  await expect(grid).toHaveCount(0)
+  await expect(modal).toBeVisible()
+
+  await picker.click()
+  await modal.getByRole('button', { name: /^(Clear|清除)$/ }).click()
+  await expect(scheduledTime).toHaveValue('')
+  await expect(grid).toHaveCount(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(picker).toBeHidden()
+  await expect(scheduledTime).toHaveCSS('height', '44px')
+})
+
 test('creates and runs a Prompt timer in Web and opens its archived Job from the execution list', async ({ page, request }) => {
   test.setTimeout(65_000)
   const aiProviderId = await createAIProvider(request)
@@ -268,15 +306,22 @@ async function isolatedTimerBackend(info: TestInfo, label = 'isolated') {
   }
   const start = async () => {
     const logStart = (await log.stat()).size
-    backend = spawn(backendBinary, [], {
+    const proc = spawn(backendBinary, [], {
       cwd: repoRoot, stdio: ['ignore', log.fd, log.fd],
       env: { ...process.env, LOCAL_MEMORY: localMemory, QUARTET_CERTS_DIR: certs, QUARTET_LISTEN_ADDR: `127.0.0.1:${port}` },
     })
-    // The backend briefly reserves its port before the HTTP listener starts.
-    // Wait for the actual listener before opening any network connection.
+    backend = proc
     await expect.poll(async () => {
       const recentLog = (await fs.readFile(logPath)).subarray(logStart).toString('utf8')
-      return recentLog.includes(`Server is running on ${address}`)
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        throw new Error(`Timer backend exited before ${address} was ready\n${recentLog.slice(-3_000)}`)
+      }
+      if (!recentLog.includes(`Server is running on ${address}`)) return false
+      try {
+        return (await fetch(`${address}/api/v1/health`, { signal: AbortSignal.timeout(1_000) })).ok
+      } catch {
+        return false
+      }
     }, { timeout: 15_000 }).toBe(true)
   }
   const close = async () => {
@@ -406,7 +451,7 @@ test('recovers accepted Jobs and releases ambiguous runs after a real restart', 
 
     const sameUser = await configureRole(api, [
       'schedule.write', 'schedule.read', 'schedule.execute', 'workflow.read', 'agent.read',
-      'job.execute', 'job.read', 'ai-provider.read',
+      'job.execute', 'job.read', 'ai-provider.read', 'message-presets.read', 'recent-dirs.read',
     ], server.address)
     try {
       const promptOnly = await json<Execution>(sameUser.context.post(`${endpoint}/${prompt.id}/run`, {
@@ -489,19 +534,23 @@ test('keeps activation local when a definition is synchronized between backends'
     const [a, b] = await Promise.all([connect(first.address), connect(second.address)])
     const workflow = await newGraph(a)
     const timer = await newTimer(a, { graphWorkflowId: workflow.id })
-    const copyConfig = async (from: string, to: string, folder: string, id: string) => {
-      const source = path.join(from, 'sophia', 'config', folder, id + '.json')
-      const target = path.join(to, 'sophia', 'config', folder, id + '.json')
+    const copyConfig = async (from: string, to: string, ...filePath: string[]) => {
+      const source = path.join(from, 'sophia', 'config', ...filePath)
+      const target = path.join(to, 'sophia', 'config', ...filePath)
       await writeJSON(target, JSON.parse(await fs.readFile(source, 'utf8')))
     }
-    await copyConfig(first.localMemory, second.localMemory, 'graph-workflows', workflow.id)
-    await copyConfig(first.localMemory, second.localMemory, 'schedules', timer.id)
+    await copyConfig(first.localMemory, second.localMemory, 'agents', timer.agentId, 'agent.json')
+    const agentURL = `/api/v1/agent/${timer.agentId}`
+    const syncedAgent = await json<{ version: number }>(b.get(agentURL))
+    await json(b.patch(agentURL, { data: { workdir: timer.workdir, expectedVersion: syncedAgent.version } }))
+    await copyConfig(first.localMemory, second.localMemory, 'graph-workflows', workflow.id + '.json')
+    await copyConfig(first.localMemory, second.localMemory, 'schedules', timer.id + '.json')
     expect(await json<Schedule>(b.get(`${endpoint}/${timer.id}`))).toMatchObject({ planState: 'disabled', runCount: 0 })
 
     const limited = await configureRole(b, ['schedule.write', 'schedule.read', 'workflow.read', 'agent.read'], second.address)
     contexts.push(limited.context)
     await json(limited.context.put(`${endpoint}/${timer.id}`, { headers: limited.headers, data: { maxRuns: 3 } }))
-    await copyConfig(second.localMemory, first.localMemory, 'schedules', timer.id)
+    await copyConfig(second.localMemory, first.localMemory, 'schedules', timer.id + '.json')
     const pending = await json<Schedule>(a.get(`${endpoint}/${timer.id}`))
     expect(pending.planState).toBe('pendingApproval')
     await first.stop()

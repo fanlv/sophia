@@ -294,7 +294,7 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await expect(composer).toHaveValue('Quoted @Alpha')
 })
 
-test('running sessions reveal home replies and the task list opens the single-session view', async ({ page }) => {
+test('running sessions reveal home replies and conversation links open the Job', async ({ page }) => {
   const session = {
     jobId: e2ePagedHistoryJobID,
     sessionId: e2ePagedHistorySessionID,
@@ -325,7 +325,7 @@ test('running sessions reveal home replies and the task list opens the single-se
 
   await openAppWithAuth(page)
   const homeUrl = page.url()
-  const url = new URL(`/?jobId=${session.jobId}&sessionId=${session.sessionId}`, homeUrl).href
+  const url = new URL(`/?jobId=${session.jobId}`, homeUrl).href
   const runningSessions = page.getByTestId('running-chat-sessions')
   const replyRow = page.getByRole('article').filter({ hasText: reply.content })
   await expect(replyRow).toHaveCount(0)
@@ -361,29 +361,11 @@ test('running sessions reveal home replies and the task list opens the single-se
   await expect(otherReplyRow).toBeInViewport()
   await expect(otherReplyRow).toBeFocused()
 
-  const previousSessionId = 'e2e-previous-session'
-  await page.route(requestUrl => requestUrl.pathname === `/api/v1/job/${session.jobId}`, async route => {
-    const response = await route.fetch()
-    await route.fulfill({
-      response,
-      json: { ...await response.json(), groupChat: true, sessionIds: [previousSessionId, session.sessionId] },
-    })
-  })
-  await page.route(requestUrl => requestUrl.pathname === `/api/v1/sessions/${session.sessionId}/messages`, async route => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...await response.json(), page: { hasMoreBefore: false } } })
-  })
-  let requestedPreviousHistory = false
-  await page.route(requestUrl => requestUrl.pathname === `/api/v1/sessions/${previousSessionId}/messages`, route => {
-    requestedPreviousHistory = true
-    return route.fulfill({ json: { messages: [], page: { hasMoreBefore: false } } })
-  })
-
   await page.getByTestId('task-list-button').click()
   await page.getByRole('dialog', { name: 'Task list' }).getByRole('link', { name: 'E2E Paged History Job' }).click()
+  await expect(page).toHaveURL(url)
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', session.jobId)
   await expect(page.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
-  expect(requestedPreviousHistory).toBe(false)
 })
 
 test('auth gate asks for credentials when the session cookie is absent', async ({ page }) => {
@@ -901,7 +883,7 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
   await expect(page.getByTestId('job-missing-notice')).toHaveCount(0)
 })
 
-test('agent link loads a Session when the browser has no conversation history', async ({ page, request }) => {
+test('agent links load a Job when the browser has no conversation history', async ({ page, request }) => {
   const stale = await createInteractiveJob(request, 'agent-1', 'E2E Deleted Home Conversation')
   const template = { agentId: 'agent-1', mode: 'interactive', sessionCount: 1 }
   const latest = { ...template, id: e2ePagedHistoryJobID, updatedAt: 100 }
@@ -954,7 +936,7 @@ test('agent link loads a Session when the browser has no conversation history', 
 
   await page.goto(`/?workspaceId=ws-1&jobId=${latest.id}&sessionId=${e2ePagedHistorySessionID}`)
   await expect(page).toHaveURL(url => url.searchParams.get('jobId') === latest.id &&
-    url.searchParams.get('sessionId') === e2ePagedHistorySessionID && !url.searchParams.has('agentId') && !url.searchParams.has('workspaceId'))
+    !url.searchParams.has('sessionId') && !url.searchParams.has('agentId') && !url.searchParams.has('workspaceId'))
   await expect(page.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
 
   await page.context().clearCookies()
@@ -991,7 +973,7 @@ test('startup load reconciles interrupted running jobs and persists the repair',
 
   const { localMemory } = await getE2ERunInfo()
   const raw = await fs.readFile(
-    path.join(localMemory, 'sophia', 'data', 'jobs', e2eInterruptedRunningJobID, '.meta', 'job.json'),
+    path.join(localMemory, 'quartet', 'data', 'jobs', e2eInterruptedRunningJobID, '.meta', 'job.json'),
     'utf8',
   )
   const persisted = JSON.parse(raw)
@@ -1212,9 +1194,7 @@ test('home job history delete requires confirmation and persists removal', async
   expect(list.jobs.find((j: { id: string }) => j.id === remove.jobId)).toBeUndefined()
 
   const { localMemory } = await getE2ERunInfo()
-  await expect.poll(async () => {
-    return await pathExists(path.join(localMemory, 'sophia', 'data', 'jobs', remove.jobId))
-  }).toBe(false)
+  await expect.poll(() => pathExists(path.join(localMemory, 'quartet', 'data', 'jobs', remove.jobId))).toBe(false)
 })
 
 test('streams a real assistant reply through the chat UI', async ({ page }) => {

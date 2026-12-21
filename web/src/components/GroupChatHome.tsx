@@ -446,12 +446,12 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
     const match = rows.find(item => item.jobId === row.jobId && item.sessionId === sessionId &&
       (item.id === id || item.references?.includes(id)));
     if (match) jumpToRow(match);
-    else onOpenConversation(row.jobId, row.agentId, sessionId);
+    else onOpenConversation(row.jobId, row.agentId);
   }, [jumpToRow, onOpenConversation, rows]);
 
   async function openRunningSession(session: RunningChatSession) {
     if (session.mode === 'graph' || session.scheduleId) {
-      onOpenConversation(session.jobId, session.agentId, session.sessionId || undefined);
+      onOpenConversation(session.jobId, session.agentId, session.mode === 'graph' ? session.sessionId || undefined : undefined);
       return;
     }
     try {
@@ -475,7 +475,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
         </svg>
       </button>}
       {row.sessionId && <a className="message-action-btn"
-        href={jobListEntryUrl(row.jobId, row.sessionId).href} target="_blank" rel="noopener noreferrer"
+        href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
         title={t('groupChat.open')} aria-label={t('groupChat.open')}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M13 4h7v7m0-7-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
@@ -499,7 +499,11 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
       <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={groupChatRowID(row)} id={groupChatRowID(row)} tabIndex={-1}>
         <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
           <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
-          <strong>{assistant ? [row.agent.name, providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ') : `@${row.agent.name}`}</strong>
+          {assistant ? (
+            <span className="group-chat-reply-label">
+              {[row.agent.name, providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ')}
+            </span>
+          ) : <strong>@{row.agent.name}</strong>}
           {row.agent.deleted && <span>{t('settings.agent.deletedBadge')}</span>}
           {!assistant && row.state && <span className="group-chat-message-state" data-state={row.state}>
             {t(`groupChat.state.${row.state}`, { defaultValue: row.state })}

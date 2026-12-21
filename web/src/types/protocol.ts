@@ -1,3 +1,5 @@
+import type { AIProviderHandoff } from './message';
+
 export enum EventTypeEnum {
   TEXT_MESSAGE_START = 'TEXT_MESSAGE_START',
   TEXT_MESSAGE_CONTENT = 'TEXT_MESSAGE_CONTENT',
@@ -69,6 +71,7 @@ export interface RunStartedEvent extends BaseEvent {
   aiProviderId?: string;
   modelId?: string;
   acpThoughtLevel?: string;
+  providerHandoff?: AIProviderHandoff;
 }
 
 export interface RunFinishedEvent extends BaseEvent {

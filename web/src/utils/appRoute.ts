@@ -14,6 +14,14 @@ export function getSessionIdFromUrl(): string | undefined {
   return query().get('sessionId') || undefined;
 }
 
+export function normalizeJobSessionUrl(jobId: string, mode?: string): void {
+  if (mode === 'graph') return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('jobId') !== jobId || !url.searchParams.has('sessionId')) return;
+  url.searchParams.delete('sessionId');
+  window.history.replaceState(window.history.state, '', url);
+}
+
 export function getAgentIdFromUrl(): string | undefined {
   return query().get('agentId') || undefined;
 }

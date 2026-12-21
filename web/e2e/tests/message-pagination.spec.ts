@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '../fixtures/test'
 import {
+  e2eAuthHeaders,
+  e2eHandoffJobID,
+  e2eHandoffSessions,
+  e2eModelID,
   e2ePagedHistoryFirstAnswer,
   e2ePagedHistoryFirstQuestion,
   e2ePagedHistoryJobID,
@@ -15,7 +19,67 @@ import {
 // bubbles were swept to the end of the list so an older bubble rendered below
 // the newest message.
 
-const historyURLFragment = `/sessions/${e2ePagedHistorySessionID}/messages`
+const historyURLFragment = `/job/${e2ePagedHistoryJobID}/messages`
+
+test.beforeEach(async ({ page }) => {
+  await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => route.fulfill({ json: {} }))
+})
+
+test('opens all provider sessions in order and sends a provider switch on the same Job', async ({ page, request }) => {
+  const endpoint = `/api/v1/job/${e2eHandoffJobID}/messages`
+  const headers = e2eAuthHeaders()
+  let cursor = ''
+  for (const session of [...e2eHandoffSessions].reverse()) {
+    for (const content of [session.answer, session.question]) {
+      const response = await request.get(endpoint, {
+        headers, params: { limit: 1, ...(cursor ? { before: cursor } : {}) },
+      })
+      expect(response.ok(), await response.text()).toBe(true)
+      const history = await response.json()
+      expect(history).toMatchObject({ sessionId: session.id, messages: [{ content }] })
+      cursor = history.page.beforeCursor || ''
+    }
+  }
+  expect(cursor).toBe('')
+
+  const providers = [
+    { id: 'codex', name: 'Codex' },
+    { id: 'codebuddy', name: 'CodeBuddy' },
+  ]
+  await page.route('**/api/v1/ai-provider/list', route => route.fulfill({ json: {
+    code: 0,
+    job_enable: true,
+    ai_provider_list: providers.map(({ id, name }) => ({
+      ai_provider_id: id, type: id, display_name: name, model_id: e2eModelID, available: true,
+    })),
+  } }))
+  await page.route(`**/api/v1/job/${e2eHandoffJobID}/message`, route => route.fulfill({
+    json: { code: 0, status: 'started' },
+  }))
+  await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
+  await page.goto(`/?jobId=${e2eHandoffJobID}&sessionId=${e2eHandoffSessions[0].id}`)
+  await expect(page).toHaveURL(url => url.searchParams.get('jobId') === e2eHandoffJobID && !url.searchParams.has('sessionId'))
+  const list = page.getByTestId('message-list')
+  const earlier = page.getByRole('button', { name: 'View earlier messages' })
+  await expect.poll(async () => {
+    if (await earlier.isVisible()) await earlier.evaluate((button: HTMLButtonElement) => button.click())
+    return await renderedMessageIDs(page)
+  }).toEqual(e2eHandoffSessions.flatMap(session => [`${session.id}-0`, `${session.id}-1`]))
+  await expect(list.getByRole('img', { name: 'Switched from Codex to CodeBuddy' })).toBeVisible()
+  await expect(list.getByRole('img', { name: 'Switched from CodeBuddy to Codex' })).toBeVisible()
+
+  const picker = page.getByRole('button', { name: 'Select AI Provider', exact: true })
+  await expect(picker).toHaveText('Codex')
+  await picker.click()
+  await page.getByRole('button', { name: 'CodeBuddy', exact: true }).click()
+  await expect(picker).toHaveText('CodeBuddy')
+  await page.getByRole('textbox', { name: 'What can I help you?' }).fill('Continue this Job')
+  const posted = page.waitForRequest(request => new URL(request.url()).pathname === `/api/v1/job/${e2eHandoffJobID}/message`)
+  await page.getByTestId('chat-send-button').click()
+  const body = (await posted).postDataJSON()
+  expect(body).toMatchObject({ aiProviderType: 'codebuddy', messages: [{ content: 'Continue this Job' }] })
+  expect(body.sessionId).toBeUndefined()
+})
 
 /**
  * Serves the job event stream as a response that completes immediately, so the
@@ -124,7 +188,7 @@ test('an empty newest page does not blank the transcript', async ({ page }) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ messages: [], page: { hasMoreBefore: false } }),
+      body: JSON.stringify({ sessionId: e2ePagedHistorySessionID, messages: [], page: { hasMoreBefore: false } }),
     })
   })
 
@@ -273,7 +337,7 @@ test('automatically fills a short collapsed transcript and hides the history con
         ? foldedThoughts
         : [{ id: 'latest', role: 'assistant', content: e2ePagedHistoryLastAnswer }]
     const nextCursor = before === 'opening' ? undefined : before === 'process' ? 'opening' : 'process'
-    await route.fulfill({ json: { messages, page: { hasMoreBefore: !!nextCursor, beforeCursor: nextCursor } } })
+    await route.fulfill({ json: { sessionId: e2ePagedHistorySessionID, messages, page: { hasMoreBefore: !!nextCursor, beforeCursor: nextCursor } } })
   })
 
   await openPagedHistoryJob(page)
@@ -295,11 +359,11 @@ test('loads several turns in one action when a raw page contains only one visibl
         { id: `old-question-${index}`, role: 'user', content: `Earlier question ${index + 1}` },
         { id: `old-answer-${index}`, role: 'assistant', content: `Earlier answer ${index + 1}` },
       ]).flat()
-      await route.fulfill({ json: { messages, page: { hasMoreBefore: false } } })
+      await route.fulfill({ json: { sessionId: e2ePagedHistorySessionID, messages, page: { hasMoreBefore: false } } })
       return
     }
     const messages = [...foldedThoughts, { id: 'reply', role: 'assistant', content: 'Previous reply' }]
-    await route.fulfill({ json: { messages, page: { hasMoreBefore: true, beforeCursor: 'older-turns' } } })
+    await route.fulfill({ json: { sessionId: e2ePagedHistorySessionID, messages, page: { hasMoreBefore: true, beforeCursor: 'older-turns' } } })
   })
 
   await openPagedHistoryJob(page)

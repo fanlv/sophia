@@ -20,7 +20,7 @@ interface MockApi {
   historyFetchCount: number
   postMessageBodies: PostedMessageBody[]
   messageResponse?: Record<string, unknown>
-  // Newest history page served for every /sessions/:id/messages request.
+  // Newest history page served for Job and Graph history requests.
   history?: Record<string, unknown>
   // Message queue snapshot served for /job/:id/message-queue.
   queue?: Record<string, unknown>
@@ -84,9 +84,9 @@ function installFetchMock(api: MockApi) {
       api.jobFetchCount += 1
       return jsonResponse(api.job)
     }
-    if (url.includes('/sessions/')) {
+    if (url.includes(`/job/${JOB_ID}/messages`) || url.includes('/sessions/')) {
       api.historyFetchCount += 1
-      return jsonResponse(api.history ?? { messages: [] })
+      return jsonResponse({ sessionId: (api.job.sessionIds as string[])?.at(-1), messages: [], ...api.history })
     }
     throw new Error(`Unexpected fetch in test: ${method} ${url}`)
   }))

@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TimerIcon } from '../TimerPresentation';
-import './StorageHistoryCalendar.css';
+import { TimerIcon } from './TimerPresentation';
+import './DateCalendar.css';
 
 const copy = 'settings.storage.history.calendar';
 
@@ -32,15 +32,19 @@ function localToday() {
   return utcDate(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-export function StorageHistoryCalendar({ id, value, onSelect }: {
-  id: string;
+export function DateCalendar({ id, value, onSelect, today: todayValue, compact, footerStart, clearLabel }: {
+  id?: string;
   value: string;
   onSelect: (date: string) => void;
+  today?: string;
+  compact?: boolean;
+  footerStart?: ReactNode;
+  clearLabel?: string;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
   const weekStart = locale.startsWith('zh') ? 1 : 0;
-  const [today] = useState(localToday);
+  const [today] = useState(() => todayValue ? new Date(`${todayValue}T00:00:00Z`) : localToday());
   const [cursor, setCursor] = useState(() => value ? new Date(`${value}T00:00:00Z`) : today);
   const [choosingMonth, setChoosingMonth] = useState(false);
   const dayButton = useRef<HTMLButtonElement>(null);
@@ -48,7 +52,7 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
 
   useLayoutEffect(() => {
     if (focusDay.current && dayButton.current) {
-      dayButton.current.focus();
+      dayButton.current.focus({ preventScroll: true });
       focusDay.current = false;
     }
   }, [cursor, choosingMonth]);
@@ -58,6 +62,7 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
   const todayKey = dateKey(today);
   const cursorKey = dateKey(cursor);
   const offset = (utcDate(year, month, 1).getUTCDay() - weekStart + 7) % 7;
+  const rows = compact ? Math.ceil((offset + utcDate(year, month + 1, 0).getUTCDate()) / 7) : 6;
   const dateFormat = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, {
     calendar: 'gregory', timeZone: 'UTC', ...options,
   });
@@ -92,19 +97,26 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
     }
   }
 
+  function selectDay(day: Date) {
+    focusDay.current = true;
+    setCursor(day);
+    setChoosingMonth(false);
+    onSelect(dateKey(day));
+  }
+
   return (
-    <section id={id} className="storage-history-calendar" aria-label={t(`${copy}.chooseDate`)}>
-      <div className="storage-calendar-header">
-        <button type="button" className="storage-calendar-heading" aria-expanded={choosingMonth}
+    <section id={id} className="date-calendar" data-compact={compact || undefined} aria-label={t(`${copy}.chooseDate`)}>
+      <div className="date-calendar-header">
+        <button type="button" className="date-calendar-heading" aria-expanded={choosingMonth}
           aria-label={`${t(`${copy}.${choosingMonth ? 'showDays' : 'chooseMonth'}`)}, ${heading}`}
           onClick={() => setChoosingMonth((visible) => !visible)}>
           <span aria-live="polite">{heading}</span>
-          <TimerIcon name="chevron" className="timer-icon storage-calendar-down" />
+          <TimerIcon name="chevron" className="timer-icon date-calendar-down" />
         </button>
-        <div className="storage-calendar-nav">
+        <div className="date-calendar-nav">
           <button type="button" aria-label={t(`${copy}.${choosingMonth ? 'previousYear' : 'previousMonth'}`)}
             disabled={!supportedDate(previous)} onClick={() => setCursor(previous)}>
-            <TimerIcon name="chevron" className="timer-icon storage-calendar-back" />
+            <TimerIcon name="chevron" className="timer-icon date-calendar-back" />
           </button>
           <button type="button" aria-label={t(`${copy}.${choosingMonth ? 'nextYear' : 'nextMonth'}`)}
             disabled={!supportedDate(next)} onClick={() => setCursor(next)}>
@@ -112,17 +124,17 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
           </button>
         </div>
       </div>
-      {choosingMonth ? <div className="storage-calendar-months">
+      {choosingMonth ? <div className="date-calendar-months">
         {Array.from({ length: 12 }, (_, index) => {
           const date = utcDate(year, index, 1);
-          return <button key={index} type="button" className="storage-calendar-month" aria-pressed={index === month}
+          return <button key={index} type="button" className="date-calendar-month" aria-pressed={index === month}
             aria-label={monthLong.format(date)} onClick={() => {
               focusDay.current = true;
               setCursor(shiftMonth(cursor, index - month));
               setChoosingMonth(false);
             }}>{monthShort.format(date)}</button>;
         })}
-      </div> : <table className="storage-calendar-grid" role="grid" aria-label={heading}>
+      </div> : <table className="date-calendar-grid" role="grid" aria-label={heading}>
         <thead>
           <tr>{Array.from({ length: 7 }, (_, column) => {
             const date = utcDate(2024, 0, 7 + weekStart + column);
@@ -130,7 +142,7 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
           })}</tr>
         </thead>
         <tbody>
-          {Array.from({ length: 6 }, (_, row) => <tr key={row}>
+          {Array.from({ length: rows }, (_, row) => <tr key={row}>
             {Array.from({ length: 7 }, (_, column) => {
               const date = utcDate(year, month, row * 7 + column - offset + 1);
               if (!supportedDate(date)) return <td key={column} />;
@@ -138,11 +150,11 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
               const active = key === cursorKey;
               const selected = key === value;
               return <td key={column} aria-selected={selected}>
-                <button type="button" className="storage-calendar-day" data-date={key}
+                <button type="button" className="date-calendar-day" data-date={key}
                   data-outside={date.getUTCMonth() !== month || undefined}
                   aria-current={key === todayKey ? 'date' : undefined} aria-label={fullDate.format(date)}
                   ref={active ? dayButton : undefined} tabIndex={active ? 0 : -1}
-                  onKeyDown={(event) => handleDayKey(event, date)} onClick={() => onSelect(key)}>
+                  onKeyDown={(event) => handleDayKey(event, date)} onClick={() => selectDay(date)}>
                   <span>{date.getUTCDate()}</span>
                 </button>
               </td>;
@@ -150,9 +162,10 @@ export function StorageHistoryCalendar({ id, value, onSelect }: {
           </tr>)}
         </tbody>
       </table>}
-      <div className="storage-calendar-footer">
-        <button type="button" disabled={!value} onClick={() => onSelect('')}>{t(`${copy}.clear`)}</button>
-        <button type="button" onClick={() => onSelect(todayKey)}>{t(`${copy}.today`)}</button>
+      <div className="date-calendar-footer">
+        {footerStart}
+        <button type="button" disabled={!value} onClick={() => onSelect('')}>{clearLabel ?? t(`${copy}.clear`)}</button>
+        <button type="button" onClick={() => selectDay(today)}>{t(`${copy}.today`)}</button>
       </div>
     </section>
   );

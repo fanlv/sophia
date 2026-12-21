@@ -37,6 +37,13 @@ export const e2ePagedHistoryFirstQuestion = 'E2E-PAGED-FIRST-QUESTION'
 export const e2ePagedHistoryFirstAnswer = 'E2E-PAGED-FIRST-ANSWER'
 export const e2ePagedHistoryLastAnswer = 'E2E-PAGED-LAST-ANSWER'
 export const e2ePagedHistoryRecordCount = 200
+export const e2eHandoffJobID = 'job-e2e-interactive-handoff'
+export const e2eHandoffSessions = ['codex', 'codebuddy', 'codex'].map((provider, index) => ({
+  id: `session-e2e-handoff-${index + 1}`,
+  provider,
+  question: `Handoff question ${index + 1}`,
+  answer: `Handoff answer ${index + 1}`,
+}))
 
 const backendPort = Number(process.env.QUARTET_E2E_BACKEND_PORT || 18090)
 const frontendPort = Number(process.env.VITE_E2E_PORT || 5174)
@@ -397,6 +404,33 @@ function seedInterruptedRunningJobFixture(localMemory: string) {
   }, null, 2)}\n`)
 }
 
+function seedHandoffJobFixture(localMemory: string) {
+  const now = '2025-01-01T00:00:00Z'
+  const jobDir = path.join(localMemory, 'quartet', 'data', 'workspaces', 'ws-1', 'jobs', e2eHandoffJobID)
+  const jobMetaDir = path.join(jobDir, '.meta')
+  fs.mkdirSync(jobMetaDir, { recursive: true })
+  fs.writeFileSync(path.join(jobMetaDir, 'job.json'), JSON.stringify({
+    id: e2eHandoffJobID, title: 'E2E Handoff History', createdAt: now, updatedAt: now, workspaceId: 'ws-1',
+    mode: 'interactive', status: 'completed', groupChat: true, sessionIds: e2eHandoffSessions.map(session => session.id),
+  }))
+  for (const [index, session] of e2eHandoffSessions.entries()) {
+    const metaDir = path.join(jobDir, 'sessions', session.id, '.meta')
+    fs.mkdirSync(metaDir, { recursive: true })
+    fs.writeFileSync(path.join(metaDir, 'meta.json'), JSON.stringify({
+      id: session.id, job_id: e2eHandoffJobID, workspace_id: 'ws-1', created_at: now, updated_at: now,
+      type: session.provider, ai_provider_id: session.provider, model_id: e2eModelID,
+    }))
+    const records = [
+      { role: 'user', content: session.question },
+      { role: 'assistant', content: session.answer },
+    ].map((message, offset) => JSON.stringify({
+      ...message,
+      extra: { msg_id: `${session.id}-${offset}`, started_at: Date.parse(now) + index * 10 + offset },
+    }))
+    fs.writeFileSync(path.join(metaDir, 'messages.jsonl'), `${records.join('\n')}\n`)
+  }
+}
+
 function lastRunPassed() {
   try {
     const raw = fs.readFileSync(path.join(e2eDir, 'test-results', 'artifacts', '.last-run.json'), 'utf8')
@@ -457,6 +491,7 @@ async function globalSetup() {
   seedLegacyFirstModelIDFixture(localMemory)
   seedInterruptedRunningJobFixture(localMemory)
   seedPagedHistoryJobFixture(localMemory)
+  seedHandoffJobFixture(localMemory)
 
   fs.writeFileSync(path.join(runDir, 'env.json'), `${JSON.stringify({
     backendURL,

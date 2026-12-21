@@ -1,10 +1,10 @@
 .graph-run-progress {
-  background: #f8fbf8;
-  border: 1px solid #dbe3ea;
-  border-radius: 8px;
-  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 10px 12px;
   margin: 8px 16px;
-  color: #142019;
+  color: var(--fg);
   cursor: pointer;
 }
 
@@ -31,12 +31,12 @@
   flex-wrap: wrap;
   min-width: 0;
   font-size: var(--text-caption);
-  color: #46564b;
+  color: var(--muted);
 }
 
 .graph-run-session,
 .graph-run-step {
-  color: #2d3d32;
+  color: var(--fg);
   font-size: var(--text-control);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -44,55 +44,52 @@
 }
 
 .graph-run-step {
-  color: #5d6c62;
+  color: var(--muted);
   font-weight: 500;
 }
 
 .graph-run-progress-empty {
-  color: #5d6c62;
+  color: var(--muted);
 }
 
 .graph-run-status {
   font-size: var(--text-caption);
   font-weight: 700;
   padding: 2px 8px;
-  border-radius: 4px;
-  background: #edf2f7;
-  color: #46564b;
+  border-radius: 999px;
+  background: var(--elevated);
+  color: var(--muted);
 }
 
 .graph-run-status.status-running,
-.graph-run-status.status-pending,
 .graph-run-status.status-recovering,
 .graph-run-status.status-stepStopping,
 .graph-run-status.status-sessionStopping {
-  background: #dcf2e2;
-  color: var(--accent-hover);
+  background: var(--connecting-soft);
+  color: var(--connecting);
 }
 
 .graph-run-status.status-completed {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .graph-run-status.status-failed,
 .graph-run-status.status-timedOut {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--danger-soft);
+  color: var(--on-danger-soft);
 }
 
 .graph-run-status.status-stepStopped,
 .graph-run-status.status-sessionStopped,
 .graph-run-status.status-stopped {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
-/* awaitingInput (§ 交互澄清结点): a moss-green "waiting for human" tint matching
-   the botanical status family, distinct from paused/stopped states. */
 .graph-run-status.status-awaitingInput {
-  background: #edf9f0;
-  color: #047857;
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .graph-run-actions {
@@ -106,23 +103,23 @@
    (the media query below flips it on) so the panel is always visible there. */
 .graph-run-actions-toggle {
   display: none;
-  height: 30px;
-  border: 1px solid #cdd9d0;
-  border-radius: 4px;
+  min-height: var(--inline-control-height);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
   background: var(--surface);
-  color: #46564b;
+  color: var(--muted);
   font-size: var(--text-caption);
   font-weight: 600;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 3px 8px;
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .graph-run-actions-toggle:active {
-  background: #edf3ee;
+  background: var(--surface-hover);
 }
 
 .graph-run-actions-toggle svg {
@@ -136,23 +133,23 @@
 }
 
 .graph-run-action {
-  height: 30px;
-  border: 1px solid #cdd9d0;
-  border-radius: 4px;
+  min-height: var(--inline-control-height);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
   background: var(--surface);
-  color: #46564b;
+  color: var(--muted);
   font-size: var(--text-caption);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 3px 8px;
   cursor: pointer;
 }
 
 .graph-run-action:hover:not(:disabled) {
-  background: #edf3ee;
+  background: var(--surface-hover);
 }
 
 .graph-run-action:disabled {
@@ -181,26 +178,26 @@
 }
 
 .graph-run-action.warn {
-  border-color: #fdba74;
-  color: #c2410c;
+  border-color: color-mix(in srgb, var(--warn) 30%, var(--border));
+  color: var(--warn);
 }
 
 .graph-run-action.danger {
-  border-color: #fca5a5;
-  color: #dc2626;
+  border-color: var(--control-border-invalid);
+  color: var(--danger);
 }
 
 .graph-run-bar-wrapper {
   height: 6px;
   border-radius: 3px;
-  background: #dbe4dd;
+  background: var(--border);
   overflow: hidden;
 }
 
 .graph-run-bar {
   height: 100%;
   border-radius: 3px;
-  background: #5d6c62;
+  background: var(--muted);
   transition: width 0.25s ease;
 }
 
@@ -213,22 +210,22 @@
 }
 
 .graph-run-bar.status-completed {
-  background: #22c55e;
+  background: var(--success);
 }
 
 .graph-run-bar.status-failed,
 .graph-run-bar.status-timedOut {
-  background: #ef4444;
+  background: var(--danger);
 }
 
 .graph-run-bar.status-stepStopped,
 .graph-run-bar.status-sessionStopped,
 .graph-run-bar.status-stopped {
-  background: #f59e0b;
+  background: var(--warn);
 }
 
 .graph-run-bar.status-awaitingInput {
-  background: #22c55e;
+  background: var(--warn);
 }
 
 .graph-run-stats {
@@ -237,7 +234,7 @@
   gap: 10px;
   margin-top: 8px;
   font-size: var(--text-caption);
-  color: #46564b;
+  color: var(--muted);
 }
 
 .graph-run-canvas {
@@ -245,10 +242,10 @@
   position: relative;
   height: 280px;
   margin-top: 12px;
-  border: 1px solid #dbe4dd;
+  border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
-  background: #f8fbf8;
+  background: var(--surface);
 }
 
 /* ---- In-place run-version editing (config-only) ---- */
@@ -256,21 +253,20 @@
   margin-top: 10px;
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid #fde68a;
-  background: #fffbeb;
-  color: #92400e;
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border));
+  background: var(--warn-soft);
+  color: var(--warn);
   font-size: var(--text-caption);
   font-weight: 600;
 }
 
-/* awaitingInput hint (§ 交互澄清结点): moss green matches the parked-state badge. */
 .graph-run-awaiting-hint {
   margin-top: 10px;
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft-surface);
-  color: #047857;
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border));
+  background: var(--warn-soft);
+  color: var(--warn);
   font-size: var(--text-caption);
   font-weight: 600;
 }
@@ -313,9 +309,9 @@
   margin: 10px 0 0;
   padding: 8px 10px 8px 24px;
   border-radius: 6px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #7f1d1d;
+  border: 1px solid var(--control-border-invalid);
+  background: var(--danger-soft);
+  color: var(--on-danger-soft);
   font-size: 11px;
   max-height: 150px;
   overflow: auto;
@@ -329,7 +325,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: #991b1b;
+  color: var(--on-danger-soft);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -338,7 +334,7 @@
 }
 
 .graph-run-error-link:hover {
-  color: #7f1d1d;
+  color: var(--on-danger-soft);
 }
 
 @media (max-width: 768px) {
@@ -432,16 +428,16 @@
 
 .graph-run-empty {
   font-size: var(--text-caption);
-  color: #5d6c62;
+  color: var(--muted);
 }
 
 .graph-run-error {
   margin: 10px 0 0;
   padding: 8px 10px;
   border-radius: 6px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #7f1d1d;
+  border: 1px solid var(--control-border-invalid);
+  background: var(--danger-soft);
+  color: var(--on-danger-soft);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-word;

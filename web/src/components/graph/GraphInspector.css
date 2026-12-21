@@ -1,4 +1,15 @@
 .graph-inspector {
+  color-scheme: dark;
+  --surface: var(--graph-panel);
+  --surface-hover: var(--graph-panel-2);
+  --fg: var(--graph-text);
+  --muted: var(--graph-text-dim);
+  --muted-2: var(--graph-text-dim);
+  --border: var(--graph-border);
+  --accent-soft: #23392d;
+  --accent-deep: #a6e7c1;
+  --focus-ring: #8ae5b7;
+  --graph-control-border: #67766c;
   width: 300px;
   flex-shrink: 0;
   background: var(--graph-panel, #0f1712);
@@ -71,14 +82,15 @@
 .gi-field input,
 .gi-field textarea,
 .gi-field select {
-  background-color: var(--graph-panel-2, #18221b);
-  border: 1px solid var(--graph-border-strong, #39764b);
-  border-radius: 6px;
+  background-color: transparent;
+  border: 1px solid var(--graph-control-border);
+  border-radius: var(--radius-control);
   color: var(--graph-text, #f0f7f2);
-  padding: 7px 9px;
+  padding: 4px 8px;
   font-size: var(--text-compact-input);
   font-family: inherit;
   width: 100%;
+  min-height: var(--compact-control-height);
   box-sizing: border-box;
 }
 .gi-field textarea {
@@ -94,8 +106,8 @@
 .gi-field input:focus-visible,
 .gi-field textarea:focus-visible,
 .gi-field select:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--graph-accent, #42e978) 72%, transparent);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 .gi-field input:disabled,
 .gi-field textarea:disabled,
@@ -134,8 +146,8 @@
   cursor: pointer;
 }
 .gi-seg button.active {
-  background: var(--graph-accent, #42e978);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
 }
 .gi-seg button:disabled {
   cursor: not-allowed;
@@ -229,12 +241,13 @@
   cursor: default;
 }
 .gi-var-row input {
-  background: var(--graph-panel-2, #18221b);
-  border: 1px solid var(--graph-border-strong, #39764b);
-  border-radius: 6px;
+  min-height: var(--compact-control-height);
+  background: transparent;
+  border: 1px solid var(--graph-control-border);
+  border-radius: var(--radius-control);
   color: var(--graph-text, #f0f7f2);
-  padding: 5px 7px;
-  font-size: var(--text-caption);
+  padding: 4px 8px;
+  font-size: var(--text-compact-input);
   min-width: 0;
 }
 .gi-var-disabled {
@@ -330,12 +343,13 @@
 }
 .gi-cond-rule input,
 .gi-cond-rule select {
-  background-color: var(--graph-panel, #0f1712);
-  border: 1px solid var(--graph-border-strong, #39764b);
-  border-radius: 6px;
+  min-height: var(--compact-control-height);
+  background-color: transparent;
+  border: 1px solid var(--graph-control-border);
+  border-radius: var(--radius-control);
   color: var(--graph-text, #f0f7f2);
-  padding: 6px 7px;
-  font-size: var(--text-caption);
+  padding: 4px 8px;
+  font-size: var(--text-compact-input);
   min-width: 0;
   box-sizing: border-box;
 }
@@ -345,8 +359,8 @@
 }
 .gi-cond-rule input:focus-visible,
 .gi-cond-rule select:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--graph-accent, #42e978) 72%, transparent);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 .gi-cond-op,
 .gi-cond-val {

@@ -208,18 +208,23 @@ async function startReplayBackend(runInfo: E2ERunInfo, port: number): Promise<{ 
   })
   proc.stdout.pipe(stdout.createWriteStream())
   proc.stderr.pipe(stderr.createWriteStream())
-  await waitForHTTP(`http://127.0.0.1:${port}/api/v1/health`, 30_000)
-  const login = await fetch(`http://127.0.0.1:${port}/api/v1/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: e2eUsername, password: e2ePassword }),
-  })
-  const raw = await login.text()
-  if (!login.ok) throw new Error(`Replay backend login failed: HTTP ${login.status} ${raw}`)
-  const principal = JSON.parse(raw) as { csrfToken?: string }
-  const cookie = (login.headers.get('set-cookie') || '').match(/(?:^|,\s*)quartet_session=([^;]+)/)?.[1]
-  if (!cookie || !principal.csrfToken) throw new Error(`Replay backend login returned incomplete credentials: ${raw}`)
-  return { proc, authHeaders: { Cookie: `quartet_session=${cookie}`, 'X-CSRF-Token': principal.csrfToken } }
+  try {
+    await waitForHTTP(`http://127.0.0.1:${port}/api/v1/health`, 30_000)
+    const login = await fetch(`http://127.0.0.1:${port}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: e2eUsername, password: e2ePassword }),
+    })
+    const raw = await login.text()
+    if (!login.ok) throw new Error(`Replay backend login failed: HTTP ${login.status} ${raw}`)
+    const principal = JSON.parse(raw) as { csrfToken?: string }
+    const cookie = (login.headers.get('set-cookie') || '').match(/(?:^|,\s*)quartet_session=([^;]+)/)?.[1]
+    if (!cookie || !principal.csrfToken) throw new Error('Replay backend login returned incomplete credentials')
+    return { proc, authHeaders: { Cookie: `quartet_session=${cookie}`, 'X-CSRF-Token': principal.csrfToken } }
+  } catch (err) {
+    await stopProcess(proc)
+    throw err
+  }
 }
 
 async function stopProcess(proc: ChildProcessWithoutNullStreams) {
@@ -514,7 +519,8 @@ test('graph review #1: JSON view disables Validate/Save/Run and guards unapplied
 
   await jsonTextarea.focus()
   await expect(jsonTextarea).toBeFocused()
-  await expect(jsonTextarea).toHaveCSS('box-shadow', 'rgba(45, 212, 191, 0.16) 0px 0px 0px 3px')
+  await expect(jsonTextarea).toHaveCSS('outline-style', 'solid')
+  await expect(jsonTextarea).toHaveCSS('outline-width', '2px')
 
   page.once('dialog', (d) => void d.dismiss())
   await page.getByTestId('graph-view-canvas').click()
@@ -968,53 +974,56 @@ test('graph review #9: a corrupt workflow file surfaces as a warning in the UI',
   // Write a malformed JSON file directly into the graph-workflows dir so the
   // list must skip it AND report it.
   const { localMemory } = await getE2ERunInfo()
-  const workflowsDir = path.join(localMemory, 'sophia', 'config', 'graph-workflows')
-  await fs.mkdir(workflowsDir, { recursive: true })
   const corruptName = `corrupt-${Date.now()}.json`
-  await fs.writeFile(path.join(workflowsDir, corruptName), '{ this is not valid json', 'utf8')
+  const file = path.join(localMemory, 'quartet', 'config', 'graph-workflows', corruptName)
+  await fs.writeFile(file, '{ this is not valid json', 'utf8')
 
-  // The list API reports the corrupt file as a warning (and still returns ok).
-  const listRes = await request.get('/api/v1/graph/workflow/list', { headers: AUTH_HEADERS })
-  expect(listRes.ok()).toBeTruthy()
-  const listBody = await listRes.json()
-  const warnings: Array<{ file: string; error: string }> = listBody.warnings ?? []
-  expect(warnings.some((w) => w.file.includes(corruptName)), `corrupt file not in warnings: ${JSON.stringify(warnings)}`).toBeTruthy()
+  try {
+    const listRes = await request.get('/api/v1/graph/workflow/list', { headers: AUTH_HEADERS })
+    expect(listRes.ok()).toBeTruthy()
+    const listBody = await listRes.json()
+    const warnings: Array<{ file: string; error: string }> = listBody.warnings ?? []
+    expect(warnings.some((w) => w.file.includes(corruptName)), `corrupt file not in warnings: ${JSON.stringify(warnings)}`).toBeTruthy()
 
-  // The UI shows the warning block (corrupt file does not silently vanish).
-  const agent = await createGraphAgent(request, 'corrupt-ui')
-  await page.addInitScript(() => {
-    localStorage.setItem('quartet-language', 'en')
-  })
-  await page.goto(`/?agentId=${agent.agentId}&view=graph`)
-  await expect(page.getByTestId('graph-node-start')).toBeVisible()
-  const warningBlock = page.getByTestId('graph-workflow-warnings')
-  await expect(warningBlock).toBeVisible({ timeout: 10_000 })
-  await expect(warningBlock).toContainText(corruptName)
+    const agent = await createGraphAgent(request, 'corrupt-ui')
+    await page.addInitScript(() => {
+      localStorage.setItem('quartet-language', 'en')
+    })
+    await page.goto(`/?agentId=${agent.agentId}&view=graph`)
+    await expect(page.getByTestId('graph-node-start')).toBeVisible()
+    const warningBlock = page.getByTestId('graph-workflow-warnings')
+    await expect(warningBlock).toBeVisible({ timeout: 10_000 })
+    await expect(warningBlock).toContainText(corruptName)
+  } finally {
+    await fs.rm(file)
+  }
 })
 
 test('graph review #42: schedule modal surfaces graph workflow list warnings', async ({ page, request }) => {
   const { localMemory } = await getE2ERunInfo()
-  const workflowsDir = path.join(localMemory, 'sophia', 'config', 'graph-workflows')
-  await fs.mkdir(workflowsDir, { recursive: true })
   const corruptName = `schedule-corrupt-${Date.now()}.json`
-  await fs.writeFile(path.join(workflowsDir, corruptName), '{ this is not valid json', 'utf8')
+  const file = path.join(localMemory, 'quartet', 'config', 'graph-workflows', corruptName)
+  await fs.writeFile(file, '{ this is not valid json', 'utf8')
 
-  const agent = await createGraphAgent(request, 'schedule-warning')
-  await page.addInitScript(() => {
-    localStorage.setItem('quartet-language', 'en')
-  })
-  await page.goto(`/?agentId=${agent.agentId}`)
-  await expect(page.getByTestId('auth-gate')).toHaveCount(0)
-  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 10_000 })
+  try {
+    const agent = await createGraphAgent(request, 'schedule-warning')
+    await page.addInitScript(() => {
+      localStorage.setItem('quartet-language', 'en')
+    })
+    await page.goto(`/?agentId=${agent.agentId}`)
+    await expect(page.getByTestId('auth-gate')).toHaveCount(0)
+    await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 10_000 })
 
-  await page.getByRole('button', { name: 'Timer management' }).click()
-  await page.getByRole('button', { name: 'New timer' }).click()
-  await expect(page.getByRole('heading', { name: 'New timer' })).toBeVisible()
-  const warningBlock = page.getByTestId('schedule-graph-workflow-warnings')
-  await expect(warningBlock).toBeVisible({ timeout: 10_000 })
-  await expect(warningBlock).toContainText(corruptName)
-  await expect(warningBlock).toContainText(/invalid character|JSON/i)
-  await fs.rm(path.join(workflowsDir, corruptName))
+    await page.getByRole('button', { name: 'Timer management' }).click()
+    await page.getByRole('button', { name: 'New timer' }).click()
+    await expect(page.getByRole('heading', { name: 'New timer' })).toBeVisible()
+    const warningBlock = page.getByTestId('schedule-graph-workflow-warnings')
+    await expect(warningBlock).toBeVisible({ timeout: 10_000 })
+    await expect(warningBlock).toContainText(corruptName)
+    await expect(warningBlock).toContainText(/invalid character|JSON/i)
+  } finally {
+    await fs.rm(file)
+  }
 })
 
 test('graph review #45: undo clears stale validation errors after restoring the canvas', async ({ page, request }) => {
@@ -1669,11 +1678,12 @@ test('graph review #16: deleting a dirty selected workflow asks to discard befor
   })
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(() => dialogSeen).toBe(true)
-  await expect(page.locator('.delete-confirm-dialog')).toHaveCount(0)
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete workflow', exact: true })
+  await expect(deleteDialog).toHaveCount(0)
 
   page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(page.locator('.delete-confirm-dialog')).toBeVisible()
+  await expect(deleteDialog).toBeVisible()
 })
 
 // ---------------------------------------------------------------------------
@@ -1714,13 +1724,18 @@ test('graph review #18: opening a corrupt workflow surfaces the parse error', as
   // has loaded so selecting the row exercises the direct GetWorkflow path.
   await expect(page.getByTestId(`graph-workflow-row-${workflow.id}`)).toBeVisible({ timeout: 10_000 })
   const { localMemory } = await getE2ERunInfo()
-  const fp = path.join(localMemory, 'sophia', 'config', 'graph-workflows', `${workflow.id}.json`)
+  const fp = path.join(localMemory, 'quartet', 'config', 'graph-workflows', `${workflow.id}.json`)
+  const original = await fs.readFile(fp)
   await fs.writeFile(fp, '{ this is not valid json', 'utf8')
-  await page.getByTestId(`graph-workflow-row-${workflow.id}`).click()
 
-  await expect(page.getByTestId('graph-message')).toContainText('load graph workflow', { timeout: 10_000 })
-  await expect(page.getByTestId('graph-message')).toContainText(/invalid character|JSON/i)
-  await expect(page.getByTestId('graph-message')).not.toContainText('graph workflow not found')
+  try {
+    await page.getByTestId(`graph-workflow-row-${workflow.id}`).click()
+    await expect(page.getByTestId('graph-message')).toContainText('load graph workflow', { timeout: 10_000 })
+    await expect(page.getByTestId('graph-message')).toContainText(/invalid character|JSON/i)
+    await expect(page.getByTestId('graph-message')).not.toContainText('graph workflow not found')
+  } finally {
+    await fs.writeFile(fp, original)
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -1892,7 +1907,7 @@ test('graph review #23: corrupted run metadata returns a full load error', async
   await waitForRunStatus(request, run.jobId, ['completed', 'failed', 'timedOut'])
 
   const { localMemory } = await getE2ERunInfo()
-  const runFile = path.join(localMemory, 'sophia', 'data', 'jobs', run.jobId, 'graph_run', 'run.json')
+  const runFile = path.join(localMemory, 'quartet', 'data', 'jobs', run.jobId, 'graph_run', 'run.json')
   await fs.writeFile(runFile, '{ broken run json', 'utf8')
 
   const status = await request.get(`/api/v1/job/${encodeURIComponent(run.jobId)}/graph-run`, { headers: AUTH_HEADERS })
@@ -1915,7 +1930,7 @@ test('graph review #23b: corrupted event log surfaces through disk replay SSE er
   await waitForRunStatus(request, run.jobId, ['completed', 'failed', 'timedOut'])
 
   const runInfo = await getE2ERunInfo()
-  const eventsFile = path.join(runInfo.localMemory, 'sophia', 'data', 'jobs', run.jobId, 'graph_run', 'events.jsonl')
+  const eventsFile = path.join(runInfo.localMemory, 'quartet', 'data', 'jobs', run.jobId, 'graph_run', 'events.jsonl')
   await fs.writeFile(eventsFile, '{"type":"log"\n', 'utf8')
 
   const replayPort = await findAvailableLoopbackPort()
@@ -2094,14 +2109,15 @@ test('graph review #27: delete confirmation cannot submit duplicate DELETE reque
   })
 
   await page.getByTestId('graph-delete').click()
-  await expect(page.locator('.delete-confirm-dialog')).toBeVisible()
-  const confirm = page.locator('.delete-confirm-dialog').getByRole('button', { name: /^Delete$/ })
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete workflow', exact: true })
+  await expect(deleteDialog).toBeVisible()
+  const confirm = deleteDialog.getByRole('button', { name: /^Delete$/ })
   const [deleteResp] = await Promise.all([
     page.waitForResponse((r) => r.url().includes(`/api/v1/graph/workflow/${workflow.id}`) && r.request().method() === 'DELETE'),
     confirm.dblclick(),
   ])
   expect(deleteResp.ok(), `delete failed: ${deleteResp.status()} ${await deleteResp.text()}`).toBeTruthy()
-  await expect(page.locator('.delete-confirm-dialog')).toHaveCount(0)
+  await expect(deleteDialog).toHaveCount(0)
   expect(deleteCalls).toBe(1)
 })
 
@@ -2164,7 +2180,7 @@ test('graph review #29: workflow list date includes year for older workflow', as
   const agent = await createGraphAgent(request, 'date-year')
   const workflow = await createWorkflow(request, agent, `e2e-date-year-${Date.now()}`)
   const { localMemory } = await getE2ERunInfo()
-  const workflowFile = path.join(localMemory, 'sophia', 'config', 'graph-workflows', `${workflow.id}.json`)
+  const workflowFile = path.join(localMemory, 'quartet', 'config', 'graph-workflows', `${workflow.id}.json`)
   const raw = JSON.parse(await fs.readFile(workflowFile, 'utf8')) as { updatedAt: string }
   raw.updatedAt = '2024-01-02T12:00:00Z'
   await fs.writeFile(workflowFile, `${JSON.stringify(raw, null, 2)}\n`, 'utf8')
@@ -2345,10 +2361,11 @@ test('graph review #33: refreshed list version cannot delete a stale open workfl
   await expect(page.locator('.graph-workflow-row-title', { hasText: `${name}-external` })).toBeVisible({ timeout: 10_000 })
 
   await page.getByRole('button', { name: /^Delete$/ }).click()
-  await expect(page.locator('.delete-confirm-dialog')).toBeVisible()
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete workflow', exact: true })
+  await expect(deleteDialog).toBeVisible()
   const [deleteResp] = await Promise.all([
     page.waitForResponse((r) => r.url().includes(`/api/v1/graph/workflow/${original.id}`) && r.request().method() === 'DELETE'),
-    page.locator('.delete-confirm-dialog').getByRole('button', { name: /^Delete$/ }).click(),
+    deleteDialog.getByRole('button', { name: /^Delete$/ }).click(),
   ])
   expect(deleteResp.status(), `expected stale delete 409, got ${deleteResp.status()}: ${await deleteResp.text()}`).toBe(409)
   await expect(page.getByTestId('graph-message')).toContainText('graph workflow has been modified')
@@ -2376,9 +2393,10 @@ test('graph review #34: create/save/delete success messages survive workflow lis
   await expect(page.getByTestId('graph-message')).toContainText('Workflow saved.')
 
   await page.getByTestId('graph-delete').click()
-  await expect(page.locator('.delete-confirm-dialog')).toBeVisible()
-  await page.locator('.delete-confirm-dialog').getByRole('button', { name: /^Delete$/ }).click()
-  await expect(page.locator('.delete-confirm-dialog')).toHaveCount(0)
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete workflow', exact: true })
+  await expect(deleteDialog).toBeVisible()
+  await deleteDialog.getByRole('button', { name: /^Delete$/ }).click()
+  await expect(deleteDialog).toHaveCount(0)
   await expect(page.getByTestId('graph-message')).toContainText('Workflow deleted.', { timeout: 10_000 })
 })
 
@@ -2530,7 +2548,7 @@ test('graph review #38: corrupted run metadata returns full load errors for vers
   await waitForRunStatus(request, run.jobId, ['failed', 'completed', 'timedOut'])
 
   const { localMemory } = await getE2ERunInfo()
-  const runFile = path.join(localMemory, 'sophia', 'data', 'jobs', run.jobId, 'graph_run', 'run.json')
+  const runFile = path.join(localMemory, 'quartet', 'data', 'jobs', run.jobId, 'graph_run', 'run.json')
   await fs.writeFile(runFile, '{ broken run json', 'utf8')
 
   const version = await request.put(`/api/v1/job/${encodeURIComponent(run.jobId)}/graph-run/version`, {

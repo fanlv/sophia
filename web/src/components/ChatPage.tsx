@@ -18,8 +18,8 @@ import { DurationBadge } from './DurationBadge';
 import { TokenUsageBadge } from './TokenUsageBadge';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { SystemStatsRings } from './stats/SystemStatsRings';
-import { AIProviderPicker, ModelPicker } from './AIProviderModelPicker';
-import { ConfigurationIcon, SendIcon } from './ComposerIcons';
+import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
+import { SendIcon } from './ComposerIcons';
 import { HomeNavigation } from './HomeNavigation';
 import { TaskListButton, TaskListDialog } from './TaskListDialog';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
@@ -33,7 +33,6 @@ import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews 
 import { useTaskList } from '../hooks/useTaskList';
 import { agentColor, loadAgentPrefs, migrateAgentPrefsToServer, registerAgentColors, loadLastAIProviderType, LAST_AI_PROVIDER_TYPE_KEY } from '../utils/agent';
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
-import { fetchAIProviderPrefs, resolveAIProviderDefaults, applyDefaultsToAIProvider, prefsForAIProvider, type AIProviderPrefsMap } from '../utils/aiProviderPrefs';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
 import { fetchAvailableAIProviderList } from '../api/aiProviders';
@@ -66,6 +65,11 @@ interface ChatPageProps {
 
 async function fetchAIProviderList(): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean }> {
   return fetchAvailableAIProviderList();
+}
+
+function withSelectedModel(aiProvider: AIProviderInfo, modelId?: string): AIProviderInfo {
+  if (!modelId || !aiProvider.models || aiProvider.models.currentModelId === modelId) return aiProvider;
+  return { ...aiProvider, models: { ...aiProvider.models, currentModelId: modelId } };
 }
 
 async function migrateStoredAIProviderReferences(agentId?: string): Promise<void> {
@@ -131,7 +135,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
   const canReadJobs = principal?.permissions.includes('job.read') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
   const canReadAIProviders = principal?.permissions.includes('ai-provider.read') ?? false;
-  const canReadConfig = principal?.permissions.includes('config.read') ?? false;
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const canWriteFiles = principal?.permissions.includes('file.write') ?? false;
   const canReadStats = principal?.permissions.includes('stats.read') ?? false;
@@ -168,13 +171,10 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
   const [acpConfigError, setAcpConfigError] = useState<string | null>(null);
   const [applyingPresetConfiguration, setApplyingPresetConfiguration] = useState(false);
   const configurationRequest = useRef(0);
-  const [aiProviderPrefs, setAIProviderPrefs] = useState<AIProviderPrefsMap>({});
   const [workdir, setWorkdir] = useState('');
   const [showDirPicker, setShowDirPicker] = useState(false);
   const [jobEnable, setJobEnable] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
-  const [showThoughtLevelDropdown, setShowThoughtLevelDropdown] = useState(false);
-  const thoughtLevelDropdownRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const handleAttachmentUploaded = useCallback((attachment: UploadedAttachment) => {
@@ -339,34 +339,28 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
       setJobEnable(false);
       return;
     }
-    const request = JSON.stringify([agentId, agentWorkdir, canReadConfig, refreshKey]);
+    const request = JSON.stringify([agentId, agentWorkdir, refreshKey]);
     if (!connected || loadedAIProviderRequest.current === request) return;
     let cancelled = false;
     const configuration = ++configurationRequest.current;
     setApplyingPresetConfiguration(false);
     setAIProvidersLoaded(false);
     void migrateStoredAIProviderReferences(agentId)
-      .then(() => Promise.all([fetchAIProviderList(), canReadConfig ? fetchAIProviderPrefs() : Promise.resolve({})]))
-      .then(([{ aiProviders: list, workdir: wd, jobEnable: je }, prefsMap]) => {
-      if (cancelled) return;
-      loadedAIProviderRequest.current = request;
-      setJobEnable(je);
-      setAIProviderPrefs(prefsMap);
-      setAcpConfigError(null);
+      .then(fetchAIProviderList)
+      .then(({ aiProviders: list, workdir: wd, jobEnable: je }) => {
+        if (cancelled) return;
+        loadedAIProviderRequest.current = request;
+        setJobEnable(je);
+        setAcpConfigError(null);
 
-      // When a agent is active, stick with its workdir (even if it hasn't
-      // been hydrated yet — the server fills it from the agent record on
-      // Job create). Falling back to the API default here would display and
-      // submit the wrong directory during the hydration window for
-      // direct-link / cold-start navigations.
-      setWorkdir(agentId ? (agentWorkdir || '') : wd);
+        // Job creation fills in an active agent's workdir while its record is loading.
+        setWorkdir(agentId ? (agentWorkdir || '') : wd);
+        if (list.length === 0) {
+          setAIProviders(list);
+          setAIProvidersLoaded(true);
+          return;
+        }
 
-      if (list.length > 0) {
-        // Agent-level default AI Provider/model takes priority over the last
-        // globally-used AI Provider. This is the only path that creates a Job from
-        // the home page, so we must consume prefs here — App.handleStartChat's
-        // fallback never triggers because this surface always passes a
-        // non-empty AI Provider/model down.
         const prefs = loadAgentPrefs(agentId);
         const savedType = loadLastAIProviderType();
 
@@ -380,33 +374,21 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         if (idx < 0 && !agentId) idx = pickIdx(savedType);
         if (idx < 0) idx = 0;
 
-        // Resolve the picked AI Provider's starting model/mode/thought_level via the
-        // shared resolver: agent default model > per-ai-provider default >
-        // first available. Per-ai-provider defaults replace the old opus auto-pick;
-        // a stale saved default falls back to the first entry. Does not persist
-        // — per-ai-provider choice is reset each mount by design.
-        const nextList = list.map((a, i) => {
-          if (i !== idx) return a;
-          const resolved = resolveAIProviderDefaults(a, prefsForAIProvider(prefsMap, a), {
-            agentDefaultModel: idx === defaultIdx ? prefs.defaultModel : undefined,
-          });
-          return applyDefaultsToAIProvider(a, resolved);
-        });
-        const selected = nextList[idx];
+        const provider = list[idx];
+        const models = provider.models?.availableModels ?? [];
+        const agentDefaults = idx === defaultIdx ? prefs : undefined;
+        const agentModel = models.find(model => model.modelId === agentDefaults?.defaultModel);
+        const selected = withSelectedModel(provider, (agentModel ?? models[0])?.modelId);
         const selectedModelId = selected.models?.currentModelId;
-        setAIProviders(nextList);
+        setAIProviders(list.map((item, index) => index === idx ? selected : item));
         setSelectedIndex(idx);
         if (selectedModelId) {
           void relinkACPThoughtLevels(selected.type, selectedModelId).then((state) => {
             if (cancelled || configuration !== configurationRequest.current) return;
-            let thoughtLevels = state;
-            const preferred = [
-              idx === defaultIdx ? prefs.defaultThoughtLevel : undefined,
-              prefsForAIProvider(prefsMap, selected)?.default_thought_level,
-            ].find((id) => thoughtLevels.availableThoughtLevels.some((level) => level.id === id));
-            if (preferred) {
-              thoughtLevels = { ...thoughtLevels, currentThoughtLevelId: preferred };
-            }
+            const preferred = agentDefaults?.defaultThoughtLevel;
+            const thoughtLevels = preferred && state.availableThoughtLevels.some(level => level.id === preferred)
+              ? { ...state, currentThoughtLevelId: preferred }
+              : state;
             setAIProviders((prev) => prev.map((aiProvider, aiProviderIndex) =>
               aiProviderIndex === idx && aiProvider.type === selected.type && aiProvider.models?.currentModelId === selectedModelId
                 ? { ...aiProvider, thoughtLevels }
@@ -419,10 +401,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
             console.error('[ChatPage] refresh initial ACP thought levels failed:', err);
           });
         }
-      } else {
-        setAIProviders(list);
-      }
-      setAIProvidersLoaded(true);
+        setAIProvidersLoaded(true);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -436,55 +415,25 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     return () => {
       cancelled = true;
     };
-  }, [canExecuteJobs, canReadAIProviders, canReadConfig, connected, refreshKey, agentWorkdir, agentId]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      // Don't close dropdowns when clicking inside mobile portal overlays
-      if (target.closest?.('.mobile-dropdown-overlay')) return;
-
-      if (thoughtLevelDropdownRef.current && !thoughtLevelDropdownRef.current.contains(target)) {
-        setShowThoughtLevelDropdown(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [canExecuteJobs, canReadAIProviders, connected, refreshKey, agentWorkdir, agentId]);
 
   const selectedAIProvider = aiProviders[selectedIndex] ?? null;
 
-  // Switch to an AI Provider and apply its per-ai-provider defaults (model/mode/thought).
-  // Manual switch uses per-ai-provider defaults only (no agent-model override) so
-  // the user's explicit AI Provider choice drives the model; stale defaults fall back
-  // to the first available entry via resolveAIProviderDefaults.
   const handleSelectAIProvider = (id: string) => {
     const idx = aiProviders.findIndex(aiProvider => (aiProvider.ai_provider_id || aiProvider.type) === id);
     if (idx === -1) return;
     const request = ++configurationRequest.current;
     const aiProvider = aiProviders[idx];
     setSelectedIndex(idx);
-    const resolved = resolveAIProviderDefaults(aiProvider, prefsForAIProvider(aiProviderPrefs, aiProvider));
-    // Switching AI Provider type must not reset that AI Provider's cached mode. Mode is
-    // independent from the model-linked thought-level refresh and changes only
-    // through the explicit mode selector.
-    const selected = applyDefaultsToAIProvider(aiProvider, {
-      modelId: resolved.modelId,
-      thoughtLevelId: resolved.thoughtLevelId,
-    });
+    const selected = withSelectedModel(aiProvider, aiProvider.models?.availableModels?.[0]?.modelId);
     setAIProviders((prev) => prev.map((a, i) => i === idx ? selected : a));
     localStorage.setItem(LAST_AI_PROVIDER_TYPE_KEY, aiProvider.type);
     const selectedModelId = selected.models?.currentModelId;
     if (!selectedModelId) return;
 
     setAcpConfigError(null);
-    void relinkACPThoughtLevels(selected.type, selectedModelId).then((state) => {
+    void relinkACPThoughtLevels(selected.type, selectedModelId).then((thoughtLevels) => {
       if (request !== configurationRequest.current) return;
-      let thoughtLevels = state;
-      const preferred = prefsForAIProvider(aiProviderPrefs, selected)?.default_thought_level;
-      if (preferred && state.availableThoughtLevels.some((level) => level.id === preferred)) {
-        thoughtLevels = { ...state, currentThoughtLevelId: preferred };
-      }
       setAIProviders((prev) => prev.map((a, i) =>
         i === idx && a.type === selected.type && a.models?.currentModelId === selectedModelId
           ? { ...a, thoughtLevels }
@@ -511,10 +460,8 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     }
     const previousModel = selectedAIProvider?.models?.currentModelId || selectedAIProvider?.model_id || '';
     const previousThought = selectedAIProvider?.thoughtLevels?.currentThoughtLevelId;
-    const preferences = prefsForAIProvider(aiProviderPrefs, provider);
-    const defaults = resolveAIProviderDefaults(provider, preferences);
     const nextModel = preset.modelId || (supportsMessagePresetModel(provider, previousModel) ? previousModel : '') ||
-      defaults.modelId || provider.models?.currentModelId || provider.model_id;
+      provider.models?.availableModels?.[0]?.modelId || provider.models?.currentModelId || provider.model_id;
     if (preset.thoughtLevel && !nextModel) {
       setAcpConfigError(t('chat.presetThoughtLevelNeedsModel', { id: preset.thoughtLevel }));
       return;
@@ -526,7 +473,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     setAcpConfigError(null);
     setApplyingPresetConfiguration(true);
     try {
-      let selected = applyDefaultsToAIProvider(provider, { modelId: nextModel });
+      let selected = withSelectedModel(provider, nextModel);
       if (preset.thoughtLevel) {
         const state = await setACPConfig({
           target: 'thoughtLevel', aiProviderType: provider.type, model: nextModel, thoughtLevel: preset.thoughtLevel,
@@ -534,10 +481,11 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         selected = { ...selected, models: state.models ?? selected.models, thoughtLevels: state.thoughtLevels };
       } else if (provider.models && nextModel) {
         const levels = await relinkACPThoughtLevels(provider.type, nextModel);
-        const chosenLevel = [previousThought, preferences?.default_thought_level].find(
-          id => levels.availableThoughtLevels.some(level => level.id === id),
-        );
-        selected = { ...selected, thoughtLevels: { ...levels, currentThoughtLevelId: chosenLevel ?? levels.currentThoughtLevelId } };
+        const previousLevel = levels.availableThoughtLevels.find(level => level.id === previousThought);
+        const thoughtLevels = previousLevel
+          ? { ...levels, currentThoughtLevelId: previousLevel.id }
+          : levels;
+        selected = { ...selected, thoughtLevels };
       }
       if (request !== configurationRequest.current) return;
       setAIProviders(current => current.map((item, idx) => idx === index ? selected : item));
@@ -887,74 +835,19 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
                   label={t('chat.selectModel')}
                   value={selectedAIProvider.models.currentModelId}
                   models={selectedAIProvider.models.availableModels}
-                  favoriteIds={prefsForAIProvider(aiProviderPrefs, selectedAIProvider)?.favorite_model_ids}
                   disabled={applyingPresetConfiguration}
                   onChange={handleSelectModel}
                 />
               ) : null}
-              {selectedAIProvider?.thoughtLevels && (selectedAIProvider.thoughtLevels.availableThoughtLevels?.length ?? 0) > 0 && (
-                <div className="chat-model-selector" ref={thoughtLevelDropdownRef}>
-                  <div
-                    className="model-tag"
-                    onClick={() => !applyingPresetConfiguration && setShowThoughtLevelDropdown(!showThoughtLevelDropdown)}
-                  >
-                    <ConfigurationIcon kind="thought" />
-                    <span>{selectedAIProvider.thoughtLevels.availableThoughtLevels.find(m => m.id === selectedAIProvider.thoughtLevels!.currentThoughtLevelId)?.name || selectedAIProvider.thoughtLevels.currentThoughtLevelId}</span>
-                    <span className="dropdown-chevron" data-open={showThoughtLevelDropdown} aria-hidden="true" />
-                  </div>
-                  {showThoughtLevelDropdown && (
-                    isMobile ? createPortal(
-                      <div className="mobile-dropdown-overlay" onClick={() => setShowThoughtLevelDropdown(false)}>
-                        <div className="mobile-dropdown-sheet" onClick={e => e.stopPropagation()}>
-                          {selectedAIProvider.thoughtLevels.availableThoughtLevels.map((m) => (
-                            <div
-                              key={m.id}
-                              className={`model-dropdown-item ${m.id === selectedAIProvider.thoughtLevels!.currentThoughtLevelId ? 'active' : ''}`}
-                              onClick={() => {
-                                handleSelectThoughtLevel(m.id);
-                                setShowThoughtLevelDropdown(false);
-                              }}
-                            >
-                              <div className="model-dropdown-info">
-                                <span className="model-dropdown-name">{m.name}</span>
-                                {m.description && <span className="model-dropdown-provider">{m.description}</span>}
-                              </div>
-                              {m.id === selectedAIProvider.thoughtLevels!.currentThoughtLevelId && (
-                                <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                  <path d="M20 6L9 17l-5-5" />
-                                </svg>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>,
-                      document.body
-                    ) : (
-                    <div className="model-dropdown">
-                      {selectedAIProvider.thoughtLevels.availableThoughtLevels.map((m) => (
-                        <div
-                          key={m.id}
-                          className={`model-dropdown-item ${m.id === selectedAIProvider.thoughtLevels!.currentThoughtLevelId ? 'active' : ''}`}
-                          onClick={() => {
-                            handleSelectThoughtLevel(m.id);
-                            setShowThoughtLevelDropdown(false);
-                          }}
-                        >
-                          <div className="model-dropdown-info">
-                            <span className="model-dropdown-name">{m.name}</span>
-                            {m.description && <span className="model-dropdown-provider">{m.description}</span>}
-                          </div>
-                          {m.id === selectedAIProvider.thoughtLevels!.currentThoughtLevelId && (
-                            <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M20 6L9 17l-5-5" />
-                            </svg>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    )
-                  )}
-                </div>
+              {!!selectedAIProvider?.thoughtLevels?.availableThoughtLevels?.length && (
+                <ThoughtLevelPicker
+                  label={t('groupChat.thoughtLevel')}
+                  value={selectedAIProvider.thoughtLevels.currentThoughtLevelId}
+                  levels={selectedAIProvider.thoughtLevels.availableThoughtLevels}
+                  includeDefault={false}
+                  disabled={applyingPresetConfiguration}
+                  onChange={handleSelectThoughtLevel}
+                />
               )}
               <DurationBadge variant="total" showIcon showZero />
               <TokenUsageBadge totalTokens={0} estimated />
@@ -973,7 +866,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
                   fileMention.close();
                   closeSlash();
                   resetHistoryNavigation();
-                  setShowThoughtLevelDropdown(false);
                   void applyPresetConfiguration(preset);
                   requestAnimationFrame(() => {
                     textareaRef.current?.focus();

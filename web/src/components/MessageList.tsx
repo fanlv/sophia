@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useCallback, useState, type UIEvent } from 'react';
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useCallback, useState, type UIEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
@@ -19,6 +19,7 @@ interface MessageListProps {
   aiProviderIconUrl?: string;
   aiProviderDisplayName?: string;
   resolveAIProviderForSession?: (sessionId?: string) => { iconUrl?: string; displayName?: string; modelName?: string; thoughtLevelName?: string };
+  resolveHandoffProvider?: (reference: string) => { iconUrl?: string; displayName: string };
   agent?: JobAgentIdentity;
   jobId?: string;
   workdir?: string;
@@ -119,6 +120,7 @@ export function MessageList({
   aiProviderIconUrl,
   aiProviderDisplayName,
   resolveAIProviderForSession,
+  resolveHandoffProvider,
   agent,
   jobId,
   workdir,
@@ -574,9 +576,28 @@ export function MessageList({
               );
             }
             const { message } = row;
+            const handoff = message.role === MessageRoleEnum.USER ? message.providerHandoff : undefined;
+            const from = handoff && resolveHandoffProvider?.(handoff.fromAIProviderId);
+            const to = handoff && resolveHandoffProvider?.(handoff.toAIProviderId);
             return (
-              <MessageItem key={message.id} message={message} showThinking={row.showThinking} jobId={jobId} workdir={workdir} shareToken={shareToken}
-                showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt} />
+              <Fragment key={message.id}>
+                {from && to && (
+                  <div className="provider-handoff" role="img" data-testid="provider-handoff"
+                    aria-label={t('chat.providerHandoff', { from: from.displayName, to: to.displayName })}>
+                    <span className="provider-handoff-endpoint" aria-hidden="true">
+                      <AIProviderIdentityIcon {...from} shareInfo={shareInfo} className="provider-handoff-icon" />
+                      <span>{from.displayName}</span>
+                    </span>
+                    <span aria-hidden="true">→</span>
+                    <strong className="provider-handoff-endpoint" aria-hidden="true">
+                      <AIProviderIdentityIcon {...to} shareInfo={shareInfo} className="provider-handoff-icon" />
+                      <span>{to.displayName}</span>
+                    </strong>
+                  </div>
+                )}
+                <MessageItem message={message} showThinking={row.showThinking} jobId={jobId} workdir={workdir} shareToken={shareToken}
+                  showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt} />
+              </Fragment>
             );
           })}
           {isLoading && messages.length > 0 && !hasLiveProcess && (

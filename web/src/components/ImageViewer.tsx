@@ -60,6 +60,17 @@ function imageName(src: string, alt?: string): string {
   }
 }
 
+function imageDownloadName(src: string): string | undefined {
+  if (src.startsWith('data:')) return '';
+  try {
+    if (new URL(src, window.location.href).origin === window.location.origin) {
+      return imageName(src);
+    }
+  } catch {
+    // Only offer a native download when the browser can use this URL.
+  }
+}
+
 export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -76,6 +87,7 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
   const [loadError, setLoadError] = useState(false);
   const [errorDetails, setErrorDetails] = useState('');
   const name = useMemo(() => imageName(src, alt), [src, alt]);
+  const downloadName = useMemo(() => imageDownloadName(src), [src]);
 
   useEffect(() => {
     if (!loadError || !/^\/api\/v1\/(?:public\/)?serve-file\?/.test(src)) return;
@@ -314,6 +326,18 @@ export function ImageViewer({ src, alt, onClose }: ImageViewerProps) {
           </button>
         </div>
         <div className="image-viewer-actions">
+          {!loadError && downloadName !== undefined && (
+            <a
+              className="image-viewer-button"
+              href={src}
+              download={downloadName}
+              referrerPolicy="no-referrer"
+              title={t('chat.imageViewer.download')}
+              aria-label={t('chat.imageViewer.download')}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" /></svg>
+            </a>
+          )}
           <button
             type="button"
             className="image-viewer-button"

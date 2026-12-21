@@ -14,6 +14,28 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
+func (h *Handler) providerHandoff(ctx context.Context, from, to *model.Session) *model.AIProviderHandoff {
+	reference := func(s *model.Session) string {
+		if s == nil {
+			return ""
+		}
+		if s.AIProviderID != "" {
+			return s.AIProviderID
+		}
+		if s.Type != "" && h.aiProviderCatalog != nil {
+			if entry, found, err := h.aiProviderCatalog.Resolve(ctx, s.Type); err == nil && found {
+				return entry.AIProviderID
+			}
+		}
+		return s.Type
+	}
+	fromID, toID := reference(from), reference(to)
+	if fromID == "" || toID == "" || fromID == toID {
+		return nil
+	}
+	return &model.AIProviderHandoff{FromAIProviderID: fromID, ToAIProviderID: toID}
+}
+
 func (h *Handler) handoffPromptDebugEnabled(ctx context.Context) bool {
 	if h.settingsService == nil {
 		return false

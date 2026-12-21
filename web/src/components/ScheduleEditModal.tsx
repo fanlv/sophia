@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AIProviderInfo, ScheduleInfo, AgentSummary } from '../types';
-import { resolveAIProviderDefaults } from '../utils/aiProviderPrefs';
+import { formatDateTimeInput } from '../utils/time';
 import { timerFetch } from '../utils/timers';
 import { AIProviderPicker, ModelPicker } from './AIProviderModelPicker';
 import { FormDialog } from './FormDialog';
+import { ScheduleDateTimeInput } from './ScheduleDateTimeInput';
 import './ScheduleEditModal.css';
 import { TimerConfiguration } from './TimerPresentation';
 
@@ -42,13 +43,7 @@ function rememberAIProviderSelection(selection: TimerAIProviderSelection) {
 }
 
 function localInputDate(value?: string, zone?: string) {
-  if (!value) return '';
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    timeZone: zone && zone !== 'Local' ? zone : undefined,
-  });
-  const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+  return value ? formatDateTimeInput(new Date(value), zone) : '';
 }
 
 const repeatPresets = [
@@ -99,8 +94,8 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
   const aiProviderId = selectedAIProvider?.ai_provider_id ?? (schedule ? selection.aiProviderId : '');
   const models = selectedAIProvider?.models?.availableModels ?? [];
   const preferredModelId = selection.aiProviderId === aiProviderId ? selection.modelId : '';
-  const defaultModelId = selectedAIProvider && resolveAIProviderDefaults(selectedAIProvider, { default_model_id: preferredModelId }).modelId;
-  const modelId = (schedule && preferredModelId) || defaultModelId || '';
+  const availablePreferredModel = models.find(model => model.modelId === preferredModelId);
+  const modelId = (schedule && preferredModelId) || (availablePreferredModel ?? models[0])?.modelId || '';
   const availableWorkflow = options.workflows.some(item => item.id === workflow);
   const availableAgent = options.agents.some(item => item.id === agent);
 
@@ -112,7 +107,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
   const selectAIProvider = (id: string) => {
     const nextAIProvider = aiProviders.find(aiProvider => aiProvider.ai_provider_id === id);
     if (!nextAIProvider) return;
-    const nextModelId = id === aiProviderId ? modelId : resolveAIProviderDefaults(nextAIProvider).modelId ?? '';
+    const nextModelId = id === aiProviderId ? modelId : nextAIProvider.models?.availableModels?.[0]?.modelId ?? '';
     updateSelection({ aiProviderId: id, modelId: nextModelId });
   };
 
@@ -178,7 +173,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
             {preview ? (
               <button type="button" className="timer-button" onClick={() => { setError(''); setConfirmation(null); }} disabled={busy}>{t('timers.edit')}</button>
             ) : (
-              <button type="button" className="timer-button" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
+              <button type="button" className="timer-button timer-button-quiet" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
             )}
             <button className="timer-button timer-button-primary" type="submit" disabled={busy}>
               {t(busy ? 'common.saving' : preview ? 'timers.confirmEnable' : 'timers.save')}
@@ -285,10 +280,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
                 </select>
               </label>
               {single ? (
-                <label>
-                  {t('timers.runAt')}
-                  <input className="form-control" type="datetime-local" required value={runAt} onChange={event => setRunAt(event.target.value)} />
-                </label>
+                <ScheduleDateTimeInput value={runAt} timeZone={zone} onChange={setRunAt} />
               ) : (
                 <label>
                   {t('timers.frequency')}

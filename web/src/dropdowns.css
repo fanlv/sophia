@@ -1,20 +1,20 @@
 :root {
-  --dropdown-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%236d8174' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --dropdown-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%236d8174' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 select:not([multiple], [size]:not([size='1'])) {
   appearance: none;
-  padding-inline-end: 36px;
+  padding-inline-end: 26px;
   background-image: var(--dropdown-chevron);
   background-repeat: no-repeat;
-  background-position: right 9px center;
-  background-size: 16px;
+  background-position: right 8px center;
+  background-size: 14px;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 
 select:not([multiple], [size]:not([size='1'])):dir(rtl) {
-  background-position: left 9px center;
+  background-position: left 8px center;
 }
 
 select:not([multiple], [size]:not([size='1'])):disabled {
@@ -52,23 +52,24 @@ select:not([multiple], [size]:not([size='1'])):disabled {
         appearance: base-select;
         max-inline-size: calc(100dvw - 24px);
         max-block-size: min(20rem, 50dvh);
-        margin-block: 4px;
+        margin-block: var(--menu-gap);
         padding: 4px;
         overflow: auto;
         overscroll-behavior: contain;
         color: var(--fg);
         background-color: var(--surface);
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-control);
-        box-shadow: var(--shadow-raised);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-menu);
+        box-shadow: var(--shadow-soft);
       }
 
       & option {
         align-items: center;
         gap: 8px;
-        padding: 7px 10px;
-        border-radius: 6px;
-        font-size: 14px;
+        min-height: var(--menu-row-height);
+        padding: 4px 8px;
+        border-radius: 5px;
+        font-size: var(--text-control);
         font-weight: 400;
         line-height: 1.4;
         white-space: normal;
@@ -81,11 +82,11 @@ select:not([multiple], [size]:not([size='1'])):disabled {
       }
 
       & option:not(:disabled, :checked):hover {
-        background-color: var(--elevated);
+        background-color: var(--surface-hover);
       }
 
       & option:focus-visible {
-        outline: 2px solid var(--accent-deep);
+        outline: 2px solid var(--focus-ring);
         outline-offset: -2px;
       }
 
@@ -133,12 +134,12 @@ select:not([multiple], [size]:not([size='1'])):disabled {
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  min-height: 30px;
+  min-height: var(--inline-control-height);
   color: var(--muted);
-  padding: 5px 9px;
+  padding: 3px 8px;
   background: var(--elevated);
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
   user-select: none;
@@ -152,7 +153,7 @@ button.model-tag {
 
 .model-tag:hover:not(:disabled, .disabled) {
   color: var(--fg);
-  background: color-mix(in srgb, var(--elevated) 76%, var(--accent-soft));
+  background: var(--surface-hover);
   border-color: var(--border-strong);
 }
 
@@ -170,8 +171,8 @@ button.model-tag {
 }
 
 .model-tag-leading-icon {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
   opacity: 0.82;
 }
@@ -184,26 +185,25 @@ button.model-tag {
 
 .model-dropdown {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + var(--menu-gap));
   left: 0;
-  min-width: 280px;
+  min-width: min(240px, calc(100vw - 24px));
   max-height: 320px;
   overflow-y: auto;
   color: var(--fg);
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-raised);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-soft);
   z-index: 200;
   padding: 4px;
+  animation: surface-enter var(--motion-base) var(--ease-out);
 }
 
 .model-dropdown.configuration-picker-menu {
   position: fixed;
   min-width: 0;
-  width: min(280px, calc(100vw - 24px));
+  width: min(240px, calc(100vw - 24px));
   overscroll-behavior: contain;
 }
 
@@ -214,31 +214,23 @@ button.model-tag {
   font-size: 13px;
 }
 
-.model-dropdown-group-label {
-  padding: 6px 10px 2px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-  user-select: none;
-}
-
 .model-dropdown-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 6px;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--motion-fast);
 }
 
 button.model-dropdown-item {
   width: 100%;
-  min-height: var(--compact-control-height);
+  min-height: var(--menu-row-height);
   border: 0;
   background: transparent;
   font-weight: 400;
-  line-height: inherit;
+  line-height: 1.4;
   text-align: start;
 }
 
@@ -247,7 +239,7 @@ button.model-dropdown-item:focus-visible {
 }
 
 .model-dropdown-item:hover {
-  background: var(--elevated);
+  background: var(--surface-hover);
 }
 
 .model-dropdown-item.active {
@@ -264,9 +256,9 @@ button.model-dropdown-item:focus-visible {
 }
 
 .model-dropdown-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -282,9 +274,9 @@ button.model-dropdown-item:focus-visible {
 }
 
 .model-dropdown-icon-placeholder {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
   background: var(--elevated);
   flex-shrink: 0;
 }
@@ -297,21 +289,24 @@ button.model-dropdown-item:focus-visible {
 }
 
 .model-dropdown-name {
-  font-size: 13px;
+  font-size: var(--text-control);
   color: var(--fg);
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .model-dropdown-provider {
-  font-size: 11px;
+  font-size: var(--text-caption);
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .model-dropdown-check {
-  color: var(--accent);
+  width: 14px;
+  height: 14px;
+  color: var(--accent-deep);
   flex-shrink: 0;
 }
 
@@ -319,7 +314,7 @@ button.model-dropdown-item:focus-visible {
 .mobile-dropdown-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--overlay);
   z-index: 10000;
   display: flex;
   align-items: flex-end;
@@ -331,7 +326,7 @@ button.model-dropdown-item:focus-visible {
   max-height: 50dvh;
   overflow-y: auto;
   background: var(--surface);
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
   padding: 12px 8px calc(env(safe-area-inset-bottom) + 12px);
 }
@@ -359,5 +354,57 @@ button.model-dropdown-item:focus-visible {
   .model-tag {
     max-width: 160px;
     padding: 3px 6px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  /* The painted surface stays compact inside the full touch target. */
+  .chat-input-options .model-tag,
+  .chat-input-options .model-tag:hover:not(:disabled, .disabled) {
+    background: transparent;
+    border: 0;
+  }
+
+  .chat-input-options .model-tag {
+    position: relative;
+    isolation: isolate;
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .chat-input-options button.model-tag {
+    min-width: var(--inline-control-height);
+  }
+
+  .chat-input-options span.model-tag {
+    min-height: 28px;
+    cursor: default;
+  }
+
+  .chat-input-options .model-tag::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset-inline: 0;
+    inset-block-start: 50%;
+    height: 28px;
+    translate: 0 -50%;
+    border-radius: inherit;
+    background: var(--elevated);
+    pointer-events: none;
+    transition: background-color var(--motion-fast);
+  }
+
+  .chat-input-options button.model-tag:not(:disabled):is(:hover, [aria-expanded='true'])::before {
+    background: var(--surface-hover);
+  }
+
+  .chat-input-options button.model-tag:focus-visible {
+    outline: none;
+  }
+
+  .chat-input-options button.model-tag:focus-visible::before {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 }

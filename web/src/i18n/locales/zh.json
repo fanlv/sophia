@@ -144,6 +144,7 @@
     "lines_other": "{{count}} 行",
     "viewMode": "预览模式",
     "actions": "文件操作",
+    "moreActions": "更多操作",
     "readingActions": "阅读工具",
     "source": "源文",
     "wrapText": "自动换行",
@@ -276,8 +277,6 @@
   "chat": {
     "placeholder": "有什么可以帮你的？",
     "selectModel": "选择模型",
-    "favoriteModels": "收藏",
-    "otherModels": "其他",
     "slashCommands": "命令",
     "slashSkills": "Skills",
     "fileMention": {
@@ -336,6 +335,7 @@
     "assistant": "助手",
     "selectResponseText": "选择回复文本",
     "handoffPrompt": "交接提示词",
+    "providerHandoff": "从 {{from}} 切换到 {{to}}",
     "selectText": "选择文本",
     "replyProcess": {
       "ended": "执行已结束",
@@ -393,6 +393,7 @@
       "zoomIn": "放大",
       "resetZoom": "恢复适合窗口",
       "openOriginal": "在新窗口打开原图",
+      "download": "下载原图",
       "close": "关闭图片查看器",
       "hint": "滚轮或双指缩放 · 拖拽移动 · 双击复位",
       "loadFailed": "图片加载失败：{{error}}"
@@ -478,57 +479,6 @@
   },
   "settings": {
     "proxy": {
-      "warp": {
-        "missing": "未安装",
-        "connected": "本地代理已连接",
-        "connectedOutsideProxy": "已连接 · 本地代理不可用",
-        "disconnected": "已断开",
-        "unregistered": "设备未注册",
-        "active": "当前 Sophia 出口",
-        "scope": "本地代理只转发显式使用它的请求。",
-        "configureManaged": "在 Cloudflare Zero Trust 中，为这台后端主机的设备配置选择 Local proxy 和 MASQUE，然后回到这里连接。",
-        "configureOnHost": "请在后端主机的 Cloudflare WARP 客户端配置本地代理（MASQUE），然后回到这里连接。",
-        "setupGuide": "Cloudflare 配置指南",
-        "setupRequired": "需要配置本地代理",
-        "connectionHelp": "连接说明",
-        "managerSetup": "WARP 管理器设置",
-        "connectFirst": "先连接本地代理，再测试连接或设为 AI 提供商代理出口。",
-        "aiProviderBinding": "设为出口后，在所需 AI 提供商的环境变量设置中开启「使用 Sophia 代理」。",
-        "install": "安装 WARP",
-        "authorizeManager": "授权管理 WARP",
-        "authorizeAndInstall": "授权并安装 WARP",
-        "updateManager": "更新 WARP 管理器",
-        "update": "更新 WARP",
-        "uninstall": "卸载 WARP",
-        "authorize": "在后端仓库目录授权 WARP 管理，使用运行 Sophia 的系统账号。",
-        "updateManagerManually": "在后端仓库目录用运行 Sophia 的系统账号更新 WARP 管理器，以显示下载进度。",
-        "cancelDownload": "取消下载",
-        "phase": {
-          "downloading": "正在下载 WARP 安装包…",
-          "verifying": "正在验证 WARP 安装包…",
-          "installing": "正在安装 WARP…",
-          "cancelling": "正在取消 WARP 下载…",
-          "cancelled": "WARP 下载已取消"
-        },
-        "accept": "我接受 Cloudflare 的条款及隐私政策",
-        "terms": "使用条款",
-        "privacy": "隐私政策",
-        "register": "注册个人设备",
-        "team": "Zero Trust 团队名",
-        "login": "登录组织",
-        "openLogin": "打开 Cloudflare 登录页",
-        "loginPending": "登录成功后，若设备仍未注册，请粘贴 Cloudflare 成功页中的授权链接，再点「完成注册」。",
-        "authorization": "Cloudflare 授权链接",
-        "completeLogin": "完成注册",
-        "port": "WARP 本地端口",
-        "disconnect": "断开 WARP",
-        "connect": "连接本地代理",
-        "logout": "注销设备",
-        "test": "测试连接",
-        "use": "设为 AI 提供商代理出口",
-        "uninstallConfirm": "这会卸载后端主机上的 WARP，并影响使用它的其他应用。",
-        "logoutConfirm": "这会解除后端主机的 WARP 注册。重新连接前需要再次注册。"
-      },
       "title": "代理",
       "binding": "Sophia 代理",
       "loading": "正在加载代理设置…",
@@ -594,7 +544,6 @@
       },
       "phase": {
         "working": "正在处理…",
-        "authorizing": "请在运行 Sophia 的 Mac 上确认系统授权…",
         "downloading": "正在下载内核…",
         "verifying": "正在验证内核…",
         "draining": "等待已有连接结束…",
@@ -624,6 +573,7 @@
       "wechat": "微信配置",
       "storage": "数据管理",
       "apns": "APNs 推送",
+      "shellNotifications": "Shell 通知",
       "logs": "日志"
     },
     "apns": {
@@ -674,7 +624,7 @@
       "reclaimable": "可快速清理大小",
       "managed": "Sophia 数据",
       "dependencies": "外部存储依赖",
-      "measurement": "占用按普通文件大小汇总。Agent和工具目录单独统计。",
+      "measurement": "占用按普通文件大小汇总。",
       "agent": "Agent · {{name}}",
       "resolvedPath": "实际路径",
       "standardOutput": "标准输出由启动环境管理。",
@@ -1045,7 +995,9 @@
       "aiProviderRoles": "AI 提供商角色配置",
       "titleGenerationAIProvider": "标题生成 AI 提供商",
       "groupReplyAIProvider": "群聊回复 AI 提供商",
-      "imSessionAIProvider": "IM 会话 AI 提供商",
+      "imSessionAIProvider": "IM 会话 AI 提供商"
+    },
+    "shellNotifications": {
       "endHookScript": "任务结束默认 Hook（Shell）",
       "endHookScriptPlaceholder": "# 例如：任务跑完发个飞书通知\ncurl -s \"$WEBHOOK\" -d \"$SOPHIA_JOB_TITLE 已完成\"",
       "endHookScriptDesc": "任务结束时执行的默认副作用脚本，一般用来发通知。输出会被忽略，失败只打日志，不影响任务本身。",
@@ -1170,7 +1122,6 @@
     "aiProviderManagement": {
       "tabs": {
         "env": "环境变量",
-        "defaults": "默认参数",
         "roles": "角色分工"
       }
     },
@@ -1194,17 +1145,6 @@
         "custom": "自定义路径",
         "customDesc": "使用下方 {{variable}} 中填写的命令或路径"
       }
-    },
-    "aiProviderDefaults": {
-      "sectionTitle": "AI 提供商默认与收藏",
-      "sectionDesc": "为每个 ACP AI 提供商配置收藏的模型和默认的模型和思考级别。收藏的模型会在模型列表中置顶显示；新建对话或切换到该 AI 提供商时优先使用默认项，若默认项已不在可用列表中则回退到列表第一个。",
-      "noAIProviders": "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中完成安装和可用性检查。",
-      "noModels": "该 AI 提供商未提供可选模型列表。",
-      "favoritesLabel": "收藏的模型",
-      "favoritesDesc": "从下拉列表中选择要收藏的模型，收藏的模型会在模型下拉列表中置顶显示。",
-      "addFavoritePlaceholder": "选择要收藏的模型…",
-      "defaultModelLabel": "默认模型",
-      "defaultThoughtLevelLabel": "默认思考级别"
     },
     "lark": {
       "sectionTitle": "Lark 机器人配置",
@@ -2068,7 +2008,7 @@
       "endHookModeDefault": "使用全局默认脚本",
       "endHookModeCustom": "自定义脚本",
       "endHookModeOff": "关闭",
-      "endHookModeDesc": "到达此终点结点时执行。「使用全局默认脚本」执行 设置 → 通用 里配置的脚本；「自定义脚本」执行下方脚本；「关闭」则不执行。",
+      "endHookModeDesc": "到达此终点结点时触发。「使用全局默认脚本」执行「设置 → 通知与集成 → Shell 通知」中的脚本。「自定义脚本」执行下方的脚本。「关闭」会停用此结点的 Hook。",
       "duplicateNode": "复制结点",
       "deleteNode": "删除结点",
       "frozenBanner": "该结点已在本次运行中开始 / 完成，执行配置不可修改；循环体内结点除外，修改会在下一轮生效。",
@@ -2181,6 +2121,9 @@
     "repeat": "重复",
     "single": "单次",
     "runAt": "计划时间",
+    "openDateTimePicker": "打开日期和时间选择器",
+    "clockTime": "时间",
+    "clearDateTime": "清除",
     "nextRun": "下次运行",
     "lastStatus": "最近结果",
     "triggered": "触发时间",

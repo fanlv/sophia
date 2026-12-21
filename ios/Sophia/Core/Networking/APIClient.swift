@@ -512,7 +512,7 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/ai-provider/config", method: "POST", body: body)
     }
 
-    func aiProviderPreferences() async throws -> AIProviderPreferencesResponse {
+    func aiProviderEnvironmentSettings() async throws -> AIProviderEnvironmentSettingsResponse {
         try await request(path: "api/v1/config/settings/get")
     }
 
@@ -527,10 +527,10 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
-    func saveUserConfig(_ settings: [String: JSONValue]) async throws -> SettingsSaveResponse {
+    func updateGeneralSettings(_ settings: [String: JSONValue]) async throws -> SettingsSaveResponse {
         try await request(
             path: "api/v1/config/settings/general",
-            method: "PUT",
+            method: "PATCH",
             body: settings,
             validate: { response in
                 response.code == 0
@@ -821,10 +821,6 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/system/ai-provider-proxy/operations", method: "POST", body: body)
     }
 
-    func cancelAIProviderProxyDownload(id: String) async throws -> AIProviderProxyStatus {
-        try await request(path: "api/v1/system/ai-provider-proxy/operations/\(id)/cancel", method: "POST")
-    }
-
     func deleteAIProviderProxySubscription(id: String) async throws -> AIProviderProxyStatus {
         try await request(path: "api/v1/system/ai-provider-proxy/subscriptions/\(id)", method: "DELETE")
     }
@@ -867,14 +863,6 @@ struct APIClient: @unchecked Sendable {
         } catch {
             throw APIError(summary: "无法解析 Sophia 响应", detail: "\(detail)\n\n\(String(describing: error))")
         }
-    }
-
-    func saveAIProviderPrefs(aiProviderID: String, prefs: AIProviderPreferences) async throws -> AIProviderCodeResponse {
-        try await request(
-            path: "api/v1/config/settings/ai-provider/\(aiProviderID)/prefs",
-            method: "PUT",
-            body: AIProviderPrefsSaveRequest(prefs: prefs)
-        )
     }
 
     func titleGenerationAIProvider() async throws -> AIProviderRoleConfigResponse {
@@ -1216,6 +1204,14 @@ struct APIClient: @unchecked Sendable {
             query.append(URLQueryItem(name: "before", value: beforeCursor))
         }
         return try await request(path: "api/v1/sessions/\(id)/messages", query: query)
+    }
+
+    func jobMessages(id: String, beforeCursor: String? = nil, limit: Int = 80) async throws -> SessionMessagesResponse {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let beforeCursor, !beforeCursor.isEmpty {
+            query.append(URLQueryItem(name: "before", value: beforeCursor))
+        }
+        return try await request(path: "api/v1/job/\(id)/messages", query: query)
     }
 
     func sessionTokenUsage(id: String) async throws -> SessionTokenUsageResponse {

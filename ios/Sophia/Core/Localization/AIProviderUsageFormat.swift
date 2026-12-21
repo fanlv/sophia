@@ -67,16 +67,19 @@ enum AIProviderUsageFormat {
         return limit - remaining
     }
 
-    static func codexSpendAmount(_ amount: Double, unit: String?, locale: Locale) -> String {
+    static func codexSpendAmount(_ amount: Double, unit: String?, locale: Locale, wholeUnits: Bool = false) -> String {
         let unit = trimmed(unit)
         let kind = unit?.lowercased()
+        let value = wholeUnits ? amount.rounded(.towardZero) : amount
         if kind == "usd" {
-            return amount.formatted(.currency(code: "USD").presentation(.narrow).locale(locale))
+            let format = FloatingPointFormatStyle<Double>.Currency(code: "USD", locale: locale).presentation(.narrow)
+            return value.formatted(wholeUnits ? format.precision(.fractionLength(0)) : format)
         }
-        let value = amount.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
-        guard let unit else { return value }
+        let fractionDigits = wholeUnits ? 0 : 2
+        let formatted = value.formatted(.number.precision(.fractionLength(0...fractionDigits)).locale(locale))
+        guard let unit else { return formatted }
         let label = kind == "credit" || kind == "credits" ? "积分".localized(in: locale) : unit
-        return "\(value) \(label)"
+        return "\(formatted) \(label)"
     }
 
     static func quotaDate(_ seconds: Int64, includesDate: Bool) -> String {
@@ -124,7 +127,7 @@ struct CodexSpendDisplay {
     let percentLabel: String?
     let lines: [String]
 
-    init(_ spend: CodexAIProviderSpendLimit, locale: Locale) {
+    init(_ spend: CodexAIProviderSpendLimit, locale: Locale, wholeUnitsInSummary: Bool = false) {
         title = (spend.reached == true ? "已达支出上限" : "个人支出额度").localized(in: locale)
         let used = AIProviderUsageFormat.codexSpendUsed(spend)
         let percent: Double? = if let percentage = spend.usedPercent {
@@ -137,27 +140,31 @@ struct CodexSpendDisplay {
         usedPercent = percent
         percentLabel = percent.map { AIProviderUsageFormat.percent($0, locale: locale) }
 
-        func amount(_ value: Double) -> String {
-            AIProviderUsageFormat.codexSpendAmount(value, unit: spend.unit, locale: locale)
+        func amount(_ value: Double, unit: String?, wholeUnits: Bool = false) -> String {
+            AIProviderUsageFormat.codexSpendAmount(value, unit: unit, locale: locale, wholeUnits: wholeUnits)
         }
         func localized(_ key: String, _ value: String) -> String {
             String(format: key.localized(in: locale), locale: locale, value)
         }
 
-        let usedLine = used.map { AIProviderUsageFormat.usedLabel(amount($0), locale: locale) }
-        let limitLine = spend.limit.map { localized("上限 %@", amount($0)) }
+        let usedLine = used.map { AIProviderUsageFormat.usedLabel(amount($0, unit: spend.unit), locale: locale) }
+        let limitLine = spend.limit.map { localized("上限 %@", amount($0, unit: spend.unit)) }
         let resetLine = spend.resetAt.flatMap { seconds -> String? in
             guard seconds > 0 else { return nil }
             return localized("%@ 重置", AIProviderUsageFormat.quotaDate(seconds, includesDate: true))
         }
         lines = [usedLine, limitLine, resetLine].compactMap { $0 }
 
-        if let used, let limit = spend.limit {
-            let numeratorUnit = AIProviderUsageFormat.trimmed(spend.unit)?.lowercased() == "usd" ? spend.unit : nil
-            let usedAmount = AIProviderUsageFormat.codexSpendAmount(used, unit: numeratorUnit, locale: locale)
-            summary = "\(usedAmount) / \(amount(limit))"
+        let numeratorUnit = spend.limit != nil && AIProviderUsageFormat.trimmed(spend.unit)?.lowercased() != "usd"
+            ? nil : spend.unit
+        let usedAmount = used.map { amount($0, unit: numeratorUnit, wholeUnits: wholeUnitsInSummary) }
+        let limitAmount = spend.limit.map { amount($0, unit: spend.unit, wholeUnits: wholeUnitsInSummary) }
+        if let usedAmount, let limitAmount {
+            summary = "\(usedAmount) / \(limitAmount)"
         } else {
-            summary = usedLine ?? limitLine ?? "个人支出".localized(in: locale)
+            summary = usedAmount.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
+                ?? limitAmount.map { localized("上限 %@", $0) }
+                ?? "个人支出".localized(in: locale)
         }
     }
 }

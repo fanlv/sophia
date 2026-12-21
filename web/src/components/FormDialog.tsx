@@ -5,7 +5,7 @@ import './TimerControls.css';
 import './FormControls.css';
 import './FormDialog.css';
 
-export function FormDialog({ title, busy = false, onClose, onSubmit, children, actions, compact, descriptionId, initialFocus }: {
+export function FormDialog({ title, busy = false, onClose, onSubmit, children, actions, compact, confirmation, descriptionId, initialFocus }: {
   title: string;
   busy?: boolean;
   onClose: () => void;
@@ -13,6 +13,7 @@ export function FormDialog({ title, busy = false, onClose, onSubmit, children, a
   children: ReactNode;
   actions?: ReactNode;
   compact?: boolean;
+  confirmation?: boolean;
   descriptionId?: string;
   initialFocus?: RefObject<HTMLElement | null>;
 }) {
@@ -38,6 +39,7 @@ export function FormDialog({ title, busy = false, onClose, onSubmit, children, a
       ref={ref}
       className="form-dialog"
       data-compact={compact || undefined}
+      data-confirmation={confirmation || undefined}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}

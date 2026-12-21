@@ -10,7 +10,9 @@ func TestInteractiveChatPagesNewestSessionAndKeepsGraphTargetScoped(t *testing.T
 	for _, contract := range []string{
 		"let interactiveSessions = detail.sessionIds ?? []",
 		"loadInteractiveHistory(sessionIDs: interactiveSessions)",
-		"guard let currentSessionID = nonEmptySessionIDs.last else { return }",
+		"guard let expectedSessionID = nonEmptySessionIDs.last else { return }",
+		"client.jobMessages(id: jobID, limit: Self.historyPageSize)",
+		"client.jobMessages(id: jobID, beforeCursor: beforeCursor, limit: Self.historyPageSize)",
 		"historySessionIDs = nonEmptySessionIDs",
 		"func loadEarlierMessages(minimumTurns: Int, fillingViewport: Bool) async throws -> Int",
 		"beforeCursor: beforeCursor",
@@ -121,10 +123,8 @@ func TestExistingChatCanSwitchModelAndThoughtLevelAndShowsAgentContext(t *testin
 	for _, contract := range []string{
 		`SophiaChoiceSheet(`,
 		`choices: configurationOptions(for: picker)`,
-		`favoriteIDs: picker == .model ? favoriteModelIDs : []`,
 		`accessibilityPrefix: "chat-configuration-option"`,
-		`orderedModels.map(SophiaChoice.composerModel)`,
-		`aiProviderPreferences = try await appModel.aiProviderPreferences()`,
+		`availableModels.map(SophiaChoice.composerModel)`,
 		`accessibilityIdentifier("chat-model-selector")`,
 		`accessibilityIdentifier("chat-thought-level-selector")`,
 		`appModel.setACPConfig(SetACPConfigRequest(`,
@@ -143,7 +143,7 @@ func TestExistingChatCanSwitchModelAndThoughtLevelAndShowsAgentContext(t *testin
 		`SophiaChoiceSheet(`,
 		`configurationButton(.aiProvider,`,
 		`configurationButton(.model,`,
-		`orderedModels.map(SophiaChoice.composerModel)`,
+		`availableModels.map(SophiaChoice.composerModel)`,
 	} {
 		if !strings.Contains(home, contract) {
 			t.Fatalf("new-conversation composer contract missing %q", contract)
@@ -151,8 +151,7 @@ func TestExistingChatCanSwitchModelAndThoughtLevelAndShowsAgentContext(t *testin
 	}
 	_, choiceSheet, _ := strings.Cut(design, "struct SophiaChoiceSheet: View {")
 	for _, contract := range []string{
-		`choiceGroup(favoriteChoices, title: "收藏".localizedForApp)`,
-		`choiceGroup(otherChoices, title: "其他模型".localizedForApp)`,
+		`choiceGroup(choices)`,
 		`.padding(.top, 8)`,
 		`.background(SophiaTheme.canvas)`,
 	} {
@@ -492,7 +491,7 @@ func TestBackwardsPagingRestoresTheReadingPositionExplicitly(t *testing.T) {
 		// Count distinct prompts across transport pages, with a hard attempt ceiling.
 		"let pageLimit = fillingViewport ? 1 : 8",
 		"for message in page.messages where knownIDs.insert(message.id).inserted {",
-		"if turns >= minimumTurns || (!page.page.hasMoreBefore && page.sessionIndex == 0) { break }",
+		"if turns >= minimumTurns || !page.page.hasMoreBefore { break }",
 		"oldestIndex == oldestLoadedSessionIndex",
 		// Several pages in one call may overlap each other, not just the list.
 		"for message in collected where !seenIDs.contains(message.id) {",

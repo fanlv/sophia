@@ -190,7 +190,7 @@ final class ChatViewModel: ObservableObject {
     private var graphMonitorTask: Task<Void, Never>?
     private var didSeedInitialDraft = false
     private var knownQueuedItems: [String: QueuedJobMessage] = [:]
-    private var aiProviderDisplayInfoByReference: [String: AIProviderDisplayInfo] = [:]
+    @Published private var aiProviderDisplayInfoByReference: [String: AIProviderDisplayInfo] = [:]
     private var currentTurnIncludedInAccumulatedDuration = true
     private var interactiveAccumulatedDurationMs: Int64 = 0
     private var graphBaseDurationMs: Int64 = 0
@@ -199,7 +199,6 @@ final class ChatViewModel: ObservableObject {
     private var isTurnRunning = false
     private var isProcessingOutbox = false
     private var isGraph = false
-    private var isGroupChat = false
     private var graphRunLive = false
     private var historySessionIDs: [String] = []
     private var unscopedInteractiveSessionIDs: Set<String> = []
@@ -265,13 +264,16 @@ final class ChatViewModel: ObservableObject {
     }
     var aiProviderDisplayIconUrl: String? { displayValue(aiProviderIconUrl) }
     var aiProviderRuntimeType: String? { displayValue(aiProviderType) }
-    var canSwitchAIProvider: Bool { !loading && !isGraph && !isGroupChat && preferredSessionID == nil }
+    var canSwitchAIProvider: Bool { !loading && !isGraph }
     var configurationSessionID: String? { displayValue(preferredSessionID) ?? displayValue(sessionID) }
     var modelIDForDisplay: String? { displayValue(modelID) }
     var aiProviderReferenceForDisplay: String? { displayValue(aiProviderType) }
     var aiProviderDisplayInfo: AIProviderDisplayInfo? {
         guard let reference = aiProviderReferenceForDisplay else { return nil }
-        return aiProviderDisplayInfoByReference[reference]
+        return aiProviderDisplayInfo(for: reference)
+    }
+    func aiProviderDisplayInfo(for reference: String) -> AIProviderDisplayInfo? {
+        aiProviderDisplayInfoByReference[reference]
     }
     var thoughtLevelIDForDisplay: String? { displayValue(thoughtLevelID) }
     var replyIdentity: ChatReplyIdentity {
@@ -378,12 +380,11 @@ final class ChatViewModel: ObservableObject {
         self.client = client
         jobID = route.summary.id
         isGraph = route.summary.mode == "graph"
-        isGroupChat = false
         jobWorkdir = route.summary.workdir
         sessionWorkdir = nil
         title = route.summary.displayTitle
         status = route.summary.status
-        preferredSessionID = route.targetSessionID
+        preferredSessionID = nil
         modelID = route.modelID ?? route.summary.modelId
         aiProviderType = route.aiProviderType ?? route.summary.aiProviderId
         thoughtLevelID = route.thoughtLevelID
@@ -405,7 +406,8 @@ final class ChatViewModel: ObservableObject {
                 }
             }
             guard generation == streamGeneration, !Task.isCancelled else { return }
-            isGroupChat = detail.groupChat
+            isGraph = detail.mode == "graph"
+            preferredSessionID = isGraph ? route.targetSessionID : nil
             jobAgent = detail.agent
             serverClock.update(detail.serverTime)
             if !isGraph {
@@ -445,9 +447,6 @@ final class ChatViewModel: ObservableObject {
             finishMessages(from: detail)
 
             let interactiveSessions = detail.sessionIds ?? []
-            if preferredSessionID == nil, route.opensLatestSession {
-                preferredSessionID = interactiveSessions.last(where: { !$0.isEmpty })
-            }
             let fallbackSession = interactiveSessions.last ?? detail.graphSessionIds?.last
             let requestedSession = preferredSessionID?.trimmingCharacters(in: .whitespacesAndNewlines)
             sessionID = (requestedSession?.isEmpty == false ? requestedSession : nil) ?? graphDefaultSessionID ?? fallbackSession
@@ -468,7 +467,7 @@ final class ChatViewModel: ObservableObject {
                 historySessionIDs = [sessionID]
                 oldestLoadedSessionIndex = 0
                 try await loadHistory(sessionID: sessionID)
-            } else if !interactiveSessions.isEmpty {
+            } else if !isGraph && !interactiveSessions.isEmpty {
                 try await loadInteractiveHistory(sessionIDs: interactiveSessions)
             } else if let sessionID {
                 historySessionIDs = [sessionID]
@@ -656,7 +655,7 @@ final class ChatViewModel: ObservableObject {
             )
         }
         return OutboxRequestContext(
-            targetSessionID: preferredSessionID ?? (isGraph || isGroupChat ? sessionID : nil),
+            targetSessionID: isGraph ? preferredSessionID ?? sessionID : nil,
             modelID: modelID,
             aiProviderType: aiProviderType,
             thoughtLevelID: thoughtLevelID,
@@ -769,10 +768,10 @@ final class ChatViewModel: ObservableObject {
     private func loadInteractiveHistory(sessionIDs: [String]) async throws {
         guard let client else { return }
         let nonEmptySessionIDs = sessionIDs.filter { !$0.isEmpty }
-        guard let currentSessionID = nonEmptySessionIDs.last else { return }
+        guard let expectedSessionID = nonEmptySessionIDs.last else { return }
         let keepsPagingPosition = oldestLoadedSessionIndex >= 0
             && nonEmptySessionIDs.starts(with: historySessionIDs)
-            && nonEmptySessionIDs.count <= historySessionIDs.count + 1
+            && historySessionIDs.last == expectedSessionID
         historyGeneration &+= 1
         let generation = historyGeneration
         historyPrefetchTask?.cancel()
@@ -783,9 +782,15 @@ final class ChatViewModel: ObservableObject {
             oldestLoadedSessionIndex = nonEmptySessionIDs.count - 1
             historyPageInfoBySession = [:]
         }
-        let response = try await client.sessionMessages(id: currentSessionID, limit: Self.historyPageSize)
+        let response = try await client.jobMessages(id: jobID, limit: Self.historyPageSize)
         let aiProviderInfo = await resolveAIProviderDisplayInfo(for: response)
-        guard generation == historyGeneration, currentSessionID == sessionID, !Task.isCancelled else { return }
+        guard generation == historyGeneration, expectedSessionID == sessionID, !Task.isCancelled else { return }
+        let currentSessionID = response.sessionId ?? expectedSessionID
+        if currentSessionID != expectedSessionID {
+            sessionID = currentSessionID
+            if !historySessionIDs.contains(currentSessionID) { historySessionIDs.append(currentSessionID) }
+            oldestLoadedSessionIndex = historySessionIDs.count - 1
+        }
         let combined = convertHistoryMessages(response, aiProviderInfo: aiProviderInfo)
         applySessionMetadata(response, aiProviderInfo: aiProviderInfo)
         if historyPageInfoBySession[currentSessionID] == nil {
@@ -801,17 +806,14 @@ final class ChatViewModel: ObservableObject {
         refreshSessionTokenUsage(sessionID: currentSessionID, generation: historyGeneration)
     }
 
-    /// 还有更早历史吗：看最老那个已加载 session 的游标，以及它前面是否还有别的 session。
-    /// 判断依据和 `fetchEarlierPage` 推进游标时用的完全一致——没有 `beforeCursor` 就取不到
-    /// 下一页，这里不能报告成「还有更早」，否则顶部会挂着一个永远取不出东西的加载态。
+    /// The Job cursor also advances across session boundaries.
     private func updateHasMoreEarlierMessages() {
         guard historySessionIDs.indices.contains(oldestLoadedSessionIndex) else {
             hasMoreEarlierMessages = false
             return
         }
         let pageInfo = historyPageInfoBySession[historySessionIDs[oldestLoadedSessionIndex]]
-        let oldestSessionHasMore = pageInfo?.hasMoreBefore == true && pageInfo?.beforeCursor != nil
-        hasMoreEarlierMessages = oldestSessionHasMore || oldestLoadedSessionIndex > 0
+        hasMoreEarlierMessages = pageInfo?.hasMoreBefore == true && pageInfo?.beforeCursor != nil
     }
 
     /// Applies a freshly-read newest history page to the visible timeline.
@@ -819,7 +821,7 @@ final class ChatViewModel: ObservableObject {
     /// Splice the newest page into the current conversation so earlier pages
     /// and live bubbles keep their positions when a provider switch adds a session.
     private func applyNewestHistoryPage(_ page: [ChatMessage], sessionID: String) {
-        let previousSessionIsInConversation = !isGraph && preferredSessionID == nil
+        let previousSessionIsInConversation = !isGraph
             && loadedMessagesSessionID.map { historySessionIDs.contains($0) } == true
         if loadedMessagesSessionID == sessionID || previousSessionIsInConversation {
             messages = Self.mergeLatestHistoryPage(existing: messages, page: page)
@@ -863,7 +865,7 @@ final class ChatViewModel: ObservableObject {
                 for message in page.messages where knownIDs.insert(message.id).inserted {
                     if message.kind == .user { turns += 1 }
                 }
-                if turns >= minimumTurns || (!page.page.hasMoreBefore && page.sessionIndex == 0) { break }
+                if turns >= minimumTurns || !page.page.hasMoreBefore { break }
                 index = page.sessionIndex
                 pageInfo = page.page
                 next = nil
@@ -897,10 +899,26 @@ final class ChatViewModel: ObservableObject {
         }
         if !uniqueEarlier.isEmpty {
             let collectedIDs = Set(uniqueEarlier.map(\.id))
-            messages = Self.prependEarlierPage(uniqueEarlier, into: messages, pageIDs: collectedIDs)
+            let merged = Self.prependEarlierPage(uniqueEarlier, into: messages, pageIDs: collectedIDs)
+            messages = messagesInSessionOrder(merged)
         }
         if !failed { preloadEarlierMessages() }
         return uniqueEarlier.count
+    }
+
+    private func messagesInSessionOrder(_ messages: [ChatMessage]) -> [ChatMessage] {
+        guard !isGraph, historySessionIDs.count > 1 else { return messages }
+        let order = Dictionary(uniqueKeysWithValues: historySessionIDs.enumerated().map { ($1, $0) })
+        func sessionOrder(_ message: ChatMessage) -> Int? {
+            guard !message.isRoundHeadPinned, let sessionID = message.sourceSessionID else { return nil }
+            return order[sessionID]
+        }
+        // Fill a reconnect gap while retaining the position of in-flight bubbles.
+        var ordered = messages.compactMap { message in sessionOrder(message).map { ($0, message) } }
+            .sorted { $0.0 < $1.0 }.makeIterator()
+        return messages.map { message in
+            sessionOrder(message) == nil ? message : ordered.next()?.1 ?? message
+        }
     }
 
     /// Prepends an earlier page while keeping pinned round heads above it.
@@ -928,19 +946,17 @@ final class ChatViewModel: ObservableObject {
     private func fetchEarlierPage(
         generation: UInt64, from oldestIndex: Int, after pageInfo: MessagePageInfo?
     ) async throws -> PrefetchedHistoryPage? {
-        guard let client else { return nil }
-        let beforeCursor = pageInfo?.hasMoreBefore == true ? pageInfo?.beforeCursor : nil
-        let index = beforeCursor != nil ? oldestIndex : oldestIndex - 1
-        guard historySessionIDs.indices.contains(index) else { return nil }
-        let currentSessionID = historySessionIDs[index]
-
-        let response = try await client.sessionMessages(
-            id: currentSessionID,
-            beforeCursor: beforeCursor,
-            limit: Self.historyPageSize
-        )
-        guard historyGeneration == generation, historySessionIDs.indices.contains(index),
-              historySessionIDs[index] == currentSessionID else { return nil }
+        guard let client, pageInfo?.hasMoreBefore == true, let beforeCursor = pageInfo?.beforeCursor,
+              historySessionIDs.indices.contains(oldestIndex) else { return nil }
+        let oldestSessionID = historySessionIDs[oldestIndex]
+        let response = if isGraph {
+            try await client.sessionMessages(id: oldestSessionID, beforeCursor: beforeCursor, limit: Self.historyPageSize)
+        } else {
+            try await client.jobMessages(id: jobID, beforeCursor: beforeCursor, limit: Self.historyPageSize)
+        }
+        guard historyGeneration == generation else { return nil }
+        let currentSessionID = response.sessionId ?? oldestSessionID
+        guard let index = historySessionIDs.firstIndex(of: currentSessionID) else { return nil }
         let aiProviderInfo = await resolveAIProviderDisplayInfo(for: response)
         guard historyGeneration == generation else { return nil }
         // A session that was displayed live keeps its original IDs when it
@@ -1019,17 +1035,16 @@ final class ChatViewModel: ObservableObject {
         idPrefix: String? = nil,
         aiProviderInfo: AIProviderDisplayInfo?
     ) -> [ChatMessage] {
-        func scopedID(_ id: String) -> String {
-            idPrefix.map { "\($0):\(id)" } ?? id
-        }
-
         // Keep one canonical base projection per history row, then expand the
         // assistant/tool relationship into the richer timeline below.
         let history = response.messages
         let isLatestSession = idPrefix == nil
         let currentSessionID = idPrefix ?? ""
+        let sourceSessionID = response.sessionId ?? idPrefix
         let baseMessages = history.map {
-            ChatMessage(history: $0, idPrefix: isLatestSession ? nil : currentSessionID)
+            var message = ChatMessage(history: $0, idPrefix: isLatestSession ? nil : currentSessionID)
+            message.sourceSessionID = sourceSessionID
+            return message
         }
         var converted: [ChatMessage] = []
         var toolIndexByCallID: [String: Int] = [:]
@@ -1044,7 +1059,7 @@ final class ChatViewModel: ObservableObject {
                 }
 
                 for call in item.toolCalls ?? [] {
-                    let callID = scopedID(call.id)
+                    let callID = Self.timelineToolID(call.id, sessionID: sourceSessionID)
                     let toolName = call.name == "undefined" ? "" : call.name
                     toolIndexByCallID[callID] = converted.count
                     converted.append(ChatMessage(
@@ -1059,7 +1074,7 @@ final class ChatViewModel: ObservableObject {
                         toolName: toolName,
                         toolArguments: call.arguments,
                         toolStatus: .processing,
-                        sourceSessionID: idPrefix
+                        sourceSessionID: sourceSessionID
                     ))
                 }
                 continue
@@ -1067,7 +1082,7 @@ final class ChatViewModel: ObservableObject {
 
             if item.role == "tool" {
                 let rawCallID = item.toolCallId ?? item.id
-                let callID = scopedID(rawCallID)
+                let callID = Self.timelineToolID(rawCallID, sessionID: sourceSessionID)
                 let finalStatus: ChatMessage.ToolStatus = item.placeholder == true
                     ? .placeholder
                     : (item.failed == true ? .error : .success)
@@ -1490,7 +1505,6 @@ final class ChatViewModel: ObservableObject {
         let generation = streamGeneration
         let snapshot = try await client.job(id: jobID)
         guard generation == streamGeneration, !Task.isCancelled else { return }
-        isGroupChat = snapshot.groupChat
         serverClock.update(snapshot.serverTime)
         if !isGraph {
             do { applyServerQueue(try await client.messageQueue(jobID: jobID)) }
@@ -1526,7 +1540,7 @@ final class ChatViewModel: ObservableObject {
         }
         if preferredSessionID != nil, let sessionID {
             try await loadHistory(sessionID: sessionID)
-        } else if !interactiveSessions.isEmpty {
+        } else if !isGraph && !interactiveSessions.isEmpty {
             try await loadInteractiveHistory(sessionIDs: interactiveSessions)
         } else if let sessionID {
             try await loadHistory(sessionID: sessionID)
@@ -1843,13 +1857,15 @@ final class ChatViewModel: ObservableObject {
     private func apply(_ event: ServerEvent, id: UInt64?) {
         if let id { lastEventID = id }
         serverClock.update(event.timestamp)
-        let previousSessionID = sessionID
-        if let sessionId = event.sessionId, !sessionId.isEmpty {
-            if !isGraph, let preferredSessionID, sessionId != preferredSessionID { return }
-            sessionID = sessionId
-        }
         // 同上：非 delta 事件统一先把缓冲落地。
         if !Self.deltaEventTypes.contains(event.type) { flushPendingDeltas() }
+        let previousSessionID = sessionID
+        if let sessionId = event.sessionId, !sessionId.isEmpty {
+            sessionID = sessionId
+        }
+        let toolMessageID = event.toolCallId.map {
+            Self.timelineToolID($0, sessionID: isGraph ? nil : event.sessionId)
+        }
         switch event.type {
         case "JOB_STARTED":
             status = "running"
@@ -1859,12 +1875,11 @@ final class ChatViewModel: ObservableObject {
             currentTurnIncludedInAccumulatedDuration = false
         case "RUN_STARTED":
             if !isGraph, let sid = displayValue(event.sessionId), let provider = displayValue(event.aiProviderId) {
-                if preferredSessionID == nil, !historySessionIDs.contains(sid) {
+                if !historySessionIDs.contains(sid) {
                     historySessionIDs.append(sid)
-                    if oldestLoadedSessionIndex < 0 { oldestLoadedSessionIndex = 0 }
                 }
                 unscopedInteractiveSessionIDs.insert(sid)
-                if preferredSessionID != nil || historySessionIDs.last == sid {
+                if historySessionIDs.last == sid {
                     let changedSession = previousSessionID != sid || aiProviderType != provider
                     aiProviderType = provider
                     let displayInfo = aiProviderDisplayInfo
@@ -1872,6 +1887,7 @@ final class ChatViewModel: ObservableObject {
                     aiProviderIconUrl = displayValue(displayInfo?.iconUrl)
                     modelID = event.modelId ?? (changedSession ? nil : modelID)
                     thoughtLevelID = event.acpThoughtLevel ?? (changedSession ? nil : thoughtLevelID)
+                    if draftAIProvider?.id == provider { draftAIProvider = nil }
                     if changedSession {
                         totalTokens = 0
                         tokenUsageEstimated = true
@@ -1897,6 +1913,15 @@ final class ChatViewModel: ObservableObject {
                     )
                 }
                 setAwaitingEcho(itemID: clientMessageID)
+                if let index = messages.lastIndex(where: { $0.id == clientMessageID && $0.kind == .user }) {
+                    messages[index].sourceSessionID = event.sessionId
+                    messages[index].providerHandoff = event.providerHandoff ?? messages[index].providerHandoff
+                }
+                if let handoff = event.providerHandoff {
+                    Task { [weak self] in
+                        await self?.resolveAIProviderDisplayInfo(references: [handoff.fromAIProviderId, handoff.toAIProviderId])
+                    }
+                }
             }
         case "RUN_FINISHED":
             runFinishedAt = event.timestamp ?? runFinishedAt
@@ -1953,14 +1978,14 @@ final class ChatViewModel: ObservableObject {
         case "TEXT_MESSAGE_END":
             finish(id: event.messageId, timestamp: event.timestamp)
         case "TOOL_CALL_START":
-            guard let toolID = event.toolCallId else { return }
+            guard let toolID = toolMessageID else { return }
             upsert(id: toolID, kind: .tool, content: "", detail: nil, finished: false, failed: false, timestamp: event.timestamp)
             configureTool(id: toolID, name: event.toolCallName, status: event.toolCallStatus, startedAt: event.timestamp)
         case "TOOL_CALL_ARGS":
-            guard let toolID = event.toolCallId else { return }
+            guard let toolID = toolMessageID else { return }
             appendToolArguments(id: toolID, text: event.delta ?? "", replace: event.replace == true)
         case "TOOL_CALL_RESULT":
-            guard let toolID = event.toolCallId else { return }
+            guard let toolID = toolMessageID else { return }
             append(id: toolID, kind: .tool, text: event.delta ?? "", timestamp: event.timestamp)
             // 紧接着要按 id 读回这条消息，所以这里必须让上面的追加立即落地。
             flushPendingDeltas()
@@ -1969,12 +1994,12 @@ final class ChatViewModel: ObservableObject {
                 messages[index].toolStatus = ChatMessage.ToolStatus(serverValue: event.toolCallStatus)
             }
         case "TOOL_CALL_END":
-            if let toolID = event.toolCallId, let index = messages.lastIndex(where: { $0.id == toolID }) {
+            if let toolID = toolMessageID, let index = messages.lastIndex(where: { $0.id == toolID }) {
                 messages[index].toolStatus = ChatMessage.ToolStatus(serverValue: event.toolCallStatus ?? (messages[index].isFailed ? "Error" : "Success"))
             }
-            finish(id: event.toolCallId, timestamp: event.timestamp)
+            finish(id: toolMessageID, timestamp: event.timestamp)
         case "TOOL_CALL_STITCHED":
-            guard let toolID = event.toolCallId else { return }
+            guard let toolID = toolMessageID else { return }
             if let index = messages.lastIndex(where: { $0.id == toolID }) {
                 messages[index].content = event.delta ?? messages[index].content
                 messages[index].isFinished = true
@@ -1985,6 +2010,10 @@ final class ChatViewModel: ObservableObject {
         default:
             break
         }
+    }
+
+    private static func timelineToolID(_ toolCallID: String, sessionID: String?) -> String {
+        sessionID.map { "\($0):\(toolCallID)" } ?? toolCallID
     }
 
     private func applyCustomEvent(_ event: ServerEvent) {
@@ -2070,7 +2099,8 @@ final class ChatViewModel: ObservableObject {
             isFinished: finished,
             isFailed: failed,
             timestamp: timestamp,
-            replyIdentity: kind != .user && kind != .system ? replyIdentity : nil
+            replyIdentity: kind != .user && kind != .system ? replyIdentity : nil,
+            sourceSessionID: sessionID
         ))
         bumpScrollAnchor()
     }
@@ -2092,7 +2122,8 @@ final class ChatViewModel: ObservableObject {
                 isFinished: false,
                 isFailed: false,
                 timestamp: timestamp,
-                replyIdentity: kind != .user && kind != .system ? replyIdentity : nil
+                replyIdentity: kind != .user && kind != .system ? replyIdentity : nil,
+                sourceSessionID: sessionID
             ))
         }
     }
@@ -2280,7 +2311,8 @@ final class ChatViewModel: ObservableObject {
         let bubble = ChatMessage(
             id: item.id, kind: .user, content: item.summaryLine, detail: nil,
             isFinished: true, isFailed: false, timestamp: timestamp,
-            imagePaths: item.imagePaths, fileAttachments: item.fileAttachments, isOptimistic: isOptimistic
+            imagePaths: item.imagePaths, fileAttachments: item.fileAttachments, isOptimistic: isOptimistic,
+            sourceSessionID: item.sessionId
         )
         let newestLoaded = messages.compactMap(\.timestamp).max() ?? 0
         if hasMoreEarlierMessages, let timestamp, timestamp < newestLoaded {
@@ -2393,6 +2425,7 @@ final class ChatViewModel: ObservableObject {
         sessionWorkdir = response.workdir
         if let reference = displayValue(response.type) {
             aiProviderType = reference
+            if draftAIProvider?.id == (aiProviderInfo?.aiProviderId ?? reference) { draftAIProvider = nil }
         } else if isGraph {
             aiProviderType = nil
         }
@@ -2405,24 +2438,33 @@ final class ChatViewModel: ObservableObject {
     }
 
     private func resolveAIProviderDisplayInfo(for response: SessionMessagesResponse) async -> AIProviderDisplayInfo? {
-        guard let reference = displayValue(response.type) else { return nil }
-        if let embedded = response.aiProviders?[reference] {
-            aiProviderDisplayInfoByReference[reference] = embedded
-            return embedded
+        if let embedded = response.aiProviders {
+            aiProviderDisplayInfoByReference.merge(embedded) { _, newer in newer }
         }
-        return await resolveAIProviderDisplayInfo(reference: reference)
+        let handoffs = response.messages.compactMap(\.providerHandoff)
+        let references = [response.type].compactMap { displayValue($0) }
+            + handoffs.flatMap { [$0.fromAIProviderId, $0.toAIProviderId] }
+        await resolveAIProviderDisplayInfo(references: references)
+        return response.type.flatMap { aiProviderDisplayInfoByReference[$0] }
     }
 
     private func resolveAIProviderDisplayInfo(reference: String) async -> AIProviderDisplayInfo? {
-        if let cached = aiProviderDisplayInfoByReference[reference] { return cached }
-        guard let client else { return nil }
+        await resolveAIProviderDisplayInfo(references: [reference])
+        return aiProviderDisplayInfoByReference[reference]
+    }
+
+    private func resolveAIProviderDisplayInfo(references: [String]) async {
+        guard let client else { return }
+        let missing = Set(references.filter { aiProviderDisplayInfoByReference[$0] == nil })
+        guard !missing.isEmpty else { return }
+        let expectedJobID = jobID
         do {
-            let info = try await client.resolveAIProviderDisplayInfo(ids: [reference]).aiProviders[reference]
-            if let info { aiProviderDisplayInfoByReference[reference] = info }
-            return info
+            let providers = try await client.resolveAIProviderDisplayInfo(ids: missing.sorted()).aiProviders
+            guard !Task.isCancelled, jobID == expectedJobID, self.client?.baseURL == client.baseURL else { return }
+            aiProviderDisplayInfoByReference.merge(providers) { _, newer in newer }
         } catch {
+            guard !Task.isCancelled, jobID == expectedJobID, self.client?.baseURL == client.baseURL else { return }
             errorDetail = errorText(error)
-            return nil
         }
     }
 

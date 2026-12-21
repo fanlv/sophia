@@ -119,8 +119,9 @@ struct SettingsView: View {
         let canReadJobs = model.can("job.read")
         let canBrowsePushArchive = model.canBrowsePushArchive
         let canManageDevices = model.can("system.manage")
+        let canReadConfig = model.can("config.read")
 
-        if canReadJobs || canBrowsePushArchive || canManageDevices {
+        if canReadJobs || canBrowsePushArchive || canManageDevices || canReadConfig {
             settingsSection("通知与集成") {
                 if canReadJobs {
                     TaskPushSettingsRows(push: model.taskPush)
@@ -141,6 +142,14 @@ struct SettingsView: View {
                         identifier: "settings-apns-devices"
                     ) { APNSDevicesView() }
                 }
+                if canReadConfig {
+                    if canReadJobs || canBrowsePushArchive || canManageDevices { settingsDivider }
+                    settingsLink(
+                        title: "Shell 通知",
+                        icon: "terminal",
+                        identifier: "settings-shell-notifications"
+                    ) { ShellNotificationSettingsView() }
+                }
             }
         }
     }
@@ -159,12 +168,6 @@ struct SettingsView: View {
                     icon: "key",
                     identifier: "settings-ai-provider-environment"
                 ) { AIProviderEnvSettingsView() }
-                settingsDivider
-                settingsLink(
-                    title: "默认参数",
-                    icon: "slider.horizontal.3",
-                    identifier: "settings-ai-provider-defaults"
-                ) { AIProviderDefaultsSettingsView() }
                 settingsDivider
                 settingsLink(
                     title: "角色分工",

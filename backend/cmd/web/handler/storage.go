@@ -28,9 +28,7 @@ func (h *Handler) SetStorageTLSFiles(cert, key string) {
 }
 
 func (h *Handler) StartStorageInventory(ctx context.Context) error {
-	return h.storage.StartInventory(ctx, func() []model.StorageItem {
-		return h.storageDependencies(h.agentService.Summaries())
-	})
+	return h.storage.StartInventory(ctx, h.storageDependencies)
 }
 
 func (h *Handler) StorageOverview(_ context.Context, c *app.RequestContext) {
@@ -160,7 +158,7 @@ func (h *Handler) authorizeStorageHistory(c *app.RequestContext, filter model.St
 	return true
 }
 
-func (h *Handler) storageDependencies(agents []*model.AgentSummary) []model.StorageItem {
+func (h *Handler) storageDependencies() []model.StorageItem {
 	items := append([]model.StorageItem(nil), h.storageTLSFiles...)
 	if h.taskPush != nil {
 		key := h.taskPush.KeyFile()
@@ -169,12 +167,6 @@ func (h *Handler) storageDependencies(agents []*model.AgentSummary) []model.Stor
 			items = append(items, model.StorageItem{ID: "push-key", Path: key})
 		}
 	}
-	for _, ws := range agents {
-		if ws.Workdir != "" {
-			items = append(items, model.StorageItem{ID: "agent-" + ws.ID, Path: ws.Workdir, Name: ws.Title})
-		}
-	}
-
 	codex, err := typepath.CodexHome(h.settingsService.GetACPEnvVars("codex"))
 	addStoragePath(&items, "codex", "Codex", codex, err, false)
 

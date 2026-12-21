@@ -329,7 +329,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings-ai-provider-catalog"].exists)
         XCTAssertFalse(app.buttons["settings-codex-accounts"].exists)
         XCTAssertTrue(app.buttons["settings-ai-provider-environment"].exists)
-        XCTAssertTrue(app.buttons["settings-ai-provider-defaults"].exists)
+        XCTAssertFalse(app.buttons["settings-ai-provider-defaults"].exists)
         XCTAssertTrue(app.buttons["settings-ai-provider-roles"].exists)
 
         app.buttons["settings-ai-provider-catalog"].tap()
@@ -383,11 +383,6 @@ final class SophiaUITests: XCTestCase {
         )
         XCTAssertTrue(valueField.isHittable)
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
-
-        openAIProviderSettings("settings-ai-provider-defaults", title: "默认参数")
-        XCTAssertTrue(app.buttons["ai-provider-defaults-ai-provider-picker"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
 

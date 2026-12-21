@@ -70,9 +70,9 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     historyVisible = true
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 0, status: 'started' }) })
   })
-  await page.route(url => url.pathname === `/api/v1/sessions/${sessionID}/messages`, route => route.fulfill({
+  await page.route(url => url.pathname === `/api/v1/job/${jobID}/messages`, route => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ modelId: 'e2e-model', type: 'e2e-ai-provider', workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
+    body: JSON.stringify({ sessionId: sessionID, modelId: 'e2e-model', type: 'e2e-ai-provider', workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
   }))
 
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
@@ -130,7 +130,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     return { status: response.status, disposition: response.headers.get('content-disposition'), body: await response.text() }
   }, { href })
   expect(fetched).toEqual({ status: 200, disposition: 'attachment; filename="quartet-e2e-notes.txt"', body: sourceContents })
-  expect(page.url()).toBe(`${e2eFrontendURL}/?agentId=agent-1&jobId=${jobID}`)
+  await expect(page).toHaveURL(`${e2eFrontendURL}/?jobId=${jobID}`)
 })
 
 test('persists ordinary file metadata through the real message pipeline', async ({ request }) => {

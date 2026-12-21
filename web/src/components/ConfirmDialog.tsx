@@ -25,7 +25,7 @@ export function ConfirmDialog({
       title={title}
       descriptionId={descriptionId}
       initialFocus={cancelButton}
-      compact
+      confirmation
       busy={busy}
       onClose={onClose}
       onSubmit={event => {
@@ -34,7 +34,7 @@ export function ConfirmDialog({
       }}
       actions={
         <>
-          <button type="button" className="timer-button" ref={cancelButton} disabled={busy} onClick={onClose}>
+          <button type="button" className="timer-button timer-button-quiet" ref={cancelButton} disabled={busy} onClick={onClose}>
             {cancelLabel ?? t('common.cancel')}
           </button>
           <button type="submit" className={`timer-button ${destructive ? 'timer-button-destructive' : 'timer-button-primary'}`} disabled={busy}>

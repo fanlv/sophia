@@ -1,4 +1,6 @@
+import { devices } from '@playwright/test'
 import { expect, test, type Page } from '../fixtures/test'
+import { e2eFrontendURL, installE2EAuthCookie } from '../fixtures/e2e-environment'
 
 const isGroupChat = (url: URL) => url.pathname === '/api/v1/job/group-chat'
 
@@ -23,6 +25,52 @@ async function openGroupChat(page: Page) {
 }
 
 const distanceFromBottom = (node: HTMLElement) => node.scrollHeight - node.clientHeight - node.scrollTop
+
+test('mobile chat configuration keeps 28px labels with 44px touch targets', async ({ browser }) => {
+  const viewport = { width: 393, height: 852 }
+  const context = await browser.newContext({ ...devices['iPhone 15'], viewport, screen: viewport, baseURL: e2eFrontendURL })
+  try {
+    const page = await context.newPage()
+    await installE2EAuthCookie(page)
+    const provider = {
+      ai_provider_id: 'mobile-fixture', type: 'mobile-fixture', display_name: 'Test provider',
+      model_id: 'quick', available: true,
+      models: { availableModels: [{ modelId: 'quick', name: 'Quick model' }], currentModelId: 'quick' },
+      thoughtLevels: { availableThoughtLevels: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], currentThoughtLevelId: 'high' },
+    }
+    await page.route('**/api/v1/ai-provider/list', route => route.fulfill({
+      json: { code: 0, job_enable: true, ai_provider_list: [provider] },
+    }))
+    await page.route(isGroupChat, route => route.fulfill({ json: { messages: messages(1, 2), nextCursor: '', revision: 'mobile' } }))
+    await openGroupChat(page)
+
+    const footer = page.getByTestId('chat-input-footer')
+    const thinking = footer.getByRole('button', { name: 'Thinking level', exact: true })
+    for (const width of [viewport.width, 320]) {
+      if (page.viewportSize()?.width !== width) await page.setViewportSize({ ...viewport, width })
+      for (const label of ['AI provider', 'Model', 'Thinking level']) {
+        const trigger = footer.getByRole('button', { name: label, exact: true })
+        await expect(trigger).toBeVisible()
+        const bounds = await trigger.boundingBox()
+        expect(bounds?.height).toBeGreaterThanOrEqual(44)
+        expect(bounds?.width).toBeGreaterThanOrEqual(44)
+        expect(await trigger.evaluate(node => getComputedStyle(node, '::before').height)).toBe('28px')
+        await trigger.tap({ position: { x: 22, y: 3 } })
+        await expect(page.locator('.mobile-dropdown-sheet')).toBeInViewport()
+        await page.keyboard.press('Escape')
+        await expect(trigger).toBeFocused()
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
+
+    await thinking.tap()
+    await page.locator('.mobile-dropdown-sheet').getByRole('button', { name: 'Max', exact: true }).tap()
+    await expect(thinking).toHaveText('Max')
+    await expect(page.locator('.mobile-dropdown-sheet')).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
+})
 
 for (const outsideHead of [false, true]) {
   test(`stopping a reply while browsing the home timeline (${outsideHead ? 'located reply' : 'recent reply'})`, async ({ page }) => {

@@ -966,9 +966,6 @@ func (h *Handler) reconcileOrphanedAIProviderSettings(ctx context.Context) error
 	for aiProviderID := range settings.ACPProxyBindings {
 		addCandidate(aiProviderID)
 	}
-	for aiProviderID := range settings.AIProviderPrefs {
-		addCandidate(aiProviderID)
-	}
 	for _, roleAIProviderID := range []string{
 		aiProviderRoleID(settings.TitleGenerationAIProvider),
 		aiProviderRoleID(settings.GroupReplyAIProvider),
@@ -1287,9 +1284,6 @@ func (h *Handler) aiProviderDeleteImpact(ctx context.Context, aiProviderID strin
 	}
 	if len(settings.ACPEnvVars[aiProviderID]) > 0 || settings.ACPEnvVersions[aiProviderID] > 0 {
 		impact.ClearedSettings = append(impact.ClearedSettings, "environment")
-	}
-	if _, exists := settings.AIProviderPrefs[aiProviderID]; exists {
-		impact.ClearedSettings = append(impact.ClearedSettings, "ai_provider_defaults")
 	}
 	if settings.TitleGenerationAIProvider != nil && settings.TitleGenerationAIProvider.AIProviderID == aiProviderID {
 		impact.ClearedSettings = append(impact.ClearedSettings, "title_generation_ai_provider")

@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 import UIKit
 
@@ -187,19 +188,24 @@ struct AuthenticatedMessageImage: View {
 /// 全屏图片查看器。手势状态与已提交状态分开保存，缩放过程连续，手势结束后再
 /// 把比例和位移收敛到合法范围，避免图片被拖到再也找不回来的位置。
 private struct MessageImageViewer: View {
+    private enum SaveStatus {
+        case idle, saving, saved
+    }
+
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let path: String
+    let thumbnail: UIImage
 
-    @State private var displayedImage: UIImage
+    @State private var original: ChatImageLoader.LoadedImage?
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var chromeVisible = true
-    @State private var loadingOriginal = true
     @State private var loadError: PresentedError?
-    @State private var presentsErrorDetails = false
+    @State private var errorDetails: PresentedError?
+    @State private var saveStatus = SaveStatus.idle
     @GestureState private var gestureMagnification: CGFloat = 1
     @GestureState private var gestureTranslation: CGSize = .zero
 
@@ -207,10 +213,7 @@ private struct MessageImageViewer: View {
     private let maximumScale: CGFloat = 5
     private let zoomStep: CGFloat = 0.25
 
-    init(path: String, thumbnail: UIImage) {
-        self.path = path
-        _displayedImage = State(initialValue: thumbnail)
-    }
+    private var displayedImage: UIImage { original?.image ?? thumbnail }
 
     var body: some View {
         GeometryReader { proxy in
@@ -231,10 +234,8 @@ private struct MessageImageViewer: View {
         .task(id: path) {
             await loadOriginalImage()
         }
-        .sheet(isPresented: $presentsErrorDetails) {
-            if let loadError {
-                ErrorDetailView(error: loadError)
-            }
+        .sheet(item: $errorDetails) { error in
+            ErrorDetailView(error: error)
         }
     }
 
@@ -322,7 +323,16 @@ private struct MessageImageViewer: View {
             Spacer()
 
             VStack(spacing: 8) {
-                if loadingOriginal {
+                if let loadError {
+                    Button {
+                        errorDetails = loadError
+                    } label: {
+                        Label("原图加载失败，查看详情".localizedForApp, systemImage: "exclamationmark.triangle.fill")
+                            .font(.sophia(.detail))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                } else if original == nil {
                     Label {
                         Text("正在载入原图…".localizedForApp)
                     } icon: {
@@ -330,16 +340,9 @@ private struct MessageImageViewer: View {
                     }
                     .font(.sophia(.detail))
                     .foregroundStyle(.white.opacity(0.72))
-                } else if loadError != nil {
-                    Button {
-                        presentsErrorDetails = true
-                    } label: {
-                        Label("原图加载失败，查看详情".localizedForApp, systemImage: "exclamationmark.triangle.fill")
-                            .font(.sophia(.detail))
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
                 }
+
+                saveButton
 
                 Text("双指缩放 · 放大后拖动 · 双击切换".localizedForApp)
                     .font(.sophia(.compact))
@@ -347,6 +350,61 @@ private struct MessageImageViewer: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, max(safeAreaInsets.bottom, 12))
+        }
+    }
+
+    private var saveButton: some View {
+        Button {
+            guard saveStatus == .idle, let data = original?.originalData else { return }
+            saveStatus = .saving
+            Task { await saveToPhotos(data) }
+        } label: {
+            Group {
+                switch saveStatus {
+                case .idle:
+                    Label("保存到相册".localizedForApp, systemImage: "square.and.arrow.down")
+                case .saving:
+                    Label {
+                        Text("正在保存…".localizedForApp)
+                    } icon: {
+                        ProgressView().controlSize(.small).tint(.white)
+                    }
+                case .saved:
+                    Label("已保存到相册".localizedForApp, systemImage: "checkmark")
+                }
+            }
+            .font(.sophia(.control, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(.ultraThinMaterial, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(original?.originalData == nil || saveStatus != .idle)
+        .opacity(original?.originalData == nil ? 0.4 : 1)
+        .accessibilityIdentifier("chat-image-save-to-photos")
+    }
+
+    private func saveToPhotos(_ data: Data) async {
+        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
+            errorDetails = PresentedError(
+                title: "保存到相册失败",
+                detail: "请在系统设置中允许 Sophia 添加照片。".localizedForApp
+            )
+            saveStatus = .idle
+            return
+        }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            saveStatus = .saved
+            UIAccessibility.post(notification: .announcement, argument: "已保存到相册".localizedForApp)
+        } catch {
+            errorDetails = PresentedError(title: "保存到相册失败", detail: String(describing: error))
+            saveStatus = .idle
         }
     }
 
@@ -459,11 +517,11 @@ private struct MessageImageViewer: View {
 
     @MainActor
     private func loadOriginalImage() async {
-        loadingOriginal = true
+        original = nil
         loadError = nil
         do {
             let client = try appModel.apiClient()
-            let original = try await ChatImageLoader.shared.image(
+            let loadedImage = try await ChatImageLoader.shared.loadImage(
                 path: path,
                 namespace: appModel.serverAddress,
                 maxPixelSize: nil
@@ -471,7 +529,7 @@ private struct MessageImageViewer: View {
                 try await client.fileData(path: path)
             }
             guard !Task.isCancelled else { return }
-            displayedImage = original
+            original = loadedImage
         } catch {
             guard !Task.isCancelled else { return }
             if let apiError = error as? APIError {
@@ -483,6 +541,5 @@ private struct MessageImageViewer: View {
                 )
             }
         }
-        loadingOriginal = false
     }
 }

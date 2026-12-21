@@ -68,10 +68,6 @@ struct AIProviderProxySettingsView: View {
     }
 
     private var operation: AIProviderProxyOperation? { status?.operation }
-    private var warpOperationError: String? {
-        guard status?.warp != nil, operation?.kind.hasPrefix("warp-") == true else { return nil }
-        return operation?.error
-    }
     private var active: Bool { operation?.active == true }
     private var busy: Bool { submitting != nil || active }
     private var adding: Bool { submitting == "add" || (active && operation?.kind == "add") }
@@ -87,12 +83,6 @@ struct AIProviderProxySettingsView: View {
             LazyVStack(spacing: 12) {
                 if let status {
                     coreCard(status)
-                    if let warp = status.warp {
-                        WarpProxyCard(warp: warp, active: status.source == "warp" && status.enabled, busy: busy,
-                                      operationError: warpOperationError) {
-                            perform($0)
-                        }
-                    }
                     if !busy, let operation { operationProgress(operation) }
                     subscriptionsCard(status)
                     ForEach(status.subscriptions) { subscription in
@@ -109,8 +99,7 @@ struct AIProviderProxySettingsView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if busy {
-                operationProgress(submitting == nil || submitting == "warp-cancel-download" ||
-                    (submitting == "delete" && active) ? operation : nil)
+                operationProgress(submitting == nil || (submitting == "delete" && active) ? operation : nil)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 6)
                     .background(SophiaTheme.canvas)
@@ -151,12 +140,10 @@ struct AIProviderProxySettingsView: View {
     }
 
     private func coreCard(_ status: AIProviderProxyStatus) -> some View {
-        let usesWarp = status.source == "warp"
-        let canStart = !usesWarp && status.status != .ready && status.version != nil &&
+        let canStart = status.status != .ready && status.version != nil &&
             status.nodeName != nil && !status.selectionOutdated
-        let heading = proxyHeading(usesWarp ? "Sophia 代理" : "Mihomo", systemImage: "network",
-                                   status: status.status.label, color: status.status.color,
-                                   version: status.version.map { usesWarp ? "Mihomo \($0)" : $0 })
+        let heading = proxyHeading("Mihomo", systemImage: "network", status: status.status.label,
+                                   color: status.status.color, version: status.version)
         return AIProviderSettingsCard {
             proxyHeader(heading, action: corePrimaryAction(status, canStart: canStart)) {
                 if status.version != nil || status.enabled {
@@ -182,7 +169,6 @@ struct AIProviderProxySettingsView: View {
             }
             let operationError = showsImport && operation?.kind == "add" ? nil : operation?.error
             let errors = Set([loadError, status.error, operationError].compactMap { $0 })
-                .subtracting([status.warp?.error, warpOperationError].compactMap { $0 })
             ForEach(errors.sorted(), id: \.self) {
                 proxyError($0, model: model, title: "操作失败")
             }
@@ -402,7 +388,7 @@ struct AIProviderProxySettingsView: View {
     }
 
     private func nodeRow(_ node: AIProviderProxyNode, status: AIProviderProxyStatus) -> some View {
-        let current = node.selected && status.status == .ready && status.source != "warp"
+        let current = node.selected && status.status == .ready
         let identity = VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: node.name).font(.sophia(.control, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
@@ -471,13 +457,11 @@ struct AIProviderProxySettingsView: View {
     }
 
     private func operationProgress(_ operation: AIProviderProxyOperation?) -> some View {
-        let phase = operation?.cancelled == true ? "cancelled" : (operation?.phase ?? "working")
+        let phase = operation?.phase ?? "working"
         let kind = operation?.kind ?? submitting
         let label = phaseLabel(phase, kind: kind).localizedForApp
         let total = operation?.total ?? 0
         let completed = operation?.completed ?? 0
-        let warp = kind?.hasPrefix("warp-") == true
-        let sizeFormat = ByteCountFormatStyle(style: .binary).locale(locale)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if busy && total == 0 {
@@ -489,13 +473,7 @@ struct AIProviderProxySettingsView: View {
                 }
                 Text(label).frame(maxWidth: .infinity, alignment: .leading)
                 if total > 0 {
-                    if warp {
-                        Text(verbatim: "\(sizeFormat.format(Int64(completed))) / \(sizeFormat.format(Int64(total)))").monospacedDigit()
-                    } else {
-                        Text("\(completed) / \(total)").monospacedDigit()
-                    }
-                } else if warp && completed > 0 {
-                    Text(verbatim: sizeFormat.format(Int64(completed))).monospacedDigit()
+                    Text("\(completed) / \(total)").monospacedDigit()
                 }
             }
             .accessibilityElement(children: .combine)
@@ -503,11 +481,6 @@ struct AIProviderProxySettingsView: View {
                 ProgressView(value: Double(completed), total: Double(total))
                     .tint(SophiaTheme.accentDeep)
                     .accessibilityLabel(label)
-            }
-            if let operation, operation.canCancel == true {
-                proxyButton("取消下载", id: "warp-cancel-download", disabled: submitting != nil) {
-                    submit("warp-cancel-download") { try await $0.cancelAIProviderProxyDownload(id: operation.id) }
-                }
             }
         }
         .font(.sophia(.detail))
@@ -520,14 +493,9 @@ struct AIProviderProxySettingsView: View {
     }
 
     private func phaseLabel(_ phase: String, kind: String?) -> String {
-        let warp = kind?.hasPrefix("warp-") == true
-        return switch phase {
-        case "authorizing": "请在运行 Sophia 的 Mac 上确认系统授权…"
-        case "downloading": warp ? "正在下载 WARP 安装包…" : "正在下载内核…"
-        case "verifying": warp ? "正在验证 WARP 安装包…" : "正在验证内核…"
-        case "installing": "正在安装 WARP…"
-        case "cancelling": "正在取消 WARP 下载…"
-        case "cancelled": "WARP 下载已取消"
+        switch phase {
+        case "downloading": "正在下载内核…"
+        case "verifying": "正在验证内核…"
         case "draining": "等待已有连接结束…"
         case "refreshing": "正在更新订阅…"
         case "testing": "正在测速…"
@@ -595,288 +563,6 @@ struct AIProviderProxySettingsView: View {
             } catch {
                 if !Task.isCancelled, connection == model.currentConnectionGeneration { model.present(error) }
             }
-        }
-    }
-}
-
-@MainActor
-private struct WarpProxyCard: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var port = ""
-    @State private var accepted = false
-    @State private var team = ""
-    @State private var authorization = ""
-    @State private var confirmsUninstall = false
-    @State private var confirmsLogout = false
-
-    let warp: AIProviderProxyWarpStatus
-    let active: Bool
-    let busy: Bool
-    let operationError: String?
-    let perform: (AIProviderProxyAction) -> Void
-
-    private var canAuthorize: Bool { warp.canAuthorize == true }
-    private var personal: Bool { warp.account == "free" || warp.account == "unlimited" }
-    private var managed: Bool { warp.account == "organization" }
-    private var proxyConnected: Bool { warp.connected && warp.localProxy }
-    private var canConnect: Bool { warp.localProxy || (personal && !warp.connected) }
-    private var fixedPort: Int? { warp.connected || !personal ? warp.localProxyPort : nil }
-    private var portValue: String {
-        if let fixedPort { return String(fixedPort) }
-        return port.isEmpty ? String(warp.localProxyPort ?? warp.port) : port
-    }
-
-    private var selectedPort: Int? {
-        guard let value = Int(portValue), (1...65535).contains(value) else { return nil }
-        return value
-    }
-
-    private var connection: String {
-        if warp.version == nil { return "未安装" }
-        if proxyConnected { return "本地代理已连接" }
-        if warp.connected { return "已连接 · 本地代理不可用" }
-        return warp.registered ? "已断开" : "设备未注册"
-    }
-
-    var body: some View {
-        let color = proxyConnected ? SophiaTheme.accentDeep : warp.connected ? SophiaTheme.warning : SophiaTheme.secondaryText
-        let heading = proxyHeading("Cloudflare WARP", systemImage: "cloud", status: connection, color: color, version: warp.version)
-        AIProviderSettingsCard {
-            proxyHeader(heading, action: installAction) {
-                if warp.version != nil || warp.registered { warpMenu }
-            }
-            if (!warp.manager || warp.managerNeedsUpdate == true) && !canAuthorize {
-                let hint = warp.managerNeedsUpdate == true
-                    ? "在后端仓库目录用运行 Sophia 的系统账号更新 WARP 管理器，以显示下载进度。"
-                    : "在后端仓库目录授权 WARP 管理，使用运行 Sophia 的系统账号。"
-                proxyDisclosure("WARP 管理器设置", id: "warp-manager-help") {
-                    aiProviderSettingsHint(hint)
-                    Text(verbatim: "sudo /bin/sh scripts/warp-manager.sh setup \"$(id -un)\"")
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                }
-            }
-            if let error = warp.error { proxyError(error, model: model, id: "warp-status-error") }
-            if let operationError, operationError != warp.error {
-                proxyError(operationError, model: model, title: "操作失败", id: "warp-operation-error")
-            }
-            if warp.registered {
-                connectionForm
-            } else if warp.version != nil {
-                registrationForm
-            }
-        }
-        .alert("卸载 WARP？", isPresented: $confirmsUninstall) {
-            Button("关闭", role: .cancel) {}
-            Button("卸载 WARP", role: .destructive) { perform(.init(kind: "warp-uninstall")) }
-        } message: {
-            Text("这会卸载后端主机上的 WARP，并影响使用它的其他应用。")
-        }
-        .alert("注销设备？", isPresented: $confirmsLogout) {
-            Button("关闭", role: .cancel) {}
-            Button("注销设备", role: .destructive) { perform(.init(kind: "warp-logout")) }
-        } message: {
-            Text("这会解除后端主机的 WARP 注册。重新连接前需要再次注册。")
-        }
-    }
-
-    @ViewBuilder
-    private var installAction: some View {
-        if warp.version == nil {
-            proxyButton(canAuthorize ? "授权并安装 WARP" : "安装 WARP",
-                        id: canAuthorize ? "warp-authorize" : "warp-install",
-                        disabled: busy || (!canAuthorize && !warp.manager), prominent: true) {
-                perform(.init(kind: canAuthorize ? "warp-authorize-install" : "warp-install"))
-            }
-        }
-    }
-
-    private var warpMenu: some View {
-        ProxyActionsMenu("Cloudflare WARP", id: "warp-menu", disabled: busy) {
-            if warp.registered && proxyConnected {
-                proxyMenuButton("测试连接", systemImage: "speedometer", id: "warp-test", disabled: selectedPort == nil) {
-                    perform(.init(kind: "warp-test", warpPort: selectedPort))
-                }
-                if active {
-                    proxyMenuButton("设为 AI 提供商代理出口", systemImage: "checkmark", id: "warp-use", disabled: selectedPort == nil) {
-                        perform(.init(kind: "warp-use", warpPort: selectedPort))
-                    }
-                }
-                proxyMenuButton("断开 WARP", systemImage: "bolt.slash", id: "warp-disconnect") {
-                    perform(.init(kind: "warp-disconnect"))
-                }
-            }
-            if warp.version != nil {
-                if canAuthorize {
-                    let title = warp.managerNeedsUpdate == true ? "更新 WARP 管理器" : "授权管理 WARP"
-                    proxyMenuButton(title, systemImage: "lock.shield", id: "warp-authorize") {
-                        perform(.init(kind: "warp-authorize"))
-                    }
-                } else {
-                    proxyMenuButton("更新 WARP", systemImage: "arrow.clockwise", id: "warp-update", disabled: !warp.manager) {
-                        perform(.init(kind: "warp-update"))
-                    }
-                    proxyMenuButton("卸载 WARP", systemImage: "trash", id: "warp-uninstall", disabled: !warp.manager, role: .destructive) {
-                        confirmsUninstall = true
-                    }
-                }
-            }
-            if warp.registered {
-                proxyMenuButton("注销设备", systemImage: "rectangle.portrait.and.arrow.right", id: "warp-logout", role: .destructive) {
-                    confirmsLogout = true
-                }
-            }
-        }
-    }
-
-    private var registrationForm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            aiProviderSettingsDivider()
-            Toggle("我接受 Cloudflare 的条款及隐私政策", isOn: $accepted)
-                .toggleStyle(SophiaCheckmarkToggleStyle())
-                .disabled(busy)
-                .accessibilityIdentifier("warp-accept-terms")
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { policyLinks }
-                VStack(alignment: .leading) { policyLinks }
-            }
-            proxyButton("注册个人设备", id: "warp-register", disabled: busy || !accepted, prominent: true) {
-                perform(.init(kind: "warp-register", accepted: accepted))
-            }
-            let teamName = team.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let teamField = proxyField("Zero Trust 团队名") {
-                TextField("Zero Trust 团队名", text: $team, prompt: Text(verbatim: ""))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .disabled(busy)
-                    .accessibilityIdentifier("warp-team")
-            }
-            let login = proxyButton("登录组织", id: "warp-login", disabled: busy || !accepted || teamName.isEmpty) {
-                perform(.init(kind: "warp-login", team: teamName, accepted: accepted))
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    teamField
-                    login
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    teamField
-                    login
-                }
-            }
-            if let link = warp.loginURL {
-                Link("打开 Cloudflare 登录页", destination: link)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("warp-open-login")
-            }
-            if warp.loginPending == true {
-                aiProviderSettingsHint("登录成功后，若设备仍未注册，请粘贴 Cloudflare 成功页中的授权链接，再点「完成注册」。".localizedForApp)
-                proxyField("Cloudflare 授权链接") {
-                    SecureField("Cloudflare 授权链接", text: $authorization, prompt: Text(verbatim: ""))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .disabled(busy)
-                        .accessibilityIdentifier("warp-authorization")
-                }
-                proxyButton("完成注册", id: "warp-login-complete", disabled: busy || authorization.isEmpty) {
-                    perform(.init(kind: "warp-login-complete", url: authorization))
-                    authorization = ""
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var policyLinks: some View {
-        Link("使用条款", destination: URL(string: "https://www.cloudflare.com/application/terms/")!)
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("warp-terms")
-        Link("隐私政策", destination: URL(string: "https://www.cloudflare.com/application/privacypolicy/")!)
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("warp-privacy")
-    }
-
-    private var connectionForm: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            aiProviderSettingsDivider()
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: fixedPort == nil && canConnect ? .bottom : .center, spacing: 8) {
-                    connectionPort
-                    Spacer(minLength: 0)
-                    connectionAction
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    connectionPort
-                    connectionAction
-                }
-            }
-            if active || warp.latencyMS != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { connectionMeta }
-                    VStack(alignment: .leading, spacing: 3) { connectionMeta }
-                }
-            }
-            proxyDisclosure(canConnect ? "连接说明" : "需要配置本地代理", id: "warp-connection-help", warning: !canConnect) {
-                if !canConnect {
-                    aiProviderSettingsHint(managed
-                        ? "在 Cloudflare Zero Trust 中，为这台后端主机的设备配置选择 Local proxy 和 MASQUE，然后回到这里连接。"
-                        : "请在后端主机的 Cloudflare WARP 客户端配置本地代理（MASQUE），然后回到这里连接。")
-                    if managed {
-                        Link("Cloudflare 配置指南", destination: URL(string: "https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/#set-up-local-proxy-mode")!)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("warp-setup-guide")
-                    }
-                }
-                aiProviderSettingsHint("本地代理只转发显式使用它的请求。")
-                if canConnect && !proxyConnected {
-                    aiProviderSettingsHint("先连接本地代理，再测试连接或设为 AI 提供商代理出口。")
-                }
-                if active || proxyConnected {
-                    aiProviderSettingsHint("设为出口后，在所需 AI 提供商的环境变量设置中开启「使用 Sophia 代理」。")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var connectionPort: some View {
-        if canConnect && fixedPort == nil {
-            proxyField("WARP 本地端口") {
-                TextField("WARP 本地端口", text: Binding(get: { portValue }, set: { port = $0 }))
-                    .keyboardType(.numberPad)
-                    .monospacedDigit()
-                    .disabled(busy)
-                    .accessibilityIdentifier("warp-port")
-            }
-            .frame(idealWidth: 124, maxWidth: 148, alignment: .leading)
-        } else {
-            proxyFact("WARP 本地端口", value: portValue, monospaced: true)
-                .accessibilityIdentifier("warp-port")
-        }
-    }
-
-    @ViewBuilder
-    private var connectionAction: some View {
-        if canConnect && (!proxyConnected || !active) {
-            proxyButton(proxyConnected ? "设为 AI 提供商代理出口" : "连接本地代理",
-                        id: proxyConnected ? "warp-use" : "warp-connect", disabled: busy || selectedPort == nil, prominent: true) {
-                perform(.init(kind: proxyConnected ? "warp-use" : "warp-connect", warpPort: selectedPort))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var connectionMeta: some View {
-        if active {
-            Text("当前 Sophia 出口")
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accentDeep)
-        }
-        if let latency = warp.latencyMS {
-            Text(AppLanguage.localizedFormat("%d ms", latency))
-                .font(.sophia(.detail))
-                .monospacedDigit()
-                .foregroundStyle(SophiaTheme.secondaryText)
         }
     }
 }
@@ -1098,20 +784,6 @@ private func proxyField<Field: View>(_ title: String, @ViewBuilder field: () -> 
             .font(.sophia(.control))
             .sophiaSettingsField()
     }
-}
-
-private func proxyDisclosure<Content: View>(_ title: String, id: String, warning: Bool = false,
-                                           @ViewBuilder content: @escaping () -> Content) -> some View {
-    DisclosureGroup {
-        VStack(alignment: .leading, spacing: 4, content: content)
-    } label: {
-        Text(title.localizedForApp)
-            .font(.sophia(.detail, weight: .semibold))
-            .foregroundStyle(warning ? SophiaTheme.warning : SophiaTheme.accentDeep)
-            .frame(minHeight: 44)
-    }
-    .tint(warning ? SophiaTheme.warning : SophiaTheme.accentDeep)
-    .accessibilityIdentifier(id)
 }
 
 @MainActor

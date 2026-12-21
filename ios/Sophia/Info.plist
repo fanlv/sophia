@@ -59,7 +59,7 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>Record speech and turn it into a message draft on this device.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>Save images you choose from a file preview to your photo library.</string>
+    <string>Save images you choose to your photo library.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Choose photos to send in the current conversation.</string>
     <key>UILaunchScreen</key>

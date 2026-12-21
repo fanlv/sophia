@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -28,9 +27,6 @@ type Action struct {
 	URL            string `json:"url"`
 	SubscriptionID string `json:"subscription_id"`
 	NodeID         string `json:"node_id"`
-	WarpPort       int    `json:"warp_port"`
-	Team           string `json:"team"`
-	Accepted       bool   `json:"accepted"`
 }
 
 type Service struct {
@@ -48,20 +44,13 @@ type Service struct {
 	draining        bool
 	connectionCount int
 	idle            chan struct{}
-	warpReadMu      sync.Mutex
-	warpReadAt      time.Time
-	warp            model.AIProviderProxyWarpStatus
-	warpLogin       warpLogin
-	warpConnections int
-	warpIdle        chan struct{}
-	warpCancelPipe  *os.File
 }
 
 func New(ctx context.Context, serve bool) *Service {
 	s := &Service{ctx: ctx}
 	s.repo, s.initError = repository.NewAIProviderProxyRepo()
 	if s.initError == nil {
-		s.state, s.initError = s.repo.Load()
+		s.state, s.initError = s.repo.Load(serve)
 	}
 	if s.initError != nil || !serve {
 		return s
@@ -76,9 +65,6 @@ func New(ctx context.Context, serve bool) *Service {
 	}
 	if s.state.Enabled && s.listener != nil {
 		_ = s.start(Action{Kind: "start"}, true)
-	}
-	if warpSupported() {
-		go s.watchWarp()
 	}
 	context.AfterFunc(ctx, func() {
 		s.mu.Lock()
@@ -102,9 +88,7 @@ func (s *Service) summaryLocked() model.AIProviderProxySummary {
 	if s.state.Port != 0 {
 		summary.Address = fmt.Sprintf("http://127.0.0.1:%d", s.state.Port)
 	}
-	if s.state.Source == "warp" {
-		summary.Source, summary.NodeName = "warp", "Cloudflare WARP"
-	} else if s.state.Selection != nil {
+	if s.state.Selection != nil {
 		summary.NodeName = s.state.Selection.Node.Name
 	}
 	switch {
@@ -118,7 +102,7 @@ func (s *Service) summaryLocked() model.AIProviderProxySummary {
 		summary.Status = "ready"
 	case s.state.Enabled:
 		summary.Status = "starting"
-	case s.state.Source != "warp" && s.state.Version == "":
+	case s.state.Version == "":
 		summary.Status = "uninstalled"
 	}
 	return summary
@@ -136,7 +120,6 @@ func (s *Service) EnvAddress() string {
 }
 
 func (s *Service) Status() model.AIProviderProxyStatus {
-	s.refreshWarp(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := model.AIProviderProxyStatus{
@@ -149,15 +132,6 @@ func (s *Service) Status() model.AIProviderProxyStatus {
 	if s.operation != nil {
 		operation := *s.operation
 		status.Operation = &operation
-	}
-	if warpSupported() {
-		warp := s.warp
-		warp.Port = s.warpPortLocked()
-		if time.Now().Before(s.warpLogin.expires) {
-			warp.LoginPending = true
-			warp.LoginURL = s.warpLogin.url
-		}
-		status.Warp = &warp
 	}
 	selected := s.state.Selection
 	if selected != nil {
@@ -203,12 +177,6 @@ func (s *Service) start(action Action, restoring bool) error {
 			return errors.New("node ID is required")
 		}
 	case "install", "check-update", "update", "uninstall", "refresh", "test", "start", "stop":
-	case "warp-authorize", "warp-authorize-install", "warp-install", "warp-update", "warp-uninstall",
-		"warp-register", "warp-login", "warp-logout",
-		"warp-connect", "warp-disconnect", "warp-test", "warp-use", "warp-login-complete":
-		if err := validateWarpAction(action); err != nil {
-			return err
-		}
 	default:
 		return errors.New("unknown proxy operation")
 	}
@@ -228,23 +196,12 @@ func (s *Service) start(action Action, restoring bool) error {
 	}
 	s.operation = &model.AIProviderProxyOperation{ID: uuid.NewString(), Kind: action.Kind, Phase: "working"}
 	go func() {
-		ctx := s.ctx
-		macOSWarpDownload := runtime.GOOS == "darwin" &&
-			slices.Contains([]string{"warp-authorize-install", "warp-install", "warp-update"}, action.Kind)
-		if !macOSWarpDownload {
-			timed, cancel := context.WithTimeout(ctx, proxyOperationTimeout)
-			defer cancel()
-			ctx = timed
-		}
+		ctx, cancel := context.WithTimeout(s.ctx, proxyOperationTimeout)
+		defer cancel()
 		err := s.run(ctx, action)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.operation.Phase = "done"
-		s.operation.CanCancel = false
-		if errors.Is(err, errWarpDownloadCancelled) {
-			s.operation.Cancelled = true
-			return
-		}
 		if err != nil {
 			s.operation.Phase, s.operation.Error = "failed", err.Error()
 			if restoring && s.state.Enabled && s.core == nil {
@@ -263,7 +220,6 @@ func (s *Service) progress(phase string, completed, total int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.operation.Phase, s.operation.Completed, s.operation.Total = phase, completed, total
-	s.operation.CanCancel = false
 }
 
 func (s *Service) run(ctx context.Context, action Action) error {
@@ -275,12 +231,6 @@ func (s *Service) run(ctx context.Context, action Action) error {
 	case "test":
 		return s.test(ctx, action)
 	case "start":
-		s.mu.Lock()
-		warp := s.state.Source == "warp"
-		s.mu.Unlock()
-		if warp {
-			return s.testWarp(ctx, 0, true)
-		}
 		return s.selectNode(ctx, "")
 	case "select":
 		return s.selectNode(ctx, action.NodeID)
@@ -293,7 +243,7 @@ func (s *Service) run(ctx context.Context, action Action) error {
 	case "uninstall":
 		return s.uninstall(ctx)
 	default:
-		return s.runWarp(ctx, action)
+		return errors.New("unknown proxy operation")
 	}
 }
 
@@ -317,7 +267,7 @@ func (s *Service) Delete(subID string) error {
 	}
 	next := s.state
 	if next.Selection != nil && next.Selection.SubscriptionID == subID {
-		if next.Enabled && next.Source != "warp" {
+		if next.Enabled {
 			return errors.New("switch nodes or stop the proxy before deleting its current subscription")
 		}
 		next.Selection = nil
@@ -380,7 +330,7 @@ func (s *Service) serve(conn net.Conn) {
 	defer conn.Close()
 	s.mu.Lock()
 	core := s.core
-	if core == nil || s.draining || (s.state.Source == "warp" && s.runtimeError != "") {
+	if core == nil || s.draining {
 		s.mu.Unlock()
 		writeUnavailable(conn)
 		return
@@ -390,13 +340,6 @@ func (s *Service) serve(conn net.Conn) {
 	}
 	s.connectionCount++
 	core.connections++
-	warp := core.done == nil
-	if warp {
-		if s.warpConnections == 0 {
-			s.warpIdle = make(chan struct{})
-		}
-		s.warpConnections++
-	}
 	s.mu.Unlock()
 
 	bridgeTCP(conn, core.address)
@@ -405,13 +348,6 @@ func (s *Service) serve(conn net.Conn) {
 	defer s.mu.Unlock()
 	core.connections--
 	s.connectionCount--
-	if warp {
-		s.warpConnections--
-		if s.warpConnections == 0 {
-			close(s.warpIdle)
-			s.warpIdle = nil
-		}
-	}
 	if s.connectionCount == 0 {
 		close(s.idle)
 	}
@@ -429,7 +365,7 @@ func (s *Service) swapLocked(core *coreProcess) {
 	}
 	s.core = core
 	s.runtimeError = ""
-	if core != nil && core.done != nil {
+	if core != nil {
 		go s.watchCore(core)
 	}
 }
@@ -525,7 +461,6 @@ func (s *Service) selectNode(ctx context.Context, nodeID string) error {
 	}
 	next := s.state
 	next.Port, next.Enabled, next.Selection = port, true, selection
-	next.Source = ""
 	if err := s.saveLocked(next); err != nil {
 		core.stop()
 		if !alreadyListening {
@@ -620,8 +555,7 @@ func (s *Service) install(ctx context.Context, update bool) error {
 	}()
 	s.progress("verifying", 0, 0)
 	s.mu.Lock()
-	warp := s.state.Source == "warp"
-	enabled, selection := s.state.Enabled && !warp, s.state.Selection
+	enabled, selection := s.state.Enabled, s.state.Selection
 	s.mu.Unlock()
 	var node *repository.AIProviderProxyNode
 	if enabled && selection != nil {
@@ -641,11 +575,9 @@ func (s *Service) install(ctx context.Context, update bool) error {
 			return fmt.Errorf("verify proxy with updated Mihomo: %w", err)
 		}
 	}
-	if !warp {
-		defer s.resume()
-		if err := s.drain(ctx); err != nil {
-			return err
-		}
+	defer s.resume()
+	if err := s.drain(ctx); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	next := s.state
@@ -676,20 +608,6 @@ func (s *Service) install(ctx context.Context, update bool) error {
 }
 
 func (s *Service) uninstall(ctx context.Context) error {
-	s.mu.Lock()
-	warp := s.state.Source == "warp"
-	s.mu.Unlock()
-	if warp {
-		s.mu.Lock()
-		next := s.state
-		next.Version = ""
-		err := s.saveLocked(next)
-		s.mu.Unlock()
-		if err != nil {
-			return err
-		}
-		return os.RemoveAll(filepath.Join(s.repo.Dir, "bin"))
-	}
 	defer s.resume()
 	if err := s.drain(ctx); err != nil {
 		return err

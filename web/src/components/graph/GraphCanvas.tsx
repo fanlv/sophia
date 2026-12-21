@@ -732,6 +732,7 @@ function CanvasInner({
         <ReactFlow
           nodes={displayNodes}
           edges={displayEdges}
+          colorMode="dark"
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={readOnly && !allowNodeDrag ? undefined : onNodesChange}

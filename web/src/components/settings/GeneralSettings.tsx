@@ -7,31 +7,6 @@ interface GeneralSettingsProps {
   onSettingsChanged?: () => void;
 }
 
-// The end hook's env vars split by trigger point: what every hook gets, what only
-// a graph node hook gets, and what only an interactive round gets. Variable names
-// are not translatable, so only the group label goes through i18n.
-const END_HOOK_ENV_GROUPS = [
-  {
-    labelKey: 'settings.general.endHookEnvShared',
-    vars: ['$QUARTET_HOOK_SOURCE', '$QUARTET_JOB_TITLE', '$QUARTET_JOB_ID', '$QUARTET_LAST_ASSISTANT'],
-  },
-  {
-    labelKey: 'settings.general.endHookEnvGraph',
-    vars: ['$QUARTET_RUN_ID', '$QUARTET_NODE_ID', '$QUARTET_NODE_TITLE', '$QUARTET_NODE_TYPE'],
-  },
-  {
-    labelKey: 'settings.general.endHookEnvChat',
-    vars: [
-      '$QUARTET_SESSION_ID',
-      '$QUARTET_JOB_MODE',
-      '$QUARTET_JOB_STATUS',
-      '$QUARTET_RUN_OUTCOME',
-      '$QUARTET_ERROR_MESSAGE',
-      '$QUARTET_JOB_WATCHED',
-    ],
-  },
-];
-
 export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
   const { t, i18n } = useTranslation();
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -39,9 +14,6 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
   const savedFileLinkOrigin = useRef('');
   const [debugHandoffPrompts, setDebugHandoffPrompts] = useState(false);
   const savedDebugHandoffPrompts = useRef(false);
-  const [endHookScript, setEndHookScript] = useState('');
-  // Absent in settings means enabled — see the backend's EndHookSkipWhenWatched.
-  const [endHookSkipWhenWatched, setEndHookSkipWhenWatched] = useState(true);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -58,16 +30,12 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
         settings: {
           avatar_url?: string;
           file_link_origin?: string;
-          end_hook_script?: string;
-          end_hook_skip_when_watched?: boolean;
           debug_handoff_prompts?: boolean;
         };
       }>(res);
       setAvatarUrl(settings.avatar_url ?? '');
       savedFileLinkOrigin.current = settings.file_link_origin ?? '';
       setFileLinkOrigin(savedFileLinkOrigin.current);
-      setEndHookScript(settings.end_hook_script ?? '');
-      setEndHookSkipWhenWatched(settings.end_hook_skip_when_watched !== false);
       savedDebugHandoffPrompts.current = settings.debug_handoff_prompts === true;
       setDebugHandoffPrompts(savedDebugHandoffPrompts.current);
       setHasLoaded(true);
@@ -99,12 +67,10 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
     try {
       const origin = fileLinkOrigin.trim();
       const res = await fetch('/api/v1/config/settings/general', {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           avatar_url: avatarUrl,
-          end_hook_script: endHookScript,
-          end_hook_skip_when_watched: endHookSkipWhenWatched,
           file_link_origin: origin !== savedFileLinkOrigin.current ? origin : undefined,
           debug_handoff_prompts: debugHandoffPrompts !== savedDebugHandoffPrompts.current ? debugHandoffPrompts : undefined,
         }),
@@ -194,58 +160,6 @@ export function GeneralSettings({ onSettingsChanged }: GeneralSettingsProps) {
           <span className="settings-switch-desc" id="general-handoff-prompt-debug-hint">
             {t('settings.general.debugHandoffPromptsDesc')}
           </span>
-        </div>
-
-        <div className="settings-form-group">
-          <label htmlFor="general-endHookScript" className="settings-label">{t('settings.general.endHookScript')}</label>
-          <textarea
-            id="general-endHookScript"
-            className="settings-input"
-            value={endHookScript}
-            onChange={(e) => setEndHookScript(e.target.value)}
-            placeholder={t('settings.general.endHookScriptPlaceholder')}
-            rows={6}
-            style={{ fontFamily: 'monospace', resize: 'vertical' }}
-          />
-          <span className="settings-switch-desc">
-            {t('settings.general.endHookScriptDesc')}
-          </span>
-          <label className="settings-check-row" data-testid="end-hook-skip-watched">
-            <input
-              type="checkbox"
-              checked={endHookSkipWhenWatched}
-              onChange={(e) => setEndHookSkipWhenWatched(e.target.checked)}
-            />
-            <span>{t('settings.general.endHookSkipWhenWatched')}</span>
-          </label>
-          <span className="settings-switch-desc">
-            {t('settings.general.endHookSkipWhenWatchedDesc')}
-          </span>
-          <div className="settings-hook-doc" data-testid="end-hook-doc">
-            <div className="settings-hook-doc-block">
-              <span className="settings-hook-doc-title">{t('settings.general.endHookTriggers')}</span>
-              <ul className="settings-hook-doc-list">
-                <li>{t('settings.general.endHookTriggerGraph')}</li>
-                <li>{t('settings.general.endHookTriggerChat')}</li>
-              </ul>
-            </div>
-            <div className="settings-hook-doc-block">
-              <span className="settings-hook-doc-title">{t('settings.general.endHookEnv')}</span>
-              <ul className="settings-hook-doc-list">
-                {END_HOOK_ENV_GROUPS.map((group) => (
-                  <li key={group.labelKey}>
-                    <span className="settings-hook-doc-tag">{t(group.labelKey)}</span>
-                    <span className="settings-hook-doc-vars">
-                      {group.vars.map((name) => (
-                        <code key={name}>{name}</code>
-                      ))}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <span className="settings-hook-doc-note">{t('settings.general.endHookSourceNote')}</span>
-            </div>
-          </div>
         </div>
 
         {message && (

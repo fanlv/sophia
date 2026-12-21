@@ -88,7 +88,7 @@
 }
 
 .connection-dialog::backdrop {
-  background: rgba(12, 23, 16, 0.4);
+  background: var(--overlay);
 }
 
 .connection-dialog h2 {
@@ -136,23 +136,23 @@
 }
 
 .connection-dialog footer button {
-  min-height: 34px;
-  padding: 4px 10px;
+  min-height: var(--inline-control-height);
+  padding: 3px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--canvas);
+  background: var(--surface);
   color: var(--fg);
   font-size: var(--text-control);
   cursor: pointer;
+}
+
+.connection-dialog footer button:hover {
+  background: var(--surface-hover);
 }
 
 @media (pointer: coarse) {
   .connection-indicator {
     width: 44px;
     height: 44px;
-  }
-
-  .connection-dialog footer button {
-    min-height: 44px;
   }
 }

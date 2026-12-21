@@ -430,7 +430,7 @@ function AgentApp() {
       setCurrentAgent(agentFromCache(jobAgentId));
     }
     const url = jobListEntryUrl(jobId, sessionId);
-    window.history.pushState({ fromGroupChat, opensLatestSession: sessionId === undefined }, '', url.href);
+    window.history.pushState({ fromGroupChat }, '', url.href);
     resetInitialChat();
     setInitialSessionId(sessionId);
     setCurrentJobId(jobId);
@@ -1044,7 +1044,6 @@ function AgentApp() {
               initialFileAttachments={initialFileAttachments}
               initialWorkdir={initialWorkdir}
               initialSessionId={initialSessionId}
-              opensLatestSession={window.history.state?.opensLatestSession === true}
               initialModelId={initialModelId}
               initialAIProviderType={initialAIProviderType}
               initialAcpThoughtLevel={initialAcpThoughtLevel}

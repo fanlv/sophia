@@ -275,8 +275,7 @@ private struct MainView: View {
         }
         guard selection.connectionRevision == model.connectionRevision else { return }
         let job = selection.job
-        var route = JobsView.chatRoute(for: job)
-        route.opensLatestSession = job.mode != "graph"
+        let route = JobsView.chatRoute(for: job)
         if (job.mode == "interactive" || job.mode == nil),
            let agentID = job.agentId, model.agents.contains(where: { $0.id == agentID }) {
             model.rememberConversationHomeAgent(agentID)

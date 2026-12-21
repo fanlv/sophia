@@ -2536,6 +2536,12 @@
         }
       }
     },
+    "请在系统设置中允许 Sophia 添加照片。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Allow Sophia to add photos in Settings." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请在系统设置中允许 Sophia 添加照片。" } }
+      }
+    },
     "无法开始录音" : {
       "localizations" : {
         "en" : {
@@ -3273,135 +3279,6 @@
     "天" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Day"}}}},
     "小时" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Hour"}}}},
     "%lld 个会话" : {"localizations": {"en": {"variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "%lld session"}}, "other": {"stringUnit": {"state": "translated", "value": "%lld sessions"}}}}}}},
-    "本地代理已连接": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local proxy connected" } } }
-    },
-    "已连接 · 本地代理不可用": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Connected · Local proxy unavailable" } } }
-    },
-    "已断开": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Disconnected" } } }
-    },
-    "设备未注册": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Device is not registered" } } }
-    },
-    "当前 Sophia 出口": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Current Sophia proxy" } } }
-    },
-    "本地代理只转发显式使用它的请求。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The local proxy only forwards requests explicitly sent through it." } } }
-    },
-    "在 Cloudflare Zero Trust 中，为这台后端主机的设备配置选择 Local proxy 和 MASQUE，然后回到这里连接。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "In Cloudflare Zero Trust, select Local proxy and MASQUE in the device profile for this backend host, then return here to connect." } } }
-    },
-    "请在后端主机的 Cloudflare WARP 客户端配置本地代理（MASQUE），然后回到这里连接。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Configure Local proxy with MASQUE in the Cloudflare WARP client on the backend host, then return here to connect." } } }
-    },
-    "Cloudflare 配置指南": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Cloudflare setup guide" } } }
-    },
-    "先连接本地代理，再测试连接或设为 AI 提供商代理出口。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Connect the local proxy before testing it or making it the AI Provider proxy." } } }
-    },
-    "设为出口后，在所需 AI 提供商的环境变量设置中开启「使用 Sophia 代理」。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "After setting the proxy, enable Use Sophia proxy in the environment settings for each AI Provider that needs it." } } }
-    },
-    "安装 WARP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Install WARP" } } }
-    },
-    "授权管理 WARP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Authorize WARP management" } } }
-    },
-    "更新 WARP 管理器": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Update WARP manager" } } }
-    },
-    "授权并安装 WARP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Authorize and install WARP" } } }
-    },
-    "请在运行 Sophia 的 Mac 上确认系统授权…": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Confirm system authorization on the Mac running Sophia…" } } }
-    },
-    "更新 WARP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Update WARP" } } }
-    },
-    "卸载 WARP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Uninstall WARP" } } }
-    },
-    "在后端仓库目录授权 WARP 管理，使用运行 Sophia 的系统账号。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Authorize WARP management from the backend checkout using the system account that runs Sophia." } } }
-    },
-    "在后端仓库目录用运行 Sophia 的系统账号更新 WARP 管理器，以显示下载进度。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "To show download progress, update the WARP manager from the backend checkout using the system account that runs Sophia." } } }
-    },
-    "我接受 Cloudflare 的条款及隐私政策": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "I accept Cloudflare’s terms and privacy policy" } } }
-    },
-    "使用条款": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Terms of use" } } }
-    },
-    "隐私政策": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Privacy policy" } } }
-    },
-    "注册个人设备": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Register personal device" } } }
-    },
-    "Zero Trust 团队名": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Zero Trust team name" } } }
-    },
-    "登录组织": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign in to organization" } } }
-    },
-    "打开 Cloudflare 登录页": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Cloudflare sign-in" } } }
-    },
-    "登录成功后，若设备仍未注册，请粘贴 Cloudflare 成功页中的授权链接，再点「完成注册」。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "If the device is still unregistered after signing in, paste the authorization link from the Cloudflare success page below, then select Complete registration." } } }
-    },
-    "Cloudflare 授权链接": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Cloudflare authorization link" } } }
-    },
-    "完成注册": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Complete registration" } } }
-    },
-    "WARP 本地端口": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local WARP port" } } }
-    },
-    "WARP 管理器设置": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "WARP manager setup" } } }
-    },
-    "连接说明": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Connection help" } } }
-    },
-    "需要配置本地代理": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local proxy setup required" } } }
-    },
-    "断开 WARP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Disconnect WARP" } } }
-    },
-    "连接本地代理": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Connect local proxy" } } }
-    },
-    "注销设备": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Deregister device" } } }
-    },
-    "测试连接": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Test connection" } } }
-    },
-    "设为 AI 提供商代理出口": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Set as AI Provider proxy" } } }
-    },
-    "这会卸载后端主机上的 WARP，并影响使用它的其他应用。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This removes WARP from the backend host and affects other applications using it." } } }
-    },
-    "这会解除后端主机的 WARP 注册。重新连接前需要再次注册。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This deregisters WARP on the backend host. Register again before reconnecting." } } }
-    },
-    "卸载 WARP？": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Uninstall WARP?" } } }
-    },
-    "注销设备？": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Deregister device?" } } }
-    },
     "代理": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Proxy" } } }
     },
@@ -3554,24 +3431,6 @@
     },
     "正在验证内核…": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Verifying the core…" } } }
-    },
-    "正在下载 WARP 安装包…": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Downloading the WARP installer…" } } }
-    },
-    "正在验证 WARP 安装包…": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Verifying the WARP installer…" } } }
-    },
-    "正在安装 WARP…": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Installing WARP…" } } }
-    },
-    "取消下载": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Cancel download" } } }
-    },
-    "正在取消 WARP 下载…": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Cancelling WARP download…" } } }
-    },
-    "WARP 下载已取消": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "WARP download cancelled" } } }
     },
     "等待已有连接结束…": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Waiting for existing connections…" } } }
@@ -4142,10 +4001,10 @@
         }
       }
     },
-    "占用按普通文件大小汇总。Agent和工具目录单独统计。": {
+    "占用按普通文件大小汇总。": {
       "localizations": {
         "en": {
-          "stringUnit": { "state": "translated", "value": "Totals use regular file sizes. Agent and tool directories are measured separately." }
+          "stringUnit": { "state": "translated", "value": "Totals use regular file sizes." }
         }
       }
     },
@@ -6827,23 +6686,6 @@
         }
       }
     },
-    "AI 提供商默认参数" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI Provider defaults"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 提供商默认参数"
-          }
-        }
-      }
-    },
     "提供商" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7301,6 +7143,23 @@
     "SESSIONS" : {
 
     },
+    "Shell 通知" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell Notifications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 通知"
+          }
+        }
+      }
+    },
     "Shell 节点" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7708,23 +7567,6 @@
         }
       }
     },
-    "与 Web 端设置的“用户配置”是同一份配置。显示语言只作用于本机，头像、文件链接域名和 Hook 脚本对所有客户端生效。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The same configuration as \"User Config\" in the web settings. The display language applies to this device. The avatar, file link domain and hook script apply to every client."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "与 Web 端设置的“用户配置”是同一份配置。显示语言只作用于本机，头像、文件链接域名和 Hook 脚本对所有客户端生效。"
-          }
-        }
-      }
-    },
     "中" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7772,6 +7614,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "为该节点单独创建 AI 提供商会话"
+          }
+        }
+      }
+    },
+    "从 %@ 切换到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switched from %@ to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 %@ 切换到 %@"
           }
         }
       }
@@ -8374,6 +8232,18 @@
         }
       }
     },
+    "保存到相册" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save to Photos" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "保存到相册" } }
+      }
+    },
+    "保存到相册失败" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t save to Photos" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "保存到相册失败" } }
+      }
+    },
     "保存为新版本" : {
 
     },
@@ -8595,23 +8465,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存预置消息"
-          }
-        }
-      }
-    },
-    "保存默认参数" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save defaults"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存默认参数"
           }
         }
       }
@@ -9219,23 +9072,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭结果提示"
-          }
-        }
-      }
-    },
-    "其他模型" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Other Models"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他模型"
           }
         }
       }
@@ -10394,23 +10230,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消收藏"
-          }
-        }
-      }
-    },
-    "取消收藏 %@" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove %@ from favorites"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消收藏 %@"
           }
         }
       }
@@ -12788,6 +12607,29 @@
         }
       }
     },
+    "已保存。保存期间的新修改尚未保存。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved. Changes made during the save still need to be saved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存。保存期间的新修改尚未保存。"
+          }
+        }
+      }
+    },
+    "已保存到相册" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Saved to Photos" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已保存到相册" } }
+      }
+    },
     "已停止" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -13500,23 +13342,6 @@
         }
       }
     },
-    "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中完成安装和可用性检查。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No AI Provider is available. Go to Settings → AI Providers → AI provider accounts to install one and run the availability check."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前没有可用的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中完成安装和可用性检查。"
-          }
-        }
-      }
-    },
     "当前没有可绑定的项目。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -13861,23 +13686,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前账号没有 config.write 权限，只能查看角色配置。"
-          }
-        }
-      }
-    },
-    "当前账号没有 config.write 权限，只能查看默认参数。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This account lacks the config.write permission and can only view the defaults."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前账号没有 config.write 权限，只能查看默认参数。"
           }
         }
       }
@@ -15147,40 +14955,6 @@
         }
       }
     },
-    "收藏模型" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorite models"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收藏模型"
-          }
-        }
-      }
-    },
-    "收藏的模型会排在模型选择器最前面。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorite models are pinned to the top of the model picker."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收藏的模型会排在模型选择器最前面。"
-          }
-        }
-      }
-    },
     "收起" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15513,23 +15287,6 @@
         }
       }
     },
-    "新建对话选中这个 AI 提供商时会套用这里的默认值；保存的值如果已经不在实时列表里，运行时会自动回退。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "These defaults apply when a new conversation selects this AI Provider; if a saved value is no longer in the live list, the runtime falls back automatically."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建对话选中这个 AI 提供商时会套用这里的默认值；保存的值如果已经不在实时列表里，运行时会自动回退。"
-          }
-        }
-      }
-    },
     "新建对话选择这个Agent时，默认使用这里的 AI 提供商和模型。Web 与 iOS 共用此配置。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15742,6 +15499,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示密码"
+          }
+        }
+      }
+    },
+    "显示语言只作用于本机。头像、文件链接域名和交接提示词调试对所有客户端生效。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The display language applies to this device. The avatar, file link domain, and handoff prompt debugging apply to all clients."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示语言只作用于本机。头像、文件链接域名和交接提示词调试对所有客户端生效。"
           }
         }
       }
@@ -16139,23 +15913,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "替换当前输入内容"
-          }
-        }
-      }
-    },
-    "有 %d 个 AI 提供商的改动尚未保存。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d AI Providers have unsaved changes."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有 %d 个 AI 提供商的改动尚未保存。"
           }
         }
       }
@@ -17585,23 +17342,6 @@
         }
       }
     },
-    "正在加载 AI 提供商默认参数…" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading AI Provider defaults…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载 AI 提供商默认参数…"
-          }
-        }
-      }
-    },
     "正在加载使用统计…" : {
       "localizations" : {
         "en" : {
@@ -17697,6 +17437,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在加载环境变量…"
+          }
+        }
+      }
+    },
+    "正在加载 Shell 通知…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading Shell notifications…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载 Shell 通知…"
           }
         }
       }
@@ -20080,22 +19837,6 @@
         }
       }
     },
-    "管理收藏模型" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage favorite models"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理收藏模型"
-          }
-        }
-      }
-    },
     "粗" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -21580,19 +21321,19 @@
         }
       }
     },
-    "跟随工作流的默认结束 Hook" : {
-      "extractionState" : "stale",
+    "执行「设置 → 通知与集成 → Shell 通知」中的默认脚本" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Follow the workflow's default End Hook"
+            "value" : "Run the default script from Settings → Notifications & Integrations → Shell Notifications"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "跟随工作流的默认结束 Hook"
+            "value" : "执行「设置 → 通知与集成 → Shell 通知」中的默认脚本"
           }
         }
       }
@@ -22248,23 +21989,6 @@
         }
       }
     },
-    "还没有收藏任何模型。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No favorite models yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还没有收藏任何模型。"
-          }
-        }
-      }
-    },
     "这三个角色由后端自动触发，和手动新建对话时的选择互不影响。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -22295,40 +22019,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这个 AI 提供商当前没有可执行的管理操作。"
-          }
-        }
-      }
-    },
-    "这个 AI 提供商没有上报可用模型。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This AI Provider does not report any available model."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个 AI 提供商没有上报可用模型。"
-          }
-        }
-      }
-    },
-    "这个 AI 提供商没有可设置的默认项。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This AI Provider has nothing to configure."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个 AI 提供商没有可设置的默认项。"
           }
         }
       }
@@ -22968,23 +22658,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择默认 AI 提供商"
-          }
-        }
-      }
-    },
-    "选择默认思考等级" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select default thought level"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择默认思考等级"
           }
         }
       }
@@ -23754,23 +23427,6 @@
         }
       }
     },
-    "默认参数" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Defaults"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认参数"
-          }
-        }
-      }
-    },
     "默认循环上限" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -23784,23 +23440,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认循环上限"
-          }
-        }
-      }
-    },
-    "默认思考等级" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default thought level"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认思考等级"
           }
         }
       }
@@ -23852,23 +23491,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认运行参数"
-          }
-        }
-      }
-    },
-    "默认选择" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default selection"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认选择"
           }
         }
       }

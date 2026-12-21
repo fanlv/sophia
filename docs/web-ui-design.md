@@ -1,5 +1,7 @@
 # Web UI 设计规范
 
+全站配色、控件状态与反馈样式的改版方向见 [Sophia Web UI 视觉规范提案](web-ui-visual-proposal.md)。
+
 ## 样式变更约定
 
 界面开发沿用现有字族及其回退顺序、字号档位、组件字号和用户气泡配色。调整任一项须经项目维护者明确确认，并同步更新实现和规范。两端共有的功能同步调整对应样式。 [iOS UI 设计规范](ios-ui-design.md)
@@ -14,7 +16,7 @@
 
 ## 排版与字体
 
-- 界面正文默认用 `--font-sans`，依次为 `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji'`。 [全局样式](../web/src/index.css)
+- 界面英文和数字优先使用 Avenir Next，中文正文和控件使用本机安装的汉仪文黑 55S，标题使用 65W。字族缺失时按 `--font-system` 回退到平台系统字体。 [全局样式](../web/src/index.css)
 - 共享等宽字族为 `--font-mono`，依次为 `'SFMono-Regular', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, monospace`。聊天行内代码用此字族，代码块正文沿用 `'SF Mono', 'Monaco', 'Inconsolata', 'Menlo', monospace`。路径、日志、终端等已有专用字体的组件沿用各自的回退顺序。 [聊天排版](../web/src/components/MessageItem.css) · [聊天主题](../web/src/native-theme.css)
 - Markdown 文件预览正文用 `Charter, 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif`，标题用 `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif`。 [文件预览排版](../web/src/components/FilePreviewPage.css)
 
@@ -23,13 +25,13 @@
 | 变量 | 字号 | 常见用途 |
 | --- | --- | --- |
 | `--text-caption` | 0.75rem（12px） | 字段标签、辅助文字 |
-| `--text-control` | 0.8125rem（13px） | 紧凑控件、聊天正文 |
+| `--text-control` | 0.8125rem（13px） | 桌面控件与按钮、聊天正文 |
 | `--text-small` | 0.875rem（14px） | 次级文字、默认占位提示 |
-| `--text-body` | 0.9375rem（15px） | 常规正文、默认按钮 |
+| `--text-body` | 0.9375rem（15px） | 常规正文 |
 | `--text-reading` | 1rem（16px） | 阅读正文、窄屏表单输入 |
 | `--text-heading` | 1.0625rem（17px） | 弹窗标题、分区标题 |
 | `--text-title` | 1.25rem（20px） | 页面标题、统计指标值 |
-| `--text-input` | 桌面 15px，窄屏或触屏 16px | 默认输入框、选择框、文本区域 |
+| `--text-input` | 桌面 13px，窄屏或触屏 16px | 默认输入框、选择框、文本区域 |
 | `--text-compact-input` | 桌面 13px，窄屏或触屏 16px | 紧凑表单输入 |
 
 | 场景 | 基准字号 |
@@ -55,7 +57,7 @@
 
 ## 用户消息气泡
 
-用户消息气泡的外层背景用 `--accent`，正文用 `--accent-fg`。已发送、发送中和发送失败的气泡共用这组配色。发送状态和错误显示在气泡外的状态行。 [主题变量](../web/src/index.css) · [气泡样式](../web/src/native-theme.css) · [用户消息](../web/src/components/MessageItem.tsx)
+用户消息气泡的外层背景用 `--user-bubble-bg`，正文用 `--user-bubble-fg`。已发送、发送中和发送失败的气泡共用这组配色。发送状态和错误显示在气泡外的状态行。 [主题变量](../web/src/index.css) · [气泡样式](../web/src/native-theme.css) · [用户消息](../web/src/components/MessageItem.tsx)
 
 | 主题 | 气泡背景 | 正文 |
 | --- | --- | --- |
@@ -70,13 +72,17 @@
 
 | 元素 | 尺寸 |
 | --- | --- |
-| 桌面端单行原生控件和表单按钮 | 高 34px，字号 13px |
+| 桌面单行表单控件和表单按钮 | 高 32px，字号 13px，圆角 6px，横向内边距 8px |
+| 桌面行内操作和确认弹窗按钮 | 高 28px |
+| 桌面下拉菜单 | 选项至少 30px，圆角 8px，与触发器相距 4px |
+| 确认弹窗 | 圆角 10px，横向内边距 12px |
 | 弹窗标题 | 17px |
 | 分组标题 | 13px |
 | 字段标签 | 12px，与控件间隔约 4px |
 
 - 宽度充足时，相关字段并排对齐。Prompt 等长文本独占一行。窄屏将长字段排成单列，短字段按可读宽度换行。
-- 用小标题、细分隔线和间距组织字段组。多字段弹窗的内容区独立滚动，保存等操作始终可见。
+- 字段底色与内容面一致，四周采用等重的中性细边。弹窗的正文和操作区用留白分组，取消使用文字按钮。多字段弹窗的内容区独立滚动，保存等操作始终可见。
+- 单次定时器的日期和时间字段可用键盘编辑。支持自绘弹层的桌面浏览器用 240px 宽的月历，底部同一行可调整时分。触屏使用浏览器原生选择器。
 - 窄屏或触屏的原生输入框、选择框和文本区域使用至少 16px 字号。触屏的原生单行控件和表单按钮保留至少 44px 的操作高度。
 - 占位提示默认使用 14px，且不超过所在输入框的字号。
 - 键盘焦点清晰可见。
@@ -84,6 +90,8 @@
 ## AI 提供商和模型选择
 
 各页面以首页为准，复用共享的 AI 提供商和模型选择组件。触发按钮、图标、下拉菜单和选中状态的样式保持一致。 [共享选择组件](../web/src/components/AIProviderModelPicker.tsx)
+
+手机聊天栏的 AI 提供商、模型和思考级别标签显示高度为 28px，触控范围至少为 44×44px。展开后以底部弹层呈现选项。
 
 ## AI 提供商用量展示
 

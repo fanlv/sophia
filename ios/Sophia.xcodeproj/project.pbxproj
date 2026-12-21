@@ -79,11 +79,11 @@
 		A10000000000000000000088 /* AIProviderAccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000088 /* AIProviderAccountsView.swift */; };
 		A10000000000000000000042 /* AIProviderEnvSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000042 /* AIProviderEnvSettingsView.swift */; };
 		A1000000000000000000007F /* AIProviderProxySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000007F /* AIProviderProxySettingsView.swift */; };
-		A10000000000000000000043 /* AIProviderDefaultsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* AIProviderDefaultsSettingsView.swift */; };
 		A10000000000000000000044 /* AIProviderRoleSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000044 /* AIProviderRoleSettingsView.swift */; };
 		A10000000000000000000047 /* MessagePresetSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000047 /* MessagePresetSettingsView.swift */; };
 		A10000000000000000000048 /* SkillSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000048 /* SkillSettingsView.swift */; };
 		A10000000000000000000049 /* UserConfigSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000049 /* UserConfigSettingsView.swift */; };
+		A100000000000000000000E3 /* ShellNotificationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E3 /* ShellNotificationSettingsView.swift */; };
 		A1000000000000000000004A /* AgentSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000004A /* AgentSettingsView.swift */; };
 		A10000000000000000000045 /* DirectoryPathPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000045 /* DirectoryPathPickerView.swift */; };
 		A10000000000000000000046 /* AgentFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000046 /* AgentFilesView.swift */; };
@@ -166,11 +166,11 @@
 		A20000000000000000000088 /* AIProviderAccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderAccountsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000042 /* AIProviderEnvSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderEnvSettingsView.swift; sourceTree = "<group>"; };
 		A2000000000000000000007F /* AIProviderProxySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderProxySettingsView.swift; sourceTree = "<group>"; };
-		A20000000000000000000043 /* AIProviderDefaultsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderDefaultsSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000044 /* AIProviderRoleSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderRoleSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000047 /* MessagePresetSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePresetSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000048 /* SkillSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000049 /* UserConfigSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserConfigSettingsView.swift; sourceTree = "<group>"; };
+		A200000000000000000000E3 /* ShellNotificationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNotificationSettingsView.swift; sourceTree = "<group>"; };
 		A2000000000000000000004A /* AgentSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000045 /* DirectoryPathPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectoryPathPickerView.swift; sourceTree = "<group>"; };
 		A20000000000000000000046 /* AgentFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFilesView.swift; sourceTree = "<group>"; };
@@ -431,11 +431,11 @@
 				A200000000000000000000E0 /* PushReaderSettings.swift */,
 				A20000000000000000000042 /* AIProviderEnvSettingsView.swift */,
 				A2000000000000000000007F /* AIProviderProxySettingsView.swift */,
-				A20000000000000000000043 /* AIProviderDefaultsSettingsView.swift */,
 				A20000000000000000000044 /* AIProviderRoleSettingsView.swift */,
 				A20000000000000000000047 /* MessagePresetSettingsView.swift */,
 				A20000000000000000000048 /* SkillSettingsView.swift */,
 				A20000000000000000000049 /* UserConfigSettingsView.swift */,
+				A200000000000000000000E3 /* ShellNotificationSettingsView.swift */,
 				A2000000000000000000004A /* AgentSettingsView.swift */,
 				A2000000000000000000004E /* ServerSwitcherSheet.swift */,
 			);
@@ -738,11 +738,11 @@
 				A100000000000000000000E0 /* PushReaderSettings.swift in Sources */,
 				A10000000000000000000042 /* AIProviderEnvSettingsView.swift in Sources */,
 				A1000000000000000000007F /* AIProviderProxySettingsView.swift in Sources */,
-				A10000000000000000000043 /* AIProviderDefaultsSettingsView.swift in Sources */,
 				A10000000000000000000044 /* AIProviderRoleSettingsView.swift in Sources */,
 				A10000000000000000000047 /* MessagePresetSettingsView.swift in Sources */,
 				A10000000000000000000048 /* SkillSettingsView.swift in Sources */,
 				A10000000000000000000049 /* UserConfigSettingsView.swift in Sources */,
+				A100000000000000000000E3 /* ShellNotificationSettingsView.swift in Sources */,
 				A1000000000000000000004A /* AgentSettingsView.swift in Sources */,
 				A1000000000000000000000D /* NewConversationView.swift in Sources */,
 				A1000000000000000000000E /* JobChatView.swift in Sources */,

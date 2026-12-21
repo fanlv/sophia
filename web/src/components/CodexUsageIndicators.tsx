@@ -14,10 +14,11 @@ function percentLabel(percent: number, locale: string | undefined) {
     .format(Math.max(0, Math.min(100, percent)) / 100);
 }
 
-function CodexUsageIndicator({ display, label, ringLabel, percent, usedLabel, caption, ariaLabel, tip }: {
+function CodexUsageIndicator({ display, label, ringLabel, fitRingLabel, percent, usedLabel, caption, ariaLabel, tip }: {
   display: UsageDisplay;
   label: string;
   ringLabel: string;
+  fitRingLabel?: boolean;
   percent?: number;
   usedLabel?: string;
   caption?: string;
@@ -25,7 +26,7 @@ function CodexUsageIndicator({ display, label, ringLabel, percent, usedLabel, ca
   tip: ReactNode;
 }) {
   if (display === 'ring') {
-    return <UsageRing label={ringLabel} percent={percent} caption={caption} ariaLabel={ariaLabel} title={tip} />;
+    return <UsageRing label={ringLabel} fitLabel={fitRingLabel} percent={percent} caption={caption} ariaLabel={ariaLabel} title={tip} />;
   }
 
   const used = percent == null ? undefined : Math.max(0, Math.min(100, percent));
@@ -108,24 +109,33 @@ function CodexSpendIndicator({ spend, display }: { spend: CodexSpendLimit; displ
     ? used / spend.limit * 100
     : spend.reached ? 100 : undefined);
   const percentText = percent == null ? undefined : percentLabel(percent, locale);
-  const amount = (value: number, unit: string | undefined) => formatCodexSpendAmount(value, unit, locale, t);
-  const cap = spend.limit == null ? undefined : amount(spend.limit, spend.unit);
-  const numeratorUnit = cap && spend.unit?.trim().toLowerCase() !== 'usd' ? undefined : spend.unit;
-  const usedAmount = used == null ? undefined : amount(used, numeratorUnit);
-  const ratio = usedAmount && cap ? `${usedAmount} / ${cap}` : undefined;
-  const usedLine = usedAmount && t('aiProviderUsage.usedAmount', { amount: ratio ?? usedAmount });
+  const ringLabel = percent == null ? '—' : percentLabel(Math.round(percent), locale);
+  const spending = t('settings.codexAccounts.spend');
+
+  function spendAmounts(wholeUnits = false) {
+    const amount = (value: number, unit: string | undefined) => formatCodexSpendAmount(value, unit, locale, t, wholeUnits);
+    const cap = spend.limit == null ? undefined : amount(spend.limit, spend.unit);
+    const numeratorUnit = cap && spend.unit?.trim().toLowerCase() !== 'usd' ? undefined : spend.unit;
+    const usedAmount = used == null ? undefined : amount(used, numeratorUnit);
+    const ratio = usedAmount && cap ? `${usedAmount} / ${cap}` : undefined;
+    const usedLine = usedAmount && t('aiProviderUsage.usedAmount', { amount: ratio ?? usedAmount });
+    const capLine = !usedAmount && cap ? t('aiProviderUsage.codexSpendCap', { amount: cap }) : undefined;
+    return { usedLine, capLine, caption: ratio ?? usedLine ?? capLine };
+  }
+
+  const amounts = spendAmounts();
+  const { usedLine, capLine } = amounts;
   const percentLine = percentText && t('aiProviderUsage.usedAmount', { amount: percentText });
-  const capLine = !usedAmount && cap ? t('aiProviderUsage.codexSpendCap', { amount: cap }) : undefined;
   const title = t(spend.reached ? 'aiProviderUsage.codexSpendReached' : 'aiProviderUsage.codexSpendLimit');
   const unavailable = !percentLine && !usedLine ? t('aiProviderUsage.codexUsageUnavailable') : undefined;
   const value = [percentLine, usedLine ?? capLine].filter(Boolean).join(' · ') || unavailable;
-  const spending = t('settings.codexAccounts.spend');
-  const caption = ratio ?? usedLine ?? capLine ?? (display === 'ring' ? spending : unavailable);
+  const caption = display === 'ring' ? spendAmounts(true).caption ?? spending : amounts.caption ?? unavailable;
 
   return <CodexUsageIndicator
     display={display}
     label={spend.reached ? title : spending}
-    ringLabel={percentText ?? '—'}
+    ringLabel={ringLabel}
+    fitRingLabel
     percent={percent}
     usedLabel={percentLine}
     ariaLabel={[title, value].filter(Boolean).join(' · ')}

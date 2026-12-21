@@ -303,6 +303,40 @@
   justify-content: flex-end;
 }
 
+.file-preview-action-menu {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 10px;
+  width: min(16rem, calc(100% - 20px));
+  max-height: calc(100dvh - 66px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.file-preview-action-menu > div { display: grid; }
+
+.file-preview-action-menu > div + div {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--border);
+}
+
+.file-preview-action-menu .reader-button {
+  justify-content: flex-start;
+  gap: 10px;
+  padding-inline: 10px;
+  text-align: start;
+  text-decoration: none;
+}
+
+.file-preview-action-menu output { margin-inline-start: auto; }
+
 .file-preview-reading-settings {
   color: var(--fg);
   font-size: var(--text-body);
@@ -641,18 +675,24 @@
   }
 }
 
-@media (max-width: 560px) {
-  .markdown-preview .file-preview-toolbar {
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 8px;
-    padding-inline: 10px;
-  }
+.file-preview-toolbar.is-compact {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: calc(4px + env(safe-area-inset-top)) 10px 4px;
+}
 
-  .markdown-preview .file-preview-identity { flex: 1 1 100%; }
-  .markdown-preview .file-preview-actions { width: 100%; gap: 4px; }
-  .file-preview-source-toggle span { display: none; }
-  .file-preview-reader-actions { gap: 0; }
+.file-preview-toolbar.is-compact .file-preview-identity { flex: 1; }
+.file-preview-toolbar.is-compact .file-preview-actions { flex-wrap: nowrap; gap: 4px; }
+.file-preview-toolbar.is-compact .file-preview-reader-actions { gap: 0; }
+
+.file-preview-toolbar.is-compact .file-preview-edit-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-preview-toolbar.is-compact .file-preview-actions :is(.reader-button, .file-preview-button) {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 @media (pointer: coarse), (max-width: 768px) {

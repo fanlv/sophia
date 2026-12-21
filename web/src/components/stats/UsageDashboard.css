@@ -10,11 +10,12 @@
 .usage-mode-menu,
 .usage-range-menu {
   max-width: 180px;
-  min-height: var(--compact-control-height);
-  padding: 4px 8px;
-  border: 1px solid var(--border);
+  min-height: var(--inline-control-height);
+  padding-block: 3px;
+  padding-inline: 8px 26px;
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background-color: transparent;
   color: var(--fg);
   font: inherit;
   font-size: var(--text-control);
@@ -40,8 +41,8 @@
 }
 
 .usage-segmented .stats-segmented-btn {
-  min-height: 30px;
-  padding: 4px 8px;
+  min-height: var(--inline-control-height);
+  padding: 3px 8px;
   border: 0;
   border-radius: 4px;
   font-size: var(--text-control);

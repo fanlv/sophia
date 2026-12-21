@@ -5,9 +5,11 @@
 }
 
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
     'Noto Color Emoji';
+  --font-sans: 'Avenir Next', 'HYWenHei-55S', '汉仪文黑-55S', var(--font-system);
+  --font-heading: 'Avenir Next', 'HYWenHei-65W', '汉仪文黑-65W', var(--font-sans);
   --font-mono: 'SFMono-Regular', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
   --text-caption: 0.75rem;
   --text-control: 0.8125rem;
@@ -16,48 +18,54 @@
   --text-reading: 1rem;
   --text-heading: 1.0625rem;
   --text-title: 1.25rem;
-  --text-input: var(--text-body);
+  --text-input: var(--text-control);
   --text-compact-input: var(--text-control);
-  --compact-control-height: 34px;
+  --control-height: 32px;
+  --compact-control-height: var(--control-height);
+  --inline-control-height: 28px;
+  --menu-row-height: 30px;
+  --menu-gap: 4px;
   font-family: var(--font-sans);
   font-size: 100%;
   line-height: 1.55;
   font-weight: 400;
   color-scheme: light;
-  color: #142019;
-  background-color: #f3f7f4;
+  color: var(--fg);
+  background-color: var(--canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  /* ── Sophia botanical design tokens ────────────────────────────
-     This palette mirrors SophiaTheme on iOS. Components should use
-     semantic tokens so the cool botanical neutrals, forest accent,
-     status colors and terminal surfaces stay consistent everywhere. */
+  /* Web surfaces, input boundaries, and interaction states. */
+  --canvas: #f4f5f2;
+  --surface: #ffffff;
+  --elevated: #edf0ec;
+  --surface-hover: #e8ede8;
+  --surface-pressed: #dfe6df;
+  --fg: #19231c;
+  --muted: #516056;
+  --muted-2: #58665c;
+  --border: #d9e0da;
+  --border-strong: #c8d2ca;
+  --control-border: #8b948e;
+  --control-border-active: #66746b;
+  --control-border-invalid: #b76c79;
+  --focus-ring: #247b52;
+  --overlay: rgba(20, 29, 23, 0.27);
 
-  /* iOS: canvas / surface / elevated */
-  --canvas: #f3f7f4;
-  --surface: #fcfefc;
-  --elevated: #e7eee9;
-
-  /* iOS: primaryText / secondaryText / divider */
-  --fg: #142019;
-  --muted: #5d6c62;
-  --muted-2: #616f65;
-  --border: rgba(44, 58, 48, 0.13);
-  --border-strong: #cdd9d0;
-
-  /* iOS: accent / accentDeep / accentSoft / onAccent */
-  --accent: #16a34a;
-  --accent-hover: #047857;
-  --accent-deep: #047857;
+  --accent: #166b45;
+  --accent-hover: #115739;
+  --accent-pressed: #0d492f;
+  --accent-deep: #14583a;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(22, 163, 74, 0.11);
-  --accent-soft-strong: rgba(22, 163, 74, 0.17);
-  --accent-soft-surface: #edf9f0;
-  --accent-border: #9bd3aa;
-  --accent-ring: rgba(22, 163, 74, 0.20);
+  --accent-soft: #e3f1e8;
+  --accent-soft-strong: #d6eade;
+  --accent-soft-surface: var(--accent-soft);
+  --accent-border: #a9c8b4;
+  --accent-ring: rgba(36, 123, 82, 0.20);
+  --user-bubble-bg: #16a34a;
+  --user-bubble-fg: #ffffff;
 
   /* Usage trend series: categorical hues kept separate from the green total. */
   --chart-blue: #2563eb;
@@ -70,17 +78,23 @@
   --chart-lime: #4d7c0f;
 
   /* iOS status semantics */
-  --success: #16a34a;
-  --connecting: #2563eb;
+  --success: #16653d;
+  --connecting: #1d4e9b;
   --on-connecting: #ffffff;
-  --running: #059669;
-  --danger: #b62435;
+  --connecting-soft: #eaf2ff;
+  --running: #16653d;
+  --danger: #ab293c;
+  --danger-hover: #922235;
+  --danger-pressed: #7e1c2d;
   --on-danger: #ffffff;
-  --warn: #a16207;
+  --on-danger-soft: #a32437;
+  --warn: #7c4a06;
   --on-warn: #ffffff;
-  --success-soft: #ecf8ef;
-  --danger-soft: #fff1f2;
-  --warn-soft: #fff8e6;
+  --success-soft: #e6f4eb;
+  --danger-soft: #fcecef;
+  --warn-soft: #fbf2dd;
+  --tooltip-bg: #242d26;
+  --tooltip-fg: #ffffff;
 
   /* Focused code and console surfaces intentionally stay dark. */
   --terminal-bg: #10130f;
@@ -89,15 +103,14 @@
   --terminal-text-muted: #9cc8a8;
   --terminal-border: #285f39;
 
-  /* Shadows carry the same cool green tint as the surfaces. */
-  --shadow-soft: 0 8px 24px rgba(20, 32, 25, 0.08);
-  --shadow-raised: 0 22px 60px rgba(20, 32, 25, 0.13);
+  --shadow-soft: 0 4px 16px rgba(25, 35, 28, 0.10);
+  --shadow-raised: 0 12px 30px rgba(25, 35, 28, 0.17);
 
-  /* Shared geometry and motion mirror the continuous native surfaces. */
-  --radius-control: 10px;
-  --radius-card: 16px;
-  --radius-sheet: 20px;
-  --control-height: 42px;
+  --radius-control: 6px;
+  --radius-menu: 8px;
+  --radius-dialog: 10px;
+  --radius-card: 12px;
+  --radius-sheet: var(--radius-card);
   --motion-fast: 140ms;
   --motion-base: 220ms;
   --ease-out: cubic-bezier(0.2, 0.75, 0.25, 1);
@@ -134,34 +147,37 @@
   --on-ai-provider-action-disabled: var(--muted-2);
 }
 
-/* Opt-in dark theme. Tokens are defined; flip it on with
-   document.documentElement.dataset.theme = 'dark'. Not wired to
-   prefers-color-scheme yet because component CSS still holds many
-   hardcoded hex — enabling it globally before that migration would
-   leave un-tokenized surfaces light. */
+/* Dark appearance is selected through the root data-theme attribute. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  color: #f0f7f2;
-  background-color: #070d09;
 
-  --canvas: #070d09;
-  --surface: #0f1712;
-  --elevated: #18221b;
-  --fg: #f0f7f2;
-  --muted: #a3b2a7;
-  --muted-2: #92a197;
-  --border: rgba(240, 247, 242, 0.10);
-  --border-strong: #2c3a30;
+  --canvas: #141815;
+  --surface: #1b211d;
+  --elevated: #252c27;
+  --surface-hover: #2b342d;
+  --surface-pressed: #354138;
+  --fg: #edf3ee;
+  --muted: #b6c4b9;
+  --muted-2: #a2b1a5;
+  --border: #354038;
+  --border-strong: #47524a;
+  --control-border: #67766c;
+  --control-border-active: #9ca89f;
+  --control-border-invalid: #c88d97;
+  --focus-ring: #8ae5b7;
+  --overlay: rgba(0, 0, 0, 0.48);
 
-  --accent: #4ade80;
-  --accent-hover: #22c55e;
-  --accent-deep: #22c55e;
-  --accent-fg: #052e16;
-  --accent-soft: rgba(74, 222, 128, 0.14);
-  --accent-soft-strong: rgba(74, 222, 128, 0.22);
-  --accent-soft-surface: #102a19;
-  --accent-border: #245d36;
-  --accent-ring: rgba(74, 222, 128, 0.24);
+  --accent: #75d6a4;
+  --accent-hover: #91e5b6;
+  --accent-pressed: #58c58e;
+  --accent-deep: #a6e7c1;
+  --accent-fg: #112319;
+  --accent-soft: #23392d;
+  --accent-soft-strong: #2a4738;
+  --accent-border: #44735a;
+  --accent-ring: rgba(138, 229, 183, 0.24);
+  --user-bubble-bg: #4ade80;
+  --user-bubble-fg: #052e16;
 
   --chart-blue: #60a5fa;
   --chart-orange: #fb923c;
@@ -172,17 +188,23 @@
   --chart-graphite: #c4bbb0;
   --chart-lime: #a3e635;
 
-  --success: #4ade80;
-  --connecting: #60a5fa;
+  --success: #a4e4b5;
+  --connecting: #a7cbfc;
   --on-connecting: #07152e;
-  --running: #34d399;
-  --danger: #ff5364;
-  --on-danger: #190205;
-  --warn: #facc15;
+  --connecting-soft: #222f43;
+  --running: #a4e4b5;
+  --danger: #ffadb7;
+  --danger-hover: #ffc2c9;
+  --danger-pressed: #f88f9d;
+  --on-danger: #34141b;
+  --on-danger-soft: #ffadb7;
+  --warn: #f8d28d;
   --on-warn: #2e1b03;
-  --success-soft: rgba(74, 222, 128, 0.12);
-  --danger-soft: rgba(255, 83, 100, 0.12);
-  --warn-soft: rgba(250, 204, 21, 0.12);
+  --success-soft: #23372a;
+  --danger-soft: #3e252c;
+  --warn-soft: #3b2e1d;
+  --tooltip-bg: #e7eee8;
+  --tooltip-fg: #17201a;
 
   --terminal-bg: #040704;
   --terminal-surface: #0a100b;
@@ -190,8 +212,8 @@
   --terminal-text-muted: #a3b2a7;
   --terminal-border: #245d36;
 
-  --shadow-soft: 0 8px 24px rgba(0, 8, 3, 0.28);
-  --shadow-raised: 0 18px 54px rgba(0, 8, 3, 0.42);
+  --shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.30);
+  --shadow-raised: 0 12px 30px rgba(0, 0, 0, 0.43);
 
   --install-action: #4ade80;
   --install-action-hover: #22c55e;
@@ -246,16 +268,25 @@ select {
 
 button {
   font-family: inherit;
-  font-size: var(--text-body);
+  font-size: var(--text-control);
   font-weight: 500;
+}
+
+:where(h1, h2, h3) {
+  font-family: var(--font-heading);
+}
+
+:where(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--accent);
 }
 
 @media (max-width: 768px), (pointer: coarse) {
   :root {
     --text-input: var(--text-reading);
     --text-compact-input: var(--text-reading);
-    --compact-control-height: 44px;
     --control-height: 44px;
+    --inline-control-height: 44px;
+    --menu-row-height: 44px;
   }
 }
 
@@ -270,8 +301,12 @@ button:not(:disabled),
 }
 
 :where(button, a, input, textarea, select, [tabindex]):focus-visible {
-  outline: 3px solid var(--accent-ring);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+@keyframes surface-enter {
+  from { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

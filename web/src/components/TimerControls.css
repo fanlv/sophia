@@ -4,14 +4,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 7px 12px;
+  gap: 6px;
+  min-height: var(--inline-control-height);
+  padding: 3px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   color: var(--fg);
   background: var(--surface);
-  font-size: var(--text-small);
+  font-size: var(--text-control);
   font-weight: 500;
   line-height: 1.4;
   text-align: center;
@@ -23,8 +23,7 @@
 .settings-btn,
 :is(.form-dialog, .settings-content) .timer-button {
   min-height: var(--compact-control-height);
-  padding: 5px 11px;
-  font-size: var(--text-control);
+  padding: 4px 8px;
 }
 
 :is(.form-dialog, .settings-content) .timer-button-icon {
@@ -39,17 +38,17 @@
   background: transparent;
 }
 
-.timer-tab {
-  min-height: 34px;
-}
-
 .timer-tab:hover {
   color: var(--fg);
 }
 
 :is(.timer-button, .settings-btn):hover:not(:disabled) {
   color: var(--fg);
-  background: var(--elevated);
+  background: var(--surface-hover);
+}
+
+:is(.timer-button, .settings-btn):active:not(:disabled) {
+  background: var(--surface-pressed);
 }
 
 .timer-tab[aria-current='page'] {
@@ -61,7 +60,7 @@
 .timer-tab:focus-visible,
 .timer-button:focus-visible,
 .settings-btn:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -73,12 +72,16 @@
 :is(.timer-button-primary, .settings-btn-primary) {
   border-color: transparent;
   color: var(--accent-fg);
-  background: var(--accent-deep);
+  background: var(--accent);
 }
 
 :is(.timer-button-primary, .settings-btn-primary):hover:not(:disabled) {
   color: var(--accent-fg);
-  background: color-mix(in srgb, var(--accent-deep) 87%, var(--fg));
+  background: var(--accent-hover);
+}
+
+:is(.timer-button-primary, .settings-btn-primary):active:not(:disabled) {
+  background: var(--accent-pressed);
 }
 
 .timer-button-danger {
@@ -98,18 +101,22 @@
 }
 
 .timer-button-destructive,
-.timer-button-destructive:hover:not(:disabled) {
+.timer-button-destructive:is(:hover, :active):not(:disabled) {
   border-color: transparent;
   color: var(--on-danger);
   background: var(--danger);
 }
 
 .timer-button-destructive:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 88%, var(--fg));
+  background: var(--danger-hover);
+}
+
+.timer-button-destructive:active:not(:disabled) {
+  background: var(--danger-pressed);
 }
 
 .timer-button-icon {
-  width: 38px;
+  width: var(--inline-control-height);
   padding: 0;
 }
 

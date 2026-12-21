@@ -69,7 +69,7 @@
 
 .stats-custom-range {
   display: grid;
-  width: clamp(18rem, 100%, 20.75rem);
+  width: min(100%, 20.75rem);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
@@ -88,18 +88,18 @@
   width: 100%;
   min-width: 0;
   min-height: var(--compact-control-height);
-  padding: 5px 9px;
-  border: 1px solid var(--border-strong);
+  padding: 4px 8px;
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-control);
   color: var(--fg);
-  background: var(--elevated);
+  background: transparent;
   font-size: var(--text-compact-input);
   font-variant-numeric: tabular-nums;
 }
 
 .stats-custom-range input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* ---- Body scroll container ----------------------------------------------- */

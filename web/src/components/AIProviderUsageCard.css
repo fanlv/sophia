@@ -13,6 +13,19 @@
   min-width: 0;
 }
 
+.ai-provider-usage-inline > .refresh-button {
+  justify-content: flex-start;
+  padding-inline-start: 2px;
+  background: transparent;
+  color: var(--muted);
+  transition: color var(--motion-fast);
+}
+
+.ai-provider-usage-inline > .refresh-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: transparent;
+  color: var(--accent-deep);
+}
+
 .ai-provider-usage-inline .usage-inline-metric {
   display: inline-flex;
   align-items: center;

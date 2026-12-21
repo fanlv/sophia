@@ -158,8 +158,7 @@ func dependencyScans(items []model.StorageItem) []func(context.Context) {
 		if realPath == "" {
 			continue
 		}
-		// The default agent points at the user's home. Walking that
-		// folder or its ancestors would include unrelated personal files.
+		// A dependency can resolve to the user's home or an ancestor.
 		if isBroadStoragePath(realPath, homes) {
 			item.PathOnly = true
 			continue

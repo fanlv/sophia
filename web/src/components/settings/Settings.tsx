@@ -38,6 +38,7 @@ const categoryDefs = [
       { key: 'lark', labelKey: 'settings.tabs.lark', anyPermissions: ['config.write'] },
       { key: 'wechat', labelKey: 'settings.tabs.wechat', anyPermissions: ['im.manage'] },
       { key: 'apns', labelKey: 'settings.tabs.apns', anyPermissions: ['system.manage'] },
+      { key: 'shell-notifications', labelKey: 'settings.tabs.shellNotifications', anyPermissions: ['config.write'] },
     ],
   },
   {
@@ -47,7 +48,6 @@ const categoryDefs = [
     tabs: [
       { key: 'aiProviders', labelKey: 'settings.aiProviders.directory.title', anyPermissions: ['ai-provider.manage'] },
       { key: 'ai-provider-env', labelKey: 'settings.aiProviderManagement.tabs.env', anyPermissions: ['ai-provider.manage'] },
-      { key: 'ai-provider-defaults', labelKey: 'settings.aiProviderManagement.tabs.defaults', anyPermissions: ['ai-provider.manage'] },
       { key: 'ai-provider-roles', labelKey: 'settings.aiProviderManagement.tabs.roles', anyPermissions: ['ai-provider.manage'] },
     ],
   },

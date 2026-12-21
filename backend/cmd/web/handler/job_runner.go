@@ -231,6 +231,12 @@ func (r *jobRunnerImpl) SessionAIProviderID(sessionID string) string {
 	return ""
 }
 
+func (r *jobRunnerImpl) ProviderHandoff(ctx context.Context, fromSessionID, toSessionID string) *model.AIProviderHandoff {
+	from, _ := r.h.lookupSession(fromSessionID)
+	to, _ := r.h.lookupSession(toSessionID)
+	return r.h.providerHandoff(ctx, from, to)
+}
+
 type sessionNotFoundError struct {
 	sessionID string
 }

@@ -206,13 +206,13 @@ struct CodexUsageIndicators: View {
     }
 
     private func spendIndicator(_ spend: CodexAIProviderSpendLimit) -> some View {
-        let display = CodexSpendDisplay(spend, locale: locale)
+        let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: style == .ring)
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
         let hasAmount = AIProviderUsageFormat.codexSpendUsed(spend) != nil
         let unavailable = used == nil && !hasAmount ? "暂未提供用量".localized(in: locale) : nil
         let label = style == .bar
             ? (spend.reached == true ? display.title : "个人支出".localized(in: locale))
-            : display.percentLabel ?? "—"
+            : display.usedPercent.map { AIProviderUsageFormat.percent($0.rounded(), locale: locale) } ?? "—"
         let caption = style == .bar && !hasAmount && spend.limit == nil ? unavailable : display.summary
         let value = style == .bar
             ? [used, caption].compactMap { $0 }.joined(separator: " · ")

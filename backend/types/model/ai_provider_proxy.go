@@ -5,7 +5,6 @@ import "time"
 type AIProviderProxySummary struct {
 	Status   string `json:"status"`
 	Enabled  bool   `json:"enabled"`
-	Source   string `json:"source,omitempty"`
 	Address  string `json:"address,omitempty"`
 	NodeName string `json:"node_name,omitempty"`
 	Error    string `json:"error,omitempty"`
@@ -62,8 +61,6 @@ type AIProviderProxyOperation struct {
 	Phase     string `json:"phase"`
 	Completed int    `json:"completed"`
 	Total     int    `json:"total"`
-	CanCancel bool   `json:"can_cancel,omitempty"`
-	Cancelled bool   `json:"cancelled,omitempty"`
 	Error     string `json:"error,omitempty"`
 }
 
@@ -75,22 +72,4 @@ type AIProviderProxyStatus struct {
 	SelectionOutdated bool                                `json:"selection_outdated"`
 	Subscriptions     []AIProviderProxySubscriptionStatus `json:"subscriptions"`
 	Operation         *AIProviderProxyOperation           `json:"operation,omitempty"`
-	Warp              *AIProviderProxyWarpStatus          `json:"warp,omitempty"`
-}
-
-type AIProviderProxyWarpStatus struct {
-	Port               int    `json:"port"`
-	Manager            bool   `json:"manager"`
-	ManagerNeedsUpdate bool   `json:"manager_needs_update,omitempty"`
-	CanAuthorize       bool   `json:"can_authorize,omitempty"`
-	Version            string `json:"version,omitempty"`
-	Registered         bool   `json:"registered"`
-	Connected          bool   `json:"connected"`
-	LocalProxy         bool   `json:"local_proxy"`
-	LocalProxyPort     int    `json:"local_proxy_port,omitempty"`
-	Account            string `json:"account,omitempty"`
-	LoginPending       bool   `json:"login_pending,omitempty"`
-	LoginURL           string `json:"login_url,omitempty"`
-	LatencyMS          *int   `json:"latency_ms,omitempty"`
-	Error              string `json:"error,omitempty"`
 }

@@ -260,6 +260,7 @@ struct ChatReplyProvider: View {
     let aiProviders: [AIProviderSummary]
     var agent: JobAgentIdentity?
     var thoughtLevels: [AIProviderOption] = []
+    var labelWeight: UIFont.Weight = .semibold
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -288,7 +289,7 @@ struct ChatReplyProvider: View {
                 )
             ]
             Text(fields.compactMap { $0 }.joined(separator: " · "))
-                .font(.chat(.detail, weight: .semibold))
+                .font(.chat(.detail, weight: labelWeight))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(SophiaTheme.secondaryText)

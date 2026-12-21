@@ -41,11 +41,17 @@ export interface HandoffPromptReference {
   messageId: string;
 }
 
+export interface AIProviderHandoff {
+  fromAIProviderId: string;
+  toAIProviderId: string;
+}
+
 export interface UserMessage extends BaseMessage {
   role: MessageRoleEnum.USER;
   imageUrls?: string[];
   fileAttachments?: FileAttachment[];
   handoffPrompt?: HandoffPromptReference;
+  providerHandoff?: AIProviderHandoff;
   // True for the script of a Graph Shell node's display session. Rendered as
   // preformatted text (not markdown) so newlines and shell syntax survive.
   isShellOutput?: boolean;

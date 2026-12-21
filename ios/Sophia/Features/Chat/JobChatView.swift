@@ -99,7 +99,6 @@ struct JobChatView<HomeActions: View>: View {
     @State private var configuredThoughtLevels: AIProviderThoughtLevelState?
     @State private var configuredThoughtLevelSelection: ChatAIProviderModelSelection?
     @State private var thoughtLevelRequestID: UUID?
-    @State private var aiProviderPreferences: [String: AIProviderPreferences] = [:]
     @State private var loadedAIProviderCatalog: StreamRequest?
     @State private var changingACPConfiguration = false
     @State private var configurationPicker: ChatConfigurationPicker?
@@ -195,17 +194,6 @@ struct JobChatView<HomeActions: View>: View {
         .task(id: thoughtLevelSelection) {
             await refreshThoughtLevels(for: thoughtLevelSelection)
         }
-        .task(id: route.summary.id) {
-            do {
-                aiProviderPreferences = try await appModel.aiProviderPreferences()
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                aiProviderPreferences = [:]
-                appModel.present(error)
-            }
-        }
         .task(id: agentContextKey) {
             appModel.refreshMessagePresets()
             await loadGitBranch()
@@ -294,8 +282,7 @@ struct JobChatView<HomeActions: View>: View {
                         }
                     }
                 ),
-                accessibilityPrefix: "chat-configuration-option",
-                favoriteIDs: picker == .model ? favoriteModelIDs : []
+                accessibilityPrefix: "chat-configuration-option"
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
@@ -612,14 +599,19 @@ struct JobChatView<HomeActions: View>: View {
                                     Group {
                                         switch row {
                                         case .message(let message, let showThinking, let showReplyFooter):
-                                            ChatBubble(
-                                                message: message,
-                                                showThinking: showThinking,
-                                                showReplyFooter: showReplyFooter,
-                                                contentWidth: timelineContentWidth
-                                            )
-                                            .equatable()
-                                            .accessibilityIdentifier("chat-message-\(message.id)")
+                                            VStack(spacing: rowSpacing) {
+                                                if let handoff = message.providerHandoff {
+                                                    providerHandoffDivider(handoff)
+                                                }
+                                                ChatBubble(
+                                                    message: message,
+                                                    showThinking: showThinking,
+                                                    showReplyFooter: showReplyFooter,
+                                                    contentWidth: timelineContentWidth
+                                                )
+                                                .equatable()
+                                                .accessibilityIdentifier("chat-message-\(message.id)")
+                                            }
                                         case .provider(_, let identity):
                                             replyProvider(identity)
                                         case .tools(let messages):
@@ -1065,6 +1057,38 @@ struct JobChatView<HomeActions: View>: View {
         )
     }
 
+    private func providerHandoffDivider(_ handoff: AIProviderHandoff) -> some View {
+        let from = handoffProvider(handoff.fromAIProviderId)
+        let to = handoffProvider(handoff.toAIProviderId)
+        return HStack(spacing: 8) {
+            Rectangle().fill(SophiaTheme.divider).frame(height: 1)
+            HStack(spacing: 4) {
+                AIProviderIdentityIcon(iconUrl: from.icon)
+                Text(from.name).lineLimit(1)
+            }
+            Image(systemName: "arrow.right")
+            HStack(spacing: 4) {
+                AIProviderIdentityIcon(iconUrl: to.icon)
+                Text(to.name).lineLimit(1)
+            }
+            .font(.chat(.detail, weight: .semibold))
+            .foregroundStyle(SophiaTheme.primaryText)
+            Rectangle().fill(SophiaTheme.divider).frame(height: 1)
+        }
+        .font(.chat(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLanguage.localizedFormat("从 %@ 切换到 %@", from.name, to.name))
+        .accessibilityIdentifier("chat-provider-handoff")
+    }
+
+    private func handoffProvider(_ reference: String) -> (name: String, icon: String?) {
+        let provider = catalogProvider(reference)
+        let info = chat.aiProviderDisplayInfo(for: reference)
+        return (provider?.displayName ?? info?.displayName ?? "未指定 AI 提供商".localizedForApp,
+                provider?.iconUrl ?? info?.iconUrl)
+    }
+
     private var modelDisplayLabel: String {
         if let modelID = composerModelID,
            let name = configuredModels?.availableModels.first(where: { $0.modelId == modelID })?.name,
@@ -1227,34 +1251,6 @@ struct JobChatView<HomeActions: View>: View {
         configuredModels?.availableModels ?? selectedAIProvider?.models?.availableModels ?? []
     }
 
-    private var selectedAIProviderPreferences: AIProviderPreferences? {
-        if let selectedAIProvider {
-            return aiProviderPreferences[selectedAIProvider.aiProviderId] ?? aiProviderPreferences[selectedAIProvider.type]
-        }
-        guard let reference = chat.aiProviderReferenceForDisplay else { return nil }
-        return aiProviderPreferences[reference]
-    }
-
-    private var favoriteModelIDs: Set<String> {
-        Set(selectedAIProviderPreferences?.favoriteModelIDs ?? [])
-    }
-
-    private var orderedModels: [AIProviderModel] {
-        let favoriteOrder = selectedAIProviderPreferences?.favoriteModelIDs ?? []
-        guard !favoriteOrder.isEmpty else { return availableModels }
-
-        let modelsByID = Dictionary(
-            availableModels.map { ($0.modelId, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var appended = Set<String>()
-        let favorites = favoriteOrder.compactMap { modelID -> AIProviderModel? in
-            guard appended.insert(modelID).inserted else { return nil }
-            return modelsByID[modelID]
-        }
-        return favorites + availableModels.filter { !appended.contains($0.modelId) }
-    }
-
     private var availableThoughtLevels: [AIProviderOption] {
         displayedThoughtLevels?.availableThoughtLevels ?? []
     }
@@ -1271,7 +1267,7 @@ struct JobChatView<HomeActions: View>: View {
                 )
             }
         case .model:
-            return orderedModels.map(SophiaChoice.composerModel)
+            return availableModels.map(SophiaChoice.composerModel)
         case .thoughtLevel:
             return availableThoughtLevels.map {
                 SophiaChoice(id: $0.id, title: $0.name, detail: $0.description)
@@ -1330,10 +1326,8 @@ struct JobChatView<HomeActions: View>: View {
               let provider = appModel.aiProviderCatalogSnapshot.first(where: { $0.id == id && $0.available }) else { return }
         let defaultModel = provider.models?.currentModelId ?? provider.modelId
         let useCurrentConfiguration = activeAIProvider?.id == id
-        chat.draftAIProvider = DraftAIProviderConfiguration(
-            id: id,
-            modelID: useCurrentConfiguration ? chat.modelIDForDisplay ?? defaultModel : defaultModel,
-            thoughtLevelID: useCurrentConfiguration ? chat.thoughtLevelIDForDisplay : provider.thoughtLevels?.currentThoughtLevelId
+        chat.draftAIProvider = useCurrentConfiguration ? nil : DraftAIProviderConfiguration(
+            id: id, modelID: defaultModel, thoughtLevelID: provider.thoughtLevels?.currentThoughtLevelId
         )
         configuredModels = nil
         configuredThoughtLevels = nil

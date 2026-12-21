@@ -11,14 +11,6 @@ type ACPEnvVarEntry struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// AIProviderPrefs holds per-AI Provider UI defaults edited in Settings.
-type AIProviderPrefs struct {
-	FavoriteModelIDs    []string `json:"favorite_model_ids,omitempty"`
-	DefaultModelID      string   `json:"default_model_id,omitempty"`
-	DefaultMode         string   `json:"default_mode,omitempty"`
-	DefaultThoughtLevel string   `json:"default_thought_level,omitempty"`
-}
-
 // Settings is the shared settings contract used by the API and config service.
 // The repository persists this model but does not own its schema.
 type Settings struct {
@@ -39,7 +31,6 @@ type Settings struct {
 	ACPEnvVars                map[string][]ACPEnvVarEntry `json:"acp_env_vars,omitempty"`
 	ACPEnvVersions            map[string]int64            `json:"acp_env_versions,omitempty"`
 	ACPProxyBindings          map[string]bool             `json:"acp_proxy_bindings,omitempty"`
-	AIProviderPrefs           map[string]AIProviderPrefs  `json:"ai_provider_prefs,omitempty"`
 	LarkAppID                 string                      `json:"lark_app_id,omitempty"`
 	LarkAppSecret             string                      `json:"lark_app_secret,omitempty"`
 	LarkIMAdminSenderID       string                      `json:"lark_im_admin_sender_id,omitempty"`
@@ -50,11 +41,11 @@ type Settings struct {
 	EndHookSkipWhenWatched    *bool                       `json:"end_hook_skip_when_watched,omitempty"`
 }
 
-// GeneralSettingsUpdate contains the values owned by the general settings form.
+// GeneralSettingsUpdate changes only the provided fields.
 type GeneralSettingsUpdate struct {
-	AvatarURL              string  `json:"avatar_url"`
-	EndHookScript          string  `json:"end_hook_script"`
-	EndHookSkipWhenWatched bool    `json:"end_hook_skip_when_watched"`
+	AvatarURL              *string `json:"avatar_url,omitempty"`
+	EndHookScript          *string `json:"end_hook_script,omitempty"`
+	EndHookSkipWhenWatched *bool   `json:"end_hook_skip_when_watched,omitempty"`
 	FileLinkOrigin         *string `json:"file_link_origin,omitempty"`
 	DebugHandoffPrompts    *bool   `json:"debug_handoff_prompts,omitempty"`
 }

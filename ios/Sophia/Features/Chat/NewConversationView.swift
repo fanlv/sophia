@@ -14,7 +14,6 @@ struct ChatRoute: Hashable {
     var initialImagePaths: [String]?
     var initialFileAttachments: [FileAttachment]?
     var targetSessionID: String?
-    var opensLatestSession = false
 
     init(
         summary: JobSummary,
@@ -71,7 +70,6 @@ struct NewConversationView: View {
     @ObservedObject private var aiProviderUsageSummaries = AIProviderUsageSummaryStore.shared
 
     @State private var aiProviders: [AIProviderSummary] = []
-    @State private var aiProviderPreferences: [String: AIProviderPreferences] = [:]
     @State private var aiProviderID = ""
     @State private var modelID = ""
     @State private var thoughtLevelID = ""
@@ -98,12 +96,13 @@ struct NewConversationView: View {
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: model) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
     private var aiProvider: AIProviderSummary? { aiProviders.first { $0.id == aiProviderID } }
+    private var availableModels: [AIProviderModel] { aiProvider?.models?.availableModels ?? [] }
     private var aiProviderName: String {
         guard let aiProvider else { return "选择 AI 提供商" }
         return aiProvider.displayName.isEmpty ? aiProvider.type : aiProvider.displayName
     }
     private var modelName: String {
-        aiProvider?.models?.availableModels.first(where: { $0.modelId == modelID })?.name
+        availableModels.first(where: { $0.modelId == modelID })?.name
             ?? (modelID.isEmpty ? "选择模型" : modelID)
     }
     private var thoughtLevelName: String {
@@ -173,8 +172,7 @@ struct NewConversationView: View {
                 title: picker.title,
                 choices: choices(for: picker),
                 selection: selectionBinding(for: picker),
-                accessibilityPrefix: "new-task-\(picker.rawValue)-option",
-                favoriteIDs: picker == .model ? favoriteModelIDs : []
+                accessibilityPrefix: "new-task-\(picker.rawValue)-option"
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
@@ -308,7 +306,7 @@ struct NewConversationView: View {
                     text: modelName.localizedForApp,
                     accessibilityLabel: "模型，\(modelName.localizedForApp)"
                 ))
-                .disabled(orderedModels.isEmpty)
+                .disabled(availableModels.isEmpty)
 
                 if isLinkingThoughtLevels || linkedThoughtLevels?.availableThoughtLevels.isEmpty == false {
                     configurationButton(.thoughtLevel, label: ComposerMetadataChip(
@@ -373,15 +371,6 @@ struct NewConversationView: View {
         validationTimedOut = false
         defer { loading = false }
         do {
-            aiProviderPreferences = try await model.aiProviderPreferences()
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            present(error)
-            aiProviderPreferences = [:]
-        }
-        do {
             var didInitializeSelection = preserveSelection && !aiProviderID.isEmpty
             var receivedSnapshot = false
             for attempt in 1...15 {
@@ -401,7 +390,7 @@ struct NewConversationView: View {
                     // Validation can make the remembered AI Provider available after the first snapshot.
                     applyAgentDefaults()
                 } else if !selectedWasAvailable, aiProvider?.available == true {
-                    applyAIProviderDefaults(includeAgentDefault: true)
+                    applyInitialConfiguration(includeAgentDefault: true)
                 }
                 loading = false
 
@@ -441,7 +430,7 @@ struct NewConversationView: View {
             aiProviderID = rememberedAIProvider?.id ?? fallback?.id ?? ""
         }
         let selectedRemembered = agent == nil && !hasAgentDefault && rememberedAIProvider?.id == aiProviderID
-        applyAIProviderDefaults(includeAgentDefault: true, remembered: selectedRemembered ? remembered : nil)
+        applyInitialConfiguration(includeAgentDefault: true, remembered: selectedRemembered ? remembered : nil)
     }
 
     private func selectAIProvider(_ id: String) {
@@ -450,7 +439,7 @@ struct NewConversationView: View {
         pendingPresetThoughtLevel = nil
         let previousSelection = thoughtLevelSelection
         aiProviderID = id
-        applyAIProviderDefaults(includeAgentDefault: false)
+        applyInitialConfiguration()
         if let selection = thoughtLevelSelection, selection == previousSelection {
             linkedThoughtLevels = nil
             linkedThoughtLevelSelection = nil
@@ -493,7 +482,7 @@ struct NewConversationView: View {
         hasExplicitConfigurationSelection = true
         if provider.id != aiProviderID {
             aiProviderID = provider.id
-            applyAIProviderDefaults()
+            applyInitialConfiguration()
             if MessagePreset.supportsModel(previousModel, in: provider) {
                 modelID = previousModel
             }
@@ -534,18 +523,16 @@ struct NewConversationView: View {
         ))
     }
 
-    private func applyAIProviderDefaults(
+    private func applyInitialConfiguration(
         includeAgentDefault: Bool = false,
         remembered: NewConversationConfiguration? = nil
     ) {
         guard let aiProvider else { return }
-        let preferences = aiProviderPreferences[aiProvider.aiProviderId] ?? aiProviderPreferences[aiProvider.type]
-        let availableModels = aiProvider.models?.availableModels ?? []
+        let availableModelIDs = availableModels.map(\.modelId)
         let agentMatchesAIProvider = agent?.defaultAIProvider == aiProvider.type || agent?.defaultAIProvider == aiProvider.aiProviderId
         let agentModel = includeAgentDefault && agentMatchesAIProvider ? agent?.defaultModel : nil
-        modelID = validID(agentModel, in: availableModels.map(\.modelId))
-            ?? validID(remembered?.modelID, in: availableModels.map(\.modelId))
-            ?? validID(preferences?.defaultModelID, in: availableModels.map(\.modelId))
+        modelID = validID(agentModel, in: availableModelIDs)
+            ?? validID(remembered?.modelID, in: availableModelIDs)
             ?? availableModels.first?.modelId
             ?? aiProvider.modelId
 
@@ -579,7 +566,6 @@ struct NewConversationView: View {
             )
             try Task.checkCancellation()
             guard thoughtLevelSelection == selection, thoughtLevelRequestID == requestID else { return }
-            let preferences = aiProviderPreferences[selection.aiProviderID] ?? aiProviderPreferences[selection.aiProviderType]
             let available = state.availableThoughtLevels.map(\.id)
             linkedThoughtLevels = state
             linkedThoughtLevelSelection = selection
@@ -593,7 +579,6 @@ struct NewConversationView: View {
                 id.isEmpty ? "" : validID(id, in: available)
             }
             thoughtLevelID = rememberedThoughtLevel
-                ?? validID(preferences?.defaultThoughtLevel, in: available)
                 ?? validID(state.currentThoughtLevelId, in: available)
                 ?? ""
             if hasExplicitConfigurationSelection {
@@ -619,20 +604,6 @@ struct NewConversationView: View {
         return candidate
     }
 
-    private var favoriteModelIDs: Set<String> {
-        guard let aiProvider else { return [] }
-        return Set((aiProviderPreferences[aiProvider.aiProviderId] ?? aiProviderPreferences[aiProvider.type])?.favoriteModelIDs ?? [])
-    }
-
-    private var orderedModels: [AIProviderModel] {
-        let available = aiProvider?.models?.availableModels ?? []
-        let favoriteOrder = (aiProvider.flatMap { aiProviderPreferences[$0.aiProviderId] ?? aiProviderPreferences[$0.type] })?.favoriteModelIDs ?? []
-        let byID = Dictionary(available.map { ($0.modelId, $0) }, uniquingKeysWith: { first, _ in first })
-        let favorites = favoriteOrder.compactMap { byID[$0] }
-        let favoriteSet = Set(favoriteOrder)
-        return favorites + available.filter { !favoriteSet.contains($0.modelId) }
-    }
-
     private func choices(for picker: ChatLaunchConfigurationPicker) -> [SophiaChoice] {
         switch picker {
         case .aiProvider:
@@ -649,7 +620,7 @@ struct NewConversationView: View {
                 )
             }
         case .model:
-            return orderedModels.map(SophiaChoice.composerModel)
+            return availableModels.map(SophiaChoice.composerModel)
         case .thoughtLevel:
             return [SophiaChoice(id: "", title: "跟随 AI 提供商", detail: "使用 AI 提供商自身的默认思考等级")]
                 + (linkedThoughtLevels?.availableThoughtLevels ?? []).map { SophiaChoice(id: $0.id, title: $0.name) }

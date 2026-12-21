@@ -1393,34 +1393,18 @@ struct AIProviderVersionResponse: Codable, Hashable, Sendable {
     let version: String?
 }
 
-struct AIProviderPreferences: Codable, Hashable, Sendable {
-    let favoriteModelIDs: [String]?
-    let defaultModelID: String?
-    let defaultMode: String?
-    let defaultThoughtLevel: String?
+struct AIProviderEnvironmentSettingsResponse: Decodable, Sendable {
+    struct Settings: Decodable, Sendable {
+        /// ACP 环境变量按环境键分组，键与 `AIProviderSummary.environmentKey` 对应。
+        let acpEnvVars: [String: [AIProviderEnvironmentItem]]?
 
-    enum CodingKeys: String, CodingKey {
-        case favoriteModelIDs = "favorite_model_ids"
-        case defaultModelID = "default_model_id"
-        case defaultMode = "default_mode"
-        case defaultThoughtLevel = "default_thought_level"
+        enum CodingKeys: String, CodingKey {
+            case acpEnvVars = "acp_env_vars"
+        }
     }
-}
 
-struct AIProviderPreferencesSettings: Decodable, Sendable {
-    let aiProviderPreferences: [String: AIProviderPreferences]?
-    /// ACP 环境变量按环境键分组；键与 `AIProviderSummary.environmentKey` 对应。
-    let acpEnvVars: [String: [AIProviderEnvironmentItem]]?
-
-    enum CodingKeys: String, CodingKey {
-        case aiProviderPreferences = "ai_provider_prefs"
-        case acpEnvVars = "acp_env_vars"
-    }
-}
-
-struct AIProviderPreferencesResponse: Decodable, Sendable {
     let code: Int
-    let settings: AIProviderPreferencesSettings?
+    let settings: Settings?
 }
 
 /// 任意 JSON 值。用在“必须整份回传、又不该在客户端穷举字段”的接口上：客户端只改自己
@@ -1504,21 +1488,15 @@ struct SettingsSaveResponse: Decodable, Sendable {
 /// “用户配置”页负责的实例设置。
 struct UserConfig: Sendable {
     var avatarURL: String
-    var endHookScript: String
-    var endHookSkipWhenWatched: Bool
     var fileLinkOrigin: String
     var debugHandoffPrompts: Bool
 
     private static let avatarURLKey = "avatar_url"
-    private static let endHookScriptKey = "end_hook_script"
-    private static let endHookSkipWhenWatchedKey = "end_hook_skip_when_watched"
     private static let fileLinkOriginKey = "file_link_origin"
     private static let debugHandoffPromptsKey = "debug_handoff_prompts"
 
-    init(avatarURL: String = "", endHookScript: String = "", endHookSkipWhenWatched: Bool = true, fileLinkOrigin: String = "", debugHandoffPrompts: Bool = false) {
+    init(avatarURL: String = "", fileLinkOrigin: String = "", debugHandoffPrompts: Bool = false) {
         self.avatarURL = avatarURL
-        self.endHookScript = endHookScript
-        self.endHookSkipWhenWatched = endHookSkipWhenWatched
         self.fileLinkOrigin = fileLinkOrigin
         self.debugHandoffPrompts = debugHandoffPrompts
     }
@@ -1526,8 +1504,6 @@ struct UserConfig: Sendable {
     init(snapshot: [String: JSONValue]) {
         self.init(
             avatarURL: snapshot[Self.avatarURLKey]?.stringValue ?? "",
-            endHookScript: snapshot[Self.endHookScriptKey]?.stringValue ?? "",
-            endHookSkipWhenWatched: snapshot[Self.endHookSkipWhenWatchedKey]?.boolValue ?? true,
             fileLinkOrigin: snapshot[Self.fileLinkOriginKey]?.stringValue ?? "",
             debugHandoffPrompts: snapshot[Self.debugHandoffPromptsKey]?.boolValue ?? false
         )
@@ -1536,14 +1512,43 @@ struct UserConfig: Sendable {
     func valuesForSave(includeFileLinkOrigin: Bool, includeDebugHandoffPrompts: Bool) -> [String: JSONValue] {
         var values: [String: JSONValue] = [
             Self.avatarURLKey: .string(avatarURL),
-            Self.endHookScriptKey: .string(endHookScript),
-            Self.endHookSkipWhenWatchedKey: .bool(endHookSkipWhenWatched),
         ]
         if includeFileLinkOrigin {
             values[Self.fileLinkOriginKey] = .string(fileLinkOrigin)
         }
         if includeDebugHandoffPrompts {
             values[Self.debugHandoffPromptsKey] = .bool(debugHandoffPrompts)
+        }
+        return values
+    }
+}
+
+struct ShellNotificationConfig: Equatable, Sendable {
+    var script: String
+    var skipWhenWatched: Bool
+
+    private static let scriptKey = "end_hook_script"
+    private static let skipWhenWatchedKey = "end_hook_skip_when_watched"
+
+    init(script: String = "", skipWhenWatched: Bool = true) {
+        self.script = script
+        self.skipWhenWatched = skipWhenWatched
+    }
+
+    init(snapshot: [String: JSONValue]) {
+        self.init(
+            script: snapshot[Self.scriptKey]?.stringValue ?? "",
+            skipWhenWatched: snapshot[Self.skipWhenWatchedKey]?.boolValue ?? true
+        )
+    }
+
+    func changes(from saved: Self) -> [String: JSONValue] {
+        var values: [String: JSONValue] = [:]
+        if script != saved.script {
+            values[Self.scriptKey] = .string(script)
+        }
+        if skipWhenWatched != saved.skipWhenWatched {
+            values[Self.skipWhenWatchedKey] = .bool(skipWhenWatched)
         }
         return values
     }
@@ -1907,6 +1912,7 @@ struct JobRunProgress: Decodable, Sendable {
 }
 
 struct SessionMessagesResponse: Decodable, Sendable {
+    let sessionId: String?
     let modelId: String
     let type: String?
     let messages: [HistoryMessage]
@@ -1975,6 +1981,12 @@ struct HistoryMessage: Decodable, Identifiable, Hashable, Sendable {
     let thoughtFinishedAt: Int64?
     let roundUsage: RoundUsage?
     let handoffPrompt: HandoffPromptReference?
+    let providerHandoff: AIProviderHandoff?
+}
+
+struct AIProviderHandoff: Decodable, Hashable, Sendable {
+    let fromAIProviderId: String
+    let toAIProviderId: String
 }
 
 struct HandoffPromptReference: Decodable, Hashable, Sendable {
@@ -2057,6 +2069,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
     var roundStartedAt: Int64?
     var roundFinishedAt: Int64?
     var handoffPrompt: HandoffPromptReference?
+    var providerHandoff: AIProviderHandoff?
 
     init(
         id: String,
@@ -2160,6 +2173,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         isRoundHeadPinned = false
         roundUsage = history.roundUsage
         handoffPrompt = history.handoffPrompt
+        providerHandoff = history.providerHandoff
     }
 }
 
@@ -2170,6 +2184,7 @@ struct ServerEvent: Decodable, Sendable {
     let aiProviderId: String?
     let modelId: String?
     let acpThoughtLevel: String?
+    let providerHandoff: AIProviderHandoff?
     let name: String?
     let value: ServerEventValue?
     let timestamp: Int64?
@@ -2189,7 +2204,7 @@ struct ServerEvent: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, sessionId, clientMessageId, name, value, timestamp, messageId, role, delta, message, text
-        case aiProviderId, modelId, acpThoughtLevel
+        case aiProviderId, modelId, acpThoughtLevel, providerHandoff
         case code, toolCallId, toolCallName, toolCallStatus, replace, external, runOutcome, totalTurnDurationMs
     }
 
@@ -2201,6 +2216,7 @@ struct ServerEvent: Decodable, Sendable {
         aiProviderId = try values.decodeIfPresent(String.self, forKey: .aiProviderId)
         modelId = try values.decodeIfPresent(String.self, forKey: .modelId)
         acpThoughtLevel = try values.decodeIfPresent(String.self, forKey: .acpThoughtLevel)
+        providerHandoff = try values.decodeIfPresent(AIProviderHandoff.self, forKey: .providerHandoff)
         name = try values.decodeIfPresent(String.self, forKey: .name)
         value = try values.decodeIfPresent(ServerEventValue.self, forKey: .value)
         timestamp = try values.decodeIfPresent(Int64.self, forKey: .timestamp)
@@ -3631,7 +3647,6 @@ struct AIProviderProxyBindingStatus: Decodable, Equatable, Sendable {
 struct AIProviderProxyStatus: Decodable, Equatable, Sendable {
     let status: AIProviderProxyState
     let enabled: Bool
-    let source: String?
     let address: String?
     let nodeName: String?
     let error: String?
@@ -3640,41 +3655,12 @@ struct AIProviderProxyStatus: Decodable, Equatable, Sendable {
     let selectionOutdated: Bool
     let subscriptions: [AIProviderProxySubscription]
     let operation: AIProviderProxyOperation?
-    let warp: AIProviderProxyWarpStatus?
 
     enum CodingKeys: String, CodingKey {
-        case status, enabled, source, address, error, version, subscriptions, operation, warp
+        case status, enabled, address, error, version, subscriptions, operation
         case nodeName = "node_name"
         case availableVersion = "available_version"
         case selectionOutdated = "selection_outdated"
-    }
-}
-
-struct AIProviderProxyWarpStatus: Decodable, Equatable, Sendable {
-    let port: Int
-    let manager: Bool
-    let managerNeedsUpdate: Bool?
-    let canAuthorize: Bool?
-    let version: String?
-    let registered: Bool
-    let connected: Bool
-    let localProxy: Bool
-    let localProxyPort: Int?
-    let account: String?
-    let loginPending: Bool?
-    let loginURL: URL?
-    let latencyMS: Int?
-    let error: String?
-
-    enum CodingKeys: String, CodingKey {
-        case port, manager, version, registered, connected, account, error
-        case managerNeedsUpdate = "manager_needs_update"
-        case canAuthorize = "can_authorize"
-        case localProxy = "local_proxy"
-        case localProxyPort = "local_proxy_port"
-        case loginPending = "login_pending"
-        case loginURL = "login_url"
-        case latencyMS = "latency_ms"
     }
 }
 
@@ -3684,14 +3670,7 @@ struct AIProviderProxyOperation: Decodable, Equatable, Sendable {
     let phase: String
     let completed: Int
     let total: Int
-    let canCancel: Bool?
-    let cancelled: Bool?
     let error: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, kind, phase, completed, total, cancelled, error
-        case canCancel = "can_cancel"
-    }
 
     var active: Bool { phase != "done" && phase != "failed" }
 }
@@ -3756,24 +3735,16 @@ struct AIProviderProxyAction: Encodable, Sendable {
     var url: String? = nil
     var subscriptionID: String? = nil
     var nodeID: String? = nil
-    var warpPort: Int? = nil
-    var team: String? = nil
-    var accepted: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case kind, name, url, team, accepted
+        case kind, name, url
         case subscriptionID = "subscription_id"
         case nodeID = "node_id"
-        case warpPort = "warp_port"
     }
 }
 
 struct AIProviderProxyBindingRequest: Encodable, Sendable {
     let bound: Bool
-}
-
-struct AIProviderPrefsSaveRequest: Encodable, Sendable {
-    let prefs: AIProviderPreferences
 }
 
 struct AIProviderCodeResponse: Decodable, Sendable {

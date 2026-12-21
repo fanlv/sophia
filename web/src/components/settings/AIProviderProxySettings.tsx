@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  cancelProxyDownload, deleteProxySubscription, fetchAIProviderProxy, fetchProxyBinding, saveProxyBinding, startProxyOperation,
+  deleteProxySubscription, fetchAIProviderProxy, fetchProxyBinding, saveProxyBinding, startProxyOperation,
 } from '../../api/aiProviderProxy';
 import type { AIProviderProxyBinding, AIProviderProxyStatus, ProxyAction, ProxyNode, ProxySubscription } from '../../api/aiProviderProxy';
-import { formatBytes, formatCompactCapacity } from '../../utils/bytes';
-import { ChatActivityIcon } from '../ComposerIcons';
+import { formatCompactCapacity } from '../../utils/bytes';
 import { FormDialog } from '../FormDialog';
 import { RefreshIcon } from '../RefreshButton';
 import { TimerIcon } from '../TimerPresentation';
@@ -13,9 +12,9 @@ import './AIProviderProxySettings.css';
 
 const translation = { keyPrefix: 'settings.proxy' };
 type Operation = NonNullable<AIProviderProxyStatus['operation']>;
-type Mutation = ProxyAction['kind'] | 'delete' | 'warp-cancel-download';
+type Mutation = ProxyAction['kind'] | 'delete';
 type Dialog =
-  | { kind: 'uninstall' | 'warp-uninstall' | 'warp-logout' }
+  | { kind: 'uninstall' }
   | { kind: 'delete'; id: string; name: string }
   | { kind: 'details'; error: string };
 
@@ -136,25 +135,16 @@ function ProxyCardHeading({ title, status, tone, version, icon }: {
   );
 }
 
-function ProxyOperationStatus({ operation, pending, onCancel }: {
-  operation?: Operation; pending?: Mutation; onCancel: (id: string) => void;
+function ProxyOperationStatus({ operation, pending }: {
+  operation?: Operation; pending?: Mutation;
 }) {
-  const { t, i18n } = useTranslation(undefined, translation);
+  const { t } = useTranslation(undefined, translation);
   const kind = operation?.kind ?? pending;
-  const phase = operation?.cancelled ? 'cancelled' : (operation?.phase ?? 'working');
+  const phase = operation?.phase ?? 'working';
   const active = isActive(operation) || pending !== undefined;
   const total = operation?.total ?? 0;
   const completed = operation?.completed ?? 0;
-  const warp = kind?.startsWith('warp-');
-  const warpPackagePhase = warp && ['downloading', 'verifying', 'installing', 'cancelling', 'cancelled'].includes(phase);
-  let label = t((warpPackagePhase ? 'warp.phase.' : 'phase.') + phase);
-  const locale = i18n.resolvedLanguage || i18n.language;
-  let amount: string | undefined;
-  if (total > 0) {
-    amount = warp ? formatCompactCapacity(completed, total, locale) : `${completed} / ${total}`;
-  } else if (warp && completed > 0) {
-    amount = formatBytes(completed, locale);
-  }
+  let label = t('phase.' + phase);
   if (kind === 'test' && active) label = t('phase.testing');
   if (kind === 'test' && phase === 'done') label = t('testComplete');
   if (kind === 'refresh' && phase === 'working') label = t('phase.refreshing');
@@ -166,170 +156,12 @@ function ProxyOperationStatus({ operation, pending, onCancel }: {
           {phase === 'done' && <TimerIcon name="check" />}
           {label}
         </span>
-        {amount && <span className="ai-provider-proxy-progress-amount">{amount}</span>}
+        {total > 0 && <span className="ai-provider-proxy-progress-amount">{completed} / {total}</span>}
       </div>
       {active && (
         <progress aria-label={label} max={total || undefined} value={total ? completed : undefined} />
       )}
-      {operation?.can_cancel && (
-        <div className="ai-provider-proxy-actions">
-          <button type="button" disabled={pending !== undefined} onClick={() => onCancel(operation.id)}>
-            {t('warp.cancelDownload')}
-          </button>
-        </div>
-      )}
     </div>
-  );
-}
-
-function WarpSettings({ warp, active, busy, errors, onAction, onDialog }: {
-  warp: NonNullable<AIProviderProxyStatus['warp']>;
-  active: boolean;
-  busy: boolean;
-  errors: ReadonlySet<string>;
-  onAction: (action: ProxyAction) => void;
-  onDialog: (dialog: Dialog) => void;
-}) {
-  const { t } = useTranslation(undefined, translation);
-  const [port, setPort] = useState('');
-  const [accepted, setAccepted] = useState(false);
-  const [team, setTeam] = useState('');
-  const [authorization, setAuthorization] = useState('');
-  const canAuthorize = warp.can_authorize === true;
-  const personal = warp.account === 'free' || warp.account === 'unlimited';
-  const managed = warp.account === 'organization';
-  const proxyConnected = warp.connected && warp.local_proxy;
-  const canConnect = warp.local_proxy || (personal && !warp.connected);
-  const fixedPort = warp.connected || !personal ? warp.local_proxy_port : undefined;
-  const portValue = fixedPort ?? (port || warp.local_proxy_port || warp.port);
-  const selectedPort = Number(portValue);
-  const validPort = Number.isInteger(selectedPort) && selectedPort > 0 && selectedPort <= 65535;
-  const connectionStatus = !warp.version ? 'missing' : proxyConnected ? 'connected' :
-    warp.connected ? 'connectedOutsideProxy' : warp.registered ? 'disconnected' : 'unregistered';
-  const proxyAction = (kind: 'warp-test' | 'warp-use' | 'warp-connect') =>
-    onAction({ kind, warp_port: selectedPort });
-  const managerAction = warp.manager_needs_update ? 'warp.updateManager' : 'warp.authorizeManager';
-
-  return (
-    <section className="ai-provider-proxy-card">
-      <div className="ai-provider-proxy-card-header">
-        <ProxyCardHeading title="Cloudflare WARP" version={warp.version} status={t('warp.' + connectionStatus)}
-          tone={proxyConnected ? 'green' : warp.connected ? 'amber' : 'neutral'} icon={<ChatActivityIcon kind="globe" />} />
-        <div className="ai-provider-proxy-actions">
-          {!warp.version && (
-            <button type="button" className="ai-provider-proxy-primary" disabled={busy || (!canAuthorize && !warp.manager)}
-              onClick={() => onAction({ kind: canAuthorize ? 'warp-authorize-install' : 'warp-install' })}>
-              {t(canAuthorize ? 'warp.authorizeAndInstall' : 'warp.install')}
-            </button>
-          )}
-          {(warp.version || warp.registered) && (
-            <ProxyActionsMenu name="Cloudflare WARP" disabled={busy}>
-              {warp.registered && proxyConnected && <>
-                <button type="button" disabled={!validPort} onClick={() => proxyAction('warp-test')}>{t('warp.test')}</button>
-                {active && <button type="button" disabled={!validPort} onClick={() => proxyAction('warp-use')}>{t('warp.use')}</button>}
-                <button type="button" onClick={() => onAction({ kind: 'warp-disconnect' })}>{t('warp.disconnect')}</button>
-              </>}
-              {warp.version && (canAuthorize ? (
-                <button type="button" onClick={() => onAction({ kind: 'warp-authorize' })}>{t(managerAction)}</button>
-              ) : <>
-                <button type="button" disabled={!warp.manager} onClick={() => onAction({ kind: 'warp-update' })}>{t('warp.update')}</button>
-                <button type="button" data-destructive disabled={!warp.manager}
-                  onClick={() => onDialog({ kind: 'warp-uninstall' })}>{t('warp.uninstall')}</button>
-              </>)}
-              {warp.registered && (
-                <button type="button" data-destructive onClick={() => onDialog({ kind: 'warp-logout' })}>{t('warp.logout')}</button>
-              )}
-            </ProxyActionsMenu>
-          )}
-        </div>
-      </div>
-      {(!warp.manager || warp.manager_needs_update) && !canAuthorize && <details className="ai-provider-proxy-help">
-        <summary>{t('warp.managerSetup')}</summary>
-        <p>{t(warp.manager_needs_update ? 'warp.updateManagerManually' : 'warp.authorize')}</p>
-        <pre className="ai-provider-proxy-values">{'sudo /bin/sh scripts/warp-manager.sh setup "$(id -un)"'}</pre>
-      </details>}
-      {[...errors].map(detail => <pre className="ai-provider-proxy-error" key={detail} role="alert">{detail}</pre>)}
-      {warp.version && !warp.registered && <div className="ai-provider-proxy-card-body ai-provider-proxy-registration">
-        <label className="ai-provider-proxy-warp-terms">
-          <input type="checkbox" checked={accepted} disabled={busy} onChange={event => setAccepted(event.target.checked)} />
-          {t('warp.accept')}
-        </label>
-        <div className="ai-provider-proxy-links">
-          <a href="https://www.cloudflare.com/application/terms/" target="_blank" rel="noreferrer">{t('warp.terms')}</a>
-          <a href="https://www.cloudflare.com/application/privacypolicy/" target="_blank" rel="noreferrer">{t('warp.privacy')}</a>
-        </div>
-        <div className="ai-provider-proxy-actions">
-          <button type="button" className="ai-provider-proxy-primary" disabled={busy || !accepted} onClick={() => onAction({ kind: 'warp-register', accepted })}>
-            {t('warp.register')}
-          </button>
-        </div>
-        <div className="ai-provider-proxy-field-actions">
-          <label>{t('warp.team')}
-            <input className="settings-input" autoComplete="off" maxLength={63} value={team} disabled={busy}
-              onChange={event => setTeam(event.target.value)} />
-          </label>
-          <div className="ai-provider-proxy-actions">
-            <button type="button" disabled={busy || !accepted || !team.trim()}
-              onClick={() => onAction({ kind: 'warp-login', team: team.trim().toLowerCase(), accepted })}>
-              {t('warp.login')}
-            </button>
-          </div>
-        </div>
-        {warp.login_url && <a href={warp.login_url} target="_blank" rel="noreferrer">{t('warp.openLogin')}</a>}
-        {warp.login_pending && <>
-          <p className="ai-provider-proxy-muted">{t('warp.loginPending')}</p>
-          <label>{t('warp.authorization')}
-            <input className="settings-input" type="password" autoComplete="off" value={authorization} disabled={busy}
-              onChange={event => setAuthorization(event.target.value)} />
-          </label>
-          <div className="ai-provider-proxy-actions">
-            <button type="button" disabled={busy || !authorization.trim()} onClick={() => {
-              onAction({ kind: 'warp-login-complete', url: authorization.trim() });
-              setAuthorization('');
-            }}>{t('warp.completeLogin')}</button>
-          </div>
-        </>}
-      </div>}
-      {warp.registered && <div className="ai-provider-proxy-card-body">
-        <div className="ai-provider-proxy-field-actions ai-provider-proxy-warp-port">
-          {canConnect && fixedPort === undefined ? (
-            <label>{t('warp.port')}
-              <input className="settings-input" type="number" min={1} max={65535} inputMode="numeric"
-                value={portValue} disabled={busy} onChange={event => setPort(event.target.value)} />
-            </label>
-          ) : (
-            <dl className="ai-provider-proxy-facts ai-provider-proxy-port-value">
-              <div><dt>{t('warp.port')}</dt><dd><code>{portValue}</code></dd></div>
-            </dl>
-          )}
-          {canConnect && (!proxyConnected || !active) && (
-            <div className="ai-provider-proxy-actions">
-              <button type="button" className="ai-provider-proxy-primary" disabled={busy || !validPort}
-                onClick={() => proxyAction(proxyConnected ? 'warp-use' : 'warp-connect')}>
-                {t(proxyConnected ? 'warp.use' : 'warp.connect')}
-              </button>
-            </div>
-          )}
-        </div>
-        {(active || warp.latency_ms !== undefined) && (
-          <div className="ai-provider-proxy-meta">
-            {active && <span className="ai-provider-proxy-current">{t('warp.active')}</span>}
-            {warp.latency_ms !== undefined && <span>{t('delay', { ms: warp.latency_ms })}</span>}
-          </div>
-        )}
-        <details className="ai-provider-proxy-help" data-warning={!canConnect || undefined}>
-          <summary>{t(canConnect ? 'warp.connectionHelp' : 'warp.setupRequired')}</summary>
-          {!canConnect && <>
-            <p>{t(managed ? 'warp.configureManaged' : 'warp.configureOnHost')}</p>
-            {managed && <a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/#set-up-local-proxy-mode"
-              target="_blank" rel="noreferrer">{t('warp.setupGuide')}</a>}
-          </>}
-          <p>{t('warp.scope')}</p>
-          {canConnect && !proxyConnected && <p>{t('warp.connectFirst')}</p>}
-          {(active || proxyConnected) && <p>{t('warp.aiProviderBinding')}</p>}
-        </details>
-      </div>}
-    </section>
   );
 }
 
@@ -535,89 +367,76 @@ export function AIProviderProxySettings() {
   const act = (action: ProxyAction) => void run(signal => startProxyOperation(action, signal), action.kind);
   const installed = Boolean(status?.version);
   const hasNodes = status?.subscriptions.some(subscription => subscription.nodes.length > 0);
-  const canStart = status && status.source !== 'warp' && status.status !== 'ready' &&
+  const canStart = status && status.status !== 'ready' &&
     installed && status.node_name && !status.selection_outdated;
   const canDelete = !pending && (!active || operation?.kind === 'test' || operation?.kind === 'refresh');
-  const progressOperation = !pending || pending === 'warp-cancel-download' || (pending === 'delete' && active)
-    ? operation : undefined;
-  const warp = status?.warp;
-  const warpErrors = new Set([
-    warp?.error,
-    warp && operation?.kind.startsWith('warp-') ? operation.error : undefined,
-    warp && actionError?.kind.startsWith('warp-') ? actionError.detail : undefined,
-  ].filter((detail): detail is string => Boolean(detail)));
+  const progressOperation = !pending || (pending === 'delete' && active) ? operation : undefined;
   const errors = new Set([loadError, status?.error, operation?.error, actionError?.detail]
-    .filter((detail): detail is string => Boolean(detail && !warpErrors.has(detail))));
+    .filter((detail): detail is string => Boolean(detail)));
   const formErrors = new Set([
     operation?.kind === 'add' && operation.error, actionError?.kind === 'add' && actionError.detail,
   ].filter((detail): detail is string => Boolean(detail)));
   if (showForm) for (const detail of formErrors) errors.delete(detail);
   const dialogTitle = dialog && t(dialog.kind === 'details' ? 'testError' : dialog.kind === 'delete' ?
-    'deleteSubscription' : dialog.kind === 'warp-uninstall' ? 'warp.uninstall' :
-      dialog.kind === 'warp-logout' ? 'warp.logout' : 'uninstall');
-  const progress = (progressOperation || pending) && <ProxyOperationStatus operation={progressOperation} pending={pending}
-    onCancel={id => void run(signal => cancelProxyDownload(id, signal), 'warp-cancel-download')} />;
+    'deleteSubscription' : 'uninstall');
+  const progress = (progressOperation || pending) && <ProxyOperationStatus operation={progressOperation} pending={pending} />;
 
   return (
     <div className="ai-provider-proxy-settings">
       {busy && progress}
-      <div className="ai-provider-proxy-overview">
-        <section className="ai-provider-proxy-card">
-          <div className="ai-provider-proxy-card-header">
-            <ProxyCardHeading title={status?.source === 'warp' ? t('binding') : 'Mihomo'}
-              status={status && t('status.' + status.status)} tone={status && coreTone[status.status]}
-              version={status?.source === 'warp' && status.version ? `Mihomo ${status.version}` : status?.version}
-              icon={<TimerIcon name="graph" />} />
-            {status && (
-              <div className="ai-provider-proxy-actions">
-                {status.enabled ? (
-                  <button type="button" disabled={busy} onClick={() => act({ kind: 'stop' })}>{t('stop')}</button>
-                ) : !installed || canStart ? (
-                  <button type="button" className="ai-provider-proxy-primary" disabled={busy}
-                    onClick={() => act({ kind: installed ? 'start' : 'install' })}>{t(installed ? 'start' : 'install')}</button>
-                ) : null}
-                {(installed || status.enabled) && (
-                  <ProxyActionsMenu name="Mihomo" disabled={busy}>
-                    {status.enabled && canStart && <button type="button" onClick={() => act({ kind: 'start' })}>{t('start')}</button>}
-                    {installed ? <>
-                      {status.available_version && (
-                        <button type="button" onClick={() => act({ kind: 'update' })}>
-                          {t('update', { version: status.available_version })}
-                        </button>
-                      )}
-                      <button type="button" onClick={() => act({ kind: 'check-update' })}>{t('checkUpdate')}</button>
-                      <button type="button" data-destructive onClick={() => setDialog({ kind: 'uninstall' })}>{t('uninstall')}</button>
-                    </> : (
-                      <button type="button" onClick={() => act({ kind: 'install' })}>{t('install')}</button>
-                    )}
-                  </ProxyActionsMenu>
-                )}
-              </div>
-            )}
-          </div>
-          {(status?.node_name || status?.address) && (
-            <dl className="ai-provider-proxy-card-body ai-provider-proxy-facts">
-              {status.node_name && <div><dt>{t('currentNode')}</dt><dd>{status.node_name}</dd></div>}
-              {status.address && <div><dt>{t('address')}</dt><dd><code>{status.address}</code></dd></div>}
-            </dl>
-          )}
-          {installed && status?.available_version && (
-            <p className="ai-provider-proxy-update">{t('updateAvailable', { version: status.available_version })}</p>
-          )}
-          {status?.selection_outdated && <p className="ai-provider-proxy-warning">{t('selectionOutdated')}</p>}
-          {[...errors].map(detail => (
-            <pre className="ai-provider-proxy-error" key={detail} role="alert">{detail}</pre>
-          ))}
-          {!status && !loadError && <p className="ai-provider-proxy-muted" role="status">{t('loading')}</p>}
-          {!status && loadError && (
+      <section className="ai-provider-proxy-card">
+        <div className="ai-provider-proxy-card-header">
+          <ProxyCardHeading title="Mihomo"
+            status={status && t('status.' + status.status)} tone={status && coreTone[status.status]}
+            version={status?.version}
+            icon={<TimerIcon name="graph" />} />
+          {status && (
             <div className="ai-provider-proxy-actions">
-              <button type="button" onClick={() => void run(fetchAIProviderProxy)}>{t('retry')}</button>
+              {status.enabled ? (
+                <button type="button" disabled={busy} onClick={() => act({ kind: 'stop' })}>{t('stop')}</button>
+              ) : !installed || canStart ? (
+                <button type="button" className="ai-provider-proxy-primary" disabled={busy}
+                  onClick={() => act({ kind: installed ? 'start' : 'install' })}>{t(installed ? 'start' : 'install')}</button>
+              ) : null}
+              {(installed || status.enabled) && (
+                <ProxyActionsMenu name="Mihomo" disabled={busy}>
+                  {status.enabled && canStart && <button type="button" onClick={() => act({ kind: 'start' })}>{t('start')}</button>}
+                  {installed ? <>
+                    {status.available_version && (
+                      <button type="button" onClick={() => act({ kind: 'update' })}>
+                        {t('update', { version: status.available_version })}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => act({ kind: 'check-update' })}>{t('checkUpdate')}</button>
+                    <button type="button" data-destructive onClick={() => setDialog({ kind: 'uninstall' })}>{t('uninstall')}</button>
+                  </> : (
+                    <button type="button" onClick={() => act({ kind: 'install' })}>{t('install')}</button>
+                  )}
+                </ProxyActionsMenu>
+              )}
             </div>
           )}
-        </section>
-        {warp && <WarpSettings warp={warp} active={status?.source === 'warp' && status.enabled}
-          busy={busy} errors={warpErrors} onAction={act} onDialog={setDialog} />}
-      </div>
+        </div>
+        {(status?.node_name || status?.address) && (
+          <dl className="ai-provider-proxy-card-body ai-provider-proxy-facts">
+            {status.node_name && <div><dt>{t('currentNode')}</dt><dd>{status.node_name}</dd></div>}
+            {status.address && <div><dt>{t('address')}</dt><dd><code>{status.address}</code></dd></div>}
+          </dl>
+        )}
+        {installed && status?.available_version && (
+          <p className="ai-provider-proxy-update">{t('updateAvailable', { version: status.available_version })}</p>
+        )}
+        {status?.selection_outdated && <p className="ai-provider-proxy-warning">{t('selectionOutdated')}</p>}
+        {[...errors].map(detail => (
+          <pre className="ai-provider-proxy-error" key={detail} role="alert">{detail}</pre>
+        ))}
+        {!status && !loadError && <p className="ai-provider-proxy-muted" role="status">{t('loading')}</p>}
+        {!status && loadError && (
+          <div className="ai-provider-proxy-actions">
+            <button type="button" onClick={() => void run(fetchAIProviderProxy)}>{t('retry')}</button>
+          </div>
+        )}
+      </section>
       {!busy && progress}
       {status && (
         <section className="ai-provider-proxy-subscriptions">
@@ -671,7 +490,7 @@ export function AIProviderProxySettings() {
           {!status.subscriptions.length && <p className="ai-provider-proxy-empty ai-provider-proxy-muted">{t('empty')}</p>}
           {status.subscriptions.map(subscription => (
             <SubscriptionGroup key={subscription.id} subscription={subscription} sortByDelay={sortByDelay}
-              ready={status.status === 'ready' && status.source !== 'warp'} installed={installed} busy={busy} canDelete={canDelete}
+              ready={status.status === 'ready'} installed={installed} busy={busy} canDelete={canDelete}
               onAction={act} onDialog={setDialog} />
           ))}
         </section>
@@ -684,7 +503,7 @@ export function AIProviderProxySettings() {
             event.preventDefault();
             if (dialog.kind === 'delete' && canDelete) {
               void run(signal => deleteProxySubscription(dialog.id, signal), 'delete');
-            } else if (dialog.kind !== 'details' && dialog.kind !== 'delete' && !busy) {
+            } else if (dialog.kind === 'uninstall' && !busy) {
               act({ kind: dialog.kind });
             } else {
               return;
@@ -707,9 +526,7 @@ export function AIProviderProxySettings() {
             <pre className="ai-provider-proxy-detail">{dialog.error}</pre>
           ) : (
             <p className="form-dialog-message">
-              {dialog.kind === 'delete' ? t('deleteConfirm', { name: dialog.name }) :
-                t(dialog.kind === 'warp-uninstall' ? 'warp.uninstallConfirm' :
-                  dialog.kind === 'warp-logout' ? 'warp.logoutConfirm' : 'uninstallConfirm')}
+              {dialog.kind === 'delete' ? t('deleteConfirm', { name: dialog.name }) : t('uninstallConfirm')}
             </p>
           )}
         </FormDialog>

@@ -449,15 +449,18 @@ export function FilePreviewPage() {
   const [markdownOutline, setMarkdownOutline] = useState<MarkdownOutlineItem[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string>();
   const [readingProgress, setReadingProgress] = useState(0);
-  const [openPanel, setOpenPanel] = useState<'settings' | 'outline' | 'comments' | null>(null);
+  const [openPanel, setOpenPanel] = useState<'settings' | 'outline' | 'comments' | 'actions' | null>(null);
   const [commentCount, setCommentCount] = useState(0);
   const [commentTarget, setCommentTarget] = useState<{ comment: FileComment; request: number }>();
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenRequested = useRef(false);
   const pageRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLElement>(null);
+  const actionsButtonRef = useRef<HTMLButtonElement>(null);
+  const actionsPanelRef = useRef<HTMLDivElement>(null);
   const settingsPanelRef = useRef<HTMLElement>(null);
   const settingsCloseRef = useRef<HTMLButtonElement>(null);
+  const actionsId = useId();
   const settingsId = useId();
   const outlineId = useId();
   const commentsId = useId();
@@ -473,6 +476,7 @@ export function FilePreviewPage() {
   const markdownReady = markdown && hasSource && !loading;
   const hasOutline = markdownReady && !showSource && markdownOutline.length > 0;
   const commentsAvailable = !isPublic && canReadFiles && !!path && hasSource && !loading && !error && !editing;
+  const compactToolbar = useIsMobile(960) && markdown;
   const defaults = useIsMobile(860) ? narrowFileReaderDefaults : fileReaderDefaults;
   const { preferences, appearance, style, setPreferences } = useReaderPreferences('quartet-file-reader', defaults);
 
@@ -518,7 +522,8 @@ export function FilePreviewPage() {
 
   const closePanel = useCallback(() => {
     setOpenPanel(null);
-    toolbarRef.current?.querySelector<HTMLButtonElement>('.reader-button[aria-expanded="true"], .file-preview-comments-toggle[aria-expanded="true"]')?.focus({ preventScroll: true });
+    const trigger = toolbarRef.current?.querySelector<HTMLButtonElement>('.reader-button[aria-expanded="true"], .file-preview-comments-toggle[aria-expanded="true"]');
+    (trigger ?? actionsButtonRef.current)?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -538,19 +543,23 @@ export function FilePreviewPage() {
   }, [rememberReadingPosition]);
 
   useEffect(() => {
-    if (openPanel !== 'settings') return;
-    settingsCloseRef.current?.focus({ preventScroll: true });
-
+    if (openPanel !== 'settings' && openPanel !== 'actions') return;
+    if (openPanel === 'actions' && !compactToolbar) {
+      setOpenPanel(null);
+      return;
+    }
+    if (openPanel === 'settings') settingsCloseRef.current?.focus({ preventScroll: true });
+    const panel = openPanel === 'settings' ? settingsPanelRef.current : actionsPanelRef.current;
+    const trigger = compactToolbar ? actionsButtonRef.current : toolbarRef.current?.querySelector('.file-preview-reading-settings');
     const dismiss = (event: PointerEvent) => {
       const target = event.target;
-      if (target instanceof Node && !settingsPanelRef.current?.contains(target)
-        && !toolbarRef.current?.querySelector('.reader-button[aria-expanded="true"]')?.contains(target)) {
+      if (target instanceof Node && !panel?.contains(target) && !trigger?.contains(target)) {
         setOpenPanel(null);
       }
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
-  }, [openPanel]);
+  }, [openPanel, compactToolbar]);
 
   useEffect(() => {
     if (!openPanel && !fullscreen && !(markdownReady && showSource && !editing)) return;
@@ -1002,21 +1011,62 @@ export function FilePreviewPage() {
 
   const sourceLabel = t(showSource ? 'pushMessages.returnToReading' : 'pushMessages.viewSource');
   const fullscreenLabel = t(fullscreen ? 'pushMessages.exitFullscreen' : 'pushMessages.fullscreen');
+  const settingsLabel = t('pushMessages.settings');
+  const outlineLabel = t('pushMessages.outline');
+  const moreActionsLabel = t('filePreview.moreActions');
+  const editStatus = editing ? t(dirty ? 'filePreview.unsaved' : 'filePreview.editing')
+    : saved && !saveError ? t('filePreview.saved') : '';
+  const outlineInMenu = compactToolbar && (editing || fullscreen);
+  const showFileActions = !fullscreen && (!isPublic || showSource);
   const togglePanel = (panel: NonNullable<typeof openPanel>) => setOpenPanel(current => current === panel ? null : panel);
   const changePreferences = (next?: ReaderPreferences) => {
     rememberReadingPosition();
     setPreferences(next);
   };
 
-  const fileActionClass = markdownReady ? 'reader-button' : 'file-preview-button';
+  const fileActionClass = markdownReady || compactToolbar ? 'reader-button' : 'file-preview-button';
+  const settingsButton = (
+    <button
+      type="button" className={compactToolbar ? 'reader-button' : 'reader-button file-preview-reading-settings'}
+      aria-label={settingsLabel} title={settingsLabel}
+      aria-haspopup="dialog" aria-expanded={openPanel === 'settings'}
+      aria-controls={openPanel === 'settings' ? settingsId : undefined}
+      onClick={() => togglePanel('settings')}
+    >{compactToolbar ? <><ReaderIcon name="type" />{settingsLabel}</> : 'Aa'}</button>
+  );
+  const outlineButton = hasOutline && (
+    <button
+      type="button" className="reader-button reader-outline-toggle"
+      aria-label={outlineLabel} title={outlineLabel}
+      aria-expanded={openPanel === 'outline'} aria-controls={outlineId}
+      onClick={() => togglePanel('outline')}
+    >
+      <ReaderIcon name="contents" />
+      {outlineInMenu && outlineLabel}
+    </button>
+  );
   const commentsButton = commentsAvailable && (
     <button type="button" className={`${fileActionClass} file-preview-comments-toggle`}
       aria-label={t('fileComments.title')} title={t('fileComments.title')}
       aria-expanded={openPanel === 'comments'} aria-controls={openPanel === 'comments' ? commentsId : undefined}
       onClick={() => togglePanel('comments')}>
       <ReaderIcon name="comment" />
-      {!markdownReady && t('fileComments.title')}
+      {(!markdownReady || compactToolbar) && t('fileComments.title')}
       {commentCount > 0 && <output aria-label={t('fileComments.count', { count: commentCount })}>{commentCount}</output>}
+    </button>
+  );
+  const fullscreenButton = (
+    <button
+      type="button" className="reader-button"
+      aria-label={fullscreenLabel} title={fullscreenLabel}
+      aria-keyshortcuts={fullscreen ? 'Escape' : undefined}
+      onClick={() => {
+        actionsButtonRef.current?.focus({ preventScroll: true });
+        changeFullscreen(!fullscreen);
+      }}
+    >
+      <ReaderIcon name={fullscreen ? 'collapse' : 'expand'} />
+      {compactToolbar && !fullscreen && fullscreenLabel}
     </button>
   );
   const fileActionLabel = (
@@ -1027,10 +1077,11 @@ export function FilePreviewPage() {
     const label = t(`filePreview.${key}`);
     const title = status ? t(`filePreview.${status}`) : label;
     const glyph = <ReaderIcon name={status === 'copied' ? 'check' : icon} />;
+    const iconOnly = markdownReady && !compactToolbar;
     return {
-      'aria-label': markdownReady ? label : undefined,
-      title: markdownReady ? title : undefined,
-      children: markdownReady ? glyph : <>{(icon === 'share' || icon === 'unlink') && glyph}{title}</>,
+      'aria-label': iconOnly ? label : undefined,
+      title: iconOnly ? title : undefined,
+      children: iconOnly ? glyph : <>{(compactToolbar || icon === 'share' || icon === 'unlink') && glyph}{title}</>,
     };
   };
 
@@ -1066,7 +1117,46 @@ export function FilePreviewPage() {
       )}
       {!markdownReady && commentsButton}
       {!isPublic && (
-        <a className={fileActionClass + (markdownReady ? '' : ' file-preview-return')} href={buildReturnUrl()} {...fileActionLabel('returnToSophia', 'back')} />
+        <a className={fileActionClass + (markdownReady || compactToolbar ? '' : ' file-preview-return')} href={buildReturnUrl()} {...fileActionLabel('returnToSophia', 'back')} />
+      )}
+    </>
+  );
+
+  const actionsMenu = compactToolbar && (!isPublic || markdownReady) && (
+    <>
+      <button type="button" className="reader-button" ref={actionsButtonRef}
+        aria-label={moreActionsLabel} title={moreActionsLabel}
+        aria-expanded={openPanel === 'actions'} aria-controls={openPanel === 'actions' ? actionsId : undefined}
+        onClick={() => togglePanel('actions')}
+      ><ReaderIcon name="more" /></button>
+      {openPanel === 'actions' && (
+        <div className="file-preview-action-menu" id={actionsId} ref={actionsPanelRef} role="group" aria-label={moreActionsLabel}>
+          {markdownReady && (
+            <div>
+              {settingsButton}
+              {outlineInMenu && outlineButton}
+              {commentsButton}
+              {!fullscreen && fullscreenButton}
+            </div>
+          )}
+          {showFileActions && (
+            <div>
+              {canBrowseFiles && (
+                <button type="button" className="reader-button" aria-expanded={fileBrowserOpen}
+                  aria-controls={fileBrowserOpen ? 'file-preview-browser' : undefined}
+                  onClick={() => {
+                    closePanel();
+                    setFileBrowserOpen(open => !open);
+                  }}
+                >
+                  <ReaderIcon name="folder" />
+                  {t('filePreview.browseDirectory')}
+                </button>
+              )}
+              {fileActions}
+            </div>
+          )}
+        </div>
       )}
     </>
   );
@@ -1079,25 +1169,28 @@ export function FilePreviewPage() {
       data-reader-font={markdown ? preferences.font : undefined}
       style={markdown ? style : undefined}
     >
-      <header className="file-preview-toolbar" ref={toolbarRef}>
+      <header className={`file-preview-toolbar${compactToolbar ? ' is-compact' : ''}`} ref={toolbarRef}>
         <div className="file-preview-identity">
-          <button
-            type="button"
-            className={`file-preview-icon${fileBrowserOpen ? ' active' : ''}`}
-            title={t(isSharedLink ? 'filePreview.browseDisabledOnShare' : 'filePreview.browseDirectory')}
-            aria-label={t('filePreview.browseDirectory')}
-            aria-expanded={fileBrowserOpen}
-            aria-controls="file-preview-browser"
-            disabled={!canBrowseFiles}
-            onClick={() => setFileBrowserOpen((open) => !open)}
-          >
-            <PreviewIcon />
-          </button>
+          {!compactToolbar && (
+            <button
+              type="button"
+              className={`file-preview-icon${fileBrowserOpen ? ' active' : ''}`}
+              title={t(isSharedLink ? 'filePreview.browseDisabledOnShare' : 'filePreview.browseDirectory')}
+              aria-label={t('filePreview.browseDirectory')}
+              aria-expanded={fileBrowserOpen}
+              aria-controls="file-preview-browser"
+              disabled={!canBrowseFiles}
+              onClick={() => setFileBrowserOpen((open) => !open)}
+            >
+              <PreviewIcon />
+            </button>
+          )}
           <div className="file-preview-title-group">
             <strong aria-describedby={displayPath ? 'file-preview-path-tooltip' : undefined}>{fileLabel}</strong>
+            {compactToolbar && editStatus && <span className="file-preview-edit-status" role="status">{editStatus}</span>}
             {displayPath && (
               <>
-                <span className="file-preview-path" aria-describedby="file-preview-path-tooltip">{displayPath}</span>
+                {!(compactToolbar && editStatus) && <span className="file-preview-path" aria-describedby="file-preview-path-tooltip">{displayPath}</span>}
                 <span id="file-preview-path-tooltip" className="file-preview-path-tooltip" role="tooltip">{displayPath}</span>
               </>
             )}
@@ -1120,7 +1213,7 @@ export function FilePreviewPage() {
           )}
           {editing && (
             <>
-              <span className="file-preview-edit-status" role="status">{t(dirty ? 'filePreview.unsaved' : 'filePreview.editing')}</span>
+              {!compactToolbar && <span className="file-preview-edit-status" role="status">{editStatus}</span>}
               <button type="button" className="file-preview-button active" onClick={() => void handleSave()} disabled={!dirty || saving}>
                 {t(saving ? 'filePreview.saving' : 'filePreview.save')}
               </button>
@@ -1129,48 +1222,30 @@ export function FilePreviewPage() {
               </button>
             </>
           )}
-          {saved && !saveError && <span className="file-preview-edit-status" role="status">{t('filePreview.saved')}</span>}
-          {markdownReady ? (
-            <>
-              {!fullscreen && (!isPublic || showSource) && (
-                <div className="file-preview-file-actions" role="group" aria-label={t('filePreview.actions')}>
-                  {fileActions}
-                </div>
-              )}
-              <div className="file-preview-reader-actions" role="group" aria-label={t('filePreview.readingActions')}>
-                <button
-                  type="button" className="reader-button file-preview-reading-settings"
-                  aria-label={t('pushMessages.settings')} title={t('pushMessages.settings')}
-                  aria-haspopup="dialog" aria-expanded={openPanel === 'settings'}
-                  aria-controls={openPanel === 'settings' ? settingsId : undefined}
-                  onClick={() => togglePanel('settings')}
-                >Aa</button>
-                <button
-                  type="button" className="reader-button file-preview-source-toggle"
-                  aria-label={sourceLabel} title={sourceLabel} aria-pressed={showSource}
-                  onClick={() => changeSource(!showSource)} disabled={saving}
-                >
-                  <ReaderIcon name={showSource ? 'eye' : 'code'} />
-                  <span>{sourceLabel}</span>
-                </button>
-                {hasOutline && (
-                  <button
-                    type="button" className="reader-button reader-outline-toggle"
-                    aria-label={t('pushMessages.outline')} title={t('pushMessages.outline')}
-                    aria-expanded={openPanel === 'outline'} aria-controls={outlineId}
-                    onClick={() => togglePanel('outline')}
-                  ><ReaderIcon name="contents" /></button>
-                )}
-                {commentsButton}
-                <button
-                  type="button" className="reader-button"
-                  aria-label={fullscreenLabel} title={fullscreenLabel}
-                  aria-keyshortcuts={fullscreen ? 'Escape' : undefined}
-                  onClick={() => changeFullscreen(!fullscreen)}
-                ><ReaderIcon name={fullscreen ? 'collapse' : 'expand'} /></button>
-              </div>
-            </>
-          ) : fileActions}
+          {!compactToolbar && !editing && editStatus && <span className="file-preview-edit-status" role="status">{editStatus}</span>}
+          {!compactToolbar && markdownReady && showFileActions && (
+            <div className="file-preview-file-actions" role="group" aria-label={t('filePreview.actions')}>
+              {fileActions}
+            </div>
+          )}
+          {markdownReady && (
+            <div className="file-preview-reader-actions" role="group" aria-label={t('filePreview.readingActions')}>
+              {!compactToolbar && settingsButton}
+              <button
+                type="button" className="reader-button file-preview-source-toggle"
+                aria-label={sourceLabel} title={sourceLabel} aria-pressed={showSource}
+                onClick={() => changeSource(!showSource)} disabled={saving}
+              >
+                <ReaderIcon name={showSource ? 'eye' : 'code'} />
+                {!compactToolbar && <span>{sourceLabel}</span>}
+              </button>
+              {!outlineInMenu && outlineButton}
+              {!compactToolbar && commentsButton}
+              {(!compactToolbar || fullscreen) && fullscreenButton}
+            </div>
+          )}
+          {actionsMenu}
+          {!compactToolbar && !markdownReady && fileActions}
         </div>
         {openPanel === 'settings' && (
           <ReaderSettings

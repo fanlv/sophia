@@ -5,9 +5,10 @@ import type {
   StorageCleanupAgent, StorageHistoryCleanupResult, StorageHistoryFilter, StorageHistoryPreview, StorageHistoryTarget,
 } from '../../types/storage';
 import { formatBytes } from '../../utils/bytes';
+import { DateCalendar } from '../DateCalendar';
 import { FormDialog } from '../FormDialog';
 import { TimerIcon } from '../TimerPresentation';
-import { StorageHistoryCalendar } from './StorageHistoryCalendar';
+import './StorageHistoryCalendar.css';
 
 const key = 'settings.storage.history';
 
@@ -151,7 +152,7 @@ export function StorageHistoryCleanupDialog({ target, agents, onClose, onApplied
                 <TimerIcon name="calendar" />
               </button>
             </div>
-            {calendarOpen && <StorageHistoryCalendar id={`${dateFieldId}-calendar`} value={beforeDate} onSelect={(date) => {
+            {calendarOpen && <DateCalendar id={`${dateFieldId}-calendar`} value={beforeDate} onSelect={(date) => {
               setBeforeDate(date);
               closeCalendar();
             }} />}

@@ -533,7 +533,7 @@
 }
 
 .user-bubble .markdown-content {
-  color: var(--accent-fg);
+  color: var(--user-bubble-fg);
 }
 
 .user-bubble :is(.inline-code, .markdown-code-block) {

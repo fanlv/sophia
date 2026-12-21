@@ -87,7 +87,7 @@ struct DataManagementView: View {
 
     private func content(_ report: StorageOverview) -> some View {
         let managed = report.items.filter { $0.kind == "quartet" }
-        let dependencies = report.items.filter { $0.kind == "dependency" }
+        let dependencies = report.items.filter { $0.kind == "dependency" && !$0.id.hasPrefix("agent-") }
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -150,7 +150,7 @@ struct DataManagementView: View {
                         usageMetric("可快速清理大小", value: size(reclaimable))
                     }
                 }
-                aiProviderSettingsHint("占用按普通文件大小汇总。Agent和工具目录单独统计。")
+                aiProviderSettingsHint("占用按普通文件大小汇总。")
                 if hasCachedSizes { aiProviderSettingsHint("部分目录沿用上次成功统计的大小。") }
                 Button {
                     selectForCleanup(cleanable)
@@ -394,10 +394,7 @@ struct DataManagementView: View {
     }
 
     private func itemTitle(_ item: StorageItem) -> String {
-        if item.id.hasPrefix("agent-") {
-            return AppLanguage.localizedFormat("Agent · %@", item.name ?? String(item.id.dropFirst("agent-".count)))
-        }
-        return item.name ?? itemTitle(id: item.id)
+        item.name ?? itemTitle(id: item.id)
     }
 
     private func itemTitle(id: String) -> String {
