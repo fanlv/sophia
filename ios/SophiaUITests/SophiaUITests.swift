@@ -319,6 +319,59 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.buttons["group-chat-back-to-bottom"].exists)
     }
 
+    func testGroupChatNavigatorLoadsEarlierMessagesOnScroll() {
+        app.launchArguments = ["--ui-testing-group-chat-history"]
+        app.launch()
+
+        let trigger = app.buttons["group-chat-user-message-navigation"]
+        let list = app.scrollViews["group-chat-user-message-navigation-list"]
+        let composer = app.textViews["group-chat-composer"]
+        func entry(_ number: Int) -> XCUIElement {
+            list.buttons["group-chat-user-message-navigation-job-\(number):session-\(number):message-\(number)"]
+        }
+        XCTAssertTrue(trigger.waitForExistence(timeout: 5))
+        XCTAssertTrue(composer.exists)
+        XCTAssertGreaterThan(trigger.frame.height, 60)
+        XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
+        let composerLocation = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: composer.frame.midX - app.frame.minX,
+            dy: composer.frame.midY - app.frame.minY
+        ))
+
+        trigger.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 3))
+        XCTAssertTrue(entry(30).isHittable)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "群聊用户消息导航"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        composerLocation.tap()
+        XCTAssertFalse(list.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+
+        trigger.tap()
+        let firstRecent = entry(11)
+        let earlier = entry(10)
+        XCTAssertFalse(earlier.exists)
+        for _ in 0..<5 {
+            list.swipeDown(velocity: .fast)
+            if earlier.waitForExistence(timeout: 2) { break }
+        }
+        XCTAssertTrue(earlier.exists)
+        XCTAssertTrue(firstRecent.isHittable)
+        XCTAssertEqual(firstRecent.frame.minY, list.frame.minY, accuracy: 8)
+
+        let oldest = entry(1)
+        for _ in 0..<3 {
+            list.swipeDown(velocity: .fast)
+            if oldest.isHittable { break }
+        }
+        XCTAssertTrue(oldest.isHittable)
+        oldest.tap()
+        XCTAssertFalse(list.exists)
+        XCTAssertTrue(app.scrollViews["group-chat-timeline"].staticTexts["Group timeline message 1"].isHittable)
+    }
+
     func testAIProviderManagementMoreMenuAndSingleUpgrade() {
         launchDashboard()
 

@@ -55,46 +55,58 @@ struct ChatUserMessageLink: Identifiable {
 }
 
 struct ChatUserMessageNavigator: View {
-    private static let buttonSize: CGFloat = 44
-    private static let rowHeight: CGFloat = 44
+    private struct EarlierPageAnchor {
+        let firstID: String
+        var visibleID: String
+    }
+
+    private static let buttonWidth: CGFloat = 44
     private static let animation = Animation.easeInOut(duration: 0.2)
 
     let entries: [ChatUserMessageLink]
     let currentID: String?
     let accessibilityPrefix: String
     let loadingEarlier: Bool
+    let onOpen: () -> Void
     let onLoadEarlier: (() -> Void)?
     let onSelect: (String) -> Void
 
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.scenePhase) private var scenePhase
+    @ScaledMetric(relativeTo: .body) private var scaledRowHeight: CGFloat = 44
     @State private var isOpen = false
-    @State private var isScrolling = false
+    @State private var scrollPhase: ScrollPhase = .idle
+    @State private var requestedDuringScroll = false
+    @State private var earlierAnchor: EarlierPageAnchor?
+
+    private var rowHeight: CGFloat { max(44, scaledRowHeight) }
 
     private var shouldAutoCollapse: Bool {
-        isOpen && !isScrolling && !loadingEarlier && !voiceOverEnabled
+        isOpen && !scrollPhase.isScrolling && !loadingEarlier && !voiceOverEnabled
     }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .trailing) {
                 if isOpen {
-                    Color.clear
+                    SophiaTheme.dialogBackdrop
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .contentShape(Rectangle())
                         .onTapGesture { setOpen(false) }
                         .accessibilityHidden(true)
+                        .transition(.opacity)
                 }
                 HStack(spacing: 0) {
                     toggleButton
                     if isOpen {
                         panel(availableHeight: geometry.size.height - 12)
-                            .frame(width: min(274, max(0, geometry.size.width - Self.buttonSize)))
+                            .frame(width: min(300, max(0, geometry.size.width - Self.buttonWidth)))
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
+                .accessibilityAddTraits(isOpen ? .isModal : [])
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .clipped()
         }
         .task(id: shouldAutoCollapse) {
             guard shouldAutoCollapse else { return }
@@ -110,14 +122,15 @@ struct ChatUserMessageNavigator: View {
 
     private var toggleButton: some View {
         Button {
+            if !isOpen { onOpen() }
             setOpen(!isOpen)
         } label: {
-            Image(systemName: isOpen ? "chevron.right" : "chevron.left")
-                .font(.chat(.compact, weight: .semibold))
+            Image(systemName: isOpen ? "chevron.compact.right" : "chevron.compact.left")
+                .font(.chat(.headline, weight: .semibold))
                 .foregroundStyle(SophiaTheme.secondaryText)
-                .frame(width: 16, height: 30)
-                .background(SophiaTheme.elevated, in: .rect(topLeadingRadius: 8, bottomLeadingRadius: 8))
-                .frame(width: Self.buttonSize, height: Self.buttonSize, alignment: .trailing)
+                .frame(width: 24, height: 72)
+                .background(SophiaTheme.elevated, in: .rect(topLeadingRadius: 12, bottomLeadingRadius: 12))
+                .frame(width: Self.buttonWidth, alignment: .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -128,46 +141,78 @@ struct ChatUserMessageNavigator: View {
     private func panel(availableHeight: CGFloat) -> some View {
         let selectedID = (entries.first { $0.id == currentID } ?? entries.last)?.id
         let shape = RoundedRectangle(cornerRadius: 12)
-        let earlierHeight = onLoadEarlier == nil ? 0 : Self.rowHeight
-        let listHeight = min(CGFloat(min(6, entries.count)) * Self.rowHeight,
-                             max(0, availableHeight - earlierHeight - 10))
+        let listHeight = min(CGFloat(min(6, max(1, entries.count))) * rowHeight, max(0, availableHeight - 10))
         return ScrollViewReader { reader in
-            VStack(spacing: 0) {
-                if let onLoadEarlier {
-                    Button {
-                        if let first = entries.first { reader.scrollTo(first.id, anchor: .top) }
-                        onLoadEarlier()
-                    } label: {
-                        Text(loadingEarlier ? "加载更多".localizedForApp : "查看更早消息".localizedForApp)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if entries.isEmpty && !loadingEarlier {
+                        Text("下拉加载更早消息")
                             .font(.chat(.detail))
                             .foregroundStyle(SophiaTheme.secondaryText)
-                            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .contentShape(Rectangle())
+                            .frame(maxWidth: .infinity, minHeight: rowHeight)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(loadingEarlier)
-                    .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-earlier")
+                    ForEach(entries) { entry in
+                        entryButton(entry, active: entry.id == selectedID)
+                    }
                 }
-                if !entries.isEmpty {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(entries) { entry in
-                                entryButton(entry, active: entry.id == selectedID)
-                            }
-                        }
-                    }
-                    .frame(height: listHeight)
-                    .onScrollPhaseChange { _, phase in
-                        isScrolling = phase.isScrolling
-                    }
-                    .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-list")
+                .scrollTargetLayout()
+                .frame(minHeight: rowHeight)
+            }
+            .frame(height: listHeight)
+            .scrollBounceBehavior(onLoadEarlier == nil ? .basedOnSize : .always, axes: .vertical)
+            .onScrollPhaseChange { _, phase in
+                scrollPhase = phase
+                if phase == .idle { requestedDuringScroll = false }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                let offset = geometry.contentOffset.y + geometry.contentInsets.top
+                return min(2, max(-2, offset))
+            } action: { previous, offset in
+                // A pull at the top also works when there are too few rows to scroll.
+                guard offset <= 1, offset < previous, !requestedDuringScroll,
+                      scrollPhase == .interacting || scrollPhase == .decelerating else { return }
+                requestedDuringScroll = requestEarlier()
+            }
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+                guard let anchor = earlierAnchor, anchor.firstID == entries.first?.id,
+                      let firstVisible = entries.first(where: { ids.contains($0.id) }),
+                      anchor.visibleID != firstVisible.id else { return }
+                earlierAnchor?.visibleID = firstVisible.id
+            }
+            .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-list")
+            .accessibilityActions {
+                if onLoadEarlier != nil && !loadingEarlier {
+                    Button("查看更早消息") { requestEarlier() }
+                }
+            }
+            .overlay(alignment: .top) {
+                if loadingEarlier {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(SophiaTheme.accent)
+                        .frame(width: 32, height: 22)
+                        .background(SophiaTheme.canvas, in: Capsule())
+                        .accessibilityLabel("加载更多")
+                        .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-loading")
+                        .allowsHitTesting(false)
                 }
             }
             .onAppear {
                 if let selectedID {
                     reader.scrollTo(selectedID, anchor: .center)
+                } else {
+                    requestEarlier()
                 }
+            }
+            .onChange(of: entries.first?.id) { _, firstID in
+                guard let anchor = earlierAnchor, anchor.firstID != firstID else { return }
+                earlierAnchor = nil
+                withTransaction(Transaction(animation: nil)) {
+                    reader.scrollTo(anchor.visibleID, anchor: .top)
+                }
+            }
+            .onChange(of: loadingEarlier) { _, loading in
+                if !loading && earlierAnchor?.firstID == entries.first?.id { earlierAnchor = nil }
             }
         }
         .padding(5)
@@ -180,8 +225,18 @@ struct ChatUserMessageNavigator: View {
         .accessibilityAction(.escape) { setOpen(false) }
     }
 
+    @discardableResult
+    private func requestEarlier() -> Bool {
+        guard isOpen, !loadingEarlier, let onLoadEarlier else { return false }
+        earlierAnchor = entries.first.map { EarlierPageAnchor(firstID: $0.id, visibleID: $0.id) }
+        onLoadEarlier()
+        return true
+    }
+
     private func setOpen(_ open: Bool) {
-        isScrolling = false
+        scrollPhase = .idle
+        requestedDuringScroll = false
+        earlierAnchor = nil
         withAnimation(Self.animation) { isOpen = open }
     }
 
@@ -204,7 +259,7 @@ struct ChatUserMessageNavigator: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(minHeight: Self.rowHeight)
+            .frame(minHeight: rowHeight)
             .background(active ? SophiaTheme.accent.opacity(0.12) : .clear, in: .rect(cornerRadius: 8))
             .contentShape(Rectangle())
         }

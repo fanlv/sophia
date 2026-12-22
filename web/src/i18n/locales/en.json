@@ -318,11 +318,6 @@
     "stopGeneration": "Stop generation",
     "stopAndPauseQueue": "Stop current message and pause queue",
     "sendMessage": "Send message",
-    "userMessageNavigator": {
-      "label": "Jump to a user message",
-      "image": "Image",
-      "message": "User message"
-    },
     "queueSend": "Queue send",
     "messageSending": "Sending…",
     "messageSendFailed": "Send failed",

@@ -326,6 +326,25 @@ struct JobChatView<HomeActions: View>: View {
             messageList
             composer.tracksChatComposerVisibility()
         }
+        .overlay {
+            let entries = chat.messages.compactMap { message -> ChatUserMessageLink? in
+                guard message.kind == .user else { return nil }
+                return ChatUserMessageLink(id: message.id, content: message.content, timestamp: message.timestamp,
+                                           hasImages: !message.imagePaths.isEmpty, attachmentName: message.fileAttachments.first?.name)
+            }
+            if !entries.isEmpty || chat.hasMoreEarlierMessages {
+                ChatUserMessageNavigator(
+                    entries: entries,
+                    currentID: navigatorTargetID ?? (timelineBottomIsVisible ? nil : visibleUserMessageID),
+                    accessibilityPrefix: "chat",
+                    loadingEarlier: earlierPageLoadInFlight,
+                    onOpen: { composerFocused = false },
+                    onLoadEarlier: chat.hasMoreEarlierMessages ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
+                    onSelect: revealUserMessage
+                )
+                .id(route.summary.mode == "graph" ? chat.sessionID : route.summary.id)
+            }
+        }
         .background(SophiaTheme.canvas)
         .font(.chat(.regular))
     }
@@ -575,12 +594,6 @@ struct JobChatView<HomeActions: View>: View {
         ScrollViewReader { proxy in
             let timeline = self.timeline
             let rowSpacing: CGFloat = 10
-            let userMessages = chat.messages.compactMap { message -> ChatUserMessageLink? in
-                guard message.kind == .user else { return nil }
-                return ChatUserMessageLink(id: message.id, content: message.content, timestamp: message.timestamp,
-                                           hasImages: !message.imagePaths.isEmpty, attachmentName: message.fileAttachments.first?.name)
-            }
-            let showsNavigator = !userMessages.isEmpty || chat.hasMoreEarlierMessages
             ScrollView {
                 // 聊天气泡高度会在流式输出时持续变化。这里必须使用完整测量的 VStack；
                 // LazyVStack 会估算离屏高度，工具/思考卡收起时可能把视口留在没有 cell 的空白区。
@@ -711,7 +724,7 @@ struct JobChatView<HomeActions: View>: View {
             .accessibilityIdentifier("chat-timeline")
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let visible = Set(ids)
-                if let user = userMessages.first(where: { visible.contains($0.id) }) {
+                if let user = chat.messages.first(where: { $0.kind == .user && visible.contains($0.id) }) {
                     visibleUserMessageID = user.id
                 }
             }
@@ -801,19 +814,6 @@ struct JobChatView<HomeActions: View>: View {
                 timelineTopIsVisible = false
                 timelineBottomIsVisible = true
                 scrollTimelineToBottom(proxy)
-            }
-            .overlay {
-                if showsNavigator {
-                    ChatUserMessageNavigator(
-                        entries: userMessages,
-                        currentID: navigatorTargetID ?? (timelineBottomIsVisible ? nil : visibleUserMessageID),
-                        accessibilityPrefix: "chat",
-                        loadingEarlier: earlierPageLoadInFlight,
-                        onLoadEarlier: chat.hasMoreEarlierMessages ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
-                        onSelect: revealUserMessage
-                    )
-                    .id(route.summary.mode == "graph" ? chat.sessionID : route.summary.id)
-                }
             }
         }
     }

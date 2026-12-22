@@ -1875,6 +1875,16 @@
         }
       }
     },
+    "下拉加载更早消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Pull to load earlier messages" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "下拉加载更早消息" }
+        }
+      }
+    },
     "查看更早消息": {
       "extractionState": "manual",
       "localizations": {

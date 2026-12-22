@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { GroupMessage } from '../components/GroupChatReply';
 import type { RunningChatSession } from '../components/RunningChatSessions';
 import { MessageRoleEnum } from '../types';
-import { focusTimelineRow } from '../utils/chatTimelineScroll';
 
 export interface GroupChatPage {
   messages: GroupMessage[];
@@ -263,7 +262,9 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   }, [cancelEarlier]);
 
   const centerRow = useCallback((node: HTMLElement, row: HTMLElement) => {
-    focusTimelineRow(node, row);
+    const bounds = row.getBoundingClientRect();
+    node.scrollTop += bounds.top - node.getBoundingClientRect().top - Math.max(0, (node.clientHeight - bounds.height) / 2);
+    row.focus({ preventScroll: true });
     scrollTop.current = node.scrollTop;
     measure(node);
   }, [measure]);
@@ -365,18 +366,16 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     }
   }, [jumpToRow, readPage]);
 
-  const loadEarlier = useCallback(async (mode: 'automatic' | 'manual' | 'navigator' = 'automatic') => {
+  const loadEarlier = useCallback(async (manual = false) => {
     const node = timeline.current;
     if (!connection.current || !node || earlierRequest.current || pendingAnchor.current) return;
-    const manual = mode !== 'automatic';
-    const fromNavigator = mode === 'navigator';
     const edge = scrollEdges(node);
     if (!manual && (!edge.top || (edge.scrollable && !reading.current) ||
       pagesAtEdge >= MAX_PAGES_AT_EDGE || earlierFailure?.cursor === nextCursor)) return;
-    if (!nextCursor && (!hidden || fromNavigator)) return;
+    if (!nextCursor && !hidden) return;
     if (manual) beginBrowsing();
     else setPagesAtEdge(count => count + 1);
-    if (hidden && !fromNavigator) {
+    if (hidden) {
       if (reading.current) {
         pendingAnchor.current = viewportAnchor(node, content.current);
         setWindowStart({ id: groupChatRowID(rows[Math.max(0, hidden - PAGE_ROWS)]), earlierRows: 0 });
@@ -398,9 +397,9 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       }
       // Capture the current viewport: the user may have kept scrolling while the page loaded.
       if (reading.current && page.messages.length) pendingAnchor.current = viewportAnchor(node, content.current);
-      const first = rows[fromNavigator ? hidden : 0];
+      const first = rows[0];
       if (reading.current && first && page.messages.length) {
-        setWindowStart({ id: groupChatRowID(first), earlierRows: fromNavigator ? 0 : PAGE_ROWS });
+        setWindowStart({ id: groupChatRowID(first), earlierRows: PAGE_ROWS });
       }
       setHistory(previous => {
         const append = (existing: GroupChatPage[]) =>
@@ -430,7 +429,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   }, [active, hasEarlier, loadEarlier, loadingEarlier, mayLoadAtEdge, showEarlierButton]);
 
   return {
-    timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage: !!nextCursor, loadError, earlierFailure, loadingEarlier, showEarlierButton,
+    timeline, content, rows, visibleRows, head, hasEarlier, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedReply), hasPendingUpdates,
     getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow, jumpToRunningReply, loadEarlier,
   };

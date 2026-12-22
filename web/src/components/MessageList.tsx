@@ -3,12 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
 import { projectChatTimeline, timelineTurnStart } from '../utils/chatTimeline';
-import { focusTimelineRow } from '../utils/chatTimelineScroll';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { ReplyProcessSummary, ToolActivityGroup } from './ChatExecution';
 import { MessageItem } from './MessageItem';
-import { UserMessageNavigator } from './UserMessageNavigator';
 import { WelcomeHero } from './WelcomeHero';
 import './MessageList.css';
 
@@ -70,7 +68,6 @@ const TOP_LOAD_THRESHOLD_PX = 48;
 interface TimelineWindowState {
   contextKey?: string;
   skippedMessageCount?: number;
-  firstMessageId?: string;
 }
 
 interface PrependAnchor {
@@ -108,7 +105,6 @@ function findMessageElement(container: HTMLElement, messageId: string): HTMLElem
 interface MessageJump {
   messageId: string;
   thinking: boolean;
-  userMessage: boolean;
 }
 
 function findJumpTarget(container: HTMLElement, { messageId, thinking }: MessageJump) {
@@ -182,13 +178,7 @@ export function MessageList({
   const bodyMessageCount = messages.length - pinnedHeadCount;
   // Once history is revealed, keep its starting point when new rows arrive
   // and when the reader returns to the bottom.
-  const currentWindow = timelineWindow.contextKey === scrollContextKey ? timelineWindow : undefined;
-  const anchoredIndex = currentWindow?.firstMessageId
-    ? messages.findIndex((message) => message.id === currentWindow.firstMessageId)
-    : -1;
-  const fixedSkip = anchoredIndex >= pinnedHeadCount
-    ? anchoredIndex - pinnedHeadCount
-    : currentWindow?.skippedMessageCount;
+  const fixedSkip = timelineWindow.contextKey === scrollContextKey ? timelineWindow.skippedMessageCount : undefined;
   const skippedMessageCount = fixedSkip != null && fixedSkip < bodyMessageCount
     ? fixedSkip
     : Math.max(0, bodyMessageCount - INITIAL_MESSAGE_COUNT);
@@ -227,7 +217,6 @@ export function MessageList({
     isRunning: isLoading,
     activeRoundStartedAt,
   }), [activeRoundStartedAt, firstVisibleMessageIndex, hasMoreEarlier, isLoading, messages, openProcesses, pinnedHeadCount, timelineSessionId]);
-  const userMessages = useMemo(() => messages.filter((message) => message.role === MessageRoleEnum.USER), [messages]);
   const shareInfo = useMemo(() => shareToken && jobId ? { shareToken, jobId } : null, [jobId, shareToken]);
 
   const scrollToBottom = useCallback(() => {
@@ -283,31 +272,19 @@ export function MessageList({
     scrollToBottom();
   }, [markFollowing, scrollToBottom]);
 
-  const revealJump = useCallback((container: HTMLElement, element: HTMLElement, userMessage: boolean) => {
-    if (userMessage) {
-      focusTimelineRow(container, element);
-      lastScrollTopRef.current = container.scrollTop;
-      return;
-    }
+  const flashMessage = useCallback((element: HTMLElement) => {
     element.scrollIntoView({ block: 'center', behavior: 'smooth' });
     element.classList.add('step-jump-flash');
     window.setTimeout(() => element.classList.remove('step-jump-flash'), 1200);
   }, []);
 
-  const jumpToMessage = useCallback((messageId: string, thinking = false, userMessage = false) => {
+  const jumpToMessage = useCallback((messageId: string, thinking = false) => {
     const el = containerRef.current;
     if (!el) return;
-    const jump = { messageId, thinking, userMessage };
+    const jump = { messageId, thinking };
     const visible = findJumpTarget(el, jump);
-    if (userMessage) {
-      earlierPageRequestRef.current?.controller.abort();
-      earlierPageRequestRef.current = null;
-      pendingPrependAnchorRef.current = null;
-      setLoadingEarlier(false);
-      if (!visible || el.scrollHeight - el.clientHeight > 1) beginBrowsing();
-    }
     if (visible) {
-      revealJump(el, visible, userMessage);
+      flashMessage(visible);
       return;
     }
 
@@ -322,15 +299,13 @@ export function MessageList({
     if (index < firstVisibleMessageIndex) {
       setTimelineWindow({ contextKey: scrollContextKey, skippedMessageCount: Math.max(0, index - pinnedHeadCount) });
     }
-  }, [beginBrowsing, firstVisibleMessageIndex, messages, pinnedHeadCount, revealJump, scrollContextKey]);
+  }, [firstVisibleMessageIndex, flashMessage, messages, pinnedHeadCount, scrollContextKey]);
 
   useLayoutEffect(() => {
-    const jump = pendingJumpRef.current;
-    const container = containerRef.current;
-    if (!jump || !container) return;
-    const target = findJumpTarget(container, jump);
+    if (!pendingJumpRef.current || !containerRef.current) return;
+    const target = findJumpTarget(containerRef.current, pendingJumpRef.current);
     pendingJumpRef.current = null;
-    if (target) revealJump(container, target, jump.userMessage);
+    if (target) flashMessage(target);
   });
 
   // Synchronous command API for the send gesture and the floating button.
@@ -364,16 +339,13 @@ export function MessageList({
     onTimelineViewChange?.({ browsing: timelineBrowsing, hasPending: timelineHasPending });
   }, [onTimelineViewChange, timelineBrowsing, timelineHasPending]);
 
-  const loadEarlierMessages = useCallback((mode: 'manual' | 'automatic' | 'navigator' = 'manual') => {
+  const loadEarlierMessages = useCallback((automatically = false) => {
     const el = containerRef.current;
-    const fromNavigator = mode === 'navigator';
-    if (!el || !(fromNavigator ? hasMoreEarlier && onNeedEarlier : hasEarlierHistory)
-      || pendingPrependAnchorRef.current || earlierPageRequestRef.current) return;
-    const automatically = mode === 'automatic';
+    if (!el || !hasEarlierHistory || pendingPrependAnchorRef.current || earlierPageRequestRef.current) return;
     if (automatically) setAutomaticHistoryPages((count) => count + 1);
 
-    const element = mode === 'manual' ? firstMessageElement(el) : null;
-    const anchor: PrependAnchor | null = mode !== 'manual' ? null : {
+    const element = automatically ? null : firstMessageElement(el);
+    const anchor: PrependAnchor | null = automatically ? null : {
       element,
       messageId: element?.dataset.messageId ?? element?.dataset.timelineAnchor,
       top: element ? element.getBoundingClientRect().top - el.getBoundingClientRect().top : 0,
@@ -383,8 +355,7 @@ export function MessageList({
 
     // Reveal whole turns already in memory before spending the network budget.
     let remainingTurns = automatically ? 1 : EARLIER_TURN_COUNT;
-    // The navigator already lists every loaded user message.
-    let nextIndex = fromNavigator ? pinnedHeadCount : firstVisibleMessageIndex;
+    let nextIndex = firstVisibleMessageIndex;
     while (nextIndex > pinnedHeadCount && remainingTurns > 0) {
       nextIndex--;
       if (messages[nextIndex].role === MessageRoleEnum.USER) remainingTurns--;
@@ -400,21 +371,13 @@ export function MessageList({
       return;
     }
     const request = { anchor, automatic: automatically, controller: new AbortController() };
-    if (fromNavigator) {
-      // Prepending options keeps the first rendered row in place until the reader selects a target.
-      setTimelineWindow({
-        contextKey: scrollContextKey,
-        skippedMessageCount: hiddenMessageCount,
-        firstMessageId: messages[firstVisibleMessageIndex]?.id,
-      });
-    }
     earlierPageRequestRef.current = request;
     setLoadingEarlier(true);
     const finish = (loadedCount: number) => {
       if (earlierPageRequestRef.current !== request) return;
       earlierPageRequestRef.current = null;
       setLoadingEarlier(false);
-      if (!fromNavigator && (loadedCount > 0 || nextSkip < hiddenMessageCount)) revealHistory(request.anchor);
+      if (loadedCount > 0 || nextSkip < hiddenMessageCount) revealHistory(request.anchor);
     };
     void onNeedEarlier(remainingTurns, automatically ? 1 : undefined, request.controller.signal).then(finish, () => {
       if (automatically && earlierPageRequestRef.current === request) {
@@ -473,7 +436,7 @@ export function MessageList({
   useEffect(() => {
     if (timelineScrollable !== false || !hasEarlierHistory || automaticHistoryPages >= AUTOMATIC_HISTORY_PAGE_LIMIT
       || loadingEarlier || userScrolledUpRef.current) return;
-    if (canScrollTimeline() === false) loadEarlierMessages('automatic');
+    if (canScrollTimeline() === false) loadEarlierMessages(true);
   }, [automaticHistoryPages, canScrollTimeline, hasEarlierHistory, loadingEarlier, loadEarlierMessages, timelineScrollable]);
 
   const showEarlierControl = hasEarlierHistory && (timelineScrollable === true || timelineBrowsing
@@ -531,7 +494,6 @@ export function MessageList({
   }, [followBottom, forceFollowAndScrollToBottom, scrollContextKey]);
 
   return (
-    <>
     <div
       className="message-list"
       ref={containerRef}
@@ -635,8 +597,7 @@ export function MessageList({
                   </div>
                 )}
                 <MessageItem message={message} showThinking={row.showThinking} jobId={jobId} workdir={workdir} shareToken={shareToken}
-                  showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt}
-                  navigationTarget />
+                  showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt} />
               </Fragment>
             );
           })}
@@ -653,9 +614,5 @@ export function MessageList({
         </div>
       )}
     </div>
-    <UserMessageNavigator key={scrollContextKey} entries={userMessages} timeline={containerRef} content={contentRef}
-      onJump={(id) => jumpToMessage(id, false, true)} loadingEarlier={loadingEarlier}
-      onLoadEarlier={hasMoreEarlier && onNeedEarlier ? () => loadEarlierMessages('navigator') : undefined} />
-    </>
   );
 }

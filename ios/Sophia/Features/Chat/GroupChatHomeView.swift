@@ -437,6 +437,28 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
             }
         }
+        .overlay {
+            if isVisible && canRead {
+                let entries = history.rows.compactMap { row -> ChatUserMessageLink? in
+                    guard row.role == "user" else { return nil }
+                    return ChatUserMessageLink(id: row.id, content: row.content, timestamp: row.timestamp,
+                                               hasImages: row.imageUrls?.isEmpty == false, attachmentName: row.fileAttachments?.first?.name)
+                }
+                let canLoadEarlier = nextCursor != nil && loadContext.connected
+                if !entries.isEmpty || canLoadEarlier {
+                    ChatUserMessageNavigator(
+                        entries: entries,
+                        currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
+                        accessibilityPrefix: "group-chat",
+                        loadingEarlier: isLoadingOlder,
+                        onOpen: { composerFocused = false },
+                        onLoadEarlier: canLoadEarlier ? { loadEarlier(fromNavigator: true) } : nil,
+                        onSelect: revealUserMessage
+                    )
+                    .id(loadContext.generation)
+                }
+            }
+        }
         .background(SophiaTheme.canvas)
         .fullScreenCover(item: $webDestination) { destination in
             ChatWebPreview(destination: destination, onError: { model.present($0) })
@@ -545,13 +567,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func timelineView(width: CGFloat, horizontalPadding: CGFloat, presentation: RowPresentation) -> some View {
         let rows = visibleRows
-        let userMessages = history.rows.compactMap { row -> ChatUserMessageLink? in
-            guard row.role == "user" else { return nil }
-            return ChatUserMessageLink(id: row.id, content: row.content, timestamp: row.timestamp,
-                                       hasImages: row.imageUrls?.isEmpty == false, attachmentName: row.fileAttachments?.first?.name)
-        }
-        let canLoadEarlierFromNavigator = nextCursor != nil && loadContext.connected
-        let showsNavigator = isVisible && canRead && (!userMessages.isEmpty || canLoadEarlierFromNavigator)
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
@@ -585,7 +600,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 timelineTracking.visibleIDs = ids
                 let visible = Set(ids)
-                if let user = userMessages.first(where: { visible.contains($0.id) }) {
+                if let user = rows.first(where: { $0.role == "user" && visible.contains($0.id) }) {
                     visibleUserMessageID = user.id
                 }
             }
@@ -634,19 +649,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         composerFocused = false
                         followLatest()
                     }
-                }
-            }
-            .overlay {
-                if showsNavigator {
-                    ChatUserMessageNavigator(
-                        entries: userMessages,
-                        currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
-                        accessibilityPrefix: "group-chat",
-                        loadingEarlier: isLoadingOlder,
-                        onLoadEarlier: canLoadEarlierFromNavigator ? { loadEarlier(manually: true, fromNavigator: true) } : nil,
-                        onSelect: revealUserMessage
-                    )
-                    .id(loadContext.generation)
                 }
             }
         }
@@ -1520,7 +1522,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return
         }
 
-        guard context.connected, let before = nextCursor, manually || failedHistoryCursor != before else { return }
+        guard context.connected, let before = nextCursor,
+              manually || fromNavigator || failedHistoryCursor != before else { return }
         timelineTracking.earlierGeneration &+= 1
         let generation = timelineTracking.earlierGeneration
         isLoadingOlder = true
