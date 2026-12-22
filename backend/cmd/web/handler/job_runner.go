@@ -22,7 +22,9 @@ type jobRunnerImpl struct {
 	wsID                     string
 	preparedExecutionOnce    sync.Once
 	preparedExecutionRelease func()
-	prepareAccepted          func(context.Context, string) error
+	messageRequest           *model.JobMessageRequest
+	priorTitle               string
+	checkNewSessionBinding   bool
 }
 
 // shellSessionType marks a display-only Shell node transcript session. It is a
@@ -53,15 +55,50 @@ func (r *jobRunnerImpl) ReleasePreparedExecution() {
 	r.preparedExecutionOnce.Do(r.preparedExecutionRelease)
 }
 
-func (r *jobRunnerImpl) PrepareAcceptedMessage(ctx context.Context, jobID string) error {
-	if r == nil || r.prepareAccepted == nil {
+func (r *jobRunnerImpl) ResolveInteractiveSession(ctx context.Context, jobID, latestSessionID string, binding *model.AIProviderRuntimeBinding) (string, error) {
+	if latestSessionID == "" || binding == nil {
+		return latestSessionID, nil
+	}
+	ss, err := r.h.getOrCreateSessionService(r.wsID, jobID)
+	if err != nil {
+		return "", err
+	}
+	session, found := ss.Get(latestSessionID)
+	if !found {
+		return "", errSessionNotFound(latestSessionID)
+	}
+	providerID, revision := session.AIProviderID, session.AIProviderRevision
+	if providerID == "" || revision == "" {
+		if !r.h.sameAIProviderReference(ctx, session, binding.AIProviderID) {
+			return "", nil
+		}
+		legacy, err := r.h.resolveMessageSessionBinding(ctx, session)
+		if err != nil {
+			return "", err
+		}
+		providerID, revision = legacy.AIProviderID, legacy.Revision
+	}
+	if providerID == binding.AIProviderID && revision == binding.Revision {
+		return latestSessionID, nil
+	}
+	return "", nil
+}
+
+func (r *jobRunnerImpl) PrepareAcceptedMessage(ctx context.Context, jobID, sessionID string) error {
+	req := r.messageRequest
+	if req == nil {
 		return nil
 	}
-	return r.prepareAccepted(ctx, jobID)
+	if sessionID != "" {
+		r.h.maybeUpdateSessionModel(sessionID, req.ModelID)
+		r.h.maybeUpdateSessionACPFields(sessionID, req.ACPMode, req.ACPThoughtLevel)
+	}
+	r.h.updateAcceptedJobTitle(ctx, jobID, r.priorTitle, req.Messages)
+	return nil
 }
 
 func (r *jobRunnerImpl) InitSession(ctx context.Context, jobID string, overrides *model.SessionOverrides) (string, error) {
-	if overrides != nil && overrides.CarryConversationContext && overrides.AIProviderBinding != nil {
+	if overrides != nil && overrides.AIProviderBinding != nil && (r.checkNewSessionBinding || overrides.CarryConversationContext) {
 		if err := r.h.ensureBindingAvailable(ctx, *overrides.AIProviderBinding); err != nil {
 			r.ReleasePreparedExecution()
 			return "", err

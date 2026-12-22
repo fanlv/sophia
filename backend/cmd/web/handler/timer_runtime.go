@@ -177,7 +177,7 @@ func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j
 	}
 	runner := newJobRunner(h, j)
 	runner.holdPreparedExecution(release)
-	opts, err := h.prepareJobMessage(j, &model.JobMessageRequest{
+	opts, err := h.prepareJobMessage(&model.JobMessageRequest{
 		Messages:       []model.RequestMessage{{Type: "text", Role: "user", Content: t.Prompt}},
 		AIProviderType: binding.AIProviderID, ModelID: t.ModelID, ClientMessageID: entry.ID, BypassCommand: true,
 	})

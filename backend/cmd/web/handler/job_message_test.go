@@ -101,7 +101,7 @@ func (f *fakeJobService) SendMessage(_ context.Context, _ string, runner job.Job
 	f.startCalls++
 	f.mu.Unlock()
 	if preparer, ok := runner.(job.AcceptedMessagePreparer); ok {
-		if err := preparer.PrepareAcceptedMessage(context.Background(), f.job.ID); err != nil {
+		if err := preparer.PrepareAcceptedMessage(context.Background(), f.job.ID, opts.SessionID); err != nil {
 			return job.SendMessageResult{}, err
 		}
 		f.mu.Lock()
@@ -215,7 +215,7 @@ func TestPrepareJobSend_DefersSideEffectsUntilAccepted(t *testing.T) {
 	if !ok {
 		t.Fatalf("runner %T does not implement AcceptedMessagePreparer", runner)
 	}
-	if err := preparer.PrepareAcceptedMessage(context.Background(), j.ID); err != nil {
+	if err := preparer.PrepareAcceptedMessage(context.Background(), j.ID, opts.SessionID); err != nil {
 		t.Fatalf("PrepareAcceptedMessage: %v", err)
 	}
 	if n := fjs.titleCallCount(); n != 1 {

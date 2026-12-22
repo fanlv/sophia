@@ -35,9 +35,16 @@ type PreparedExecutionReleaser interface {
 	ReleasePreparedExecution()
 }
 
+// InteractiveSessionResolver selects a continuation of the latest session
+// while SendMessage holds the Job's persistence lock. An empty ID starts a
+// new session with the accepted provider binding.
+type InteractiveSessionResolver interface {
+	ResolveInteractiveSession(ctx context.Context, jobID, latestSessionID string, binding *model.AIProviderRuntimeBinding) (string, error)
+}
+
 // AcceptedMessagePreparer performs handler-owned metadata updates in the run
 // goroutine, only after SendMessage has durably won the idempotency claim and
 // before the AI Provider is invoked.
 type AcceptedMessagePreparer interface {
-	PrepareAcceptedMessage(ctx context.Context, jobID string) error
+	PrepareAcceptedMessage(ctx context.Context, jobID, sessionID string) error
 }

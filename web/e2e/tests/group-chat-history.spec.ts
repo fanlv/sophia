@@ -26,15 +26,46 @@ async function openGroupChat(page: Page) {
 
 const distanceFromBottom = (node: HTMLElement) => node.scrollHeight - node.clientHeight - node.scrollTop
 
-test('web group chat uses the full timeline width without a message drawer', async ({ page }) => {
+test('group chat opens the message navigator from the side marks and pages on scroll', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 })
-  await page.route(isGroupChat, route => route.fulfill({ json: { messages: messages(1, 30), nextCursor: '', revision: 'navigation' } }))
+  const requests: string[] = []
+  await page.route(isGroupChat, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('before')
+    if (cursor) requests.push(cursor)
+    return route.fulfill({ json: cursor
+      ? { messages: messages(1, 20), nextCursor: '', revision: 'earlier' }
+      : { messages: messages(21, 20), nextCursor: 'earlier', revision: 'recent' } })
+  })
   const list = await openGroupChat(page)
-  const timelineRightGap = await list.evaluate(node =>
-    node.closest('.chatbot-main')!.getBoundingClientRect().right - node.getBoundingClientRect().right)
-  await expect(list.getByText('Group timeline message 30', { exact: true })).toBeInViewport()
-  await expect(page.locator('.user-message-navigation')).toHaveCount(0)
-  expect(Math.abs(timelineRightGap)).toBeLessThan(1)
+  const trigger = page.getByRole('button', { name: 'Jump to a user message', exact: true })
+  const panel = page.getByRole('region', { name: 'Jump to a user message', exact: true })
+  await expect(trigger.locator('span')).toHaveCount(5)
+  await expect(trigger.locator('[data-current="true"]')).toHaveCSS('width', '16px')
+  await expect(trigger.locator('[data-current="false"]').first()).toHaveCSS('width', '9px')
+  await expect(list.getByText('Group timeline message 40', { exact: true })).toBeInViewport()
+
+  await trigger.hover()
+  await expect(panel).toBeVisible()
+  await page.mouse.move(0, 0)
+  await expect(panel).toHaveCount(0)
+  await trigger.click()
+
+  const entries = panel.locator('.user-message-navigation-entries')
+  const firstEarlier = panel.getByRole('button', { name: /^Group timeline message 1\b/ })
+  const firstRecent = panel.getByRole('button', { name: /^Group timeline message 21\b/ })
+  await expect.poll(() => entries.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  expect(requests).toEqual([])
+  await entries.hover()
+  await page.mouse.wheel(0, -2_000)
+  await expect(firstEarlier).toHaveCount(1)
+  expect(requests).toEqual(['earlier'])
+  await expect(firstRecent).toBeInViewport()
+  const restoredTop = (await firstRecent.boundingBox())!.y - (await entries.boundingBox())!.y
+  expect(Math.abs(restoredTop)).toBeLessThan(1)
+
+  await firstEarlier.click()
+  await expect(panel).toHaveCount(0)
+  await expect(list.getByText('Group timeline message 1', { exact: true })).toBeInViewport()
 })
 
 test('mobile chat configuration keeps 28px labels with 44px touch targets', async ({ browser }) => {
@@ -78,6 +109,12 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     await page.locator('.mobile-dropdown-sheet').getByRole('button', { name: 'Max', exact: true }).tap()
     await expect(thinking).toHaveText('Max')
     await expect(page.locator('.mobile-dropdown-sheet')).toHaveCount(0)
+
+    const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
+    await expect(messageNavigator.locator('span')).toHaveCount(2)
+    await expect(messageNavigator).toHaveCSS('width', '44px')
+    await messageNavigator.tap()
+    await expect(page.getByRole('region', { name: 'Jump to a user message', exact: true })).toBeInViewport()
   } finally {
     await context.close()
   }

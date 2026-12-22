@@ -115,7 +115,7 @@ type preparedIdempotencyRunner struct {
 	releaseCalls atomic.Int32
 }
 
-func (r *preparedIdempotencyRunner) PrepareAcceptedMessage(context.Context, string) error {
+func (r *preparedIdempotencyRunner) PrepareAcceptedMessage(context.Context, string, string) error {
 	r.prepareCalls.Add(1)
 	return nil
 }

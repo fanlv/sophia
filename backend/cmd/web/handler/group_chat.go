@@ -273,7 +273,7 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 
 	activeQuestion := ""
 	for _, item := range job.MessageQueue {
-		sessionID := item.SessionID
+		sessionID := job.ClientMessageReceipts[item.ID].SessionID
 		if run != nil && item.ID == run.questionID {
 			sessionID = run.sessionID
 		}
@@ -308,7 +308,9 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 			row.ID, row.Role, row.Content = id, model.MessageRoleUser, input.Content
 			row.Timestamp, row.StartedAt = item.CreatedAt, item.CreatedAt
 			row.ReplyTo, row.Quote = input.ReplyTo, input.Quote
-			row.ReplyToSessionID = input.ReplyToSessionID
+			if input.ReplyTo != "" {
+				row.ReplyToSessionID = firstNonEmptyString(input.ReplyToSessionID, item.SessionID)
+			}
 			if item.AIProviderID != "" {
 				row.AIProviderID = item.AIProviderID
 			}

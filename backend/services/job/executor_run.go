@@ -83,6 +83,21 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 		s.mu.Unlock()
 		return result, ErrJobRunning
 	}
+	runOpts := *opts
+	if resolver, ok := runner.(InteractiveSessionResolver); ok && job.Mode == model.JobModeInteractive {
+		var latestSessionID string
+		if len(job.SessionIDs) > 0 {
+			latestSessionID = job.SessionIDs[len(job.SessionIDs)-1]
+		}
+		// The persist lock serializes turns while the resolver reads session
+		// metadata. Release the shared Job mutex during that read.
+		s.mu.Unlock()
+		runOpts.SessionID, err = resolver.ResolveInteractiveSession(ctx, jobID, latestSessionID, opts.AIProviderBinding)
+		if err != nil {
+			return result, err
+		}
+		s.mu.Lock()
+	}
 
 	prevRunState := snapshotRunStateLocked(job)
 	actorID := opts.ActorID
@@ -109,7 +124,7 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 	job.TurnDurationPending = true
 	job.LastRunOutcome = ""
 	if s.taskPushSink != nil {
-		job.ActiveTaskPush = model.NewTaskPushEvent(actorID, job.ID, opts.SessionID, "")
+		job.ActiveTaskPush = model.NewTaskPushEvent(actorID, job.ID, runOpts.SessionID, "")
 	}
 	if opts.ClientMessageID != "" {
 		if job.ClientMessageReceipts == nil {
@@ -123,7 +138,7 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 			State:       model.ClientMessageStateProcessing,
 			PayloadHash: payloadHash,
 			AcceptedAt:  acceptedAt,
-			SessionID:   opts.SessionID,
+			SessionID:   runOpts.SessionID,
 		}
 		job.ClientMessageReceipts[opts.ClientMessageID] = receipt
 		job.ActiveClientMessageID = opts.ClientMessageID
@@ -177,7 +192,7 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 				s.requestMessageQueueDispatch(job.ID)
 			}
 		}()
-		s.runInteractive(res.ctx, job, runner, opts, res.entry)
+		s.runInteractive(res.ctx, job, runner, &runOpts, res.entry)
 	})
 	asyncStarted = true
 	if queuedClaim {
@@ -269,7 +284,7 @@ func (s *serviceImpl) runInteractive(ctx context.Context, job *model.Job, runner
 
 	logger.Debugf(ctx, "[interactive] start: jobId=%s", job.ID)
 	if preparer, ok := runner.(AcceptedMessagePreparer); ok {
-		if err := preparer.PrepareAcceptedMessage(ctx, job.ID); err != nil {
+		if err := preparer.PrepareAcceptedMessage(ctx, job.ID, opts.SessionID); err != nil {
 			logger.Errorf(ctx, "[interactive] prepare accepted message failed: jobId=%s err=%v", job.ID, err)
 			round.terminal = s.failJob(ctx, job, err.Error())
 			return

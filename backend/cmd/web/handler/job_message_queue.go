@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -65,7 +64,7 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		SessionID: item.SessionID, ClientMessageID: item.ID, ACPMode: item.ACPMode,
 		ACPThoughtLevel: item.ACPThoughtLevel, BypassCommand: item.BypassCommand,
 	}
-	opts, err := h.prepareJobMessage(j, &req)
+	opts, err := h.prepareJobMessage(&req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -77,56 +76,33 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	}
 
 	runner := newJobRunner(h, j)
+	var binding *model.AIProviderRuntimeBinding
 	if item.AIProviderID != "" && item.AIProviderRevision != "" {
-		binding, found, resolveErr := h.aiProviderCatalog.ResolveBinding(ctx, item.AIProviderID, item.AIProviderRevision)
+		resolved, found, resolveErr := h.aiProviderCatalog.ResolveBinding(ctx, item.AIProviderID, item.AIProviderRevision)
 		if resolveErr != nil {
 			return nil, nil, resolveErr
 		}
 		if !found {
 			return nil, nil, job.ErrJobNotRunnable
 		}
-		if err := h.validateInteractiveExecutionAIProvider(ctx, binding.AIProviderID, binding.Revision); err != nil {
+		if err := h.validateInteractiveExecutionAIProvider(ctx, resolved.AIProviderID, resolved.Revision); err != nil {
 			return nil, nil, err
 		}
-		if opts.SessionID != "" {
-			session, exists := h.lookupSession(opts.SessionID)
-			if !exists {
-				return nil, nil, fmt.Errorf("session %s was not found", opts.SessionID)
-			}
-			sessionAIProviderID, sessionRevision := session.AIProviderID, session.AIProviderRevision
-			if sessionAIProviderID == "" || sessionRevision == "" {
-				legacy, legacyFound, legacyErr := h.aiProviderCatalog.ResolveLegacyBinding(ctx, session.Type)
-				if legacyErr != nil {
-					return nil, nil, legacyErr
-				}
-				if legacyFound {
-					sessionAIProviderID, sessionRevision = legacy.AIProviderID, legacy.Revision
-				}
-			}
-			if sessionAIProviderID != binding.AIProviderID || sessionRevision != binding.Revision {
-				if item.SessionID != "" {
-					return nil, nil, fmt.Errorf("session %s does not match queued AIProviderID %s revision %s", opts.SessionID, binding.AIProviderID, binding.Revision)
-				}
-				// The client selected an AI Provider revision but did not pin a session.
-				// A later queue item may have advanced the Job's latest session, so
-				// create a new session bound to the originally accepted revision.
-				opts.SessionID = ""
-			}
+		binding = &resolved
+	} else {
+		opts.SessionID, binding, err = h.resolveJobMessageTarget(ctx, j, &req)
+		if err != nil {
+			return nil, nil, err
 		}
+	}
+	if binding != nil {
 		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
 		if !acquired {
 			return nil, nil, job.ErrJobNotRunnable
 		}
 		runner.holdPreparedExecution(releaseExecution)
-		opts.AIProviderBinding = &binding
+		opts.AIProviderBinding = binding
 	}
-	runner.prepareAccepted = func(acceptedCtx context.Context, acceptedJobID string) error {
-		if opts.SessionID != "" {
-			h.maybeUpdateSessionModel(opts.SessionID, req.ModelID)
-			h.maybeUpdateSessionACPFields(opts.SessionID, req.ACPMode, req.ACPThoughtLevel)
-		}
-		h.updateAcceptedJobTitle(acceptedCtx, acceptedJobID, j.Title, req.Messages)
-		return nil
-	}
+	runner.priorTitle, runner.messageRequest = j.Title, &req
 	return runner, opts, nil
 }

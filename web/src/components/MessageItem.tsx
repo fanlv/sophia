@@ -115,6 +115,7 @@ interface MessageItemProps {
   footerActions?: React.ReactNode;
   roundStartedAt?: number;
   roundFinishedAt?: number;
+  navigationTarget?: boolean;
   toolDetails?: {
     expanded: boolean;
     onToggle: () => void;
@@ -195,7 +196,11 @@ function resolveFilePath(filePath: string, workdir: string): string {
   return base + filePath;
 }
 
-function UserMessageContent({ message, footerActions }: { message: UserMessage; footerActions?: React.ReactNode }) {
+function UserMessageContent({ message, footerActions, navigationTarget }: {
+  message: UserMessage;
+  footerActions?: React.ReactNode;
+  navigationTarget?: boolean;
+}) {
   const { t } = useTranslation();
   const shareInfo = useContext(ShareInfoContext);
   const userMsg = message as UserMessage;
@@ -219,7 +224,9 @@ function UserMessageContent({ message, footerActions }: { message: UserMessage; 
       ? t('chat.messageSendFailedDetail', { error: userMsg.sendError })
       : t('chat.messageSendFailed');
   return (
-    <div className="message-item user-message" data-testid="message-item" data-message-id={message.id} data-message-role="user" data-session-id={message.sessionId || ''} data-round-head-pinned={message.roundHeadPinned ? 'true' : undefined}>
+    <div className="message-item user-message" data-testid="message-item" data-message-id={message.id} data-message-role="user"
+      data-session-id={message.sessionId || ''} data-round-head-pinned={message.roundHeadPinned ? 'true' : undefined}
+      data-user-message-id={navigationTarget ? message.id : undefined} tabIndex={navigationTarget ? -1 : undefined}>
       <div className="message-content">
         <div className="user-bubble-row">
           <div className="message-bubble user-bubble">
@@ -1230,7 +1237,8 @@ function FileChip({ filePath, fileName, rawText, line, endLine, mention, explici
 }
 
 export const MessageItem = memo(function MessageItem({
-  message, showThinking = true, showReplyFooter = true, jobId, workdir, shareToken, footerActions, roundStartedAt, roundFinishedAt, toolDetails,
+  message, showThinking = true, showReplyFooter = true, jobId, workdir, shareToken, footerActions, roundStartedAt, roundFinishedAt,
+  toolDetails, navigationTarget,
 }: MessageItemProps) {
   const shareInfo = useMemo<ShareInfo | null>(
     () => (shareToken && jobId ? { shareToken, jobId } : null),
@@ -1257,7 +1265,7 @@ export const MessageItem = memo(function MessageItem({
       {(() => {
         switch (message.role) {
           case MessageRoleEnum.USER:
-            return <UserMessageContent message={message} footerActions={footerActions} />;
+            return <UserMessageContent message={message} footerActions={footerActions} navigationTarget={navigationTarget} />;
           case MessageRoleEnum.ASSISTANT:
             return <AssistantMessageContent message={message} showThinking={showThinking} footerActions={footerActions}
               showReplyFooter={showReplyFooter} roundStartedAt={roundStartedAt} roundFinishedAt={roundFinishedAt} />;

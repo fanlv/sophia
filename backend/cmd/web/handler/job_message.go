@@ -282,16 +282,20 @@ func (h *Handler) prepareQueuedJobMessage(ctx context.Context, j *model.Job, req
 	if err := validateFileAttachments(req.Messages); err != nil {
 		return model.QueuedJobMessage{}, err
 	}
-	aiProviderID, revision, err := h.resolveInteractiveExecutionTarget(ctx, j, req)
+	_, binding, err := h.resolveJobMessageTarget(ctx, j, req)
 	if err != nil {
 		return model.QueuedJobMessage{}, err
 	}
-	return model.QueuedJobMessage{
+	queued := model.QueuedJobMessage{
 		ID: req.ClientMessageID, Messages: req.Messages, SessionID: req.SessionID,
-		AIProviderType: req.AIProviderType, AIProviderID: aiProviderID, AIProviderRevision: revision,
-		ModelID: req.ModelID, ACPMode: req.ACPMode, ACPThoughtLevel: req.ACPThoughtLevel,
+		AIProviderType: req.AIProviderType,
+		ModelID:        req.ModelID, ACPMode: req.ACPMode, ACPThoughtLevel: req.ACPThoughtLevel,
 		BypassCommand: req.BypassCommand, Source: "web", CreatedAt: time.Now().UnixMilli(),
-	}, nil
+	}
+	if binding != nil {
+		queued.AIProviderID, queued.AIProviderRevision = binding.AIProviderID, binding.Revision
+	}
+	return queued, nil
 }
 
 func writeJobMessageResult(c *app.RequestContext, result job.SendMessageResult) {
@@ -399,108 +403,90 @@ func (h *Handler) prepareJobSend(ctx context.Context, j *model.Job, req *model.J
 		return nil, nil, job.ErrJobRunning
 	}
 
-	aiProviderID, revision, err := h.resolveInteractiveExecutionTarget(ctx, j, req)
+	opts, err := h.prepareJobMessage(req)
 	if err != nil {
 		return nil, nil, err
 	}
+	opts.SessionID, opts.AIProviderBinding, err = h.resolveJobMessageTarget(ctx, j, req)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	runner := newJobRunner(h, j)
-	if aiProviderID != "" {
-		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(aiProviderID)
+	if binding := opts.AIProviderBinding; binding != nil {
+		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
 		if !acquired {
 			return nil, nil, fmt.Errorf(
 				"AIProviderID %q revision %q cannot start an interactive run: AI Provider deletion is in progress",
-				aiProviderID,
-				revision,
+				binding.AIProviderID,
+				binding.Revision,
 			)
 		}
 		runner.holdPreparedExecution(releaseExecution)
 	}
-
-	opts, err := h.prepareJobMessage(j, req)
-	if err != nil {
-		runner.ReleasePreparedExecution()
-		return nil, nil, err
-	}
-
-	runner.prepareAccepted = func(acceptedCtx context.Context, jobID string) error {
-		if opts.SessionID != "" {
-			h.maybeUpdateSessionModel(opts.SessionID, req.ModelID)
-			h.maybeUpdateSessionACPFields(opts.SessionID, req.ACPMode, req.ACPThoughtLevel)
-		}
-		h.updateAcceptedJobTitle(acceptedCtx, jobID, j.Title, req.Messages)
-		return nil
-	}
-
+	runner.checkNewSessionBinding = true
+	runner.priorTitle, runner.messageRequest = j.Title, req
 	return runner, opts, nil
 }
 
-func (h *Handler) resolveInteractiveExecutionTarget(
+func (h *Handler) resolveJobMessageTarget(
 	ctx context.Context,
 	j *model.Job,
 	req *model.JobMessageRequest,
-) (string, string, error) {
+) (string, *model.AIProviderRuntimeBinding, error) {
 	sessionID, err := h.resolveSessionID(j, req.SessionID)
 	if err != nil {
-		return "", "", err
+		return "", nil, err
+	}
+	provider := req.AIProviderType
+	if j.Mode == model.JobModeInteractive && req.SessionID != "" {
+		latestSessionID, _ := h.resolveSessionID(j, "")
+		// Older clients send a quoted reply's sessionId as the execution target.
+		// Use its provider as the default for that reply, and continue from the
+		// Job's latest session if it has the desired provider.
+		if provider == "" && sessionID != latestSessionID {
+			session, ok := h.lookupSession(sessionID)
+			if !ok {
+				return "", nil, fmt.Errorf("session %s was not found", sessionID)
+			}
+			provider = firstNonEmptyString(session.AIProviderID, session.Type)
+			if provider == "" {
+				return "", nil, fmt.Errorf("session %s has no AI Provider reference", sessionID)
+			}
+		}
+		sessionID = latestSessionID
 	}
 	if sessionID != "" {
 		session, ok := h.lookupSession(sessionID)
 		if !ok {
-			return "", "", fmt.Errorf("session %s was not found", sessionID)
+			return "", nil, fmt.Errorf("session %s was not found", sessionID)
 		}
-		if req.AIProviderType != "" && !h.sameAIProviderReference(ctx, session, req.AIProviderType) {
-			if req.SessionID != "" {
-				return "", "", fmt.Errorf(
-					"session %s aiProviderType=%s does not match request aiProviderType=%s",
-					sessionID,
-					session.Type,
-					req.AIProviderType,
-				)
-			}
-			sessionID = ""
-		} else {
-			var (
-				binding    model.AIProviderRuntimeBinding
-				found      bool
-				resolveErr error
-			)
-			if session.AIProviderID != "" && session.AIProviderRevision != "" {
-				binding, found, resolveErr = h.aiProviderCatalog.ResolveBinding(
-					ctx,
-					session.AIProviderID,
-					session.AIProviderRevision,
-				)
-			} else {
-				binding, found, resolveErr = h.aiProviderCatalog.ResolveLegacyBinding(ctx, session.Type)
-			}
-			if resolveErr != nil {
-				return "", "", resolveErr
-			}
-			if !found {
-				return "", "", fmt.Errorf(
-					"session %s AI Provider reference %q does not exist",
-					sessionID,
-					firstNonEmptyString(session.AIProviderID, session.Type),
-				)
+		if provider == "" || h.sameAIProviderReference(ctx, session, provider) {
+			binding, err := h.resolveMessageSessionBinding(ctx, session)
+			if err != nil {
+				return "", nil, err
 			}
 			if err := h.validateInteractiveExecutionAIProvider(ctx, binding.AIProviderID, binding.Revision); err != nil {
-				return "", "", err
+				return "", nil, err
 			}
-			return binding.AIProviderID, binding.Revision, nil
+			return sessionID, &binding, nil
+		}
+		if j.Mode != model.JobModeInteractive && req.SessionID != "" {
+			return "", nil, fmt.Errorf("session %s aiProviderType=%s does not match request aiProviderType=%s", sessionID, session.Type, provider)
 		}
 	}
-	if sessionID == "" && req.AIProviderType == "" {
-		return "", "", nil
+	if provider == "" {
+		return "", nil, nil
 	}
-	resolved, found, resolveErr := h.aiProviderCatalog.Resolve(ctx, req.AIProviderType)
+	resolved, found, resolveErr := h.aiProviderCatalog.Resolve(ctx, provider)
 	if resolveErr != nil {
-		return "", "", fmt.Errorf("resolve AI Provider %q before interactive run failed: %w", req.AIProviderType, resolveErr)
+		return "", nil, fmt.Errorf("resolve AI Provider %q before interactive run failed: %w", provider, resolveErr)
 	}
 	if !found {
-		return "", "", fmt.Errorf("resolve AI Provider %q before interactive run failed: AI Provider does not exist", req.AIProviderType)
+		return "", nil, fmt.Errorf("resolve AI Provider %q before interactive run failed: AI Provider does not exist", provider)
 	}
 	if resolved.Deprecated || resolved.Lifecycle != model.AIProviderLifecycleActive {
-		return "", "", fmt.Errorf(
+		return "", nil, fmt.Errorf(
 			"AIProviderID %q revision %q cannot start an interactive run: deprecated=%t lifecycle=%q",
 			resolved.AIProviderID,
 			resolved.Revision,
@@ -508,7 +494,30 @@ func (h *Handler) resolveInteractiveExecutionTarget(
 			resolved.Lifecycle,
 		)
 	}
-	return resolved.AIProviderID, resolved.Revision, nil
+	return "", &model.AIProviderRuntimeBinding{
+		AIProviderID: resolved.AIProviderID,
+		Revision:     resolved.Revision,
+		RuntimeKey:   resolved.RuntimeKey,
+		Definition:   resolved.Definition,
+	}, nil
+}
+
+func (h *Handler) resolveMessageSessionBinding(ctx context.Context, session *model.Session) (model.AIProviderRuntimeBinding, error) {
+	var binding model.AIProviderRuntimeBinding
+	var found bool
+	var err error
+	if session.AIProviderID != "" && session.AIProviderRevision != "" {
+		binding, found, err = h.aiProviderCatalog.ResolveBinding(ctx, session.AIProviderID, session.AIProviderRevision)
+	} else {
+		binding, found, err = h.aiProviderCatalog.ResolveLegacyBinding(ctx, session.Type)
+	}
+	if err != nil {
+		return binding, err
+	}
+	if !found {
+		return binding, fmt.Errorf("session %s AI Provider reference %q does not exist", session.ID, firstNonEmptyString(session.AIProviderID, session.Type))
+	}
+	return binding, nil
 }
 
 func (h *Handler) validateInteractiveExecutionAIProvider(ctx context.Context, aiProviderID, revision string) error {
@@ -561,24 +570,6 @@ func firstNonEmptyString(values ...string) string {
 	return ""
 }
 
-// prepareJobMessage validates a JobMessageRequest and builds SendMessageOptions
-// for the given job.
-func (h *Handler) prepareJobMessage(j *model.Job, req *model.JobMessageRequest) (*job.SendMessageOptions, error) {
-	if len(req.Messages) == 0 {
-		return nil, fmt.Errorf("messages is required")
-	}
-	if err := validateFileAttachments(req.Messages); err != nil {
-		return nil, err
-	}
-
-	opts, err := h.prepareInteractiveRun(j, req)
-	if err != nil {
-		return nil, err
-	}
-
-	return opts, nil
-}
-
 func validateFileAttachments(messages []model.RequestMessage) error {
 	for i := range messages {
 		for j := range messages[i].FileAttachments {
@@ -601,12 +592,14 @@ func validateFileAttachments(messages []model.RequestMessage) error {
 	return nil
 }
 
-// prepareInteractiveRun handles interactive mode: build messages, resolve session, update model.
-//
-// ACP AI Providers receive attachment paths in the
-// flattened text prompt. Ordinary-file metadata is also stored on the message
-// so history can render it without parsing prompt text.
-func (h *Handler) prepareInteractiveRun(j *model.Job, req *model.JobMessageRequest) (*job.SendMessageOptions, error) {
+// prepareJobMessage validates the input and stamps the messages for persistence.
+func (h *Handler) prepareJobMessage(req *model.JobMessageRequest) (*job.SendMessageOptions, error) {
+	if len(req.Messages) == 0 {
+		return nil, fmt.Errorf("messages is required")
+	}
+	if err := validateFileAttachments(req.Messages); err != nil {
+		return nil, err
+	}
 	opts := h.prepareIdempotencyOptions(req)
 
 	// Stamp user messages with a receive timestamp and a stable msg_id so
@@ -629,32 +622,6 @@ func (h *Handler) prepareInteractiveRun(j *model.Job, req *model.JobMessageReque
 				msg.Extra[msgextra.KeyMsgID] = uuid.NewString()
 			}
 		}
-	}
-
-	sessionID, err := h.resolveSessionID(j, req.SessionID)
-	if err != nil {
-		return nil, err
-	}
-
-	// AI Provider type is effectively a session-level choice: the run ultimately uses
-	// session.Type (see jobRunnerImpl.RunIteration -> runACPInternal).
-	//
-	// If the caller did not explicitly pin a sessionId and the job has an existing
-	// session with a different type, prefer creating a new session so the new
-	// aiProviderType can take effect. This avoids reusing a cached ACPAIProvider keyed by
-	// sessionID with a mismatched underlying process.
-	if sessionID != "" && req.AIProviderType != "" {
-		s, ok := h.lookupSession(sessionID)
-		if ok && s.Type != "" && !h.sameAIProviderReference(context.Background(), s, req.AIProviderType) {
-			if req.SessionID != "" {
-				return nil, fmt.Errorf("session %s aiProviderType=%s does not match request aiProviderType=%s", sessionID, s.Type, req.AIProviderType)
-			}
-			sessionID = ""
-		}
-	}
-
-	if sessionID != "" {
-		opts.SessionID = sessionID
 	}
 	return opts, nil
 }
@@ -698,7 +665,7 @@ func (h *Handler) sameAIProviderReference(ctx context.Context, session *model.Se
 // returned when the caller supplies a session ID that is not associated with the job.
 //
 // A requested session is accepted if it appears in either SessionIDs
-// SessionIDs (interactive) or GraphSessionIDs (graph node sessions) — the latter lets
+// (interactive) or GraphSessionIDs (graph node sessions) — the latter lets
 // a user keep chatting in a finished graph node's session after the run stops.
 // The empty-request fallback deliberately reads only SessionIDs[last] so graph's
 // non-linear, concurrent node sessions never hijack the default target; a graph

@@ -2,6 +2,8 @@ package job
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
@@ -9,6 +11,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/usagestats"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
+	"github.com/fanlv/sophia/backend/types/msgextra"
 )
 
 // executeAIProviderTurn runs one AI Provider round and returns its accumulated assistant
@@ -23,6 +26,20 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 	messages := opts.getMessages()
 	if messages == nil {
 		messages = []*chatmessage.Message{chatmessage.UserMessage(msg)}
+	}
+	if opts != nil && opts.IdempotencySessionID != "" && opts.IdempotencySessionID != sessionID {
+		// Preserve the source of legacy quoted replies when execution moves to a
+		// new session. The original messages are also used for idempotency hashes.
+		messages = slices.Clone(messages)
+		for i, message := range messages {
+			if message == nil || message.Extra[msgextra.KeyReplyTo] == nil || message.Extra[msgextra.KeyReplyToSessionID] != nil {
+				continue
+			}
+			quoted := *message
+			quoted.Extra = maps.Clone(message.Extra)
+			quoted.Extra[msgextra.KeyReplyToSessionID] = opts.IdempotencySessionID
+			messages[i] = &quoted
+		}
 	}
 	handler := newAIProviderEventHandler(ctx, job.ID, sessionID, clientMessageID, messages, s)
 	// An interactive send treats RUN_STARTED as the run's semantic boundary
