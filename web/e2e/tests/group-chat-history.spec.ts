@@ -26,6 +26,38 @@ async function openGroupChat(page: Page) {
 
 const distanceFromBottom = (node: HTMLElement) => node.scrollHeight - node.clientHeight - node.scrollTop
 
+test('user message navigation overlays the timeline and retracts after use', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.route(isGroupChat, route => route.fulfill({ json: { messages: messages(1, 30), nextCursor: '', revision: 'navigation' } }))
+  const list = await openGroupChat(page)
+  const trigger = page.locator('.user-message-navigation-trigger')
+  const panel = page.locator('.user-message-navigation-panel')
+  const entries = panel.locator('.user-message-navigation-entries')
+  const firstEntry = panel.getByRole('button', { name: /^Group timeline message 1\b/ })
+  const timelineRightGap = () => list.evaluate(node =>
+    node.closest('.chatbot-main')!.getBoundingClientRect().right - node.getBoundingClientRect().right)
+
+  await expect(trigger).toBeVisible()
+  expect(await timelineRightGap()).toBeLessThan(1)
+  await trigger.hover()
+  await expect(panel).toHaveCount(0)
+  await trigger.click()
+  await expect(panel).toBeInViewport()
+  expect(await timelineRightGap()).toBeLessThan(1)
+  await expect.poll(() => entries.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  await entries.evaluate(node => { node.scrollTop = 0 })
+  await expect(firstEntry).toBeInViewport()
+
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false', { timeout: 8_000 })
+  await expect(panel).toHaveCount(0)
+  await trigger.click()
+  await expect(panel).toBeInViewport()
+  await entries.evaluate(node => { node.scrollTop = 0 })
+  await firstEntry.click()
+  await expect(list.getByText('Group timeline message 1', { exact: true })).toBeInViewport()
+  await expect(panel).toHaveCount(0)
+})
+
 test('mobile chat configuration keeps 28px labels with 44px touch targets', async ({ browser }) => {
   const viewport = { width: 393, height: 852 }
   const context = await browser.newContext({ ...devices['iPhone 15'], viewport, screen: viewport, baseURL: e2eFrontendURL })

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileAttachment } from '../types';
 import { projectComposerMentions } from '../utils/fileMentions';
@@ -22,23 +22,37 @@ interface UserMessageNavigatorProps {
   loadingEarlier: boolean;
 }
 
-const MAX_MARKS = 5;
+const AUTO_COLLAPSE_DELAY = 5_000;
 
 export function UserMessageNavigator({
   entries, timeline, content, onJump, onLoadEarlier, loadingEarlier,
 }: UserMessageNavigatorProps) {
   const { t } = useTranslation();
-  const [openMode, setOpenMode] = useState<'hover' | 'pinned'>();
+  const [state, setState] = useState<'closed' | 'open' | 'closing'>('closed');
   const [currentID, setCurrentID] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const idleTimer = useRef<number>(undefined);
   const listID = useId();
-  const open = openMode !== undefined;
+  const available = entries.length > 0 || onLoadEarlier !== undefined;
+  const open = state === 'open';
   const currentIndex = entries.findIndex((entry) => entry.id === currentID);
   const activeIndex = currentIndex >= 0 ? currentIndex : entries.length - 1;
-  const markCount = Math.max(1, Math.min(MAX_MARKS, entries.length));
-  const firstMark = Math.max(0, Math.min(activeIndex - Math.floor(markCount / 2), entries.length - markCount));
+
+  const close = useCallback((restoreFocus = false) => {
+    setState((current) => current === 'open' ? 'closing' : current);
+    if (restoreFocus && root.current?.contains(document.activeElement)) {
+      trigger.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const restartIdleTimer = useCallback(() => {
+    window.clearTimeout(idleTimer.current);
+    if (open && !loadingEarlier && !root.current?.querySelector(':focus-visible')) {
+      idleTimer.current = window.setTimeout(() => close(true), AUTO_COLLAPSE_DELAY);
+    }
+  }, [close, loadingEarlier, open]);
 
   useLayoutEffect(() => {
     const node = timeline.current;
@@ -92,17 +106,14 @@ export function UserMessageNavigator({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !available) return;
     const closeOnOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpenMode(undefined);
+      if (event.target instanceof Node && !root.current?.contains(event.target)) close();
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      setOpenMode(undefined);
-      if (root.current?.contains(document.activeElement)) {
-        event.preventDefault();
-        trigger.current?.focus({ preventScroll: true });
-      }
+      if (root.current?.contains(document.activeElement)) event.preventDefault();
+      close(true);
     };
     document.addEventListener('pointerdown', closeOnOutside);
     document.addEventListener('keydown', closeOnEscape);
@@ -110,67 +121,71 @@ export function UserMessageNavigator({
       document.removeEventListener('pointerdown', closeOnOutside);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [open]);
+  }, [available, close, open]);
 
-  if (!entries.length && !onLoadEarlier) return null;
+  useEffect(() => {
+    restartIdleTimer();
+    return () => window.clearTimeout(idleTimer.current);
+  }, [restartIdleTimer]);
+
+  if (!available) return null;
 
   const label = t('chat.userMessageNavigator.label');
   return (
     <div className="user-message-navigation" data-open={open} ref={root}
-      onPointerLeave={() => {
-        if (!list.current?.contains(document.activeElement)) {
-          setOpenMode((mode) => mode === 'hover' ? undefined : mode);
-        }
-      }}
+      onPointerMove={restartIdleTimer}
+      onFocus={restartIdleTimer}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpenMode(undefined);
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
       }}
     >
-      <button type="button" className="user-message-navigation-trigger" ref={trigger}
-        aria-label={label} aria-expanded={open} aria-controls={open ? listID : undefined}
-        onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse') setOpenMode((mode) => mode ?? 'hover');
-        }}
-        onClick={() => setOpenMode((mode) => mode === 'pinned' ? undefined : 'pinned')}>
-        {Array.from({ length: markCount }, (_, index) => (
-          <span key={index} aria-hidden="true" data-current={firstMark + index === activeIndex} />
-        ))}
-      </button>
-      {open && (
-        <div className="user-message-navigation-panel" id={listID} role="region" aria-label={label}>
-          {onLoadEarlier && (
-            <button type="button" className="user-message-navigation-earlier" disabled={loadingEarlier}
-              onClick={() => {
-                if (list.current) list.current.scrollTop = 0;
-                onLoadEarlier();
-              }}>
-              {t(loadingEarlier ? 'chat.loadingEarlierMessages' : 'chat.loadEarlierMessages')}
-            </button>
-          )}
-          <div className="user-message-navigation-entries" ref={list}>
-            {entries.map((entry, index) => {
-              const hasImages = !!entry.imageUrls?.length;
-              const file = entry.fileAttachments?.[0];
-              const attachmentOnly = (entry.content === '[image]' && hasImages) || (entry.content === '[file]' && file);
-              const preview = attachmentOnly ? '' : projectComposerMentions(entry.content, true).text.replace(/\s+/g, ' ').trim();
-              const attachmentLabel = hasImages ? 'chat.userMessageNavigator.image' : 'chat.fileAttachment';
-              const title = preview || file?.name || t(hasImages || file ? attachmentLabel : 'chat.userMessageNavigator.message');
-              const time = formatMessageTime(entry.createdAt);
-              return (
-                <button type="button" className="user-message-navigation-entry" key={entry.id}
-                  aria-current={index === activeIndex ? true : undefined} title={title}
-                  onClick={() => {
-                    setOpenMode(undefined);
-                    onJump(entry.id);
-                  }}>
-                  <span>{title}</span>
-                  {time && <time>{time}</time>}
-                </button>
-              );
-            })}
+      <div className="user-message-navigation-drawer" onTransitionEnd={(event) => {
+        if (state === 'closing' && event.target === event.currentTarget && event.propertyName === 'transform') {
+          setState('closed');
+        }
+      }}>
+        <button type="button" className="user-message-navigation-trigger" ref={trigger}
+          aria-label={open ? t('common.close') : label} aria-expanded={open} aria-controls={open ? listID : undefined}
+          onClick={() => setState(open ? 'closing' : 'open')}>
+          <span aria-hidden="true" />
+        </button>
+        {state !== 'closed' && (
+          <div className="user-message-navigation-panel" id={listID} role="region" aria-label={label} inert={!open}>
+            {onLoadEarlier && (
+              <button type="button" className="user-message-navigation-earlier" disabled={loadingEarlier}
+                onClick={() => {
+                  if (list.current) list.current.scrollTop = 0;
+                  restartIdleTimer();
+                  onLoadEarlier();
+                }}>
+                {t(loadingEarlier ? 'chat.loadingEarlierMessages' : 'chat.loadEarlierMessages')}
+              </button>
+            )}
+            <div className="user-message-navigation-entries" ref={list} onScroll={restartIdleTimer}>
+              {entries.map((entry, index) => {
+                const hasImages = !!entry.imageUrls?.length;
+                const file = entry.fileAttachments?.[0];
+                const attachmentOnly = (entry.content === '[image]' && hasImages) || (entry.content === '[file]' && file);
+                const preview = attachmentOnly ? '' : projectComposerMentions(entry.content, true).text.replace(/\s+/g, ' ').trim();
+                const attachmentLabel = hasImages ? 'chat.userMessageNavigator.image' : 'chat.fileAttachment';
+                const title = preview || file?.name || t(hasImages || file ? attachmentLabel : 'chat.userMessageNavigator.message');
+                const time = formatMessageTime(entry.createdAt);
+                return (
+                  <button type="button" className="user-message-navigation-entry" key={entry.id}
+                    aria-current={index === activeIndex ? true : undefined} title={title}
+                    onClick={() => {
+                      close(true);
+                      onJump(entry.id);
+                    }}>
+                    <span>{title}</span>
+                    {time && <time>{time}</time>}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

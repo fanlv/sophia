@@ -55,8 +55,9 @@ struct ChatUserMessageLink: Identifiable {
 }
 
 struct ChatUserMessageNavigator: View {
-    static let width: CGFloat = 44
-    private static let maxMarks = 5
+    private static let buttonSize: CGFloat = 44
+    private static let rowHeight: CGFloat = 44
+    private static let animation = Animation.easeInOut(duration: 0.2)
 
     let entries: [ChatUserMessageLink]
     let currentID: String?
@@ -65,78 +66,128 @@ struct ChatUserMessageNavigator: View {
     let onLoadEarlier: (() -> Void)?
     let onSelect: (String) -> Void
 
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isOpen = false
+    @State private var isScrolling = false
 
-    private var activeIndex: Int {
-        entries.firstIndex { $0.id == currentID } ?? entries.count - 1
+    private var shouldAutoCollapse: Bool {
+        isOpen && !isScrolling && !loadingEarlier && !voiceOverEnabled
     }
 
     var body: some View {
-        let markCount = max(1, min(Self.maxMarks, entries.count))
-        let firstMark = max(0, min(activeIndex - markCount / 2, entries.count - markCount))
-        Button { isOpen = true } label: {
-            VStack(alignment: .trailing, spacing: 5) {
-                ForEach(0..<markCount, id: \.self) { index in
-                    let active = firstMark + index == activeIndex
-                    Capsule()
-                        .fill(active ? SophiaTheme.primaryText : SophiaTheme.secondaryText.opacity(0.55))
-                        .frame(width: active ? 16 : 9, height: 3)
+        GeometryReader { geometry in
+            ZStack(alignment: .trailing) {
+                if isOpen {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { setOpen(false) }
+                        .accessibilityHidden(true)
+                }
+                HStack(spacing: 0) {
+                    toggleButton
+                    if isOpen {
+                        panel(availableHeight: geometry.size.height - 12)
+                            .frame(width: min(274, max(0, geometry.size.width - Self.buttonSize)))
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
             }
-            .frame(width: Self.width)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .clipped()
+        }
+        .task(id: shouldAutoCollapse) {
+            guard shouldAutoCollapse else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            setOpen(false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { setOpen(false) }
+        }
+        .onDisappear { setOpen(false) }
+    }
+
+    private var toggleButton: some View {
+        Button {
+            setOpen(!isOpen)
+        } label: {
+            Image(systemName: isOpen ? "chevron.right" : "chevron.left")
+                .font(.chat(.compact, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .frame(width: 16, height: 30)
+                .background(SophiaTheme.elevated, in: .rect(topLeadingRadius: 8, bottomLeadingRadius: 8))
+                .frame(width: Self.buttonSize, height: Self.buttonSize, alignment: .trailing)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("跳转到用户消息")
+        .accessibilityLabel(isOpen ? "关闭".localizedForApp : "跳转到用户消息".localizedForApp)
         .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation")
-        .popover(isPresented: $isOpen, arrowEdge: .trailing) {
-            ScrollViewReader { reader in
-                VStack(spacing: 0) {
-                    if let onLoadEarlier {
-                        Button {
-                            if let first = entries.first { reader.scrollTo(first.id, anchor: .top) }
-                            onLoadEarlier()
-                        } label: {
-                            Text(loadingEarlier ? "加载更多".localizedForApp : "查看更早消息".localizedForApp)
-                                .font(.chat(.detail))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .padding(.horizontal, 8)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(loadingEarlier)
-                        .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-earlier")
+    }
+
+    private func panel(availableHeight: CGFloat) -> some View {
+        let selectedID = (entries.first { $0.id == currentID } ?? entries.last)?.id
+        let shape = RoundedRectangle(cornerRadius: 12)
+        let earlierHeight = onLoadEarlier == nil ? 0 : Self.rowHeight
+        let listHeight = min(CGFloat(min(6, entries.count)) * Self.rowHeight,
+                             max(0, availableHeight - earlierHeight - 10))
+        return ScrollViewReader { reader in
+            VStack(spacing: 0) {
+                if let onLoadEarlier {
+                    Button {
+                        if let first = entries.first { reader.scrollTo(first.id, anchor: .top) }
+                        onLoadEarlier()
+                    } label: {
+                        Text(loadingEarlier ? "加载更多".localizedForApp : "查看更早消息".localizedForApp)
+                            .font(.chat(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .contentShape(Rectangle())
                     }
-                    if !entries.isEmpty {
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                                    entryButton(entry, active: index == activeIndex)
-                                }
-                            }
-                            .scrollTargetLayout()
-                        }
-                        .frame(height: CGFloat(min(6, entries.count)) * 44)
-                    }
+                    .buttonStyle(.plain)
+                    .disabled(loadingEarlier)
+                    .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-earlier")
                 }
-                .padding(5)
-                .frame(width: 264)
-                .onAppear {
-                    if entries.indices.contains(activeIndex) {
-                        reader.scrollTo(entries[activeIndex].id, anchor: .center)
+                if !entries.isEmpty {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(entries) { entry in
+                                entryButton(entry, active: entry.id == selectedID)
+                            }
+                        }
                     }
+                    .frame(height: listHeight)
+                    .onScrollPhaseChange { _, phase in
+                        isScrolling = phase.isScrolling
+                    }
+                    .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation-list")
                 }
             }
-            .presentationCompactAdaptation(.popover)
-            .presentationBackground(SophiaTheme.surface)
+            .onAppear {
+                if let selectedID {
+                    reader.scrollTo(selectedID, anchor: .center)
+                }
+            }
         }
+        .padding(5)
+        .background(SophiaTheme.surface, in: shape)
+        .overlay {
+            shape.strokeBorder(SophiaTheme.divider)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+        .accessibilityAction(.escape) { setOpen(false) }
+    }
+
+    private func setOpen(_ open: Bool) {
+        isScrolling = false
+        withAnimation(Self.animation) { isOpen = open }
     }
 
     private func entryButton(_ entry: ChatUserMessageLink, active: Bool) -> some View {
         Button {
-            isOpen = false
+            setOpen(false)
             onSelect(entry.id)
         } label: {
             HStack(spacing: 8) {
@@ -153,7 +204,7 @@ struct ChatUserMessageNavigator: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(minHeight: 44)
+            .frame(minHeight: Self.rowHeight)
             .background(active ? SophiaTheme.accent.opacity(0.12) : .clear, in: .rect(cornerRadius: 8))
             .contentShape(Rectangle())
         }

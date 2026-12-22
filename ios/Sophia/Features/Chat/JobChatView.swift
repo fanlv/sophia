@@ -698,7 +698,6 @@ struct JobChatView<HomeActions: View>: View {
                     timelineContentWidth = width
                 }
                 .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
-                .padding(.trailing, showsNavigator ? ChatUserMessageNavigator.width : 0)
                 .padding(.vertical, 18)
                 // 至少撑满可视区并把自然内容放在顶部。这样短会话不会被初始的底部滚动
                 // 锚点整体下推；长会话仍可依靠该锚点打开在最新消息处。
@@ -739,19 +738,6 @@ struct JobChatView<HomeActions: View>: View {
                 }
             }
             .overlay(alignment: .bottom) { backToBottomButton(proxy) }
-            .overlay(alignment: .trailing) {
-                if showsNavigator {
-                    ChatUserMessageNavigator(
-                        entries: userMessages,
-                        currentID: navigatorTargetID ?? (timelineBottomIsVisible ? nil : visibleUserMessageID),
-                        accessibilityPrefix: "chat",
-                        loadingEarlier: earlierPageLoadInFlight,
-                        onLoadEarlier: chat.hasMoreEarlierMessages ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
-                        onSelect: revealUserMessage
-                    )
-                    .id(route.summary.mode == "graph" ? chat.sessionID : route.summary.id)
-                }
-            }
             // 链接拦截统一在列表这一层注入，动作由 `linkOpener` 持有、全程同一个值。
             .environment(\.openURL, linkOpener.action)
             .environment(\.chatMarkdownWorkdir, agentWorkdir)
@@ -815,6 +801,19 @@ struct JobChatView<HomeActions: View>: View {
                 timelineTopIsVisible = false
                 timelineBottomIsVisible = true
                 scrollTimelineToBottom(proxy)
+            }
+            .overlay {
+                if showsNavigator {
+                    ChatUserMessageNavigator(
+                        entries: userMessages,
+                        currentID: navigatorTargetID ?? (timelineBottomIsVisible ? nil : visibleUserMessageID),
+                        accessibilityPrefix: "chat",
+                        loadingEarlier: earlierPageLoadInFlight,
+                        onLoadEarlier: chat.hasMoreEarlierMessages ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
+                        onSelect: revealUserMessage
+                    )
+                    .id(route.summary.mode == "graph" ? chat.sessionID : route.summary.id)
+                }
             }
         }
     }

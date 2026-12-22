@@ -550,17 +550,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return ChatUserMessageLink(id: row.id, content: row.content, timestamp: row.timestamp,
                                        hasImages: row.imageUrls?.isEmpty == false, attachmentName: row.fileAttachments?.first?.name)
         }
-        let showsNavigator = isVisible && canRead && (!userMessages.isEmpty || nextCursor != nil)
-        let navigatorWidth = showsNavigator ? ChatUserMessageNavigator.width : 0
-        let rowWidth = max(0, width - navigatorWidth)
+        let canLoadEarlierFromNavigator = nextCursor != nil && loadContext.connected
+        let showsNavigator = isVisible && canRead && (!userMessages.isEmpty || canLoadEarlierFromNavigator)
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
                     // Eager layout keeps row anchors precise when prepending variable-height messages.
                     VStack(spacing: 12) {
                         ForEach(rows) { row in
-                            MessageRow(message: row, width: rowWidth, presentation: presentation) {
-                                messageRow(row, width: rowWidth) { reference in
+                            MessageRow(message: row, width: width, presentation: presentation) {
+                                messageRow(row, width: width) { reference in
                                     revealReference(reference, for: row)
                                 }
                             }
@@ -572,7 +571,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, horizontalPadding)
-                    .padding(.trailing, navigatorWidth)
                     .padding(.vertical, 14)
                     .frame(maxWidth: .infinity)
 
@@ -626,19 +624,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 restoreTimelineScroll(reader)
             }
             .overlay(alignment: .top) { earlierHistoryControl }
-            .overlay(alignment: .trailing) {
-                if showsNavigator {
-                    ChatUserMessageNavigator(
-                        entries: userMessages,
-                        currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
-                        accessibilityPrefix: "group-chat",
-                        loadingEarlier: isLoadingOlder,
-                        onLoadEarlier: nextCursor != nil && loadContext.connected
-                            ? { loadEarlier(manually: true, fromNavigator: true) } : nil,
-                        onSelect: revealUserMessage
-                    )
-                }
-            }
             .overlay(alignment: .bottom) {
                 let hasPending = livePages.first?.messages != history.pages.first?.messages
                 if !isFollowing, !timelineEdges.atBottom || hasPending || history.locatedReply != nil {
@@ -649,6 +634,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         composerFocused = false
                         followLatest()
                     }
+                }
+            }
+            .overlay {
+                if showsNavigator {
+                    ChatUserMessageNavigator(
+                        entries: userMessages,
+                        currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
+                        accessibilityPrefix: "group-chat",
+                        loadingEarlier: isLoadingOlder,
+                        onLoadEarlier: canLoadEarlierFromNavigator ? { loadEarlier(manually: true, fromNavigator: true) } : nil,
+                        onSelect: revealUserMessage
+                    )
+                    .id(loadContext.generation)
                 }
             }
         }
