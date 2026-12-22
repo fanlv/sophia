@@ -227,6 +227,7 @@ struct JobsView: View {
                 },
                 homeActions: { homeActions }
             )
+            .id(model.conversationHomeAccount)
         } else if let selection = activeHomeSelection, let chat = selection.chat {
             JobChatView(
                 route: chat.route,

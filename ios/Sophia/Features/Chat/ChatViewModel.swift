@@ -183,6 +183,8 @@ final class ChatViewModel: ObservableObject {
     private var streamTask: Task<Void, Never>?
     private var canStream = false
     private var streamGeneration: UInt64 = 0
+    private var loadedConnectionRevision: UInt64?
+    private var lastJobSnapshotUpdatedAt: String?
     private var pendingDeltas: [PendingDelta] = []
     private var deltaFlushTask: Task<Void, Never>?
     private var scrollAnchorThrottleTask: Task<Void, Never>?
@@ -332,6 +334,7 @@ final class ChatViewModel: ObservableObject {
     func start(
         route: ChatRoute,
         client: APIClient,
+        connectionRevision: UInt64,
         initialDetail: JobDetail? = nil,
         onJobUnavailable: ((APIError) -> Void)? = nil
     ) async {
@@ -339,6 +342,26 @@ final class ChatViewModel: ObservableObject {
         canStream = true
         stopStreaming()
         let generation = streamGeneration
+        if loadedConnectionRevision == connectionRevision, jobID == route.summary.id,
+           preferredSessionID == (isGraph ? route.targetSessionID : nil), self.client?.baseURL == client.baseURL {
+            self.client = client
+            errorDetail = nil
+            do {
+                try await refreshSnapshotAndHistory(reloadUnchangedHistory: false)
+                guard generation == streamGeneration, !Task.isCancelled else { return }
+                lastGraphEventID = 0
+            } catch {
+                guard generation == streamGeneration, !Task.isCancelled else { return }
+                if let error = error as? APIError, error.httpStatusCode == 404, let onJobUnavailable {
+                    onJobUnavailable(error)
+                    return
+                }
+                errorDetail = errorText(error)
+            }
+            finishStarting(route)
+            return
+        }
+        loadedConnectionRevision = nil
         historyGeneration &+= 1
         historyPrefetchTask?.cancel()
         historyPrefetchTask = nil
@@ -412,8 +435,11 @@ final class ChatViewModel: ObservableObject {
             serverClock.update(detail.serverTime)
             if !isGraph {
                 do {
-                    applyServerQueue(try await client.messageQueue(jobID: jobID))
+                    let queue = try await client.messageQueue(jobID: jobID)
+                    guard generation == streamGeneration, !Task.isCancelled else { return }
+                    applyServerQueue(queue)
                 } catch {
+                    guard generation == streamGeneration, !Task.isCancelled else { return }
                     errorDetail = errorText(error)
                 }
             }
@@ -429,6 +455,7 @@ final class ChatViewModel: ObservableObject {
             var graphDefaultSessionID: String?
             if isGraph {
                 let graphSnapshot = try await client.graphRunStatus(jobID: jobID)
+                guard generation == streamGeneration, !Task.isCancelled else { return }
                 let graphStatus = graphSnapshot.run?.status
                 graphRunLive = graphStatus.map(isLiveGraphStatus) ?? false
                 applyGraphDuration(graphSnapshot)
@@ -457,10 +484,13 @@ final class ChatViewModel: ObservableObject {
                 modelID = detail.firstModelId ?? modelID
                 thoughtLevelID = detail.initialAcpThoughtLevel ?? thoughtLevelID
             }
-            if let reference = displayValue(aiProviderType),
-               let aiProviderInfo = await resolveAIProviderDisplayInfo(reference: reference) {
-                aiProviderDisplayName = resolvedAIProviderName(aiProviderInfo)
-                aiProviderIconUrl = displayValue(aiProviderInfo.iconUrl)
+            if let reference = displayValue(aiProviderType) {
+                let aiProviderInfo = await resolveAIProviderDisplayInfo(reference: reference)
+                guard generation == streamGeneration, !Task.isCancelled else { return }
+                if let aiProviderInfo {
+                    aiProviderDisplayName = resolvedAIProviderName(aiProviderInfo)
+                    aiProviderIconUrl = displayValue(aiProviderInfo.iconUrl)
+                }
             }
 
             if requestedSession?.isEmpty == false, let sessionID {
@@ -478,14 +508,12 @@ final class ChatViewModel: ObservableObject {
                 loadedMessagesSessionID = nil
                 historyWindowEstablished = true
             }
-            if !isGraph { applyServerQueue(serverQueue) }
-
             guard generation == streamGeneration, !Task.isCancelled else { return }
+            if !isGraph { applyServerQueue(serverQueue) }
+            loadedConnectionRevision = connectionRevision
+            lastJobSnapshotUpdatedAt = detail.updatedAt
             loading = false
-            if isTurnRunning || sessionID != nil || route.initialMessage != nil || !(route.initialAttachments ?? []).isEmpty || route.initialImagePaths != nil || route.initialFileAttachments != nil {
-                startStreaming()
-            }
-            scheduleOutboxProcessing()
+            finishStarting(route)
         } catch {
             guard generation == streamGeneration, !Task.isCancelled else { return }
             loading = false
@@ -493,6 +521,14 @@ final class ChatViewModel: ObservableObject {
             errorDetail = detail
             restoreInitialDraftIfNeeded(id: seededInitialDraftID, detail: detail)
         }
+    }
+
+    private func finishStarting(_ route: ChatRoute) {
+        if isTurnRunning || sessionID != nil || route.initialMessage != nil || !(route.initialAttachments ?? []).isEmpty
+            || route.initialImagePaths != nil || route.initialFileAttachments != nil {
+            startStreaming()
+        }
+        scheduleOutboxProcessing()
     }
 
     func startUITestPreview(route: ChatRoute, includesLongTimeline: Bool = false) {
@@ -683,7 +719,7 @@ final class ChatViewModel: ObservableObject {
         deltaFlushTask = nil
         // 刚才那次 flush 排的是一个节流中的滚动锚点，直接 cancel 等于把最后一段文本对应的
         // 跟随请求也丢掉。`bumpScrollAnchor()` 会取消节流并立刻 bump，正好把它落地。
-        bumpScrollAnchor()
+        if scrollAnchorThrottleTask != nil { bumpScrollAnchor() }
         streamGeneration &+= 1
         streamTask?.cancel()
         streamTask = nil
@@ -740,6 +776,7 @@ final class ChatViewModel: ObservableObject {
         // 另一个会话列表里的位置，沿用会错位。
         let continuesSameSession = loadedMessagesSessionID == sessionID && historySessionIDs == [sessionID]
         historyGeneration &+= 1
+        let generation = historyGeneration
         historyPrefetchTask?.cancel()
         historyPrefetchTask = nil
         prefetchedHistoryPage = nil
@@ -750,6 +787,7 @@ final class ChatViewModel: ObservableObject {
         }
         let response = try await client.sessionMessages(id: sessionID, limit: Self.historyPageSize)
         let aiProviderInfo = await resolveAIProviderDisplayInfo(for: response)
+        guard generation == historyGeneration, !Task.isCancelled else { return }
         applySessionMetadata(response, aiProviderInfo: aiProviderInfo)
         let historyMessages = convertHistoryMessages(response, aiProviderInfo: aiProviderInfo)
         // 上面有 await，缓冲里可能又攒了新 delta；紧贴写入点 flush，别让它们在替换之后才落地。
@@ -1500,15 +1538,28 @@ final class ChatViewModel: ObservableObject {
         bumpScrollAnchor()
     }
 
-    private func refreshSnapshotAndHistory() async throws {
+    private func refreshSnapshotAndHistory(reloadUnchangedHistory: Bool = true) async throws {
         guard let client else { return }
         let generation = streamGeneration
+        let previousEventID = lastEventID
         let snapshot = try await client.job(id: jobID)
         guard generation == streamGeneration, !Task.isCancelled else { return }
+        let sameTimeline = !isGraph && snapshot.updatedAt == lastJobSnapshotUpdatedAt && snapshot.sessionIds?.last == sessionID
+        // 运行中的快照可能给出本轮起点。当前时间线已收到的片段从原有游标之后续接。
+        let resumesActiveRound = !reloadUnchangedHistory && sameTimeline && snapshot.status == "running"
+            && previousEventID > 0 && snapshot.lastEventSeq <= previousEventID
+        let needsHistory = reloadUnchangedHistory || !sameTimeline
+            || (!resumesActiveRound && (snapshot.isActive || isTurnRunning || snapshot.lastEventSeq != previousEventID))
         serverClock.update(snapshot.serverTime)
         if !isGraph {
-            do { applyServerQueue(try await client.messageQueue(jobID: jobID)) }
-            catch { errorDetail = errorText(error) }
+            do {
+                let queue = try await client.messageQueue(jobID: jobID)
+                guard generation == streamGeneration, !Task.isCancelled else { return }
+                applyServerQueue(queue)
+            } catch {
+                guard generation == streamGeneration, !Task.isCancelled else { return }
+                errorDetail = errorText(error)
+            }
         }
         applyAuthoritativeTitle(snapshot.title)
         jobAgent = snapshot.agent
@@ -1518,12 +1569,14 @@ final class ChatViewModel: ObservableObject {
         runStartedAt = snapshot.status == "running" ? snapshot.startedAt : nil
         runFinishedAt = nil
         currentTurnIncludedInAccumulatedDuration = snapshot.status != "running"
-        lastEventID = snapshot.lastEventSeq
+        var graphDefaultSessionID: String?
         if isGraph {
             let graphSnapshot = try await client.graphRunStatus(jobID: jobID)
+            guard generation == streamGeneration, !Task.isCancelled else { return }
             let graphStatus = graphSnapshot.run?.status
             graphRunLive = graphStatus.map(isLiveGraphStatus) ?? false
             applyGraphDuration(graphSnapshot)
+            graphDefaultSessionID = latestGraphSessionID(in: graphSnapshot)
             if snapshot.status != "running", let graphStatus {
                 status = graphStatus
             }
@@ -1532,19 +1585,24 @@ final class ChatViewModel: ObservableObject {
         finishMessages(from: snapshot)
         let interactiveSessions = snapshot.sessionIds ?? []
         let fallbackSession = interactiveSessions.last ?? snapshot.graphSessionIds?.last
-        sessionID = preferredSessionID ?? fallbackSession
+        sessionID = preferredSessionID ?? graphDefaultSessionID ?? fallbackSession
         if interactiveSessions.isEmpty && preferredSessionID == nil {
             aiProviderType = snapshot.initialAIProviderId ?? aiProviderType
             modelID = snapshot.firstModelId ?? modelID
             thoughtLevelID = snapshot.initialAcpThoughtLevel ?? thoughtLevelID
         }
-        if preferredSessionID != nil, let sessionID {
-            try await loadHistory(sessionID: sessionID)
-        } else if !isGraph && !interactiveSessions.isEmpty {
-            try await loadInteractiveHistory(sessionIDs: interactiveSessions)
-        } else if let sessionID {
-            try await loadHistory(sessionID: sessionID)
+        if needsHistory {
+            if preferredSessionID != nil, let sessionID {
+                try await loadHistory(sessionID: sessionID)
+            } else if !isGraph && !interactiveSessions.isEmpty {
+                try await loadInteractiveHistory(sessionIDs: interactiveSessions)
+            } else if let sessionID {
+                try await loadHistory(sessionID: sessionID)
+            }
         }
+        guard generation == streamGeneration, !Task.isCancelled else { return }
+        lastJobSnapshotUpdatedAt = snapshot.updatedAt
+        if !resumesActiveRound, lastEventID == previousEventID { lastEventID = snapshot.lastEventSeq }
         if !isGraph { applyServerQueue(serverQueue) }
         isTurnRunning = graphRunLive
             || snapshot.status == "running"

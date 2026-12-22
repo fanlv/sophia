@@ -280,7 +280,7 @@ struct ChatComposerAttachmentButton: View {
             )
             .sophiaSheetStyle()
         }
-        .onChange(of: model.currentConnectionGeneration) { _, _ in
+        .onChange(of: model.conversationHomeAccount) { _, _ in
             showsSources = false
             showsPhotoPicker = false
             showsCameraPicker = false
@@ -302,14 +302,14 @@ struct ChatComposerAttachmentButton: View {
         label: @escaping (Item) -> String,
         load: @escaping @MainActor (Item) async throws -> PendingUpload
     ) {
-        let generation = model.currentConnectionGeneration
+        let account = model.conversationHomeAccount
         importCount += 1
         Task {
             defer { importCount -= 1 }
             var imported: [PendingUpload] = []
             var failures: [String] = []
             for item in items {
-                guard generation == model.currentConnectionGeneration else { return }
+                guard account == model.conversationHomeAccount else { return }
                 do {
                     imported.append(try await load(item))
                 } catch let error as APIError {
@@ -318,7 +318,7 @@ struct ChatComposerAttachmentButton: View {
                     failures.append("\(label(item))：\(String(describing: error))")
                 }
             }
-            guard generation == model.currentConnectionGeneration else { return }
+            guard account == model.conversationHomeAccount else { return }
             uploads.append(contentsOf: imported)
             if !failures.isEmpty {
                 presentError(APIError(summary: "部分附件读取失败", detail: failures.joined(separator: "\n\n")))
@@ -335,10 +335,10 @@ struct ChatComposerAttachmentButton: View {
         case .authorized:
             showsCameraPicker = true
         case .notDetermined:
-            let generation = model.currentConnectionGeneration
+            let account = model.conversationHomeAccount
             Task {
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
-                guard generation == model.currentConnectionGeneration else { return }
+                guard account == model.conversationHomeAccount else { return }
                 if granted { showsCameraPicker = true }
                 else { presentError(cameraPermissionError) }
             }

@@ -129,9 +129,10 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     var body: some View {
-        let streamRequest = scenePhase == .active && appModel.phase == .connected
+        let connectionRequest = appModel.phase == .connected
             ? StreamRequest(jobID: route.summary.id, connectionRevision: appModel.connectionRevision)
             : nil
+        let streamRequest = scenePhase == .active ? connectionRequest : nil
         Group {
             if openHomeJobDetails != nil {
                 chatContent
@@ -163,7 +164,7 @@ struct JobChatView<HomeActions: View>: View {
             appModel.saveJobConversationDraft(content, jobID: route.summary.id)
         }
         .task(id: streamRequest) {
-            guard streamRequest != nil, !Task.isCancelled else { return }
+            guard let streamRequest, !Task.isCancelled else { return }
             if appModel.isRunningUITests {
                 chat.startUITestPreview(
                     route: route,
@@ -175,17 +176,23 @@ struct JobChatView<HomeActions: View>: View {
                 let client = try appModel.apiClient()
                 let detail = initialDetail
                 initialDetail = nil
-                await chat.start(route: route, client: client, initialDetail: detail, onJobUnavailable: onJobUnavailable)
+                await chat.start(
+                    route: route,
+                    client: client,
+                    connectionRevision: streamRequest.connectionRevision,
+                    initialDetail: detail,
+                    onJobUnavailable: onJobUnavailable
+                )
             } catch {
                 appModel.present(error)
             }
         }
-        .task(id: streamRequest) {
-            guard let streamRequest, appModel.can("ai-provider.read") else { return }
+        .task(id: connectionRequest) {
+            guard let connectionRequest, appModel.can("ai-provider.read") else { return }
             do {
                 _ = try await appModel.aiProviderCatalog()
                 try Task.checkCancellation()
-                loadedAIProviderCatalog = streamRequest
+                loadedAIProviderCatalog = connectionRequest
             } catch is CancellationError {
                 return
             } catch {
@@ -1567,6 +1574,8 @@ struct JobChatView<HomeActions: View>: View {
 
     private func restorePersistentDraft() {
         let jobID = route.summary.id
+        guard restoredPersistentDraftJobID != jobID else { return }
+        pendingAttachments = []
         draft = appModel.jobConversationDraft(jobID: jobID)
         restoredPersistentDraftJobID = jobID
     }

@@ -218,13 +218,23 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   useEffect(() => {
     if (!active || !canRead) return;
     let cancelled = false;
+    let refreshing = false;
     let timer = 0;
     async function tick() {
-      if (!document.hidden) await refresh();
-      if (!cancelled) timer = window.setTimeout(tick, document.hidden ? 2500 : 1200);
+      window.clearTimeout(timer);
+      if (cancelled || document.hidden || refreshing) return;
+      refreshing = true;
+      await refresh();
+      refreshing = false;
+      if (!cancelled && !document.hidden) timer = window.setTimeout(tick, 1200);
     }
+    document.addEventListener('visibilitychange', tick);
     void tick();
-    return () => { cancelled = true; window.clearTimeout(timer); };
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [active, canRead, refresh]);
 
   const measure = useCallback((node: HTMLElement, next = scrollEdges(node)) => {

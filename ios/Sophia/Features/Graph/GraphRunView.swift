@@ -83,20 +83,17 @@ struct GraphRunView: View {
         }
         .sophiaPlainNavigationBackButton()
         .refreshable { await refresh() }
-        .task {
-            await refresh()
+        .task(id: scenePhase == .active ? appModel.connectionRevision : nil) {
+            guard scenePhase == .active else { return }
+            await refresh(silent: snapshot != nil)
         }
-        .task(id: refreshPolicy.id) {
-            guard let interval = refreshPolicy.interval else { return }
+        .task(id: scenePhase == .active ? refreshPolicy.id : nil) {
+            guard scenePhase == .active, let interval = refreshPolicy.interval else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled else { return }
                 await refresh(silent: true)
             }
-        }
-        .onChange(of: appModel.connectionRevision) { _, _ in
-            guard scenePhase == .active else { return }
-            Task { await refresh(silent: snapshot != nil) }
         }
         .sheet(isPresented: Binding(
             get: { configurationDraft != nil },
@@ -318,16 +315,18 @@ struct GraphRunView: View {
     }
 
     private func refresh(silent: Bool = false) async {
+        let generation = appModel.currentConnectionGeneration
         if !silent { loading = true }
         defer {
             if !silent { loading = false }
         }
         do {
             let response = try await appModel.graphRunStatus(jobID: summary.id)
+            guard !Task.isCancelled, generation == appModel.currentConnectionGeneration else { return }
             snapshot = response
             appModel.observeGraphStatus(job: summary, response: response)
         } catch {
-            if !silent { appModel.present(error) }
+            if !silent, !Task.isCancelled, generation == appModel.currentConnectionGeneration { appModel.present(error) }
         }
     }
 

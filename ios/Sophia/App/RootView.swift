@@ -31,7 +31,7 @@ struct RootView: View {
             Task { await model.importChatFile(at: url) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            Task { await model.handleScenePhaseChange(phase) }
+            model.handleScenePhaseChange(phase)
             if phase == .active {
                 Task { await model.importSharedChatFiles() }
             }
@@ -197,7 +197,7 @@ private struct MainView: View {
             guard dashboardPollingConfiguration.isActive, !model.isRunningUITests else { return }
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: .seconds(5))
+                    try await Task.sleep(for: .seconds(AppModel.dashboardPollInterval))
                 } catch {
                     return
                 }

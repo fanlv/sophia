@@ -166,6 +166,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     connected: model.connectionState.isConnected)
     }
 
+    private var providerCatalogRequest: UInt64? {
+        guard isVisible, model.connectionState.isConnected, !model.isRunningUITests,
+              model.can("ai-provider.read") else { return nil }
+        return model.currentConnectionGeneration
+    }
+
     private var agents: [AgentSummary] { model.agents }
     private var mentionedIDs: [String] { reply == nil ? ChatComposerReferences(draft, includeAgents: true).agentIDs : [] }
     private var primaryID: String? { mentionedIDs.first ?? targetID }
@@ -463,16 +469,15 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .fullScreenCover(item: $webDestination) { destination in
             ChatWebPreview(destination: destination, onError: { model.present($0) })
         }
-        .task(id: loadContext) {
-            let context = loadContext
-            guard context.active, context.connected, !model.isRunningUITests, model.can("ai-provider.read") else { return }
+        .task(id: providerCatalogRequest) {
+            guard let request = providerCatalogRequest, !Task.isCancelled else { return }
             do {
                 let response = try await model.apiClient().aiProviders()
-                guard !Task.isCancelled, loadContext == context else { return }
+                guard !Task.isCancelled, providerCatalogRequest == request else { return }
                 providerCatalog = response.aiProviderList
                 jobEnabled = response.jobEnable
             } catch {
-                if !Task.isCancelled, loadContext == context { model.present(error) }
+                if !Task.isCancelled, providerCatalogRequest == request { model.present(error) }
             }
         }
         .task(id: loadContext) {
@@ -510,14 +515,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             navigatorTargetID = nil
             visibleUserMessageID = nil
             providerCatalog = []
-            draft = ""
-            resetTarget()
-            intents = [:]
-            pendingAttachments = []
-            uploaded = [:]
-            sentMessageHistory = []
-            showsMessageLibrary = false
-            configurationPicker = nil
+            jobEnabled = false
             loadError = nil
             serverClock.reset()
             showsRunningSessions = false

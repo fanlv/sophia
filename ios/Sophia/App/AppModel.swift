@@ -81,6 +81,8 @@ final class AppModel: ObservableObject {
     }
 
     static let messagePresetsRefreshInterval: Duration = .seconds(60)
+    static let dashboardPollInterval: TimeInterval = 5
+    private static let agentsRefreshInterval: Duration = .seconds(60)
     static let defaultServerAddress = "https://devbox.fanlv.fun/"
 
     @Published var phase: ConnectionPhase = .booting
@@ -176,6 +178,7 @@ final class AppModel: ObservableObject {
     private var isDashboardPolling = false
     private var dashboardPollETag: String?
     private var dashboardPollScope: DashboardPollScope?
+    private var agentsRefreshAfter: ContinuousClock.Instant?
     private var uiTestJobs: [JobSummary] = []
     private var uiTestStorageCacheBytes: Int64 = 4_096
     private var uiTestStorageHistoryBytes: [StorageHistoryTarget: Int64] = [.tasks: 32_768, .uploads: 65_536, .pushMessages: 16_384]
@@ -201,6 +204,7 @@ final class AppModel: ObservableObject {
     private let networkMonitor = NWPathMonitor()
     private var networkAvailable: Bool?
     private var isInForeground = true
+    private var revalidatingConnectionGeneration: UInt64?
     private var reconnectTask: Task<Void, Never>?
     private var reconnectDelay = 1
     private var isLeavingConnection = false
@@ -401,7 +405,7 @@ final class AppModel: ObservableObject {
         await connect(refreshEntryAddress: true)
     }
 
-    func connect(refreshEntryAddress: Bool = false) async {
+    func connect(refreshEntryAddress: Bool = false, resolvedEntryAddress: URL? = nil) async {
         guard phase != .connecting, !isLeavingConnection else { return }
         cancelScheduledReconnect()
         connectionGeneration &+= 1
@@ -434,7 +438,9 @@ final class AppModel: ObservableObject {
             }
             let cachedAddressIsRedirectTarget = cachedResolvedBaseURL != nil
                 && cachedResolvedBaseURL != entryClient.baseURL
-            if let cachedResolvedBaseURL, !(refreshEntryAddress && cachedAddressIsRedirectTarget) {
+            if let resolvedEntryAddress {
+                resolvedBaseURL = resolvedEntryAddress
+            } else if let cachedResolvedBaseURL, !(refreshEntryAddress && cachedAddressIsRedirectTarget) {
                 resolvedBaseURL = cachedResolvedBaseURL
             } else {
                 resolvedBaseURL = try await entryClient.resolvedBaseURL()
@@ -669,6 +675,7 @@ final class AppModel: ObservableObject {
             guard isCurrentDashboardRequest(generation: generation, agentID: agentID) else { return }
 
             agents = agentResponse.agents
+            agentsRefreshAfter = .now.advanced(by: Self.agentsRefreshInterval)
             var visibleJobsResponse = requestedVisibleJobsResponse
             if let agentID, !agents.contains(where: { $0.id == agentID }) {
                 self.selectedAgentID = nil
@@ -788,6 +795,7 @@ final class AppModel: ObservableObject {
                 let cacheSnapshot = dashboardCacheSnapshot()
                 await cacheStore.save(cacheSnapshot, generation: generation)
             }
+            guard isCurrentDashboardRequest(generation: generation, agentID: agentID), !isLeavingConnection else { return }
             markSyncSucceeded()
         } catch {
             guard isCurrentDashboardRequest(generation: generation, agentID: agentID),
@@ -1549,20 +1557,27 @@ final class AppModel: ObservableObject {
         return response.jobId
     }
 
+    // 对话和草稿跟随服务入口与账号，穿透端口变化不会改变它们的归属。
     var conversationHomeAccount: ConversationHomeAccount? {
+        guard let userID = signedInUserID, let server = StorageKey.connectionIdentity(for: serverAddress) else { return nil }
+        return ConversationHomeAccount(serverAddress: server, userID: userID)
+    }
+
+    // 已有的首页偏好以解析后的地址存储。
+    private var conversationHomePreferencesAccount: ConversationHomeAccount? {
         guard let userID = signedInUserID, let server = resolvedServerAddress else { return nil }
         return ConversationHomeAccount(serverAddress: server, userID: userID)
     }
 
     var lastHomeFileDirectory: String? {
-        guard let account = conversationHomeAccount,
+        guard let account = conversationHomePreferencesAccount,
               let path = defaults.string(forKey: StorageKey.homeFileDirectory(for: account)),
               path.hasPrefix("/") else { return nil }
         return path
     }
 
     func rememberHomeFileDirectory(_ path: String) {
-        guard let account = conversationHomeAccount else { return }
+        guard let account = conversationHomePreferencesAccount else { return }
         defaults.set(path, forKey: StorageKey.homeFileDirectory(for: account))
     }
 
@@ -1673,27 +1688,27 @@ final class AppModel: ObservableObject {
     }
 
     var lastConversationHomeAgentID: String? {
-        guard let account = conversationHomeAccount else { return nil }
+        guard let account = conversationHomePreferencesAccount else { return nil }
         return defaults.string(forKey: StorageKey.conversationHome(for: account))
     }
 
     func rememberConversationHomeAgent(_ agentID: String) {
-        guard let account = conversationHomeAccount else { return }
+        guard let account = conversationHomePreferencesAccount else { return }
         defaults.set(agentID, forKey: StorageKey.conversationHome(for: account))
     }
 
     func lastConversationHomeJobID(in agentID: String) -> String? {
-        guard let account = conversationHomeAccount else { return nil }
+        guard let account = conversationHomePreferencesAccount else { return nil }
         return defaults.string(forKey: StorageKey.conversationHome(for: account, agentID: agentID))
     }
 
     func rememberConversationHomeJob(_ jobID: String, in agentID: String) {
-        guard let account = conversationHomeAccount else { return }
+        guard let account = conversationHomePreferencesAccount else { return }
         defaults.set(jobID, forKey: StorageKey.conversationHome(for: account, agentID: agentID))
     }
 
     func forgetConversationHomeJob(_ jobID: String, in agentID: String) {
-        guard let account = conversationHomeAccount, lastConversationHomeJobID(in: agentID) == jobID else { return }
+        guard let account = conversationHomePreferencesAccount, lastConversationHomeJobID(in: agentID) == jobID else { return }
         defaults.removeObject(forKey: StorageKey.conversationHome(for: account, agentID: agentID))
     }
 
@@ -1969,8 +1984,72 @@ final class AppModel: ObservableObject {
             scheduleReconnect()
             return
         }
-        // Resolve cached redirects again so the saved entry can point to a new backend address.
-        await connect(refreshEntryAddress: true)
+        if phase == .disconnected {
+            await connect(refreshEntryAddress: true)
+        } else {
+            await revalidateConnectedSession()
+        }
+    }
+
+    private func revalidateConnectedSession() async {
+        let generation = connectionGeneration
+        guard revalidatingConnectionGeneration != generation else { return }
+        revalidatingConnectionGeneration = generation
+        defer {
+            if revalidatingConnectionGeneration == generation { revalidatingConnectionGeneration = nil }
+        }
+
+        let entryIdentity = StorageKey.connectionIdentity(for: serverAddress)
+        func isCurrent() -> Bool {
+            !Task.isCancelled && isInForeground && !isLeavingConnection
+                && generation == connectionGeneration && phase == .connected
+        }
+
+        do {
+            let client = try makeClient(notifyUnauthorized: false)
+            let entryClient = try APIClient(serverAddress: serverAddress)
+            if entryClient.baseURL != client.baseURL {
+                let resolvedAddress = try await entryClient.resolvedBaseURL()
+                guard isCurrent() else { return }
+                if resolvedAddress != client.baseURL {
+                    await connect(resolvedEntryAddress: resolvedAddress)
+                    return
+                }
+            }
+
+            let principal = try await client.currentUser()
+            guard isCurrent() else { return }
+            if principal.user.id != signedInUserID || principal.user.username != username
+                || principal.user.mustChangePassword || principal.csrfToken != csrfToken
+                || Set(principal.permissions) != permissions {
+                await connect()
+                return
+            }
+
+            cancelScheduledReconnect()
+            if !isRefreshing, agentsRefreshAfter.map({ $0 <= .now }) ?? true {
+                let previousAgents = agents
+                let previousRefreshAfter = agentsRefreshAfter
+                let latest = try await client.agents().agents
+                guard isCurrent() else { return }
+                if agents == previousAgents, agentsRefreshAfter == previousRefreshAfter {
+                    applyAgentSnapshot(latest)
+                }
+            }
+            let jobsNeedSync = lastSuccessfulSyncAt.map { Date().timeIntervalSince($0) >= Self.dashboardPollInterval } ?? true
+            if hasPendingSync || isDataStale || jobsNeedSync {
+                await pollDashboard()
+            } else {
+                reconnectDelay = 1
+            }
+        } catch {
+            guard isCurrent() else { return }
+            if let apiError = error as? APIError, apiError.httpStatusCode == 401 {
+                await handleUnauthorized(apiError, requestGeneration: generation, requestConnectionIdentity: entryIdentity)
+            } else {
+                handleSyncFailure(error, presentToUser: false, disconnect: false)
+            }
+        }
     }
 
     private func scheduleReconnect() {
@@ -2060,13 +2139,17 @@ final class AppModel: ObservableObject {
     }
 
     func applyAgentSnapshot(_ snapshot: [AgentSummary]) {
-        agents = snapshot
+        agentsRefreshAfter = .now.advanced(by: Self.agentsRefreshInterval)
+        let changed = agents != snapshot
+        if changed { agents = snapshot }
         if let selectedAgentID, !snapshot.contains(where: { $0.id == selectedAgentID }) {
             self.selectedAgentID = nil
             defaults.removeObject(forKey: StorageKey.selectedAgentID)
             jobs = []
             nextCursor = nil
             hasMoreJobs = false
+        } else if !changed {
+            return
         }
         let cacheSnapshot = dashboardCacheSnapshot()
         let generation = dashboardGeneration
@@ -2190,7 +2273,7 @@ final class AppModel: ObservableObject {
         )
     }
 
-    func handleScenePhaseChange(_ phase: ScenePhase) async {
+    func handleScenePhaseChange(_ phase: ScenePhase) {
         guard !isRunningUITests else { return }
         switch phase {
         case .active:
@@ -2198,7 +2281,7 @@ final class AppModel: ObservableObject {
             isInForeground = true
             pushArchive.setForeground(true)
             taskPush.retryOtherRevocations()
-            if resumedFromBackground { await restoreConnection() }
+            if resumedFromBackground { Task { await restoreConnection() } }
         case .background:
             isInForeground = false
             pushArchive.setForeground(false)
@@ -3260,6 +3343,9 @@ final class AppModel: ObservableObject {
     @discardableResult
     private func invalidateDashboardRequests() -> UInt64 {
         let generation = beginDashboardRequest()
+        dashboardPollScope = nil
+        dashboardPollETag = nil
+        agentsRefreshAfter = nil
         isRefreshing = false
         return generation
     }
