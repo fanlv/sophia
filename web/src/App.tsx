@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HomeNavigation } from './components/HomeNavigation';
+import { AppSidebar } from './components/AppSidebar';
+import { HomeHeader } from './components/HomeHeader';
 import { ChatLoadingSkeleton } from './components/LoadingSkeleton';
 import type { CommandAction, FileAttachment, AgentSummary } from './types';
 import { Settings, type SettingsTab } from './components/settings/Settings';
@@ -62,6 +63,13 @@ const agentViewPermissions = {
   timers: 'schedule.read',
   graph: 'workflow.read',
   pushMessages: 'job.read',
+} satisfies Record<AgentView, string>;
+
+const agentViewTitles = {
+  stats: 'stats.title',
+  timers: 'timers.title',
+  graph: 'graph.header.title',
+  pushMessages: 'pushMessages.title',
 } satisfies Record<AgentView, string>;
 
 function LazyPageFallback() {
@@ -884,6 +892,12 @@ function AgentApp() {
       setInitialSessionId(undefined);
     }
   }, [cancelHomeJobLookup, canLeaveAgentView, currentJobId, currentAgent?.id, showChat, showAgentHome, agentView]);
+  const handleOpenGroupChat = () => {
+    if (isGroupChatHomeUrl() || !canLeaveAgentView()) return;
+    updateUrlWithAgentView();
+    setAgentView(undefined);
+    showAgentHome();
+  };
   const handleGraphDirtyChange = useCallback((dirty: boolean) => {
     graphDirtyRef.current = dirty;
   }, []);
@@ -958,22 +972,25 @@ function AgentApp() {
     );
   }
 
-  const navigation = {
-    onOpenSettings: handleOpenSettings,
-    onOpenStats: principal?.permissions.includes(agentViewPermissions.stats) ? () => handleChangeAgentView('stats') : undefined,
-    onOpenGraph: principal?.permissions.includes(agentViewPermissions.graph) ? () => handleChangeAgentView('graph') : undefined,
-    onOpenTimers: principal?.permissions.includes(agentViewPermissions.timers) ? () => handleChangeAgentView('timers') : undefined,
-    onOpenPushMessages: principal?.permissions.includes(agentViewPermissions.pushMessages) ? () => handleChangeAgentView('pushMessages') : undefined,
-  };
+  const availableViews = (Object.keys(agentViewPermissions) as AgentView[])
+    .filter(view => principal?.permissions.includes(agentViewPermissions[view]));
+  const visibleView = agentView && availableViews.includes(agentView) ? agentView : undefined;
   const groupChatVisible = !agentView && !showChat && isGroupChatHomeUrl();
 
   return (
     <ConnectionStatusProvider>
-    <div className="app-layout">
+    <AppSidebar
+      activeView={visibleView}
+      isGroupChat={groupChatVisible}
+      onOpenGroupChat={principal?.permissions.includes('agent.read') ? handleOpenGroupChat : undefined}
+      availableViews={availableViews}
+      onOpenView={handleChangeAgentView}
+      onOpenSettings={handleOpenSettings}
+      settingsOpen={showSettings}
+    >
       <div className={groupChatVisible ? 'app-main' : undefined} hidden={!groupChatVisible}>
         <Suspense fallback={chatFallback}>
-          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob}
-            refreshKey={homeRefreshKey} {...navigation} />
+          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey} />
         </Suspense>
       </div>
       {(missingJobNotice || homeJobLookupError) && (
@@ -1002,29 +1019,28 @@ function AgentApp() {
           </button>
         </div>
       )}
-      {agentView && principal?.permissions.includes(agentViewPermissions[agentView]) ? (
+      {visibleView && principal ? (
         <div className="app-main">
-          <HomeNavigation
-            activeView={agentView}
-            workdir={agentView === 'graph' ? undefined : currentAgent?.workdir}
-            terminalTarget={agentView !== 'graph' && currentAgent
+          <HomeHeader
+            viewTitle={t(agentViewTitles[visibleView])}
+            workdir={visibleView === 'graph' ? undefined : currentAgent?.workdir}
+            terminalTarget={visibleView !== 'graph' && currentAgent
               ? { agentId: currentAgent.id, workdir: currentAgent.workdir || undefined }
               : undefined}
             onBack={() => handleChangeAgentView()}
-            backLabel={agentView === 'stats' && showChat && currentJobId ? t('chat.headerActions.backToChat') : undefined}
-            {...navigation}
+            backLabel={visibleView === 'stats' && showChat && currentJobId ? t('chat.headerActions.backToChat') : undefined}
           />
           <Suspense fallback={<LazyPageFallback />}>
-            {agentView === 'stats' && (
+            {visibleView === 'stats' && (
               <StatsPage
                 currentAgentId={currentAgent?.id}
                 onJumpToAgent={handleJumpToAgent}
                 canReadAIProviders={principal.permissions.includes('ai-provider.read')}
               />
             )}
-            {agentView === 'timers' && <TimerManagement permissions={principal.permissions} />}
-            {agentView === 'pushMessages' && <PushMessagesPage key={principal.user.id} refreshKey={homeRefreshKey} />}
-            {agentView === 'graph' && (
+            {visibleView === 'timers' && <TimerManagement permissions={principal.permissions} />}
+            {visibleView === 'pushMessages' && <PushMessagesPage key={principal.user.id} refreshKey={homeRefreshKey} />}
+            {visibleView === 'graph' && (
               <GraphWorkflowPage
                 onDirtyChange={handleGraphDirtyChange}
                 onRunStarted={handleGraphRunStarted}
@@ -1054,9 +1070,6 @@ function AgentApp() {
               onBack={handleBackFromChat}
               onJobLoaded={handleJobLoaded}
               onInitialMessageAccepted={handleInitialMessageAccepted}
-              onOpenSettings={navigation.onOpenSettings}
-              onOpenStats={navigation.onOpenStats}
-              onOpenGraph={navigation.onOpenGraph}
               onSelectJob={handleSelectJob}
               onDeleteJob={handleTaskListJobDeleted}
               onStartNewChat={handleStartNewChat}
@@ -1081,7 +1094,6 @@ function AgentApp() {
               onSelectAgent={handleOpenAgentHome}
               onSelectJob={handleSelectJob}
               onOpenAIProviderSettings={principal?.permissions.includes('ai-provider.manage') ? handleOpenAIProviderSettings : undefined}
-              {...navigation}
             />
           </Suspense>
         </div>
@@ -1094,7 +1106,7 @@ function AgentApp() {
           onSettingsChanged={handleSettingsChanged}
         />
       )}
-    </div>
+    </AppSidebar>
     </ConnectionStatusProvider>
   );
 }

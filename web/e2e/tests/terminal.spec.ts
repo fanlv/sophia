@@ -9,6 +9,7 @@ import { graphFixtureProvider, withGraphPrompt } from '../fixtures/graph'
 
 const terminalAPI = '/api/v1/terminal'
 const openTerminal = /^(Open terminal|打开终端)$/
+const openNavigation = /^(Open navigation|打开导航)$/
 const terminalTitle = /^(Terminal|终端)$/
 const closeTerminal = /^(Close|关闭)$/
 
@@ -120,7 +121,7 @@ test('Home terminal follows the selected Agent', async ({ page, request }) => {
   await page.goto('/')
   const home = page.getByTestId('group-chat-home')
   const header = home.getByTestId('home-header')
-  const terminalButton = header.getByRole('button', { name: openTerminal })
+  const terminalButton = page.getByTestId('app-sidebar').getByRole('button', { name: openTerminal })
   await terminalButton.click()
   const dialog = await readyTerminal(page)
   await expect(dialog.locator('.terminal-location code')).toHaveText(await fs.realpath(main.workdir))
@@ -135,16 +136,19 @@ test('Home terminal follows the selected Agent', async ({ page, request }) => {
   await dialog.getByRole('button', { name: closeTerminal }).click()
 })
 
-test('Terminal opens directly from the mobile agent and task toolbars', async ({ browser, request }) => {
+test('Terminal opens from the mobile sidebar for the agent and the task', async ({ browser, request }) => {
   test.skip(process.platform === 'win32', 'The command used here requires a POSIX shell.')
   const owner = await agent(request)
   const jobId = await createJob(request, owner.agentId, owner.workdir)
   const mobile = await browser.newContext({ ...devices['iPhone 15'], baseURL: e2eFrontendURL })
   try {
     const page = await mobile.newPage()
+    const sidebar = page.getByTestId('app-sidebar')
+    const menu = page.getByRole('button', { name: openNavigation })
     await installE2EAuthCookie(page)
     await page.goto('/?' + new URLSearchParams({ agentId: owner.agentId }))
-    await page.getByRole('button', { name: openTerminal }).tap()
+    await menu.tap()
+    await sidebar.getByRole('button', { name: openTerminal }).tap()
     const dialog = await readyTerminal(page)
     await expect(dialog.locator('.terminal-location code')).toHaveText(owner.workdir)
     const input = dialog.locator('.xterm-helper-textarea')
@@ -166,7 +170,8 @@ test('Terminal opens directly from the mobile agent and task toolbars', async ({
     await page.goto('/?' + new URLSearchParams({ jobId, agentId: owner.agentId }))
     const header = page.getByTestId('job-chat-header')
     await expect(header.getByRole('button', { name: /^(More actions|更多操作)$/ })).toHaveCount(0)
-    await header.getByRole('button', { name: openTerminal }).tap()
+    await menu.tap()
+    await sidebar.getByRole('button', { name: openTerminal }).tap()
     await readyTerminal(page)
     await expect(dialog.locator('.terminal-location code')).toHaveText(owner.workdir)
     await dialog.getByRole('button', { name: closeTerminal }).tap()

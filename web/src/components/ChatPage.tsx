@@ -20,8 +20,8 @@ import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { SystemStatsRings } from './stats/SystemStatsRings';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
 import { SendIcon } from './ComposerIcons';
-import { HomeNavigation } from './HomeNavigation';
-import { TaskListButton, TaskListDialog } from './TaskListDialog';
+import { HomeHeader } from './HomeHeader';
+import { TaskListDialog } from './TaskListDialog';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { copyToClipboard } from '../utils/clipboard';
@@ -55,12 +55,7 @@ interface ChatPageProps {
   // new Job — it just updates the URL + currentAgent state via the parent.
   onSelectAgent?: (ws: AgentSummary) => void;
   onSelectJob?: (jobId: string, agentId?: string) => void;
-  onOpenSettings?: () => void;
   onOpenAIProviderSettings?: () => void;
-  onOpenStats?: () => void;
-  onOpenGraph?: () => void;
-  onOpenTimers?: () => void;
-  onOpenPushMessages?: () => void;
 }
 
 async function fetchAIProviderList(): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean }> {
@@ -130,7 +125,7 @@ async function migrateStoredAIProviderReferences(agentId?: string): Promise<void
   }
 }
 
-export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob, onOpenSettings, onOpenAIProviderSettings, onOpenStats, onOpenGraph, onOpenTimers, onOpenPushMessages }: ChatPageProps) {
+export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob, onOpenAIProviderSettings }: ChatPageProps) {
   const principal = useAuthPrincipal();
   const canReadJobs = principal?.permissions.includes('job.read') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
@@ -690,19 +685,14 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
   const taskList = useTaskList(canReadJobs, { prefetch: true, refreshKey });
   return (
     <div className="home-page" data-testid="home-page">
-      <HomeNavigation
+      <HomeHeader
         agentTitle={agentTitle}
         workdir={workdir}
         instructionsWorkdir={agentWorkdir ?? ''}
         terminalTarget={agentId ? { agentId, workdir: workdir || undefined } : undefined}
         refreshKey={refreshKey}
         jobListCache={taskList.cache}
-        onOpenSettings={onOpenSettings}
-        onOpenStats={onOpenStats}
-        taskListButton={canReadJobs && <TaskListButton onClick={taskList.open} />}
-        onOpenGraph={onOpenGraph}
-        onOpenTimers={onOpenTimers}
-        onOpenPushMessages={onOpenPushMessages}
+        onOpenTaskList={canReadJobs ? taskList.open : undefined}
       />
 
       {taskList.isOpen && (

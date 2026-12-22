@@ -1199,7 +1199,7 @@ struct ReplyProcessDisclosure: View {
     let expanded: Bool
     let onToggle: () -> Void
 
-    private var counts: String {
+    private var counts: [String] {
         var parts: [String] = []
         if process.thoughts > 0 {
             parts.append(AppLanguage.localizedFormat("思考 %lld 段", Int64(process.thoughts)))
@@ -1213,47 +1213,54 @@ struct ReplyProcessDisclosure: View {
         if process.incomplete > 0 {
             parts.append(AppLanguage.localizedFormat("%lld 次未完成", Int64(process.incomplete)))
         }
-        return parts.joined(separator: " · ")
+        return parts
     }
 
     var body: some View {
         let active = process.phase != nil
-        let countSummary = counts
+        let counts = counts
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
         Button(action: onToggle) {
             HStack(spacing: 10) {
-                WrappingHStack(spacing: 8, rowAlignment: .center) {
-                    HStack(spacing: 6) {
-                        if active {
-                            RunningBreathDot(color: SophiaTheme.accentDeep)
-                        } else {
-                            Image(systemName: "wrench").accessibilityHidden(true)
-                        }
-                        Text(process.title)
-                            .font(.chat(.control, weight: .semibold))
-                            .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if active {
+                        RunningBreathDot(color: SophiaTheme.accentDeep)
+                    } else {
+                        Image(systemName: "wrench").accessibilityHidden(true)
                     }
-                    .foregroundStyle(active ? SophiaTheme.accentDeep : SophiaTheme.primaryText)
+                }
+                .frame(minWidth: 12)
+
+                WrappingHStack(spacing: 10, rowSpacing: 4, rowAlignment: .center) {
+                    Text(process.title)
+                        .font(.chat(.control, weight: .semibold))
+                        .foregroundStyle(active ? SophiaTheme.accentDeep : SophiaTheme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let startedAt = process.startedAt {
-                        HStack(spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("总耗时".localizedForApp)
                             ChatMessageDuration(startedAt: startedAt, endedAt: process.finishedAt, live: process.finishedAt == nil)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityElement(children: .combine)
                     }
-                    if !countSummary.isEmpty {
-                        Text(countSummary).fixedSize(horizontal: false, vertical: true)
+                    if !counts.isEmpty {
+                        WrappingHStack(spacing: 10, rowSpacing: 4, rowAlignment: .center) {
+                            ForEach(counts, id: \.self) { count in
+                                Text(count).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 ChatActivityChevron(isExpanded: expanded)
             }
             .font(.chat(.control))
             .foregroundStyle(SophiaTheme.secondaryText)
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.vertical, 8)
             .frame(minHeight: chatCollapsibleHeaderMinHeight)
             .background(active ? SophiaTheme.accent.opacity(0.10) : SophiaTheme.surface, in: shape)
             .overlay(shape.strokeBorder(active ? SophiaTheme.accent.opacity(0.4) : SophiaTheme.divider))

@@ -1,0 +1,260 @@
+.app-sidebar,
+.app-sidebar-drawer {
+  background: color-mix(in srgb, var(--elevated) 72%, var(--canvas));
+  color: var(--fg);
+  border: 0;
+  border-inline-end: 1px solid var(--border);
+  min-block-size: 0;
+}
+
+.app-sidebar {
+  flex: none;
+  inline-size: 13.5rem;
+}
+
+.app-sidebar[data-collapsed] {
+  inline-size: 4rem;
+}
+
+.app-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  padding-block-start: env(safe-area-inset-top);
+  padding-block-end: env(safe-area-inset-bottom);
+  padding-inline-start: env(safe-area-inset-left);
+}
+
+.app-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  min-block-size: 60px;
+  padding: 8px 12px 8px 16px;
+}
+
+.app-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-heading);
+  font-size: var(--text-reading);
+  font-weight: 650;
+}
+
+.app-sidebar-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-menu);
+  background: var(--accent-soft-strong);
+  color: var(--accent-deep);
+}
+
+.app-sidebar-scroll {
+  flex: 1;
+  min-block-size: 0;
+  padding: 6px 10px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.app-sidebar-pages,
+.app-sidebar-tools,
+.app-sidebar-footer {
+  display: grid;
+  gap: 3px;
+}
+
+.app-sidebar-tools {
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+.app-sidebar-tools:empty,
+.app-sidebar-pages:empty {
+  display: none;
+}
+
+.app-sidebar-section-label {
+  padding: 0 10px 4px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.app-sidebar-footer {
+  flex: none;
+  padding: 8px 10px 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+.app-sidebar-item,
+.app-sidebar-icon-button {
+  border: 1px solid transparent;
+  border-radius: var(--radius-menu);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
+}
+
+.app-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+  min-block-size: 38px;
+  padding: 6px 9px;
+  text-align: start;
+  font-size: var(--text-control);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.app-sidebar-label {
+  overflow-wrap: anywhere;
+}
+
+.app-sidebar-item svg {
+  flex: none;
+}
+
+.app-sidebar-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+}
+
+@media (hover: hover) {
+  :is(.app-sidebar-item, .app-sidebar-icon-button):where(:hover:not(:disabled)) {
+    background: var(--surface-hover);
+    color: var(--fg);
+  }
+}
+
+:is(.app-sidebar-item, .app-sidebar-icon-button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.app-sidebar-item:is([aria-current='page'], [aria-expanded='true']) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-weight: 650;
+}
+
+.app-sidebar-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.app-sidebar-item[aria-busy='true'] svg {
+  animation: spin 1s linear infinite;
+}
+
+.app-sidebar-inner[data-collapsed] .app-sidebar-header,
+.app-sidebar-inner[data-collapsed] .app-sidebar-item {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.app-sidebar-inner[data-collapsed] :is(.app-sidebar-brand, .app-sidebar-label, .app-sidebar-section-label) {
+  display: none;
+}
+
+.app-sidebar-inner[data-collapsed] :is(.app-sidebar-scroll, .app-sidebar-footer) {
+  padding-inline: 8px;
+}
+
+.app-layout--navigation-drawer {
+  position: relative;
+}
+
+.app-sidebar-icon-button.app-sidebar-menu {
+  position: absolute;
+  z-index: 501;
+  inset-block-start: calc(env(safe-area-inset-top) + 4px);
+  inset-inline-start: max(6px, env(safe-area-inset-left));
+  inline-size: 44px;
+  block-size: 44px;
+}
+
+#root .app-layout--navigation-drawer :is(.home-header, .job-chat-header) {
+  padding-block: calc(env(safe-area-inset-top) + 4px) 4px;
+}
+
+.app-layout--navigation-drawer :is(.home-header, .job-chat-header) .header-left {
+  /* Leave the first 44px target for the persistent menu button. */
+  min-block-size: 44px;
+  padding-inline-start: calc(max(6px, env(safe-area-inset-left)) + 44px - 6px);
+}
+
+.app-sidebar-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  inline-size: min(18rem, calc(100% - 44px));
+  max-inline-size: none;
+  block-size: 100dvh;
+  max-block-size: none;
+  margin: 0;
+  overflow: hidden;
+  box-shadow: var(--shadow-raised);
+}
+
+.app-sidebar-drawer::backdrop {
+  background: var(--overlay);
+}
+
+.app-sidebar-drawer .app-sidebar-item {
+  min-block-size: 44px;
+}
+
+.app-sidebar-drawer .app-sidebar-icon-button {
+  inline-size: 44px;
+  block-size: 44px;
+}
+
+@media (pointer: coarse) {
+  .app-sidebar-item {
+    min-block-size: 44px;
+  }
+
+  .app-sidebar-icon-button {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-sidebar-drawer[open] {
+    animation: app-sidebar-enter var(--motion-base) var(--ease-out);
+  }
+
+  @keyframes app-sidebar-enter {
+    from { translate: -100%; }
+    to { translate: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar-icon-button,
+  .app-sidebar-item {
+    transition: none;
+  }
+
+  .app-sidebar-item[aria-busy='true'] svg {
+    animation: none;
+  }
+}

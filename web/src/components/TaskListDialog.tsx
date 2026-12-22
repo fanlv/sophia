@@ -225,26 +225,6 @@ const JobHistoryRow = memo(function JobHistoryRow({ job, modelLabel, agentName, 
   );
 });
 
-export function TaskListButton({ onClick }: { onClick: () => void }) {
-  const { t } = useTranslation();
-  const label = t('home.jobHistory');
-  return (
-    <button
-      type="button"
-      className="header-filebrowser-btn"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      aria-haspopup="dialog"
-      data-testid="task-list-button"
-    >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        <path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />
-      </svg>
-    </button>
-  );
-}
-
 interface TaskListDialogProps {
   taskList: ReturnType<typeof useTaskList>;
   agents: AgentSummary[];

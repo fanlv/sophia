@@ -376,70 +376,6 @@
   flex-shrink: 0;
 }
 
-/* Restart is a page action, not a shared tool — set it off from the tool
-   cluster with a hairline divider so the toolbar reads as two groups. */
-.header-restart-btn {
-  position: relative;
-  margin-right: 12px;
-}
-
-.header-restart-btn::after {
-  content: '';
-  position: absolute;
-  right: -6px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1px;
-  height: 18px;
-  background: var(--border-strong);
-}
-
-.header-settings-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  background: transparent;
-  border: 1px solid #dbe4dd;
-  border-radius: 10px;
-  cursor: pointer;
-  color: #5d6c62;
-  font-size: 16px;
-  transition: all 0.15s;
-}
-
-.header-settings-btn:hover:not(:disabled) {
-  background: #edf3ee;
-  border-color: #cdd9d0;
-  color: #1c2b21;
-}
-
-.header-settings-btn:active {
-  background: #edf3ee;
-}
-
-.header-settings-btn:disabled {
-  cursor: default;
-  opacity: 0.72;
-}
-
-.header-restart-btn:hover:not(:disabled) {
-  background: #edf3ee;
-  border-color: #cdd9d0;
-}
-
-.header-restart-btn.restarting {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.header-restart-btn.restarting svg {
-  animation: spin 0.9s linear infinite;
-}
-
 .header-filebrowser-btn {
   display: flex;
   align-items: center;
@@ -622,7 +558,6 @@
   }
 
   .header-filebrowser-btn,
-  .header-settings-btn,
   .graph-session-sidebar-toggle {
     width: 34px;
     height: 34px;
@@ -694,11 +629,6 @@
   }
 
   .header-filebrowser-btn {
-    width: 32px;
-    height: 32px;
-  }
-
-  .header-settings-btn {
     width: 32px;
     height: 32px;
   }

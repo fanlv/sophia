@@ -1028,6 +1028,7 @@ struct WrappingHStack: Layout {
     }
 
     let spacing: CGFloat
+    var rowSpacing: CGFloat? = nil
     var rowAlignment: RowAlignment = .top
 
     func sizeThatFits(
@@ -1070,7 +1071,7 @@ struct WrappingHStack: Layout {
             if x > 0, x + size.width > maxWidth {
                 alignRowItems(&items, from: rowStartIndex, rowHeight: rowHeight)
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + (rowSpacing ?? spacing)
                 rowHeight = 0
                 rowStartIndex = items.count
             }

@@ -432,6 +432,12 @@
     },
     "headerActions": {
       "navigation": "主导航",
+      "openNavigation": "打开导航",
+      "closeNavigation": "关闭导航",
+      "expandNavigation": "展开侧栏",
+      "collapseNavigation": "收起侧栏",
+      "conversationActions": "对话操作",
+      "tools": "工具",
       "home": "返回首页",
       "backToChat": "返回对话",
       "share": "分享",

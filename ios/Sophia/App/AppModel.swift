@@ -1892,13 +1892,25 @@ final class AppModel: ObservableObject {
             }
             if before != nil { try await Task.sleep(for: .milliseconds(1200)) }
             let indices = before == nil ? (short ? 30...30 : 11...30) : 1...10
-            let messages = indices.map { index -> [String: Any] in
+            var messages = indices.map { index -> [String: Any] in
                 [
                     "id": "message-\(index)", "jobId": "job-\(index)", "sessionId": "session-\(index)",
                     "agentId": "agent-main", "agent": ["id": "agent-main", "name": "Test Agent"],
                     "workdir": "", "title": "Timeline test", "role": "user",
                     "timestamp": 1_700_000_000_000 + index * 1_000, "content": "Group timeline message \(index)"
                 ]
+            }
+            if short, before == nil, let question = messages.last {
+                let startedAt = Int64(Date.now.timeIntervalSince1970 * 1_000) - 10_000
+                let statuses = ["Success", "Success", "Error", "Placeholder", "Success", "Success", "Processing"]
+                let activity = statuses.enumerated().map { index, status -> [String: Any] in
+                    ["id": "tool-\(index + 1)", "kind": "tool", "content": "", "startedAt": startedAt + Int64(index),
+                     "toolCallName": "read_file", "toolCallStatus": status]
+                }
+                messages.append(question.merging([
+                    "id": "reply-30", "role": "assistant", "state": "streaming", "timestamp": startedAt, "startedAt": startedAt,
+                    "content": "我会先检查现有界面，再调整消息和输入区的布局。", "activity": activity
+                ]) { _, replyValue in replyValue })
             }
             let data = try JSONSerialization.data(withJSONObject: messages)
             return GroupChatPage(messages: try JSONDecoder().decode([GroupChatMessage].self, from: data),

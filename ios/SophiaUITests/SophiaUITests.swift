@@ -317,6 +317,14 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Group timeline message 30"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Group timeline message 10"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["group-chat-back-to-bottom"].exists)
+        let process = app.buttons["chat-reply-process-job-30:session-30:reply-30:tool:tool-1"]
+        XCTAssertTrue(process.waitForExistence(timeout: 3))
+        XCTAssertTrue(process.label.contains("工具调用中"))
+        XCTAssertTrue(process.label.contains("工具调用 7 次"))
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "首页工具调用摘要"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     func testGroupChatNavigatorLoadsEarlierMessagesOnScroll() {

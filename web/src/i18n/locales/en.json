@@ -449,6 +449,12 @@
     },
     "headerActions": {
       "navigation": "Main navigation",
+      "openNavigation": "Open navigation",
+      "closeNavigation": "Close navigation",
+      "expandNavigation": "Expand sidebar",
+      "collapseNavigation": "Collapse sidebar",
+      "conversationActions": "Conversation actions",
+      "tools": "Tools",
       "home": "Back to home",
       "backToChat": "Back to conversation",
       "share": "Share",

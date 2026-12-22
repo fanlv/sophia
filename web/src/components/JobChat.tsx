@@ -15,9 +15,9 @@ import { FormDialog } from './FormDialog';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { BackButton } from './BackButton';
-import { TaskListButton, TaskListDialog } from './TaskListDialog';
+import { SidebarTools } from './SidebarControls';
+import { TaskListDialog } from './TaskListDialog';
 import { TerminalDialog } from './TerminalDialog';
-import { TerminalIcon } from './TerminalIcon';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type UserMessage, type FileAttachment, type AgentSummary } from '../types';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { registerAgentColors } from '../utils/agent';
@@ -76,13 +76,8 @@ interface JobChatProps {
   onBack?: () => void;
   onJobLoaded?: (jobId: string, job: JobSnapshotIdentity) => boolean | void;
   onInitialMessageAccepted?: (clientMessageId: string) => void;
-  onOpenSettings?: () => void;
-  onOpenStats?: () => void;
   onSelectJob?: (jobId: string, agentId?: string) => void;
   onDeleteJob?: (jobId: string) => void;
-  /** Open the Graph Workflows page. Mirrors the home page's button so both
-   *  toolbars expose the same shared actions. */
-  onOpenGraph?: () => void;
   onStartNewChat?: () => void;
   /** Open another agent's home from the footer agent picker. */
   onSwitchAgentChat?: (ws: AgentSummary) => void;
@@ -93,7 +88,7 @@ interface JobChatProps {
 }
 
 export function JobChat(props: JobChatProps) {
-  const { existingJobId, initialMessage, initialMessageClientId, initialImageUrls, initialFileAttachments, initialWorkdir, initialSessionId, initialModelId, initialAIProviderType, initialAcpThoughtLevel, agentId, agentTitle, shareToken, isReadonly, onBack, onJobLoaded, onInitialMessageAccepted, onOpenSettings, onOpenStats, onOpenGraph, onSelectJob, onDeleteJob, onStartNewChat, onSwitchAgentChat, onJobNotFound } = props;
+  const { existingJobId, initialMessage, initialMessageClientId, initialImageUrls, initialFileAttachments, initialWorkdir, initialSessionId, initialModelId, initialAIProviderType, initialAcpThoughtLevel, agentId, agentTitle, shareToken, isReadonly, onBack, onJobLoaded, onInitialMessageAccepted, onSelectJob, onDeleteJob, onStartNewChat, onSwitchAgentChat, onJobNotFound } = props;
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
   const canOpenTaskList = !isReadonly && !!onSelectJob && (principal?.permissions.includes('job.read') ?? false);
@@ -1094,11 +1089,9 @@ export function JobChat(props: JobChatProps) {
             )}
           </span>
         </div>
-        <nav className="header-nav" aria-label={t('chat.headerActions.navigation')}>
-          {canOpenTaskList && <TaskListButton onClick={taskList.open} />}
+        <div className="header-nav" role="group" aria-label={t('chat.headerActions.conversationActions')}>
           {!isReadonly && (
             <>
-              {/* Page-specific buttons (left), kept in their existing relative order. */}
               {isGraph && (
                 <button className="graph-session-sidebar-toggle" onClick={() => setGraphSessionSidebarOpen(!graphSessionSidebarOpen)} title="Sessions" data-testid="graph-session-toggle">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1116,17 +1109,6 @@ export function JobChat(props: JobChatProps) {
                   <path d="M12 5v14M5 12h14" />
                 </svg>
               </button>}
-              {canOpenTerminal && (
-                <button
-                  type="button"
-                  className="header-filebrowser-btn"
-                  title={t('terminal.open')}
-                  aria-label={t('terminal.open')}
-                  onClick={() => setTerminalOpen(true)}
-                >
-                  <TerminalIcon />
-                </button>
-              )}
               <button
                 className={`header-filebrowser-btn ${outlineOpen ? 'active' : ''}`}
                 onClick={() => setOutlineOpen((v) => !v)}
@@ -1207,72 +1189,6 @@ export function JobChat(props: JobChatProps) {
                   </svg>
                 </button>
               ))}
-              {/* Shared buttons (right): same order as the home page's header. */}
-              {onOpenStats && (
-                <button
-                  className="header-filebrowser-btn"
-                  onClick={onOpenStats}
-                  title={t('stats.topbarTooltip')}
-                  aria-label={t('stats.topbarTooltip')}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="18" y1="20" x2="18" y2="10" />
-                    <line x1="12" y1="20" x2="12" y2="4" />
-                    <line x1="6" y1="20" x2="6" y2="14" />
-                  </svg>
-                </button>
-              )}
-              {onOpenGraph && (
-                <button
-                  className="header-filebrowser-btn"
-                  onClick={onOpenGraph}
-                  title={t('chat.headerActions.graph')}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="5" cy="12" r="2" />
-                    <circle cx="12" cy="5" r="2" />
-                    <circle cx="19" cy="12" r="2" />
-                    <circle cx="12" cy="19" r="2" />
-                    <path d="M6.5 10.5 10.5 6.5" />
-                    <path d="M13.5 6.5 17.5 10.5" />
-                    <path d="M17.5 13.5 13.5 17.5" />
-                    <path d="M10.5 17.5 6.5 13.5" />
-                  </svg>
-                </button>
-              )}
-              {canWriteFiles && <button
-                className={`header-filebrowser-btn ${instructionsEditorOpen ? 'active' : ''}`}
-                onClick={() => setInstructionsEditorOpen(!instructionsEditorOpen)}
-                title={t('chat.headerActions.instructions')}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="16" y1="13" x2="8" y2="13" />
-                  <line x1="16" y1="17" x2="8" y2="17" />
-                  <polyline points="10 9 9 9 8 9" />
-                </svg>
-              </button>}
-              {canReadFiles && <button
-                className={`header-filebrowser-btn ${fileBrowserOpen ? 'active' : ''}`}
-                onClick={() => setFileBrowserOpen(!fileBrowserOpen)}
-                title={t('chat.headerActions.files')}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
-                </svg>
-              </button>}
-              {onOpenSettings && (
-                <button
-                  className="header-settings-btn"
-                  onClick={onOpenSettings}
-                  title={t('chat.headerActions.settings')}
-                  aria-label={t('chat.headerActions.settings')}
-                  data-testid="settings-open-button"
-                >
-                  ⚙️
-                </button>
-              )}
             </>
           )}
           {isReadonly && (
@@ -1292,8 +1208,23 @@ export function JobChat(props: JobChatProps) {
               </svg>
             </button>
           )}
-        </nav>
+        </div>
       </header>
+
+      {!isReadonly && (
+        <SidebarTools
+          onOpenTaskList={canOpenTaskList ? taskList.open : undefined}
+          onOpenTerminal={canOpenTerminal ? () => setTerminalOpen(true) : undefined}
+          files={canReadFiles ? {
+            onClick: () => setFileBrowserOpen(open => !open),
+            open: fileBrowserOpen,
+          } : undefined}
+          instructions={canWriteFiles ? {
+            onClick: () => setInstructionsEditorOpen(open => !open),
+            open: instructionsEditorOpen,
+          } : undefined}
+        />
+      )}
 
       {taskList.isOpen && (
         <TaskListDialog

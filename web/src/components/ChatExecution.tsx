@@ -14,7 +14,7 @@ export function ReplyProcessSummary({ process, expanded, onToggle }: { process: 
     process.tools ? t('chat.replyProcess.tools', { count: process.tools }) : '',
     process.failures ? t('chat.toolActivity.failedCount', { count: process.failures }) : '',
     process.incomplete ? t('chat.toolActivity.incompleteCount', { count: process.incomplete }) : '',
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean);
   const active = process.phase !== undefined;
 
   return (
@@ -28,11 +28,9 @@ export function ReplyProcessSummary({ process, expanded, onToggle }: { process: 
         data-timeline-anchor={expanded ? undefined : process.messageIds[0]}
         onClick={onToggle}
       >
+        <ChatActivityIcon kind={active ? 'running' : 'tool'} className={active ? 'chat-activity-icon activity-running-icon' : 'chat-activity-icon'} />
         <span className="reply-process-content">
-          <span className="reply-process-title">
-            <ChatActivityIcon kind={active ? 'running' : 'tool'} className={active ? 'chat-activity-icon activity-running-icon' : 'chat-activity-icon'} />
-            <span aria-live="polite">{t(`chat.replyProcess.${process.phase ?? 'ended'}`)}</span>
-          </span>
+          <span className="reply-process-title" aria-live="polite">{t(`chat.replyProcess.${process.phase ?? 'ended'}`)}</span>
           {process.elapsed && (
             <span className="reply-process-elapsed">
               {t('chat.replyProcess.elapsed')}{' '}
@@ -44,7 +42,11 @@ export function ReplyProcessSummary({ process, expanded, onToggle }: { process: 
               />
             </span>
           )}
-          {counts && <span className="reply-process-counts">{counts}</span>}
+          {counts.length > 0 && (
+            <span className="reply-process-counts">
+              {counts.map((count) => <span key={count}>{count}</span>)}
+            </span>
+          )}
         </span>
         <ChatActivityIcon kind="chevron" className="chat-activity-chevron" />
       </button>

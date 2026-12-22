@@ -28,14 +28,14 @@ import { ConfigurationIcon, SendIcon } from './ComposerIcons';
 import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
 import { GroupChatReply, type GroupMessage } from './GroupChatReply';
-import { HomeNavigation, type HomeNavigationProps } from './HomeNavigation';
+import { HomeHeader } from './HomeHeader';
 import { MessageItem } from './MessageItem';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { RunningChatSessions, type RunningChatSession } from './RunningChatSessions';
 import { ComposerBackdrop } from './SlashCompletion';
 import { SystemStatsRings } from './stats/SystemStatsRings';
-import { TaskListButton, TaskListDialog } from './TaskListDialog';
+import { TaskListDialog } from './TaskListDialog';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
 import { UserMessageNavigator } from './UserMessageNavigator';
 import './ChatInput.css';
@@ -97,10 +97,11 @@ interface SendIntent {
   accepted: boolean;
 }
 
-export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
+export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   active: boolean;
   onOpenConversation: (jobId: string, agentId?: string, sessionId?: string) => void;
-} & HomeNavigationProps) {
+  refreshKey?: number;
+}) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
   const { status: connectionStatus } = useConnectionStatus();
@@ -112,7 +113,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
   const canReadStats = principal?.permissions.includes('stats.read') ?? false;
   const canReadAIProviders = principal?.permissions.includes('ai-provider.read') ?? false;
   const attachments = usePendingAttachments(uploadChatAttachment);
-  const taskList = useTaskList(canRead && active, { refreshKey: navigation.refreshKey });
+  const taskList = useTaskList(canRead && active, { refreshKey });
   const [agentList, setAgentList] = useState<{ agents: AgentSummary[]; refreshKey?: number }>();
   const [providerCatalog, setProviderCatalog] = useState<AIProviderInfo[]>([]);
   const providers = useMemo(() => providerCatalog.filter(item => item.available !== false), [providerCatalog]);
@@ -154,7 +155,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
   const target = primaryId ? agents.find(agent => agent.id === primaryId) : mainAgent;
   const messageContent = removeAgentMentions(draft, projection).trim();
   const workdir = reply?.workdir ?? target?.workdir ?? '';
-  const instructionsWorkdir = reply || agentList?.refreshKey === navigation.refreshKey ? workdir : '';
+  const instructionsWorkdir = reply || agentList?.refreshKey === refreshKey ? workdir : '';
   const terminalTarget = reply ? { jobId: reply.jobId } : target && { agentId: target.id };
   const restoredImages = restoredAttachments.imageUrls ?? [];
   const restoredFiles = restoredAttachments.fileAttachments ?? [];
@@ -204,7 +205,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
     let cancelled = false;
     if (canExecute || canReadAgents) {
       void requestJSON<{ agents: AgentSummary[] }>('/api/v1/agent/list')
-        .then(({ agents }) => { if (!cancelled) setAgentList({ agents, refreshKey: navigation.refreshKey }); })
+        .then(({ agents }) => { if (!cancelled) setAgentList({ agents, refreshKey }); })
         .catch(err => {
           if (!cancelled) {
             setAgentList(current => current ?? { agents: [] });
@@ -216,7 +217,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
       .then(data => { if (!cancelled) { setProviderCatalog(data.aiProviders); setJobEnabled(data.jobEnable); } })
       .catch(err => { if (!cancelled) setError(String(err)); });
     return () => { cancelled = true; };
-  }, [active, canExecute, canReadAgents, canReadAIProviders, navigation.refreshKey]);
+  }, [active, canExecute, canReadAgents, canReadAIProviders, refreshKey]);
 
   const quotaProviderId = quotaProvider ? providerID(quotaProvider) : quotaProviderType;
   const usageRefreshKey = head?.messages.reduce<number | undefined>((last, row) => {
@@ -546,8 +547,8 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
   if (!active) return null;
   return (
     <section className="group-chat-home" aria-label={t('groupChat.title')} data-testid="group-chat-home">
-      <HomeNavigation
-        {...navigation}
+      <HomeHeader
+        refreshKey={refreshKey}
         homeFileBrowserRoot={agentList || (!canExecute && !canReadAgents) ? mainAgent?.workdir ?? '' : null}
         agentTitle={targetName || t('groupChat.title')}
         agentPicker={canExecute && !reply ? {
@@ -558,7 +559,7 @@ export function GroupChatHome({ active, onOpenConversation, ...navigation }: {
         instructionsWorkdir={instructionsWorkdir}
         terminalTarget={terminalTarget}
         jobListCache={taskList.cache}
-        taskListButton={canRead && <TaskListButton onClick={taskList.open} />}
+        onOpenTaskList={canRead ? taskList.open : undefined}
       />
       {canRead && (
         <ServerClockProvider getServerNow={getServerNow}>

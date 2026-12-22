@@ -1,0 +1,112 @@
+import { useContext, type ButtonHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { SidebarContext } from '../contexts/Sidebar';
+
+const icons = {
+  sophia: <>
+    <rect x="4" y="8" width="16" height="12" rx="3" />
+    <path d="M12 4v4M9.5 13h.01M14.5 13h.01M10 16h4" />
+    <circle cx="12" cy="3" r="1" />
+  </>,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
+  chat: <path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.7-3.3A7.5 7.5 0 0 1 12 4h1a7.5 7.5 0 0 1 7.5 7.5Z" />,
+  graph: <>
+    <circle cx="5" cy="12" r="2" />
+    <circle cx="12" cy="5" r="2" />
+    <circle cx="19" cy="12" r="2" />
+    <circle cx="12" cy="19" r="2" />
+    <path d="m6.5 10.5 4-4m3 0 4 4m0 3-4 4m-3 0-4-4" />
+  </>,
+  timers: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  pushMessages: <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />,
+  stats: <path d="M18 20V10M12 20V4M6 20v-6" />,
+  history: <path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />,
+  files: <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />,
+  instructions: <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h8" />,
+  terminal: <path d="m4 6 6 6-6 6m9 0h7" />,
+  restart: <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />,
+  settings: <>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1.51 1 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </>,
+};
+
+export function SidebarIcon({ name }: { name: keyof typeof icons }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {icons[name]}
+    </svg>
+  );
+}
+
+interface SidebarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'onClick'> {
+  icon: keyof typeof icons;
+  label: string;
+  onClick?: () => void;
+}
+
+export function SidebarButton({ icon, label, onClick, title = label, ...props }: SidebarButtonProps) {
+  const sidebar = useContext(SidebarContext);
+  return (
+    <button
+      {...props}
+      type="button"
+      className="app-sidebar-item"
+      title={title}
+      aria-label={props['aria-label'] ?? label}
+      onClick={() => {
+        sidebar?.closeDrawer();
+        onClick?.();
+      }}
+    >
+      <SidebarIcon name={icon} />
+      <span className="app-sidebar-label">{label}</span>
+    </button>
+  );
+}
+
+interface SidebarTool {
+  onClick: () => void;
+  open?: boolean;
+  disabled?: boolean;
+  title?: string;
+}
+
+interface SidebarToolsProps {
+  onOpenTaskList?: () => void;
+  onOpenTerminal?: () => void;
+  files?: SidebarTool;
+  instructions?: SidebarTool;
+}
+
+// Keep the dialog and its project context with the page that owns them.
+export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructions }: SidebarToolsProps) {
+  const { t } = useTranslation();
+  const target = useContext(SidebarContext)?.toolsTarget;
+  if (!target || !(onOpenTaskList || onOpenTerminal || files || instructions)) return null;
+  return createPortal(
+    <>
+      <div className="app-sidebar-section-label">{t('chat.headerActions.tools')}</div>
+      {onOpenTaskList && (
+        <SidebarButton icon="history" label={t('home.jobHistory')} onClick={onOpenTaskList}
+          aria-haspopup="dialog" data-testid="task-list-button" />
+      )}
+      {files && (
+        <SidebarButton icon="files" label={t('chat.headerActions.files')} onClick={files.onClick}
+          title={files.title} disabled={files.disabled} aria-expanded={files.open} aria-haspopup="dialog" />
+      )}
+      {instructions && (
+        <SidebarButton icon="instructions" label={t('chat.headerActions.instructions')} onClick={instructions.onClick}
+          title={instructions.title} disabled={instructions.disabled} aria-expanded={instructions.open} aria-haspopup="dialog" />
+      )}
+      {onOpenTerminal && (
+        <SidebarButton icon="terminal" label={t('terminal.title')} onClick={onOpenTerminal}
+          title={t('terminal.open')} aria-label={t('terminal.open')} aria-haspopup="dialog" />
+      )}
+    </>,
+    target,
+  );
+}

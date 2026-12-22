@@ -145,6 +145,18 @@ test('boots isolated backend and frontend with a user session', async ({ page, r
   await expectAgentReady(page)
   const groupChat = page.getByTestId('group-chat-home')
   const header = groupChat.getByTestId('home-header')
+  const sidebar = page.getByTestId('app-sidebar')
+  await expect(sidebar.getByRole('button', { name: 'Group chat', exact: true })).toHaveAttribute('aria-current', 'page')
+  const settings = sidebar.getByTestId('settings-open-button')
+  const [settingsBounds, headerBounds] = await Promise.all([settings.boundingBox(), header.boundingBox()])
+  expect(settingsBounds!.x + settingsBounds!.width).toBeLessThanOrEqual(headerBounds!.x)
+  expect(settingsBounds!.y).toBeGreaterThan(headerBounds!.y + headerBounds!.height)
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(sidebar).toHaveAttribute('data-collapsed', 'true')
+  await page.reload()
+  await expect(sidebar).toHaveAttribute('data-collapsed', 'true')
+  await sidebar.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(sidebar).not.toHaveAttribute('data-collapsed')
   await expect(header.getByRole('heading')).toHaveText('Main Agent')
   await expect(groupChat.getByRole('button', { name: 'All agents', exact: true })).toHaveCount(0)
   await expect(groupChat.getByRole('button', { name: 'New conversation', exact: true })).toHaveCount(0)
@@ -726,7 +738,7 @@ test('auth gate shows probe failure and retry can recover in a real browser', as
   await expectAgentReady(page)
 })
 
-test('settings opens without resizing the agent while its content loads', async ({ page }) => {
+test('the mobile navigation drawer opens settings without resizing the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const { promise: settingsModuleReady, resolve: releaseSettingsModule } = Promise.withResolvers<void>()
   await page.route(url => url.pathname.endsWith('/settings/GeneralSettings.tsx'), async (route) => {
@@ -735,30 +747,44 @@ test('settings opens without resizing the agent while its content loads', async 
   })
 
   await openAppWithAuth(page)
+  const menu = page.getByRole('button', { name: 'Open navigation' })
+  const drawer = page.getByRole('dialog', { name: 'Main navigation' })
   const settingsButton = page.getByTestId('settings-open-button')
   const modal = page.getByTestId('settings-modal')
   const agent = page.locator('.app-main')
-  const title = page.getByTestId('home-header').getByRole('heading')
-  await expect(settingsButton).toBeVisible()
-  await expect(title).toBeVisible()
-  const [settingsBounds, titleBounds, agentBounds] = await Promise.all([
-    settingsButton.boundingBox(), title.boundingBox(), agent.boundingBox(),
-  ])
-  expect(settingsBounds!.x).toBeGreaterThan(titleBounds!.x + titleBounds!.width)
-  expect(settingsBounds!.y).toBeLessThanOrEqual(titleBounds!.y)
-  expect(settingsBounds!.y + settingsBounds!.height).toBeGreaterThanOrEqual(titleBounds!.y + titleBounds!.height)
+  await expect(page.getByTestId('home-header').getByRole('heading')).toBeVisible()
+  const agentBounds = await agent.boundingBox()
+  await expect(settingsButton).toBeHidden()
+  await menu.click()
+  await expect(drawer.getByRole('button', { name: 'Close navigation' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await expect(menu).toBeFocused()
+
+  await menu.click()
+  await drawer.getByRole('button', { name: 'Timer management' }).click()
+  await expect(drawer).toBeHidden()
+  await expect(page).toHaveURL(/view=timers/)
+  await menu.click()
+  await expect(drawer.getByRole('button', { name: 'Timer management' })).toHaveAttribute('aria-current', 'page')
+  await drawer.getByRole('button', { name: 'Group chat' }).click()
+  await expect(page.getByTestId('group-chat-home')).toBeVisible()
+  await menu.click()
 
   try {
     await settingsButton.click()
+    await expect(drawer).toBeHidden()
     await expect(modal.getByRole('status')).toHaveText('Loading...')
     expect(await agent.boundingBox()).toEqual(agentBounds)
 
     await modal.getByTestId('settings-close-button').click()
     await expect(modal).toHaveCount(0)
+    await expect(menu).toBeFocused()
   } finally {
     releaseSettingsModule()
   }
 
+  await menu.click()
   await settingsButton.click()
   await expect(modal.getByTestId('settings-language-select')).toBeVisible()
   expect(await agent.boundingBox()).toEqual(agentBounds)
@@ -866,13 +892,16 @@ test('task list switches between jobs from home and chat', async ({ page, reques
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', second.jobId)
   await expect(page.getByTestId('job-chat-header')).toContainText('E2E Real Job Two')
 
-  const chatTrigger = page.getByTestId('job-chat-header').getByTestId('task-list-button')
+  const menu = page.getByRole('button', { name: 'Open navigation' })
+  const chatTrigger = page.getByTestId('app-sidebar').getByTestId('task-list-button')
+  await menu.click()
   await chatTrigger.click()
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(chatTrigger).toBeFocused()
+  await expect(menu).toBeFocused()
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', second.jobId)
 
+  await menu.click()
   await chatTrigger.click()
   const filter = dialog.getByRole('combobox', { name: 'Filter', exact: true })
   await expect(filter).toHaveValue('agent-1')
