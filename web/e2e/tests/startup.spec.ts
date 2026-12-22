@@ -172,7 +172,8 @@ test('boots isolated backend and frontend with a user session', async ({ page, r
   const mentions = groupChat.getByRole('listbox', { name: 'Mention an agent' })
   const mainAgent = mentions.getByRole('option', { name: /^Main Agent/ })
   const composer = groupChat.getByRole('textbox', { name: 'Message' })
-  await groupChat.getByRole('button', { name: 'Mention an agent' }).click()
+  await expect(groupChat.getByRole('button', { name: 'Mention an agent' })).toHaveCount(0)
+  await composer.pressSequentially('@')
   await expect(mainAgent).toBeVisible()
   await expect(composer).toBeFocused()
   await composer.press('Escape')
@@ -991,11 +992,9 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
   await page.getByRole('button', { name: 'New Chat', exact: true }).click()
   await expect(page).toHaveURL(url => url.searchParams.get('agentId') === lab.agentId
     && url.searchParams.get('view') === 'newConversation' && !url.searchParams.has('jobId'))
-  const model = page.getByRole('button', { name: 'Select model' })
-  if (await model.isVisible()) {
-    await model.click()
-    await expect(model).toHaveAttribute('aria-expanded', 'true')
-  }
+  const provider = page.getByRole('button', { name: 'Select AI Provider', exact: true })
+  await provider.click()
+  await expect(provider).toHaveAttribute('aria-expanded', 'true')
   expect(creates).toHaveLength(0)
   await page.goBack()
   await expect(header).toContainText('E2E Lab Conversation')

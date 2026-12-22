@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private let groupChatPageRows = 80
 
@@ -20,7 +21,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var draft = ""
     @State private var targetID: String?
     @State private var reply: GroupChatMessage?
-    @State private var agentMentionRequest = 0
     @State private var configurationChoices: ConfigurationChoices?
     @State private var pendingAttachments: [PendingUpload] = []
     @State private var uploaded: [UUID: FileAttachment] = [:]
@@ -409,26 +409,29 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 if !sessions.isEmpty {
                     runningSessionsBar(sessions)
                 }
-                timelineView(width: contentWidth, horizontalPadding: horizontalPadding, presentation: rowPresentation)
-                    .overlay {
-                        if history.rows.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
-                            Group {
-                                if !connection.isConnected, connection.phase == .booting || connection.isReconnecting {
-                                    SophiaChatSkeleton(title: "正在连接", alignment: .bottom)
-                                } else if !connection.isConnected || !canRead || !history.pages.isEmpty {
-                                    GeometryReader { timeline in
-                                        timelineStatusCard(connection.isConnected ? .empty : .disconnected, compact: compact)
-                                            .padding(.horizontal, 16)
-                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                            .padding(.bottom, timeline.size.height * 0.24)
-                                    }
-                                } else if canFetchTimeline, loadContext.active {
-                                    SophiaChatSkeleton(title: "正在加载消息…", alignment: .bottom)
+                GeometryReader { viewport in
+                    timelineView(width: contentWidth, viewportHeight: viewport.size.height,
+                                 horizontalPadding: horizontalPadding, presentation: rowPresentation)
+                }
+                .overlay {
+                    if history.rows.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
+                        Group {
+                            if !connection.isConnected, connection.phase == .booting || connection.isReconnecting {
+                                SophiaChatSkeleton(title: "正在连接", alignment: .bottom)
+                            } else if !connection.isConnected || !canRead || !history.pages.isEmpty {
+                                GeometryReader { timeline in
+                                    timelineStatusCard(connection.isConnected ? .empty : .disconnected, compact: compact)
+                                        .padding(.horizontal, 16)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .padding(.bottom, timeline.size.height * 0.24)
                                 }
+                            } else if canFetchTimeline, loadContext.active {
+                                SophiaChatSkeleton(title: "正在加载消息…", alignment: .bottom)
                             }
-                            .allowsHitTesting(false)
                         }
+                        .allowsHitTesting(false)
                     }
+                }
                 if let loadError {
                     Button("查看完整错误") { model.present(loadError) }
                         .accessibilityIdentifier("group-chat-load-error")
@@ -563,7 +566,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func timelineView(width: CGFloat, horizontalPadding: CGFloat, presentation: RowPresentation) -> some View {
+    private func timelineView(
+        width: CGFloat, viewportHeight: CGFloat, horizontalPadding: CGFloat, presentation: RowPresentation
+    ) -> some View {
         let rows = visibleRows
         return ScrollViewReader { reader in
             ScrollView {
@@ -589,9 +594,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
                     Color.clear.frame(height: 1).id("group-chat-bottom").accessibilityHidden(true)
                 }
+                // Lay out short histories at the bottom of the measured viewport.
+                // SwiftUI's undersized-content inset can lag behind a keyboard resize.
+                .frame(minHeight: viewportHeight, alignment: .bottom)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .alignment)
             .defaultScrollAnchor(isFollowing ? .bottom : nil, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             .accessibilityIdentifier("group-chat-timeline")
@@ -621,7 +628,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             .onScrollPhaseChange { _, phase in
                 let wasScrolling = timelineTracking.userIsScrolling
-                timelineTracking.userIsScrolling = phase == .interacting || phase == .decelerating
+                // Keyboard dismissal can start a deceleration while the timeline is idle.
+                timelineTracking.userIsScrolling = phase == .interacting || (phase == .decelerating && wasScrolling)
                 if timelineTracking.userIsScrolling, timelineEdges.scrollable == true {
                     navigatorTargetID = nil
                     beginBrowsing()
@@ -635,6 +643,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             .onChange(of: scrollRequests) { _, _ in
                 restoreTimelineScroll(reader)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                guard loadContext.active, isFollowing, !timelineTracking.userIsScrolling, pendingScroll == nil else { return }
+                requestTimelineScroll(.bottom)
             }
             .overlay(alignment: .top) { earlierHistoryControl }
             .overlay(alignment: .bottom) {
@@ -932,7 +944,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 placeholder: reply != nil ? "输入消息，用 # 引用文件"
                     : primaryID == nil ? "发给主 Agent，或用 @ 提及 Agent" : "用 @ 提及 Agent，用 # 引用文件",
                 text: $draft, focus: $composerFocused, identifier: "group-chat-composer", workdir: workdir,
-                agents: reply == nil ? agents : nil, agentMentionRequest: agentMentionRequest
+                agents: reply == nil ? agents : nil
             )
             .disabled(isSending)
             composerToolbar
@@ -976,15 +988,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return ChatComposerToolbar {
             Group {
                 composerConfiguration
-
-                if reply == nil {
-                    Button { agentMentionRequest += 1 } label: {
-                        ChatComposerActionIcon(icon: "at")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("提及 Agent")
-                    .accessibilityIdentifier("group-chat-mention-button")
-                }
 
                 ChatComposerHistoryButton(identifier: "group-chat-message-history") {
                     composerFocused = false

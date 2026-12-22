@@ -874,6 +874,10 @@ function AgentApp() {
     setSettingsInitialTab('general');
     setShowSettings(true);
   }, []);
+  const handleOpenAIProviderSettings = useCallback(() => {
+    setSettingsInitialTab('aiProviders');
+    setShowSettings(true);
+  }, []);
   const handleCloseSettings = useCallback(() => {
     setShowSettings(false);
     setHomeRefreshKey((key) => key + 1);
@@ -1097,6 +1101,7 @@ function AgentApp() {
               agentAvatarUrl={currentAgent?.avatarUrl}
               onSelectAgent={handleOpenAgentHome}
               onSelectJob={handleSelectJob}
+              onOpenAIProviderSettings={principal?.permissions.includes('ai-provider.manage') ? handleOpenAIProviderSettings : undefined}
             />
           </Suspense>
         </div>

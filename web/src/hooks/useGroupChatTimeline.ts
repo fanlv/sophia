@@ -125,6 +125,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   const content = useRef<HTMLDivElement>(null);
   const reading = useRef(false);
   const scrollTop = useRef(0);
+  const viewportHeight = useRef(0);
   const edgeSnapshot = useRef(INITIAL_EDGES);
   const pendingAnchor = useRef<ReturnType<typeof viewportAnchor>>(undefined);
   const pendingJump = useRef<string>(undefined);
@@ -239,6 +240,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
 
   const measure = useCallback((node: HTMLElement, next = scrollEdges(node)) => {
     if (!node.clientHeight) return;
+    viewportHeight.current = node.clientHeight;
     const previous = edgeSnapshot.current;
     if (previous.top && !next.top) setPagesAtEdge(0);
     if (next.top === previous.top && next.bottom === previous.bottom && next.scrollable === previous.scrollable) return;
@@ -297,24 +299,30 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     measure(node);
   }, [active, centerRow, history.browsing, measure, visibleRows, windowStart]);
 
+  const reconcileResize = useCallback((node: HTMLElement) => {
+    if (!node.clientHeight) return;
+    if (!reading.current) node.scrollTop = node.scrollHeight;
+    scrollTop.current = node.scrollTop;
+    measure(node);
+  }, [measure]);
+
   useLayoutEffect(() => {
     const node = timeline.current;
     const rowsNode = content.current;
     if (!active || !node || !rowsNode || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (!reading.current) {
-        node.scrollTop = node.scrollHeight;
-        scrollTop.current = node.scrollTop;
-      }
-      measure(node);
-    });
+    const observer = new ResizeObserver(() => reconcileResize(node));
     observer.observe(node);
     observer.observe(rowsNode);
     return () => observer.disconnect();
-  }, [active, measure]);
+  }, [active, reconcileResize]);
 
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const node = event.currentTarget;
+    // A viewport resize can clamp the offset before ResizeObserver runs.
+    if (node.clientHeight !== viewportHeight.current) {
+      reconcileResize(node);
+      return;
+    }
     const delta = node.scrollTop - scrollTop.current;
     scrollTop.current = node.scrollTop;
     const next = scrollEdges(node);
@@ -324,7 +332,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     }
     if (delta < 0 && !next.bottom) beginBrowsing();
     measure(node, next);
-  }, [beginBrowsing, follow, measure]);
+  }, [beginBrowsing, follow, measure, reconcileResize]);
 
   const jumpToRow = useCallback((row: GroupMessage, snapshot?: GroupChatPage[], locatedReply?: GroupMessage) => {
     locateGeneration.current++;

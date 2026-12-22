@@ -99,16 +99,13 @@ export function useComposerMention({
     return searchAt(nextSource, next, nextCaret, inputType);
   };
 
-  const replace = (start: number, end: number, replacement: string, search = false) => {
-    const prefix = sliceComposerText(source, projection, 0, start);
+  const replace = (start: number, end: number, replacement: string) => {
+    const inserted = sliceComposerText(source, projection, 0, start) + replacement;
     const suffix = sliceComposerText(source, projection, end, projection.text.length);
-    const inserted = prefix + replacement;
-    const nextSource = inserted + suffix;
     editHistory.current = null;
     pendingCaret.current = projectComposerMentions(inserted, includeAgents).text.length;
-    setSource(nextSource);
-    if (search) searchAt(nextSource, projectComposerMentions(nextSource, includeAgents), pendingCaret.current);
-    else close();
+    setSource(inserted + suffix);
+    close();
   };
 
   const selectMention = (reference: string) => {
@@ -119,20 +116,6 @@ export function useComposerMention({
   };
 
   const select = (file: FileResult) => selectMention(createFileMention(file.path));
-
-  const startAgentMention = () => {
-    const input = textareaRef.current;
-    if (!input || !allowAgentSearch) return;
-    input.focus({ preventScroll: true });
-    let { selectionStart: start, selectionEnd: end } = input;
-    if (start === end) {
-      const existing = projection.mentions.find(mention => start > mention.start && start <= mention.end);
-      if (existing) start = end = existing.end;
-      else if (/(?:^|\s)@[^\s@]*$/.test(projection.text.slice(0, start)) && searchAt(source, projection, start)) return;
-    }
-    const separator = start && !/\s/.test(projection.text[start - 1]) ? ' ' : '';
-    replace(start, end, separator + '@', true);
-  };
 
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const { key, shiftKey, altKey, metaKey, ctrlKey } = event;
@@ -178,7 +161,7 @@ export function useComposerMention({
   };
 
   return {
-    ...projection, open, listId, activeIndex, setActiveIndex, update, replace, select, selectMention, startAgentMention, keyDown, close,
+    ...projection, open, listId, activeIndex, setActiveIndex, update, replace, select, selectMention, keyDown, close,
     textareaProps: {
       'aria-autocomplete': workdir || allowAgentSearch ? 'list' as const : undefined,
       'aria-controls': open ? listId : undefined,

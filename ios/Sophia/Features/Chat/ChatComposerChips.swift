@@ -39,7 +39,6 @@ struct ChatComposerInput: View {
     var identifier = "chat-composer"
     var workdir: String?
     var agents: [AgentSummary]?
-    var agentMentionRequest = 0
     @State private var selection: NSRange?
     @State private var results: [ChatFileMatch] = []
     @State private var resolvedSearch: FileSearch?
@@ -131,21 +130,6 @@ struct ChatComposerInput: View {
             ChatComposerEditor(source: $text, focus: $focus, selection: $selection,
                                projection: projection, placeholder: placeholder.localized(in: locale), identifier: identifier)
         }
-        .onChange(of: agentMentionRequest) { _, _ in
-            guard agents != nil else { return }
-            let projection = ChatComposerReferences(text, includeAgents: agents != nil)
-            if query(for: "@", in: projection) == nil {
-                var range = projection.clamp(selection)
-                if range.length == 0,
-                   let reference = projection.references.first(where: { range.location > $0.range.location && NSLocationInRange(range.location, $0.range) }) {
-                    range.location = NSMaxRange(reference.range)
-                }
-                let prefix = (projection.display as NSString).substring(to: range.location)
-                let separator = prefix.last?.isWhitespace == false ? " " : ""
-                replace(range, with: separator + "@", in: projection)
-            }
-            focus = true
-        }
         .task(id: search) {
             guard let search else { return }
             do {
@@ -163,15 +147,11 @@ struct ChatComposerInput: View {
         }
     }
 
-    private func replace(_ range: NSRange, with replacement: String, in projection: ChatComposerReferences) {
-        let prefix = projection.slice(0..<range.location) + replacement
-        text = prefix + projection.slice(NSMaxRange(range)..<projection.display.utf16.count)
-        selection = NSRange(location: ChatComposerReferences(prefix, includeAgents: projection.includesAgents).display.utf16.count, length: 0)
-    }
-
     private func insert(_ reference: String, at range: NSRange, in projection: ChatComposerReferences) {
         guard projection.source == text, selection == NSRange(location: NSMaxRange(range), length: 0) else { return }
-        replace(range, with: reference + " ", in: projection)
+        let prefix = projection.slice(0..<range.location) + reference + " "
+        text = prefix + projection.slice(NSMaxRange(range)..<projection.display.utf16.count)
+        selection = NSRange(location: ChatComposerReferences(prefix, includeAgents: projection.includesAgents).display.utf16.count, length: 0)
         focus = true
     }
 

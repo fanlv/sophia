@@ -296,6 +296,11 @@ struct NewConversationView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("new-task-reload-ai-providers")
             } else {
+                configurationButton(.aiProvider, label: ComposerMetadataChip(
+                    aiProviderIconUrl: aiProvider?.iconUrl,
+                    text: aiProviderName.localizedForApp,
+                    accessibilityLabel: "AIProvider，\(aiProviderName.localizedForApp)"
+                ))
                 configurationButton(.model, label: ComposerMetadataChip(
                     icon: "cpu",
                     text: modelName.localizedForApp,

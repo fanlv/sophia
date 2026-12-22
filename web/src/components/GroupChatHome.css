@@ -396,7 +396,6 @@
   background-color: var(--elevated);
 }
 
-.group-chat-at,
 .group-chat-dismiss {
   font-size: var(--text-heading);
 }

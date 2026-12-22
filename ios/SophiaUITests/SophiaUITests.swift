@@ -107,14 +107,17 @@ final class SophiaUITests: XCTestCase {
         let composer = app.textViews["group-chat-composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
 
-        let mention = app.buttons["group-chat-mention-button"]
-        mention.tap()
+        XCTAssertFalse(app.buttons["group-chat-mention-button"].exists)
+        composer.tap()
+        composer.typeText("@")
         let mentionLab = app.buttons["group-chat-composer-agent-agent-lab"]
         XCTAssertTrue(mentionLab.waitForExistence(timeout: 3))
         mentionLab.tap()
         XCTAssertEqual(composer.value as? String, "@实验室 ")
-        mention.tap()
-        app.buttons["group-chat-composer-agent-agent-studio"].tap()
+        composer.typeText("@")
+        let mentionStudio = app.buttons["group-chat-composer-agent-agent-studio"]
+        XCTAssertTrue(mentionStudio.waitForExistence(timeout: 3))
+        mentionStudio.tap()
         XCTAssertEqual(composer.value as? String, "@实验室 @Sophia Studio ")
         let lab = app.buttons["group-chat-agent-picker-agent-lab"]
         let labTitle = app.navigationBars["实验室"].buttons["home-agent-title"]
@@ -293,6 +296,14 @@ final class SophiaUITests: XCTestCase {
         timeline.swipeDown(velocity: .slow)
         XCTAssertTrue(back.waitForExistence(timeout: 3))
         XCTAssertEqual(back.label, "回到底部")
+        let readingOffset = latest.frame.minY - timeline.frame.minY
+        let keyboard = app.keyboards.firstMatch
+        app.textViews["group-chat-composer"].tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+        tapEmptyHomeActionBar()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(latest.frame.minY - timeline.frame.minY, readingOffset, accuracy: 8)
+        XCTAssertTrue(back.exists)
         back.tap()
         XCTAssertTrue(latest.isHittable)
         XCTAssertFalse(back.exists)
@@ -309,6 +320,46 @@ final class SophiaUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(latest.isHittable)
         XCTAssertFalse(back.exists)
+    }
+
+    func testGroupChatKeepsLatestMessageAlignedWhenKeyboardCloses() {
+        app.launchArguments = ["--ui-testing-group-chat-keyboard"]
+        app.launch()
+
+        let timeline = app.scrollViews["group-chat-timeline"]
+        let latest = app.buttons["chat-reply-process-job-30:session-30:reply-30:tool:tool-1"]
+        let composer = app.textViews["group-chat-composer"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertTrue(latest.isHittable)
+        let originalBottom = timeline.frame.maxY
+        let originalGap = originalBottom - latest.frame.maxY
+
+        for byDragging in [false, true] {
+            composer.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+            XCTAssertLessThan(timeline.frame.maxY, originalBottom - 100)
+            XCTAssertTrue(latest.isHittable)
+            if byDragging {
+                let start = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            } else {
+                tapEmptyHomeActionBar()
+            }
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3))
+
+            XCTAssertEqual(timeline.frame.maxY, originalBottom, accuracy: 8)
+            XCTAssertEqual(timeline.frame.maxY - latest.frame.maxY, originalGap, accuracy: 8)
+            XCTAssertTrue(latest.isHittable)
+            XCTAssertFalse(app.buttons["group-chat-back-to-bottom"].exists)
+        }
+    }
+
+    private func tapEmptyHomeActionBar() {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: app.frame.width - 5, dy: app.buttons["home-job-details"].frame.midY - app.frame.minY
+        )).tap()
     }
 
     func testGroupChatFillsShortHistoryWithoutASwipe() {
@@ -837,8 +888,10 @@ final class SophiaUITests: XCTestCase {
         app.buttons["new-conversation-button"].tap()
         let message = app.textViews["new-conversation-message"]
         XCTAssertTrue(message.waitForExistence(timeout: 3))
+        let aiProviderSelector = app.buttons["new-task-aiProvider-selector"]
         let modelSelector = app.buttons["new-task-model-selector"]
-        XCTAssertTrue(modelSelector.waitForExistence(timeout: 3))
+        XCTAssertTrue(aiProviderSelector.waitForExistence(timeout: 3))
+        XCTAssertTrue(aiProviderSelector.label.contains("TraeCode"))
         XCTAssertTrue(modelSelector.label.contains("GPT-5.6"))
         checkComposerLayout(
             historyID: "new-task-message-history",
@@ -846,6 +899,10 @@ final class SophiaUITests: XCTestCase {
             sendID: "new-conversation-create",
             screenshot: "Home"
         )
+
+        aiProviderSelector.tap()
+        XCTAssertTrue(app.navigationBars["选择 AI 提供商"].waitForExistence(timeout: 3))
+        app.buttons["new-task-aiProvider-option-trae"].tap()
 
         modelSelector.tap()
         XCTAssertTrue(app.navigationBars["选择模型"].waitForExistence(timeout: 3))

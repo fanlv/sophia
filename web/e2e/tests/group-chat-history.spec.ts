@@ -26,6 +26,34 @@ async function openGroupChat(page: Page) {
 
 const distanceFromBottom = (node: HTMLElement) => node.scrollHeight - node.clientHeight - node.scrollTop
 
+test('group chat keeps the latest message aligned through a keyboard viewport resize', async ({ page }) => {
+  const viewport = { width: 393, height: 852 }
+  await page.setViewportSize(viewport)
+  await page.route(isGroupChat, route => route.fulfill({
+    json: { messages: messages(1, 4), nextCursor: '', revision: 'keyboard' },
+  }))
+
+  const timeline = await openGroupChat(page)
+  const latest = timeline.getByText('Group timeline message 4', { exact: true })
+  const composer = page.locator('.group-chat-input')
+  const gap = () => latest.evaluate(node =>
+    node.closest('.group-chat-timeline')!.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom)
+  await expect(latest).toBeInViewport()
+  const originalGap = await gap()
+
+  await composer.focus()
+  await page.setViewportSize({ ...viewport, height: 500 })
+  await expect.poll(() => timeline.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0)
+  await expect.poll(() => timeline.evaluate(distanceFromBottom)).toBeLessThanOrEqual(1)
+  await expect(latest).toBeInViewport()
+
+  await composer.blur()
+  await page.setViewportSize(viewport)
+  await expect.poll(() => timeline.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0)
+  await expect.poll(async () => Math.abs(await gap() - originalGap)).toBeLessThanOrEqual(1)
+  await expect(page.getByTestId('timeline-back-to-bottom')).toHaveCount(0)
+})
+
 test('group chat opens the message navigator from the side marks and pages on scroll', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 })
   const requests: string[] = []

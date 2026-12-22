@@ -344,6 +344,7 @@ final class AppModel: ObservableObject {
     var seedsGroupChatUITestTimeline: Bool {
 #if DEBUG
         uiTestScenario == "--ui-testing-group-chat-history" || uiTestScenario == "--ui-testing-group-chat-short-history"
+            || uiTestScenario == "--ui-testing-group-chat-keyboard"
 #else
         false
 #endif
@@ -1884,10 +1885,12 @@ final class AppModel: ObservableObject {
     func groupChat(before: String? = nil, revision: String? = nil) async throws -> GroupChatPage {
 #if DEBUG
         if seedsGroupChatUITestTimeline {
-            let short = uiTestScenario == "--ui-testing-group-chat-short-history"
+            let keyboard = uiTestScenario == "--ui-testing-group-chat-keyboard"
+            let short = keyboard || uiTestScenario == "--ui-testing-group-chat-short-history"
+            let nextCursor = before == nil && !keyboard ? "earlier" : ""
             let pageRevision = before == nil ? "recent" : "earlier"
             if revision == pageRevision {
-                return GroupChatPage(messages: [], nextCursor: "earlier", revision: pageRevision,
+                return GroupChatPage(messages: [], nextCursor: nextCursor, revision: pageRevision,
                                      unchanged: true, runningSessions: nil, serverTime: nil)
             }
             if before != nil { try await Task.sleep(for: .milliseconds(1200)) }
@@ -1913,9 +1916,15 @@ final class AppModel: ObservableObject {
                 ]) { _, replyValue in replyValue })
             }
             let data = try JSONSerialization.data(withJSONObject: messages)
+            let running = keyboard ? [RunningChatSession(
+                jobId: "job-30", mode: "interactive", sessionId: "session-30", scheduleId: nil,
+                title: "Timeline test",
+                agent: JobAgentIdentity(id: "agent-main", name: "Test Agent", avatarUrl: nil, color: nil, deleted: nil),
+                startedAt: 1_700_000_030_000
+            )] : nil
             return GroupChatPage(messages: try JSONDecoder().decode([GroupChatMessage].self, from: data),
-                                 nextCursor: before == nil ? "earlier" : "", revision: pageRevision,
-                                 unchanged: nil, runningSessions: nil, serverTime: nil)
+                                 nextCursor: nextCursor, revision: pageRevision,
+                                 unchanged: nil, runningSessions: running, serverTime: nil)
         }
 #endif
         return try await makeClient().groupChat(before: before, revision: revision)
