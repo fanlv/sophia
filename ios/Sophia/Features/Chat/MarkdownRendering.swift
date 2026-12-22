@@ -173,7 +173,7 @@ struct MarkdownMessageView: View {
                     case .code(let language, let content):
                         CodeBlockView(language: language, code: content, tone: tone)
                     case .table(let headers, let rows):
-                        MarkdownTableView(headers: headers, rows: rows, tone: tone, previewImageLinks: previewImageLinks)
+                        MarkdownTableView(headers: headers, rows: rows, previewImageLinks: previewImageLinks)
                     case .heading(let level, let content):
                         let role = MarkdownTextRole.heading(level: level)
                         textBlock(content, role: role)
@@ -328,6 +328,7 @@ enum MarkdownTone: Equatable {
     case user
     case thought
     case tool
+    case table
 
     var contentFontSize: SophiaFontSize {
         // 四种气泡共用一个正文档：此前 AI 提供商回复用 `.control`、用户气泡用 `.regular`，
@@ -339,7 +340,7 @@ enum MarkdownTone: Equatable {
         switch self {
         case .user: SophiaTheme.onAccent
         case .thought: SophiaTheme.primaryText.opacity(0.82)
-        case .standard, .tool: SophiaTheme.primaryText
+        case .standard, .tool, .table: SophiaTheme.primaryText
         }
     }
 
@@ -351,7 +352,7 @@ enum MarkdownTone: Equatable {
         switch self {
         case .user: SophiaTheme.onAccent.opacity(0.08)
         case .thought: SophiaTheme.accent.opacity(0.07)
-        case .standard, .tool: SophiaTheme.elevated.opacity(0.72)
+        case .standard, .tool, .table: SophiaTheme.elevated.opacity(0.72)
         }
     }
 
@@ -365,12 +366,16 @@ enum MarkdownTone: Equatable {
         case .user: SophiaTheme.onAccent.opacity(0.18)
         case .thought: SophiaTheme.accent.opacity(0.13)
         case .standard, .tool: SophiaTheme.accent.opacity(0.11)
+        case .table: SophiaTheme.canvas
         }
     }
 
-    /// 用户气泡是绿底，行内代码保持 `onAccent` 才读得清；其余用深绿区分。
     var inlineCodeForeground: Color? {
-        self == .user ? nil : SophiaTheme.accentDeep
+        switch self {
+        case .user: nil
+        case .standard, .thought, .tool: SophiaTheme.accentDeep
+        case .table: SophiaTheme.primaryText
+        }
     }
 
     /// 链接色必须显式写到 run 上。SwiftUI 用环境 tint 渲染 `.link`，而全局 tint 正好是
@@ -379,7 +384,7 @@ enum MarkdownTone: Equatable {
     var linkForeground: Color {
         switch self {
         case .user: SophiaTheme.onAccent
-        case .standard, .thought, .tool: SophiaTheme.accentDeep
+        case .standard, .thought, .tool, .table: SophiaTheme.accentDeep
         }
     }
 
@@ -389,6 +394,7 @@ enum MarkdownTone: Equatable {
         case .user: "u"
         case .thought: "t"
         case .tool: "o"
+        case .table: "table"
         }
     }
 }
@@ -396,37 +402,67 @@ enum MarkdownTone: Equatable {
 struct MarkdownTableView: View {
     let headers: [String]
     let rows: [[String]]
-    let tone: MarkdownTone
     var previewImageLinks = false
 
+    @ScaledMetric(relativeTo: .body) private var maxCellWidth: CGFloat = 220
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+        let shape = RoundedRectangle(cornerRadius: 9)
+        ScrollView(.horizontal) {
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
-                    ForEach(Array(headers.enumerated()), id: \.offset) { _, value in
-                        MarkdownTextBlock(text: value, tone: tone, role: .tableHeader, previewImageLinks: previewImageLinks)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(tone.codeBackground)
+                    ForEach(headers.indices, id: \.self) { column in
+                        cell(headers[column], role: .tableHeader)
+                            .accessibilityAddTraits(.isHeader)
                     }
                 }
+                .background(SophiaTheme.elevated)
+
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    Divider()
+                        .overlay(SophiaTheme.divider)
+                        .gridCellUnsizedAxes(.horizontal)
+
                     GridRow {
-                        ForEach(0..<headers.count, id: \.self) { index in
-                            MarkdownTextBlock(
-                                text: index < row.count ? row[index] : "", tone: tone, previewImageLinks: previewImageLinks
-                            )
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                // 斑马纹，长表格里更容易横向对齐读行。
-                                .background(rowIndex.isMultiple(of: 2) ? Color.clear : tone.codeBackground.opacity(0.5))
+                        ForEach(headers.indices, id: \.self) { column in
+                            cell(column < row.count ? row[column] : "")
                         }
                     }
+                    .background(rowIndex.isMultiple(of: 2) ? Color.clear : SophiaTheme.elevated.opacity(0.5))
                 }
             }
+            .background(SophiaTheme.surface)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(SophiaTheme.divider, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
-        .background(tone.codeBackground.opacity(0.45), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(tone.codeBorder, lineWidth: 1))
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .clipShape(shape)
+    }
+
+    private func cell(_ text: String, role: MarkdownTextRole = .body) -> some View {
+        CellLayout(maxWidth: maxCellWidth) {
+            MarkdownTextBlock(text: text, tone: .table, role: role, previewImageLinks: previewImageLinks)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+        }
+    }
+
+    private struct CellLayout: Layout {
+        let maxWidth: CGFloat
+
+        // Grid 计算行高时也使用限制后的列宽，让多行单元格有足够的高度。
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let cell = subviews[0]
+            let width = min(proposal.width ?? cell.sizeThatFits(.unspecified).width, maxWidth)
+            return cell.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }
 

@@ -1149,12 +1149,12 @@ const MD_COMPONENTS: Components = {
   p: ({ children }) => <p>{processTextChildren(children, 'p')}</p>,
   li: ({ children }) => <li>{processTextChildren(children, 'li')}</li>,
   td: ({ children }) => <td>{processTextChildren(children, 'td')}</td>,
-  th: ({ children }) => <th>{processTextChildren(children, 'th')}</th>,
+  th: ({ children }) => <th scope="col">{processTextChildren(children, 'th')}</th>,
   strong: ({ children }) => <strong>{processTextChildren(children, 'strong')}</strong>,
   em: ({ children }) => <em>{processTextChildren(children, 'em')}</em>,
   del: ({ children }) => <del>{processTextChildren(children, 'del')}</del>,
   table: ({ children }) => (
-    <div className="markdown-table-wrapper">
+    <div className="markdown-table-wrapper" tabIndex={0}>
       <table>{children}</table>
     </div>
   ),
