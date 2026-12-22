@@ -517,19 +517,6 @@ struct ChatComposerActionIcon: View {
     }
 }
 
-struct ChatComposerSendControls<Send: View>: View {
-    @Binding var draft: String
-    let dismissKeyboard: () -> Void
-    @ViewBuilder let send: Send
-
-    var body: some View {
-        HStack(spacing: 7) {
-            ChatVoiceInputButton(draft: $draft, dismissKeyboard: dismissKeyboard)
-            send
-        }
-    }
-}
-
 struct ChatComposerHistoryButton: View {
     var identifier = "chat-message-history"
     let action: () -> Void
@@ -1520,7 +1507,6 @@ struct AIProviderUsageStrip: View {
     var allowsCodexAccountSwitch = false
 
     @State private var usage: AIProviderUsageResponse?
-    @State private var version = ""
     @State private var loading = false
     @State private var requestError: APIError?
     @State private var detail: AIProviderUsageDetail?
@@ -1531,22 +1517,28 @@ struct AIProviderUsageStrip: View {
     }
 
     private var identity: String {
-        "\(appModel.serverAddress):\(provider?.rawValue ?? "version"):\(command):\(provider == .codex ? appModel.codexAccountGeneration : 0):\(refreshKey ?? 0)"
+        "\(appModel.serverAddress):\(command):\(provider == .codex ? appModel.codexAccountGeneration : 0):\(refreshKey ?? 0)"
     }
 
     var body: some View {
+        if let provider {
+            usageStrip(for: provider)
+        }
+    }
+
+    private func usageStrip(for provider: AIProviderUsageProvider) -> some View {
         let layout = provider == .codex || showsPercentages
             ? AnyLayout(WrappingHStack(spacing: 5, rowAlignment: .center))
             : AnyLayout(HStackLayout(spacing: 5))
-        layout {
-            usageContent
+        return layout {
+            usageContent(for: provider)
 
             SophiaRefreshButton(
                 title: loading ? "正在获取 AI 提供商用量" : "刷新 AI 提供商用量",
                 isLoading: loading,
                 compact: true
             ) {
-                Task { await refresh() }
+                Task { await refresh(provider) }
             }
 
             if let requestError {
@@ -1565,12 +1557,10 @@ struct AIProviderUsageStrip: View {
         .padding(.leading, 4)
         .accessibilityElement(children: .contain)
         .task(id: identity) {
-            restoreCache()
-            if appModel.isRunningUITests {
-                version = "v1.0.0"
-                return
-            }
-            await refresh()
+            requestError = nil
+            usage = AIProviderUsageCache.usage(provider: provider, namespace: appModel.serverAddress)
+            guard !appModel.isRunningUITests else { return }
+            await refresh(provider)
         }
         .sheet(isPresented: $showsCodexAccountSwitcher) {
             CodexAccountSwitchSheet()
@@ -1596,36 +1586,27 @@ struct AIProviderUsageStrip: View {
     }
 
     @ViewBuilder
-    private var usageContent: some View {
-        if let provider, let usage {
-            if usage.version(for: provider) == nil, !version.isEmpty {
-                versionLabel(version)
-            }
-            switch provider {
-            case .codex:
-                codexContent(usage.codex)
-            case .claude:
-                if let value = usage.claude { claudeContent(value) }
-            case .antigravity:
-                if let value = usage.antigravity { antigravityContent(value) }
-            case .kimi:
-                if let value = usage.kimi { kimiContent(value) }
-            case .qoder:
-                if let value = usage.qoder { qoderContent(value) }
-            case .cursor:
-                if let value = usage.cursor { cursorContent(value) }
-            case .codebuddy:
-                if let value = usage.codebuddy { codebuddyContent(value) }
-            }
-        } else {
-            if !version.isEmpty { versionLabel(version) }
-            if provider == .codex { codexPlan(nil) }
+    private func usageContent(for provider: AIProviderUsageProvider) -> some View {
+        switch provider {
+        case .codex:
+            codexContent(usage?.codex)
+        case .claude:
+            if let value = usage?.claude { claudeContent(value) }
+        case .antigravity:
+            if let value = usage?.antigravity { antigravityContent(value) }
+        case .kimi:
+            if let value = usage?.kimi { kimiContent(value) }
+        case .qoder:
+            if let value = usage?.qoder { qoderContent(value) }
+        case .cursor:
+            if let value = usage?.cursor { cursorContent(value) }
+        case .codebuddy:
+            if let value = usage?.codebuddy { codebuddyContent(value) }
         }
     }
 
     private func codexContent(_ value: CodexAIProviderUsage?) -> some View {
         Group {
-            if let version = displayValue(value?.version) { versionLabel(version) }
             codexPlan(value?.planType)
             if let value {
                 if !value.hasQuotaDetails {
@@ -1660,7 +1641,6 @@ struct AIProviderUsageStrip: View {
 
     private func claudeContent(_ value: ClaudeAIProviderUsage) -> some View {
         Group {
-            if let version = displayValue(value.version) { versionLabel(version) }
             if let window = value.fiveHour { usageRing(label: "5h", window: window) }
             if let window = value.sevenDay { usageRing(label: "7d", window: window) }
             if let window = value.sevenDayOpus { usageRing(label: "Opus", window: window) }
@@ -1671,21 +1651,18 @@ struct AIProviderUsageStrip: View {
     }
 
     private func antigravityContent(_ value: AntigravityAIProviderUsage) -> some View {
-        HStack(spacing: 5) {
-            if let version = displayValue(value.version) { versionLabel(version) }
-            HStack(spacing: 3) {
-                if value.claude5h != nil || value.claudeWeekly != nil {
-                    antigravityQuotaGroup(
-                        name: value.gemini5h != nil || value.geminiWeekly != nil ? "Claude" : "Gemini",
-                        windows: [("5h", value.claude5h), ("7d", value.claudeWeekly)]
-                    )
-                }
-                if value.gemini5h != nil || value.geminiWeekly != nil {
-                    antigravityQuotaGroup(
-                        name: "Gemini",
-                        windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)]
-                    )
-                }
+        HStack(spacing: 3) {
+            if value.claude5h != nil || value.claudeWeekly != nil {
+                antigravityQuotaGroup(
+                    name: value.gemini5h != nil || value.geminiWeekly != nil ? "Claude" : "Gemini",
+                    windows: [("5h", value.claude5h), ("7d", value.claudeWeekly)]
+                )
+            }
+            if value.gemini5h != nil || value.geminiWeekly != nil {
+                antigravityQuotaGroup(
+                    name: "Gemini",
+                    windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)]
+                )
             }
         }
         .fixedSize(horizontal: true, vertical: true)
@@ -1693,7 +1670,6 @@ struct AIProviderUsageStrip: View {
 
     private func kimiContent(_ value: KimiAIProviderUsage) -> some View {
         Group {
-            if let version = displayValue(value.version) { versionLabel(version) }
             if let window = value.weekly { usageRing(label: windowLabel(window), window: window) }
             if let window = value.fiveHour { usageRing(label: windowLabel(window), window: window) }
             if let window = value.total {
@@ -1712,7 +1688,6 @@ struct AIProviderUsageStrip: View {
 
     private func qoderContent(_ value: QoderAIProviderUsage) -> some View {
         Group {
-            if let version = displayValue(value.version) { versionLabel(version) }
             Button {
                 var lines: [String] = []
                 if let plan = displayValue(value.planType) {
@@ -1777,7 +1752,6 @@ struct AIProviderUsageStrip: View {
             UsageLane(id: "grok", label: "Grok", window: value.grokBotWindow)
         ].compactMap { $0 }
         return WrappingHStack(spacing: 4, rowAlignment: .center) {
-            if let version = displayValue(value.version) { versionLabel(version) }
             if let plan = AIProviderUsageFormat.plan(value.membershipType) { planLabel(plan) }
             ForEach(lanes) { lane in
                 lanePill(label: lane.label, window: lane.window)
@@ -1790,7 +1764,6 @@ struct AIProviderUsageStrip: View {
         let quota = value.quota.map(AIProviderUsageFormat.cny) ?? displayValue(value.quotaText)
         let color = value.usedPercent.map { usageColor($0) } ?? SophiaTheme.primaryText
         return Group {
-            if let version = displayValue(value.version) { versionLabel(version) }
             if let cost {
                 Button {
                     var lines: [String] = []
@@ -1876,14 +1849,6 @@ struct AIProviderUsageStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label)，\("已用".localizedForApp) \(window.percentLabel)")
-    }
-
-    private func versionLabel(_ value: String) -> some View {
-        Text(value)
-            .font(.chat(.detail, weight: .medium, design: .monospaced))
-            .foregroundStyle(SophiaTheme.secondaryText.opacity(0.74))
-            .lineLimit(1)
-            .accessibilityLabel("AI 提供商版本 \(value)")
     }
 
     private func antigravityQuotaGroup(
@@ -1999,77 +1964,25 @@ struct AIProviderUsageStrip: View {
         .accessibilityLabel("\(value.title)，\(value.lines.joined(separator: "，"))")
     }
 
-    private func restoreCache() {
-        requestError = nil
-        usage = provider.flatMap {
-            AIProviderUsageCache.usage(provider: $0, namespace: appModel.serverAddress)
-        }
-        version = AIProviderUsageCache.version(command: command, namespace: appModel.serverAddress)
-    }
-
-    private func refresh() async {
+    private func refresh(_ provider: AIProviderUsageProvider) async {
         let requestIdentity = identity
         loading = true
         requestError = nil
         defer { if requestIdentity == identity { loading = false } }
 
         do {
-            if let provider {
-                let response = try await appModel.apiClient().aiProviderUsage(provider: provider.rawValue)
-                try Task.checkCancellation()
-                guard requestIdentity == identity else { return }
-                usage = response
-                AIProviderUsageCache.setUsage(response, provider: provider, namespace: appModel.serverAddress)
-                // 用量快照可能缺少版本号，单独尝试读取 CLI 版本。
-                if response.version(for: provider) == nil {
-                    try? await refreshVersionOnly()
-                }
-            } else {
-                let response = try await appModel.apiClient().aiProviderVersion(command: command)
-                try Task.checkCancellation()
-                guard requestIdentity == identity else { return }
-                version = response.version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                AIProviderUsageCache.setVersion(version, command: command, namespace: appModel.serverAddress)
-            }
+            let response = try await appModel.apiClient().aiProviderUsage(provider: provider.rawValue)
+            try Task.checkCancellation()
+            guard requestIdentity == identity else { return }
+            usage = response
+            AIProviderUsageCache.setUsage(response, provider: provider, namespace: appModel.serverAddress)
         } catch is CancellationError {
             return
-        } catch let error as APIError {
-            guard requestIdentity == identity else { return }
-            if provider != nil {
-                do {
-                    try await refreshVersionOnly()
-                } catch is CancellationError {
-                    return
-                } catch {
-                    // The quota error remains the primary failure shown to the
-                    // user; the best-effort version fallback is supplementary.
-                }
-            }
-            guard requestIdentity == identity else { return }
-            requestError = error
         } catch {
             guard requestIdentity == identity else { return }
-            if provider != nil {
-                do {
-                    try await refreshVersionOnly()
-                } catch is CancellationError {
-                    return
-                } catch {
-                    // Keep the original quota error below.
-                }
-            }
-            guard requestIdentity == identity else { return }
-            requestError = APIError(summary: "AI 提供商用量加载失败", detail: String(describing: error))
+            requestError = (error as? APIError)
+                ?? APIError(summary: "AI 提供商用量加载失败", detail: String(describing: error))
         }
-    }
-
-    private func refreshVersionOnly() async throws {
-        let requestIdentity = identity
-        let response = try await appModel.apiClient().aiProviderVersion(command: command)
-        try Task.checkCancellation()
-        guard requestIdentity == identity else { return }
-        version = response.version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        AIProviderUsageCache.setVersion(version, command: command, namespace: appModel.serverAddress)
     }
 
     private func usageColor(_ percent: Double) -> Color {

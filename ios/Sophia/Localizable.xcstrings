@@ -6618,22 +6618,6 @@
         }
       }
     },
-    "AI 提供商版本 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI Provider Version %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 提供商版本 %@"
-          }
-        }
-      }
-    },
     "AI 提供商用量加载失败" : {
       "extractionState" : "stale",
       "localizations" : {

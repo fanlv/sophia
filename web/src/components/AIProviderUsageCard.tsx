@@ -6,15 +6,12 @@ import {
   CODEX_ACCOUNT_STORAGE_KEY,
   codexPlanLabel,
   fetchAIProviderUsage,
-  fetchAIProviderVersion,
   formatQuotaDate,
   formatResetAt,
   formatWindowLabel,
   getCachedUsage,
-  getCachedVersion,
   prettifyPlan,
   setCachedUsage,
-  setCachedVersion,
   type AIProviderUsageProvider,
   type CodexUsage,
   type ClaudeUsage,
@@ -178,7 +175,6 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
 
   return (
     <>
-      {value?.version && <span className="usage-inline-ver">{value.version}</span>}
       {canSwitchAccount ? <CodexAccountSwitcher plan={plan} email={email} />
         : email ? <HoverTip tip={email}>{planChip}</HoverTip> : planLabel && planChip}
       {value && !value.primary_window && !value.secondary_window && !value.spend_limit && (
@@ -189,36 +185,30 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
   );
 }
 
-/** Compact inline usage strip shown in the composer footer (after the
- *  image-upload button). Supported providers get their quota view; every other
- *  known ACP aiProvider gets a version chip. Returns null for aiProviders that are
- *  neither (no quota view and no parseable version, e.g. the built-in runner). */
+/** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
   aiProviderType, displayName, refreshKey, showPercentages = false, canSwitchCodexAccount = false,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
-  if (provider && aiProviderType) return <AIProviderQuotaCard provider={provider} command={aiProviderType}
+  if (!provider) return null;
+  return <AIProviderQuotaCard provider={provider}
     refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} />;
-  if (aiProviderType) return <AIProviderVersionChip command={aiProviderType} refreshKey={refreshKey} />;
-  return null;
 }
 
-/** Full quota view for supported AI Providers (rate-limit rings + version and any
- *  provider-specific plan details).
+/** Full quota view for supported AI Providers with rate-limit rings and plan details.
  *
  *  Switching aiProvider type keeps the previously-fetched plan info on screen (from
  *  a localStorage cache that also survives page reloads) and refreshes it
  *  asynchronously — the new data swaps in only once its request returns, so
  *  there is no loading flash. A failed refresh keeps the last cached data and
  *  exposes the full error through a compact warning control. */
-function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, canSwitchCodexAccount }: {
-  provider: AIProviderUsageProvider; command: string; refreshKey?: number; showPercentages: boolean; canSwitchCodexAccount: boolean;
+function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchCodexAccount }: {
+  provider: AIProviderUsageProvider; refreshKey?: number; showPercentages: boolean; canSwitchCodexAccount: boolean;
 }) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fallbackVersion, setFallbackVersion] = useState(() => getCachedVersion(command));
   const requestRef = useRef<AbortController | null>(null);
   const [codex, setCodex] = useState<CodexUsage | null>(
     () => (getCachedUsage('codex') as CodexUsage | null) ?? null,
@@ -249,15 +239,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
     const { signal } = controller;
     setLoading(true);
     setError(null);
-    const probeVersion = () => {
-      void fetchAIProviderVersion(command, signal).then((version) => {
-        if (signal.aborted) return;
-        setCachedVersion(command, version);
-        setFallbackVersion(version);
-      }).catch(() => {
-        // The quota response and its error remain usable without version metadata.
-      });
-    };
     fetchAIProviderUsage(p, signal)
       .then((data) => {
         if (signal.aborted) return;
@@ -269,25 +250,22 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         else if (p === 'qoder') setQoder(data.qoder ?? null);
         else if (p === 'cursor') setCursor(data.cursor ?? null);
         else if (p === 'codebuddy') setCodebuddy(data.codebuddy ?? null);
-        if (!data[p]?.version) probeVersion();
       })
       .catch((reason: unknown) => {
         if (signal.aborted) return;
         // Preserve the last successful snapshot, but do not hide the live
         // refresh failure. The warning exposes the complete server message.
         setError(reason instanceof Error ? reason.message : String(reason));
-        probeVersion();
       })
       .finally(() => {
         if (!signal.aborted) setLoading(false);
       });
-  }, [command]);
+  }, []);
 
   useEffect(() => {
-    setFallbackVersion(getCachedVersion(command));
     load(provider);
     return () => requestRef.current?.abort();
-  }, [command, provider, load, refreshKey]);
+  }, [provider, load, refreshKey]);
 
   useEffect(() => {
     if (provider !== 'codex') return;
@@ -321,24 +299,14 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
               : provider === 'codebuddy'
                 ? codebuddy
                 : cursor;
-  // Version comes from the usage payload when the provider includes one; a
-  // payload without a version falls back to the probed `--version` chip that
-  // leads the strip below.
-  const currentVersion = current && 'version' in current ? current.version : undefined;
-
   return (
     <div className="ai-provider-usage-inline" data-testid="ai-provider-usage-card" data-provider={provider}>
-      {/* Display convention: the version always leads the strip, before any
-       *  plan / quota / spend info. Payloads without a version fall back to
-       *  the probed CLI version here. */}
-      {!currentVersion && fallbackVersion && <span className="usage-inline-ver">{fallbackVersion}</span>}
       {provider === 'codex' && <CodexQuotaDetails value={codex} showPercentages={showPercentages}
         canSwitchAccount={canSwitchCodexAccount} />}
       {loading && !current ? (
         <span className="usage-spin" aria-label={t('aiProviderUsage.loading')} />
       ) : provider === 'claude' && claude ? (
         <>
-          {claude.version && <span className="usage-inline-ver">{claude.version}</span>}
           {claude.plan_type && <span className="usage-inline-plan">{prettifyPlan(claude.plan_type)}</span>}
           {[
             { label: '5h', window: claude.five_hour },
@@ -377,7 +345,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         </>
       ) : provider === 'antigravity' && antigravity ? (
         <span className="usage-antigravity">
-          {antigravity.version && <span className="usage-inline-ver">{antigravity.version}</span>}
           <span className="usage-antigravity-groups">
             {/* A single quota group belongs to Gemini, even in the Claude fields. */}
             {(antigravity.claude_5h || antigravity.claude_weekly) && (
@@ -412,7 +379,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         </span>
       ) : provider === 'qoder' && qoder ? (
         <>
-          {qoder.version && <span className="usage-inline-ver">{qoder.version}</span>}
           <HoverTip
             tip={
               <>
@@ -462,7 +428,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         </>
       ) : provider === 'codebuddy' && codebuddy ? (
         <>
-          {codebuddy.version && <span className="usage-inline-ver">{codebuddy.version}</span>}
           <HoverTip
             tip={
               <>
@@ -491,7 +456,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         </>
       ) : provider === 'kimi' && kimi ? (
         <>
-          {kimi.version && <span className="usage-inline-ver">{kimi.version}</span>}
           {[kimi.weekly, kimi.five_hour].map((window, index) => {
             if (!window) return null;
             const label = formatWindowLabel(window.limit_window_seconds);
@@ -530,7 +494,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
         </>
       ) : provider === 'cursor' && cursor ? (
         <>
-          {cursor.version && <span className="usage-inline-ver">{cursor.version}</span>}
           {prettifyPlan(cursor.membership_type) && (
             <span className="usage-inline-plan">{prettifyPlan(cursor.membership_type)}</span>
           )}
@@ -561,61 +524,6 @@ function AIProviderQuotaCard({ provider, command, refreshKey, showPercentages, c
       ) : null}
 
       <UsageRefreshButton loading={loading} onClick={() => load(provider)} />
-      {error && <UsageErrorIndicator message={error} />}
-    </div>
-  );
-}
-
-/** Version-only chip for known ACP AI Providers that have no quota view (traex,
- *  opencode, cursor, droid, qwen, ...). The version is fetched from the
- *  backend (`<bin> --version`) and cached per aiProvider command so switching aiProviders
- *  shows the last-probed version instantly while a fresh probe runs.
- *
- *  Version is supplementary, so the chip renders nothing until it actually has
- *  a version: aiProviders without a parseable version — or non-ACP aiProviders like the
- *  built-in runner — show no empty strip and no loading flash. */
-function AIProviderVersionChip({ command, refreshKey }: { command: string; refreshKey?: number }) {
-  const [version, setVersion] = useState<string>(() => getCachedVersion(command));
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const requestRef = useRef<AbortController | null>(null);
-
-  const load = useCallback((cmd: string) => {
-    requestRef.current?.abort();
-    const controller = new AbortController();
-    requestRef.current = controller;
-    const { signal } = controller;
-    setLoading(true);
-    setError(null);
-    fetchAIProviderVersion(cmd, signal)
-      .then((v) => {
-        if (signal.aborted) return;
-        setCachedVersion(cmd, v);
-        setVersion(v);
-      })
-      .catch((reason: unknown) => {
-        if (signal.aborted) return;
-        setError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        if (!signal.aborted) setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    // Swap to the cached version for the newly-selected AI Provider instantly, then
-    // refresh it in the background.
-    setVersion(getCachedVersion(command));
-    load(command);
-    return () => requestRef.current?.abort();
-  }, [command, load, refreshKey]);
-
-  if (!version && !error) return null;
-
-  return (
-    <div className="ai-provider-usage-inline" data-testid="ai-provider-usage-card" data-provider="version">
-      <span className="usage-inline-ver">{version}</span>
-      <UsageRefreshButton loading={loading} onClick={() => load(command)} />
       {error && <UsageErrorIndicator message={error} />}
     </div>
   );

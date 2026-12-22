@@ -1005,29 +1005,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     identifier: "group-chat-attachment"
                 )
 
-                ChatComposerSendControls(draft: $draft, dismissKeyboard: { composerFocused = false }) {
-                    Button {
-                        composerFocused = false
-                        Task { await send() }
-                    } label: {
-                        if isSending {
-                            ProgressView()
-                                .controlSize(.small)
-                                .frame(width: 30, height: 30)
-                        } else {
-                            ChatComposerActionIcon(
-                                icon: "arrow.up",
-                                foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                                background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
-                                weight: .bold
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(sendDisabled)
-                    .accessibilityLabel("发送消息")
-                    .accessibilityIdentifier("group-chat-send")
-                }
+                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
             }
             .disabled(isSending)
             if model.can("stats.read") {
@@ -1039,6 +1017,28 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true
                 )
             }
+
+            Button {
+                composerFocused = false
+                Task { await send() }
+            } label: {
+                if isSending {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 30, height: 30)
+                } else {
+                    ChatComposerActionIcon(
+                        icon: "arrow.up",
+                        foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
+                        background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
+                        weight: .bold
+                    )
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(sendDisabled)
+            .accessibilityLabel("发送消息")
+            .accessibilityIdentifier("group-chat-send")
         }
     }
 

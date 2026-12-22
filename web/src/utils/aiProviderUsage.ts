@@ -281,24 +281,6 @@ export async function fetchAIProviderUsage(provider: AIProviderUsageProvider, si
   };
 }
 
-// fetchAIProviderVersion returns the installed CLI version of a known ACP AI Provider
-// (e.g. "v1.17.18"), keyed by its serve command (the AI Provider's `type`). Used for
-// every known AI Provider that has no quota view of its own — the backend resolves
-// the command to a binary and runs `<bin> --version`. Returns "" when the AI Provider
-// advertises no parseable version; throws on request / unknown-command errors.
-export async function fetchAIProviderVersion(command: string, signal?: AbortSignal): Promise<string> {
-  const url = `/api/v1/ai-provider/version?command=${encodeURIComponent(command)}`;
-  const operation = `GET ${new URL(url, window.location.href).toString()}`;
-  let res: Response;
-  try {
-    res = await fetch(url, { cache: 'no-store', signal });
-  } catch (error) {
-    throw new Error(`${operation} failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const data = await readJSONResponse(res, operation);
-  return typeof data.version === 'string' ? data.version : '';
-}
-
 // Persistent cache of the last successful usage payload per provider, stored in
 // localStorage. Lets the card show the previously-fetched plan info instantly —
 // on page load, when the user switches AI Provider type, or when the composer
@@ -327,30 +309,6 @@ export function setCachedUsage(provider: AIProviderUsageProvider, data: AIProvid
   try {
     if (value) localStorage.setItem(cacheKey(provider), JSON.stringify(value));
     else localStorage.removeItem(cacheKey(provider));
-  } catch {
-    /* ignore quota / serialization errors */
-  }
-}
-
-// Persistent cache of the last successful version string per AI Provider command,
-// keyed by the serve command so switching AI Providers shows the previously-probed
-// version instantly while a fresh probe runs in the background.
-function versionCacheKey(command: string): string {
-  return `aiProviderVersion_${command}`;
-}
-
-export function getCachedVersion(command: string): string {
-  try {
-    return localStorage.getItem(versionCacheKey(command)) || '';
-  } catch {
-    return '';
-  }
-}
-
-export function setCachedVersion(command: string, version: string): void {
-  try {
-    if (version) localStorage.setItem(versionCacheKey(command), version);
-    else localStorage.removeItem(versionCacheKey(command));
   } catch {
     /* ignore quota / serialization errors */
   }

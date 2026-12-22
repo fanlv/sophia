@@ -235,29 +235,7 @@ struct NewConversationView: View {
                     identifier: "new-task-attachment-menu"
                 )
 
-                ChatComposerSendControls(draft: $message, dismissKeyboard: { composerFocused = false }) {
-                    Button {
-                        composerFocused = false
-                        Task { await create() }
-                    } label: {
-                        if creating {
-                            ProgressView()
-                                .controlSize(.small)
-                                .frame(width: 30, height: 30)
-                        } else {
-                            ChatComposerActionIcon(
-                                icon: "arrow.up",
-                                foreground: cannotCreate ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                                background: cannotCreate ? SophiaTheme.elevated : SophiaTheme.accent,
-                                weight: .bold
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(cannotCreate)
-                    .accessibilityLabel(creating ? Text("正在创建…") : Text("发送消息"))
-                    .accessibilityIdentifier("new-conversation-create")
-                }
+                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
 
                 if model.can("stats.read") {
                     SystemResourcesCard(placement: .composer)
@@ -266,6 +244,28 @@ struct NewConversationView: View {
                     AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true)
                         .id(aiProvider.type)
                 }
+
+                Button {
+                    composerFocused = false
+                    Task { await create() }
+                } label: {
+                    if creating {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 30, height: 30)
+                    } else {
+                        ChatComposerActionIcon(
+                            icon: "arrow.up",
+                            foreground: cannotCreate ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
+                            background: cannotCreate ? SophiaTheme.elevated : SophiaTheme.accent,
+                            weight: .bold
+                        )
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(cannotCreate)
+                .accessibilityLabel(creating ? Text("正在创建…") : Text("发送消息"))
+                .accessibilityIdentifier("new-conversation-create")
             }
             .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
 

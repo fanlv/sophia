@@ -968,31 +968,31 @@ struct JobChatView<HomeActions: View>: View {
                         .accessibilityIdentifier("chat-stop")
                     }
 
-                    ChatComposerSendControls(draft: $draft, dismissKeyboard: { composerFocused = false }) {
-                        Button {
-                            composerFocused = false
-                            enqueueDraft()
-                        } label: {
-                            ChatComposerActionIcon(
-                                icon: "arrow.up",
-                                foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                                background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
-                                weight: .bold
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(sendDisabled)
-                        .opacity(chat.sending ? 0.55 : 1)
-                        .accessibilityLabel("发送消息")
-                        .accessibilityIdentifier("chat-send")
-                    }
-                    .id(route.summary.id)
+                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                        .id(route.summary.id)
 
                     if appModel.can("stats.read") {
                         SystemResourcesCard(placement: .composer)
                     }
 
                     composerAIProviderUsage
+
+                    Button {
+                        composerFocused = false
+                        enqueueDraft()
+                    } label: {
+                        ChatComposerActionIcon(
+                            icon: "arrow.up",
+                            foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
+                            background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
+                            weight: .bold
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sendDisabled)
+                    .opacity(chat.sending ? 0.55 : 1)
+                    .accessibilityLabel("发送消息")
+                    .accessibilityIdentifier("chat-send")
                 }
                 .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
 

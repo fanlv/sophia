@@ -1417,11 +1417,10 @@ final class SophiaUITests: XCTestCase {
         let voice = app.buttons["chat-voice-input"]
         let send = app.buttons[sendID]
         let resources = app.buttons["stats-system-summary"]
-        let version = app.staticTexts["AI 提供商版本 v1.0.0"]
-        let refresh = app.buttons["刷新 AI 提供商用量"]
-        XCTAssertTrue(version.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["AI 提供商版本 v1.0.0"].exists)
+        XCTAssertFalse(app.buttons["刷新 AI 提供商用量"].exists)
 
-        let controls = [history, attachment, voice, send, resources, version, refresh]
+        let controls = [history, attachment, voice, resources, send]
         for control in controls {
             XCTAssertTrue(control.exists)
         }
@@ -1433,9 +1432,6 @@ final class SophiaUITests: XCTestCase {
                 XCTAssertGreaterThan(next.frame.midY, previous.frame.midY)
             }
         }
-        XCTAssertEqual(send.frame.midY, voice.frame.midY, accuracy: 1)
-        XCTAssertLessThanOrEqual(send.frame.minX - voice.frame.maxX, 8)
-
         let agentFooter = app.buttons["agent-footer"]
         XCTAssertTrue(agentFooter.exists)
         XCTAssertEqual(app.frame.maxY - agentFooter.frame.maxY, 20, accuracy: 1)

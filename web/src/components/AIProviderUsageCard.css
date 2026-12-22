@@ -270,15 +270,7 @@
   background: #dc2626;
 }
 
-.ai-provider-usage-inline .usage-inline-ver {
-  color: var(--muted-2);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-/* Subscription plan label (Cursor membership, Claude plan). A tinted chip keeps
- * the plan name from reading as part of the neighbouring version string. */
+/* Subscription plan label. */
 .ai-provider-usage-inline .usage-inline-plan {
   display: inline-flex;
   align-items: center;

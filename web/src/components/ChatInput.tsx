@@ -673,17 +673,6 @@ export function ChatInput({
                 </svg>
               </button>
             )}
-            {(!isLoading || canQueue) && (
-              <button
-                className="chat-btn send-btn"
-                onClick={handleSend}
-                disabled={composerLocked || sendDisabled || (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || pendingAttachments.some((attachment) => attachment.uploading)}
-                title={isLoading && canQueue ? t('chat.queueSend') : t('chat.sendMessage')}
-                data-testid="chat-send-button"
-              >
-                <SendIcon />
-              </button>
-            )}
           </div>
           {canReadStats && <SystemStatsRings />}
           {usageAIProviderType && (
@@ -691,6 +680,17 @@ export function ChatInput({
               aiProviderType={usageAIProviderType}
               refreshKey={usageRefreshKey}
             />
+          )}
+          {(!isLoading || canQueue) && (
+            <button
+              className="chat-btn send-btn"
+              onClick={handleSend}
+              disabled={composerLocked || sendDisabled || (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || pendingAttachments.some((attachment) => attachment.uploading)}
+              title={isLoading && canQueue ? t('chat.queueSend') : t('chat.sendMessage')}
+              data-testid="chat-send-button"
+            >
+              <SendIcon />
+            </button>
           )}
           {(agent || workdir || displayWorkdir || agentId) && (
             <div

@@ -97,7 +97,7 @@
 
 ## AI 提供商用量展示
 
-用量卡片先显示 CLI 版本，再显示套餐、额度或金额。 [AIProviderUsageCard](../web/src/components/AIProviderUsageCard.tsx)
+首页和单 Session 聊天页输入框下的用量卡片展示套餐、额度或金额，发送按钮位于用量卡片之后。 [AIProviderUsageCard](../web/src/components/AIProviderUsageCard.tsx)
 
 用量统一展示已用比例或金额。Web 和 iOS 的 Codex 账号页使用横向进度条展示已用比例，并显示百分比和已有的支出金额。聊天栏使用圆环，窗口时长放在环内，圆弧随已用比例增长。 [Codex 用量组件](../web/src/components/CodexUsageIndicators.tsx)
 
