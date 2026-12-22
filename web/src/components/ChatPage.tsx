@@ -18,7 +18,7 @@ import { DurationBadge } from './DurationBadge';
 import { TokenUsageBadge } from './TokenUsageBadge';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { SystemStatsRings } from './stats/SystemStatsRings';
-import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
+import { ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
 import { SendIcon } from './ComposerIcons';
 import { HomeHeader } from './HomeHeader';
 import { TaskListDialog } from './TaskListDialog';
@@ -55,7 +55,6 @@ interface ChatPageProps {
   // new Job — it just updates the URL + currentAgent state via the parent.
   onSelectAgent?: (ws: AgentSummary) => void;
   onSelectJob?: (jobId: string, agentId?: string) => void;
-  onOpenAIProviderSettings?: () => void;
 }
 
 async function fetchAIProviderList(): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean }> {
@@ -125,7 +124,7 @@ async function migrateStoredAIProviderReferences(agentId?: string): Promise<void
   }
 }
 
-export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob, onOpenAIProviderSettings }: ChatPageProps) {
+export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob }: ChatPageProps) {
   const principal = useAuthPrincipal();
   const canReadJobs = principal?.permissions.includes('job.read') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
@@ -413,34 +412,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
   }, [canExecuteJobs, canReadAIProviders, connected, refreshKey, agentWorkdir, agentId]);
 
   const selectedAIProvider = aiProviders[selectedIndex] ?? null;
-
-  const handleSelectAIProvider = (id: string) => {
-    const idx = aiProviders.findIndex(aiProvider => (aiProvider.ai_provider_id || aiProvider.type) === id);
-    if (idx === -1) return;
-    const request = ++configurationRequest.current;
-    const aiProvider = aiProviders[idx];
-    setSelectedIndex(idx);
-    const selected = withSelectedModel(aiProvider, aiProvider.models?.availableModels?.[0]?.modelId);
-    setAIProviders((prev) => prev.map((a, i) => i === idx ? selected : a));
-    localStorage.setItem(LAST_AI_PROVIDER_TYPE_KEY, aiProvider.type);
-    const selectedModelId = selected.models?.currentModelId;
-    if (!selectedModelId) return;
-
-    setAcpConfigError(null);
-    void relinkACPThoughtLevels(selected.type, selectedModelId).then((thoughtLevels) => {
-      if (request !== configurationRequest.current) return;
-      setAIProviders((prev) => prev.map((a, i) =>
-        i === idx && a.type === selected.type && a.models?.currentModelId === selectedModelId
-          ? { ...a, thoughtLevels }
-          : a
-      ));
-    }).catch((err) => {
-      if (request !== configurationRequest.current) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      setAcpConfigError(msg);
-      console.error('[ChatPage] refresh selected ACP thought levels failed:', err);
-    });
-  };
 
   const applyPresetConfiguration = async (preset: MessagePreset) => {
     if (!hasMessagePresetConfiguration(preset)) return;
@@ -782,44 +753,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
           />}
           <div className="chat-input-footer">
             <div className="chat-input-options" aria-busy={applyingPresetConfiguration}>
-              {!aiProvidersLoaded ? (
-                <div className="chat-model-selector">
-                  <div className="model-tag disabled home-ai-provider-loading" aria-live="polite">
-                    <span>{t('home.loadingAIProviders')}</span>
-                  </div>
-                </div>
-              ) : aiProviders.length === 0 ? (
-                <div className="chat-model-selector">
-                  <button
-                    type="button"
-                    className="model-tag home-ai-provider-empty-trigger"
-                    onClick={onOpenAIProviderSettings}
-                    title={t('home.aiProviderSetupHint')}
-                    aria-label={t('home.aiProviderSetupHint')}
-                    data-testid="install-ai-provider-entry"
-                  >
-                    <svg className="home-ai-provider-empty-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M12 8v8M8 12h8" />
-                    </svg>
-                    <span>{t('home.aiProviderSetupNeeded')}</span>
-                    <span className="home-ai-provider-empty-action">
-                      {t('home.aiProviderSetupAction')}
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="m9 18 6-6-6-6" />
-                      </svg>
-                    </span>
-                  </button>
-                </div>
-              ) : (
-                <AIProviderPicker
-                  label={t('sidebar.selectAIProvider')}
-                  value={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
-                  aiProviders={aiProviders}
-                  disabled={applyingPresetConfiguration}
-                  onChange={handleSelectAIProvider}
-                />
-              )}
               {selectedAIProvider?.models?.availableModels?.length ? (
                 <ModelPicker
                   label={t('chat.selectModel')}

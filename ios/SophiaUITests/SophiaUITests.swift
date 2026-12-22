@@ -837,10 +837,8 @@ final class SophiaUITests: XCTestCase {
         app.buttons["new-conversation-button"].tap()
         let message = app.textViews["new-conversation-message"]
         XCTAssertTrue(message.waitForExistence(timeout: 3))
-        let aiProviderSelector = app.buttons["new-task-aiProvider-selector"]
         let modelSelector = app.buttons["new-task-model-selector"]
-        XCTAssertTrue(aiProviderSelector.waitForExistence(timeout: 3))
-        XCTAssertTrue(aiProviderSelector.label.contains("TraeCode"))
+        XCTAssertTrue(modelSelector.waitForExistence(timeout: 3))
         XCTAssertTrue(modelSelector.label.contains("GPT-5.6"))
         checkComposerLayout(
             historyID: "new-task-message-history",
@@ -848,10 +846,6 @@ final class SophiaUITests: XCTestCase {
             sendID: "new-conversation-create",
             screenshot: "Home"
         )
-
-        aiProviderSelector.tap()
-        XCTAssertTrue(app.navigationBars["选择 AI 提供商"].waitForExistence(timeout: 3))
-        app.buttons["new-task-aiProvider-option-trae"].tap()
 
         modelSelector.tap()
         XCTAssertTrue(app.navigationBars["选择模型"].waitForExistence(timeout: 3))

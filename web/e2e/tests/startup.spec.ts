@@ -991,9 +991,11 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
   await page.getByRole('button', { name: 'New Chat', exact: true }).click()
   await expect(page).toHaveURL(url => url.searchParams.get('agentId') === lab.agentId
     && url.searchParams.get('view') === 'newConversation' && !url.searchParams.has('jobId'))
-  const provider = page.getByRole('button', { name: 'Select AI Provider', exact: true })
-  await provider.click()
-  await expect(provider).toHaveAttribute('aria-expanded', 'true')
+  const model = page.getByRole('button', { name: 'Select model' })
+  if (await model.isVisible()) {
+    await model.click()
+    await expect(model).toHaveAttribute('aria-expanded', 'true')
+  }
   expect(creates).toHaveLength(0)
   await page.goBack()
   await expect(header).toContainText('E2E Lab Conversation')

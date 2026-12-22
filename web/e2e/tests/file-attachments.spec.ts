@@ -80,7 +80,6 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await showNewConversation(page)
   await expect(page.getByRole('button', { name: /upload image or file/i })).toBeVisible()
   const homeComposer = page.locator('.home-input-container')
-  await expect(homeComposer.getByRole('button', { name: 'Select AI Provider', exact: true })).toHaveText('E2E AI Provider')
   const homeModel = homeComposer.getByRole('button', { name: 'Select model' })
   await homeModel.click()
   await expect(homeComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model' })).toBeVisible()
