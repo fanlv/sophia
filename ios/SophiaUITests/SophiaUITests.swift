@@ -779,6 +779,7 @@ final class SophiaUITests: XCTestCase {
             scrollView.frame.maxY + 1,
             "最后一条任务应完整滚入弹窗可见区域"
         )
+        app.closeTaskList()
     }
 
     func testVoiceInputRetriesAndAppendsToTheCurrentDraft() {
@@ -1439,9 +1440,7 @@ private extension XCUIApplication {
     func closeTaskList() {
         let listBar = navigationBars["任务列表"]
         guard listBar.exists else { return }
-        let sheetTop = listBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-        let bottom = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
-        sheetTop.press(forDuration: 0.05, thenDragTo: bottom)
+        listBar.buttons["task-list-close"].tap()
         XCTAssertTrue(listBar.waitForNonExistence(timeout: 3))
     }
 }

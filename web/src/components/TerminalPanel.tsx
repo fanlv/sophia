@@ -16,14 +16,13 @@ const shortcuts = [
   { label: '→', name: 'right', arrow: 'C' },
 ] as const;
 
-export default function TerminalPanel({ target, workdir, language, embedded, fontSize, screenReaderMode, onClose }: {
+export default function TerminalPanel({ target, workdir, language, embedded, fontSize, screenReaderMode }: {
   target: TerminalTarget;
   workdir?: string;
   language?: 'zh' | 'en';
   embedded?: boolean;
   fontSize?: number;
   screenReaderMode?: boolean;
-  onClose?: () => void;
 }) {
   const { t } = useTranslation(undefined, { lng: language });
   const { host, terminal, state, size, restart } = useTerminal(target, fontSize, screenReaderMode);
@@ -93,13 +92,6 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M20 7v5h-5M4.5 11a8 8 0 1 1 2 6.5M20 12l-2-3" />
-            </svg>
-          </button>
-        )}
-        {onClose && (
-          <button type="button" className="terminal-icon-button" title={t('common.close')} aria-label={t('common.close')} onClick={onClose}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
             </svg>
           </button>
         )}

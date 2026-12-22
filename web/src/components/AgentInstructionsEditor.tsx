@@ -132,8 +132,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
 
   return (
     <>
-      <PanelDialog title={t('chat.headerActions.instructions')} onClose={requestClose}
-        insetOnMobile className="instructions-editor-dialog">
+      <PanelDialog title={t('chat.headerActions.instructions')} onClose={requestClose} insetOnMobile>
         <div className="instructions-editor-header">
           {file ? (
             <div className="instructions-editor-file">

@@ -1,13 +1,5 @@
-.filebrowser-dialog {
-  --panel-width: 520px;
-  --fb-disclosure-width: var(--inline-control-height);
-}
-
-.filebrowser-dialog.is-previewing {
-  --panel-width: 780px;
-}
-
 .filebrowser-content {
+  --fb-disclosure-width: var(--inline-control-height);
   display: flex;
   flex: 1;
   flex-direction: column;

@@ -155,6 +155,14 @@ test('boots isolated backend and frontend with a user session', async ({ page, r
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true')
   await page.reload()
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true')
+  const connection = sidebar.getByRole('button', { name: 'Connection status' })
+  await expect(connection).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Connection status' })).toHaveCount(1)
+  await connection.click()
+  const connectionDetails = page.getByRole('dialog', { name: 'Connection status' })
+  await expect(connectionDetails.getByRole('status')).toHaveText('Connected')
+  await expect(connectionDetails.getByRole('heading', { name: 'Cache status' })).toBeVisible()
+  await connectionDetails.getByRole('button', { name: 'Close' }).click()
   await sidebar.getByRole('button', { name: 'Expand sidebar' }).click()
   await expect(sidebar).not.toHaveAttribute('data-collapsed')
   await expect(header.getByRole('heading')).toHaveText('Main Agent')
@@ -850,7 +858,7 @@ test('keeps composing text and does not send when Enter is pressed during IME co
   await expect.poll(() => createJobRequests).toBe(1)
 })
 
-test('task list switches between jobs from home and chat', async ({ page, request }, testInfo) => {
+test('sidebar tools stay available while switching pages and jobs', async ({ page, request }, testInfo) => {
   // Create real jobs through the business API; ordering is by creation time.
   const first = await createInteractiveJob(request, 'agent-1', 'E2E Real Job One')
   const second = await createInteractiveJob(request, 'agent-1', 'E2E Real Job Two')
@@ -912,6 +920,27 @@ test('task list switches between jobs from home and chat', async ({ page, reques
   await expect(page).toHaveURL(url => url.searchParams.get('jobId') === other.jobId && !url.searchParams.has('agentId'))
   await page.goBack()
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', second.jobId)
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const sidebar = page.getByTestId('app-sidebar')
+  const tools = sidebar.getByRole('group', { name: 'Tools', exact: true })
+  const toolLabels = ['Task list', 'File browser', 'Agent Instructions', 'Terminal']
+  await expect(tools.getByRole('button')).toHaveText(toolLabels)
+  const toolsTop = (await tools.boundingBox())!.y
+  for (const name of ['Statistics', 'Group chat', 'Timer management', 'Push messages', 'Graph workflows']) {
+    const navigation = sidebar.getByRole('button', { name, exact: true })
+    await navigation.click()
+    await expect(navigation).toHaveAttribute('aria-current', 'page')
+    await expect(tools.getByRole('button')).toHaveText(toolLabels)
+    expect((await tools.boundingBox())!.y).toBe(toolsTop)
+    await expect(tools.getByRole('button', { name: 'Open terminal' })).toBeEnabled()
+    await expect(tools.getByRole('button', { name: 'Agent Instructions' })).toBeEnabled()
+  }
+  await tools.getByTestId('task-list-button').click()
+  await expect(dialog.getByRole('combobox', { name: 'Filter by agent' })).toHaveValue(agent.agentId)
+  await dialog.getByRole('link', { name: 'E2E Other Agent Job' }).click()
+  await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', other.jobId)
+  await expect(page).toHaveURL(url => url.searchParams.get('jobId') === other.jobId && !url.searchParams.has('view'))
 })
 
 test('home resumes the last opened conversation in each agent', async ({ page, request }, testInfo) => {

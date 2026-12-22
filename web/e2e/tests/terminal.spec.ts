@@ -110,7 +110,7 @@ test('Terminal runs in the Job directory, resizes, interrupts and releases its p
   await expect.poll(() => pids.filter(processRunning)).toEqual([])
 })
 
-test('Home terminal follows the selected Agent', async ({ page, request }) => {
+test('Terminal follows the selected Agent on home and workflow pages', async ({ page, request }) => {
   const owner = await agent(request)
   const response = await request.get('/api/v1/agent/list')
   expect(response.ok(), await response.text()).toBe(true)
@@ -130,6 +130,12 @@ test('Home terminal follows the selected Agent', async ({ page, request }) => {
   await header.getByRole('button', { name: main.title, exact: true }).click()
   const picker = home.getByRole('group', { name: /^(Select an agent|选择 Agent)$/ })
   await picker.getByRole('button', { name: path.basename(owner.workdir), exact: true }).click()
+  await terminalButton.click()
+  await readyTerminal(page)
+  await expect(dialog.locator('.terminal-location code')).toHaveText(owner.workdir)
+  await dialog.getByRole('button', { name: closeTerminal }).click()
+
+  await page.goto('/?' + new URLSearchParams({ view: 'graph', agentId: owner.agentId }))
   await terminalButton.click()
   await readyTerminal(page)
   await expect(dialog.locator('.terminal-location code')).toHaveText(owner.workdir)

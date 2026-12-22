@@ -363,7 +363,7 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
       <PanelDialog
         title={t('home.jobHistory')}
         onClose={onClose}
-        className="home-job-list-dialog"
+        insetOnMobile
         testId="home-job-history"
       >
         <div className="home-job-list" data-testid="home-job-history">

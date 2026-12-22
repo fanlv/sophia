@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var confirmsLogout = false
     @State private var confirmsRestartWeb = false
+    @State private var restartWebConfirmed = false
     @State private var showsRestartSuccess = false
     @State private var showsServerSwitcher = false
 
@@ -48,27 +49,31 @@ struct SettingsView: View {
         } message: {
             Text("将清除本机登录状态和密码，服务地址与账号会保留。")
         }
-        .alert("重启 Web？", isPresented: $confirmsRestartWeb) {
-            Button("关闭", role: .cancel) {}
-            Button("重启 Web", role: .destructive) {
-                Task {
-                    do {
-                        try await model.restartWeb()
-                        showsRestartSuccess = true
-                    } catch is CancellationError {
-                        return
-                    } catch {
-                        model.present(error)
-                    }
-                }
+        .sheet(isPresented: $confirmsRestartWeb, onDismiss: restartWebIfConfirmed) {
+            RestartWebConfirmationSheet {
+                restartWebConfirmed = true
+                confirmsRestartWeb = false
             }
-        } message: {
-            Text("将执行 make web，当前连接会短暂断开。")
         }
         .alert("Web 重启完成", isPresented: $showsRestartSuccess) {
             Button("好", role: .cancel) {}
         } message: {
             Text("新的 Web 服务已就绪。")
+        }
+    }
+
+    private func restartWebIfConfirmed() {
+        guard restartWebConfirmed else { return }
+        restartWebConfirmed = false
+        Task {
+            do {
+                try await model.restartWeb()
+                showsRestartSuccess = true
+            } catch is CancellationError {
+                return
+            } catch {
+                model.present(error)
+            }
         }
     }
 
@@ -442,6 +447,62 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct RestartWebConfirmationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let onConfirm: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("系统会先构建并验证新版本。")
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                    Text("验证通过后会重启 Web，连接将短暂中断。")
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(SophiaTheme.warning.opacity(0.12), in: .rect(cornerRadius: 10))
+                    actions
+                }
+                .font(.sophia(.detail))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+            }
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("重启 Web？")
+        }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(220), .large])
+        .sophiaSheetStyle()
+    }
+
+    private var actions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button(role: .cancel) { dismiss() } label: {
+                Text("取消")
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("settings-restart-web-cancel")
+
+            Button(action: onConfirm) {
+                Text("重启 Web")
+                    .foregroundStyle(SophiaTheme.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(SophiaTheme.accentDeep, in: .rect(cornerRadius: 12))
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("settings-restart-web-confirm")
+        }
+        .font(.sophia(.control, weight: .semibold))
+        .buttonStyle(.plain)
     }
 }
 

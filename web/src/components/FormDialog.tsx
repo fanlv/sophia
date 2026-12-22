@@ -5,8 +5,9 @@ import './TimerControls.css';
 import './FormControls.css';
 import './FormDialog.css';
 
-export function FormDialog({ title, busy = false, onClose, onSubmit, children, actions, compact, confirmation, descriptionId, initialFocus }: {
+export function FormDialog({ title, className, busy = false, onClose, onSubmit, children, actions, compact, confirmation, descriptionId, initialFocus }: {
   title: string;
+  className?: string;
   busy?: boolean;
   onClose: () => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
@@ -37,7 +38,7 @@ export function FormDialog({ title, busy = false, onClose, onSubmit, children, a
   return (
     <dialog
       ref={ref}
-      className="form-dialog"
+      className={className ? `form-dialog ${className}` : 'form-dialog'}
       data-compact={compact || undefined}
       data-confirmation={confirmation || undefined}
       aria-labelledby={titleId}

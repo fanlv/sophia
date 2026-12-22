@@ -1,10 +1,11 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormDialog } from './FormDialog';
 
 interface ConfirmDialogProps {
   title: string;
-  message: string;
+  message: ReactNode;
+  className?: string;
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
@@ -14,7 +15,7 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  title, message, confirmLabel, cancelLabel, destructive, busy, onClose, onConfirm,
+  title, message, className, confirmLabel, cancelLabel, destructive, busy, onClose, onConfirm,
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
   const descriptionId = useId();
@@ -23,6 +24,7 @@ export function ConfirmDialog({
   return (
     <FormDialog
       title={title}
+      className={className}
       descriptionId={descriptionId}
       initialFocus={cancelButton}
       confirmation
@@ -43,7 +45,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="form-dialog-message" id={descriptionId}>{message}</p>
+      <div className="form-dialog-message" id={descriptionId}>{message}</div>
     </FormDialog>
   );
 }

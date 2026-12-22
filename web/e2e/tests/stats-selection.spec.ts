@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures/test'
+import { e2ePagedHistoryJobID } from '../fixtures/e2e-environment'
 
 type Totals = {
   totalMs: number
@@ -83,7 +84,14 @@ test('selecting a usage-statistics date does not draw a focus frame', async ({ p
       note: '',
     }),
   }))
-  await page.goto('/?agentId=agent-1&view=stats')
+  await page.goto(`/?jobId=${e2ePagedHistoryJobID}`)
+  const sidebar = page.getByTestId('app-sidebar')
+  const statistics = sidebar.getByRole('button', { name: 'Statistics', exact: true })
+  const conversation = page.getByTestId('job-chat')
+  await expect(conversation).toHaveAttribute('data-job-id', e2ePagedHistoryJobID)
+  await statistics.click()
+  await expect(statistics).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByTestId('home-navigation')).toBeHidden()
 
   const stats = page.locator('main.stats-page')
   await expect(stats).toBeVisible()
@@ -115,6 +123,8 @@ test('selecting a usage-statistics date does not draw a focus frame', async ({ p
   })
 
   await page.screenshot({ path: testInfo.outputPath('stats-date-selected.png'), fullPage: true })
+  await sidebar.getByRole('button', { name: 'Back to conversation' }).click()
+  await expect(conversation).toHaveAttribute('data-job-id', e2ePagedHistoryJobID)
 })
 
 test('daily charts show each model, agent, and top tool', async ({ page }, testInfo) => {
@@ -287,4 +297,17 @@ test('agent trends and the single breakdown follow the chosen metric and period'
   await range.selectOption('custom')
   await expect(stats.getByLabel('Start date')).toBeInViewport({ ratio: 1 })
   await expect(stats.getByLabel('End date')).toBeInViewport({ ratio: 1 })
+
+  await expect(page.getByTestId('home-navigation').getByRole('heading', { name: 'Usage Statistics' })).toBeVisible()
+  const menu = page.getByRole('button', { name: 'Open navigation' })
+  await menu.click()
+  const connection = page.getByTestId('app-sidebar').getByRole('button', { name: 'Connection status' })
+  await connection.click()
+  const connectionDetails = page.getByRole('dialog', { name: 'Connection status' })
+  await expect(connectionDetails.getByRole('status')).toHaveText('Connected')
+  await page.keyboard.press('Escape')
+  await expect(connectionDetails).toBeHidden()
+  await expect(connection).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeFocused()
 })

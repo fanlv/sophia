@@ -180,8 +180,8 @@ private struct MainView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
-            TaskListSheet(
+        .fullScreenCover(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
+            TaskListDialog(
                 showsOnlyActiveJobs: $showsOnlyActiveJobs,
                 onSelectJob: { job in
                     if job.id == taskListChatID, job.mode != "graph" {

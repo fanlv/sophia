@@ -57,7 +57,6 @@ struct TerminalToolbarButton: View {
             .accessibilityIdentifier(identifier)
             .fullScreenCover(isPresented: $presentsTerminal) {
                 TerminalView(target: target)
-                    .sophiaSheetStyle()
             }
         }
     }
@@ -97,6 +96,7 @@ struct TerminalView: View {
                 ErrorDetailView(error: error)
             }
         }
+        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
         .task {
             do {
                 let client = try model.apiClient()

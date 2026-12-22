@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppSidebar } from './components/AppSidebar';
-import { HomeHeader } from './components/HomeHeader';
+import { AgentViewHeader } from './components/AgentViewHeader';
 import { ChatLoadingSkeleton } from './components/LoadingSkeleton';
 import type { CommandAction, FileAttachment, AgentSummary } from './types';
 import { Settings, type SettingsTab } from './components/settings/Settings';
@@ -122,6 +122,7 @@ function AgentApp() {
   const [homeRefreshKey, setHomeRefreshKey] = useState(0);
   const [missingJobNotice, setMissingJobNotice] = useState<{ id: string; detail: string } | null>(null);
 
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
   // An existing conversation gets its agent from the Job snapshot.
   const [currentAgent, setCurrentAgent] = useState<AgentSummary | undefined>(() => {
     if (isReadonly || getJobIdFromUrl()) return undefined;
@@ -276,6 +277,7 @@ function AgentApp() {
         if (list.length === 0) throw new Error('GET /api/v1/agent/list returned an empty agent list');
 
         registerAgentColors(list);
+        setAgents(list);
 
         // Cache every agent so later lookups (e.g. agent tags on Job
         // rows) have something to show synchronously.
@@ -432,18 +434,21 @@ function AgentApp() {
   }, [canRestoreHomeConversation, currentAgent?.id, handleStartNewChat, showAgentHome, resetInitialChat]);
 
   const handleSelectJob = useCallback((jobId: string, jobAgentId?: string, sessionId?: string) => {
+    if (!canLeaveAgentView()) return;
     const fromGroupChat = isGroupChatHomeUrl();
+    cancelHomeJobLookup();
     setMissingJobNotice(null);
     if (jobAgentId !== currentAgent?.id) {
       setCurrentAgent(agentFromCache(jobAgentId));
     }
     const url = jobListEntryUrl(jobId, sessionId);
     window.history.pushState({ fromGroupChat }, '', url.href);
+    setAgentView(undefined);
     resetInitialChat();
     setInitialSessionId(sessionId);
     setCurrentJobId(jobId);
     setShowChat(true);
-  }, [currentAgent, resetInitialChat]);
+  }, [canLeaveAgentView, cancelHomeJobLookup, currentAgent, resetInitialChat]);
 
   const clearUnavailableJob = useCallback((homeAgentId?: string) => {
     const url = new URL(window.location.href);
@@ -796,12 +801,14 @@ function AgentApp() {
     const onUpdated = (e: Event) => {
       const ws = (e as CustomEvent).detail as AgentSummary | null;
       if (!ws?.id) return;
+      setAgents(agents => agents.map(agent => agent.id === ws.id ? ws : agent));
       if (currentAgent?.id === ws.id) {
         setCurrentAgent(ws);
       }
     };
     const onListUpdated = (e: Event) => {
       const list = (e as CustomEvent<AgentSummary[]>).detail;
+      setAgents(list);
       if (getAgentIdFromUrl() || getJobIdFromUrl()) {
         const current = list.find(agent => agent.id === currentAgent?.id);
         if (current) setCurrentAgent(current);
@@ -833,6 +840,7 @@ function AgentApp() {
         const data = await res.json();
         const list: AgentSummary[] = data?.agents || [];
         registerAgentColors(list);
+        setAgents(list);
         const found = findMainAgent(list);
         if (!found) return;
         for (const w of list) {
@@ -847,6 +855,7 @@ function AgentApp() {
       const detail = (e as CustomEvent).detail as { id?: string } | null;
       const deletedId = detail?.id;
       if (!deletedId) return;
+      setAgents(agents => agents.filter(agent => agent.id !== deletedId));
       if (currentAgent?.id === deletedId) {
         void fallbackToMainAgent();
       }
@@ -936,18 +945,18 @@ function AgentApp() {
     setHomeRefreshKey((k) => k + 1);
   }, []);
 
-  // Update document title based on current view
+  const availableViews = (Object.keys(agentViewPermissions) as AgentView[])
+    .filter(view => principal?.permissions.includes(agentViewPermissions[view]));
+  const visibleView = agentView && availableViews.includes(agentView) ? agentView : undefined;
+  const viewTitle = visibleView ? t(agentViewTitles[visibleView]) : undefined;
+
   useEffect(() => {
-    if (showChat && currentJobId) {
-      // JobChat will manage its own title
-      return;
+    if (viewTitle && !isReadonly) {
+      document.title = `${viewTitle} - Sophia`;
+    } else if (!showChat || !currentJobId) {
+      document.title = currentAgent?.title ?? 'Agent';
     }
-    if (currentAgent) {
-      document.title = currentAgent.title;
-    } else {
-      document.title = 'Agent';
-    }
-  }, [showChat, currentJobId, currentAgent]);
+  }, [viewTitle, isReadonly, showChat, currentJobId, currentAgent]);
 
   const chatFallback = <ChatLoadingSkeleton label={t('groupChat.loading')} />;
 
@@ -972,9 +981,6 @@ function AgentApp() {
     );
   }
 
-  const availableViews = (Object.keys(agentViewPermissions) as AgentView[])
-    .filter(view => principal?.permissions.includes(agentViewPermissions[view]));
-  const visibleView = agentView && availableViews.includes(agentView) ? agentView : undefined;
   const groupChatVisible = !agentView && !showChat && isGroupChatHomeUrl();
 
   return (
@@ -985,6 +991,8 @@ function AgentApp() {
       onOpenGroupChat={principal?.permissions.includes('agent.read') ? handleOpenGroupChat : undefined}
       availableViews={availableViews}
       onOpenView={handleChangeAgentView}
+      onReturnToConversation={visibleView === 'stats' && showChat && currentJobId && canReadJobs
+        ? () => handleChangeAgentView() : undefined}
       onOpenSettings={handleOpenSettings}
       settingsOpen={showSettings}
     >
@@ -1021,14 +1029,14 @@ function AgentApp() {
       )}
       {visibleView && principal ? (
         <div className="app-main">
-          <HomeHeader
-            viewTitle={t(agentViewTitles[visibleView])}
-            workdir={visibleView === 'graph' ? undefined : currentAgent?.workdir}
-            terminalTarget={visibleView !== 'graph' && currentAgent
-              ? { agentId: currentAgent.id, workdir: currentAgent.workdir || undefined }
-              : undefined}
-            onBack={() => handleChangeAgentView()}
-            backLabel={visibleView === 'stats' && showChat && currentJobId ? t('chat.headerActions.backToChat') : undefined}
+          <AgentViewHeader
+            key={visibleView}
+            viewTitle={viewTitle}
+            agent={agents.find(agent => agent.id === currentAgent?.id) ?? findMainAgent(agents)}
+            agents={agents}
+            refreshKey={homeRefreshKey}
+            onSelectJob={handleSelectJob}
+            onDeleteJob={handleTaskListJobDeleted}
           />
           <Suspense fallback={<LazyPageFallback />}>
             {visibleView === 'stats' && (

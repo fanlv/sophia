@@ -12,23 +12,31 @@ interface PanelDialogProps {
   testId?: string;
   className?: string;
   insetOnMobile?: boolean;
+  nativeModal?: boolean;
 }
 
-export function PanelDialog({ title, onClose, onEscape = onClose, headerActions, children, testId, className, insetOnMobile }: PanelDialogProps) {
+export function PanelDialog({
+  title, onClose, onEscape = onClose, headerActions, children, testId, className, insetOnMobile, nativeModal,
+}: PanelDialogProps) {
   const { t } = useTranslation();
   const titleId = useId();
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement | HTMLDialogElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const pressedBackdropRef = useRef(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useLayoutEffect(() => {
+    const overlay = overlayRef.current;
+    if (overlay instanceof HTMLDialogElement) {
+      overlay.showModal();
+      return () => overlay.close();
+    }
     const previousFocus = document.activeElement;
     modalRef.current?.focus({ preventScroll: true });
     return () => {
       if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
     };
-  }, []);
+  }, [nativeModal]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -52,7 +60,7 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
       window.clearTimeout(scrollTimer);
       const keyboardVisible = sync();
       const focused = document.activeElement;
-      if (keyboardVisible && focused instanceof HTMLElement &&
+      if (!nativeModal && keyboardVisible && focused instanceof HTMLElement &&
           focused.matches('input, textarea, select') && overlay.contains(focused)) {
         scrollTimer = window.setTimeout(() => {
           focused.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -67,16 +75,23 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
       viewport.removeEventListener('resize', handleResize);
       viewport.removeEventListener('scroll', sync);
     };
-  }, []);
+  }, [nativeModal]);
 
+  const Overlay = nativeModal ? 'dialog' : 'div';
   return (
-    <div
+    <Overlay
       className="panel-dialog-overlay"
-      ref={overlayRef}
+      ref={(element: HTMLDivElement | HTMLDialogElement | null) => { overlayRef.current = element; }}
+      aria-labelledby={nativeModal ? titleId : undefined}
       data-inset-on-mobile={insetOnMobile || undefined}
       data-keyboard-open={keyboardOpen || undefined}
       data-testid={testId && `${testId}-overlay`}
-      onPointerDown={(event) => { pressedBackdropRef.current = event.target === event.currentTarget; }}
+      onCancel={nativeModal ? (event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onEscape();
+      } : undefined}
+      onPointerDown={(event) => { pressedBackdropRef.current = !nativeModal && event.target === event.currentTarget; }}
       onClick={(event) => {
         // Selecting text can start inside the dialog and release over the backdrop.
         if (pressedBackdropRef.current && event.target === event.currentTarget) onClose();
@@ -85,13 +100,13 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
       <div
         className={className ? `panel-dialog ${className}` : 'panel-dialog'}
         ref={modalRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
+        role={nativeModal ? undefined : 'dialog'}
+        aria-modal={nativeModal ? undefined : true}
+        aria-labelledby={nativeModal ? undefined : titleId}
+        tabIndex={nativeModal ? undefined : -1}
         data-testid={testId && `${testId}-modal`}
         onKeyDown={(event) => {
-          if (event.defaultPrevented || !(event.target instanceof Element)) return;
+          if (nativeModal || event.defaultPrevented || !(event.target instanceof Element)) return;
           if (event.target.closest('dialog, [role="dialog"]') !== event.currentTarget) return;
           if (event.key === 'Escape' && !isImeComposing(event) && !event.target.closest('select:is(:open)')) {
             event.preventDefault();
@@ -134,6 +149,6 @@ export function PanelDialog({ title, onClose, onEscape = onClose, headerActions,
         </header>
         {children}
       </div>
-    </div>
+    </Overlay>
   );
 }

@@ -15,7 +15,7 @@ import { FormDialog } from './FormDialog';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { BackButton } from './BackButton';
-import { SidebarTools } from './SidebarControls';
+import { SidebarToolRegistration } from './SidebarControls';
 import { TaskListDialog } from './TaskListDialog';
 import { TerminalDialog } from './TerminalDialog';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type UserMessage, type FileAttachment, type AgentSummary } from '../types';
@@ -1212,7 +1212,7 @@ export function JobChat(props: JobChatProps) {
       </header>
 
       {!isReadonly && (
-        <SidebarTools
+        <SidebarToolRegistration
           onOpenTaskList={canOpenTaskList ? taskList.open : undefined}
           onOpenTerminal={canOpenTerminal ? () => setTerminalOpen(true) : undefined}
           files={canReadFiles ? {
@@ -1222,6 +1222,8 @@ export function JobChat(props: JobChatProps) {
           instructions={canWriteFiles ? {
             onClick: () => setInstructionsEditorOpen(open => !open),
             open: instructionsEditorOpen,
+            disabled: !workdir,
+            title: !workdir ? t('settings.agent.noWorkdir') : undefined,
           } : undefined}
         />
       )}

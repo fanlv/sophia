@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import type { JobListCache } from '../hooks/useJobList';
@@ -6,8 +6,8 @@ import { copyToClipboard } from '../utils/clipboard';
 import './ConnectionIndicator.css';
 
 export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
-  const { t } = useTranslation();
-  const { status, lastError } = useConnectionStatus();
+  const { t, i18n } = useTranslation();
+  const { status, lastError, buildTime } = useConnectionStatus();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [copiedError, setCopiedError] = useState<string | null>(null);
@@ -15,10 +15,18 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
   const usesCache = cache?.status === 'stale';
   const isConnected = status === 'connected';
   const isConnecting = status === 'connecting';
+  const title = t('connection.title');
   const statusLabel = t(`connection.${status}`);
   const cacheStatus = cache ? t(`connection.cache.${cache.status}`) : null;
   const description = usesCache ? `${statusLabel} · ${cacheStatus}` : statusLabel;
   const errorDetails = [lastError, cache?.lastError].filter(Boolean).join('\n\n');
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const localizedBuildTime = useMemo(() => {
+    if (!buildTime || buildTime === 'unknown') return '';
+    const parsed = new Date(buildTime);
+    if (Number.isNaN(parsed.getTime())) return buildTime;
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(parsed);
+  }, [buildTime, locale]);
 
   async function copyErrorDetails() {
     if (!errorDetails || !dialog.current) return;
@@ -36,10 +44,10 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
     <>
       <button
         type="button"
-        className="connection-indicator"
+        className="app-sidebar-item connection-indicator"
         data-state={status}
         title={description}
-        aria-label={t('connection.title')}
+        aria-label={title}
         aria-description={description}
         aria-haspopup="dialog"
         onClick={() => {
@@ -48,7 +56,7 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
           dialog.current?.showModal();
         }}
       >
-        <svg width="20" height="20" viewBox={isConnected ? '0 0 1024 1024' : '0 0 24 24'} aria-hidden="true">
+        <svg width="18" height="18" viewBox={isConnected ? '0 0 1024 1024' : '0 0 24 24'} aria-hidden="true">
           {isConnected ? (
             <path
               fill="currentColor"
@@ -86,11 +94,30 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
             </>
           )}
         </svg>
+        <span className="app-sidebar-label">{title}</span>
       </button>
-      <dialog ref={dialog} className="connection-dialog" aria-labelledby={titleId}>
-        <h2 id={titleId}>{t('connection.title')}</h2>
+      {localizedBuildTime && (
+        <p className="app-sidebar-build-time" title={buildTime}>
+          {t('home.buildTimeValue', { time: localizedBuildTime })}
+        </p>
+      )}
+      <dialog
+        ref={dialog}
+        className="connection-dialog"
+        aria-labelledby={titleId}
+        onKeyDown={event => {
+          if (event.key === 'Escape') event.stopPropagation();
+        }}
+      >
+        <h2 id={titleId}>{title}</h2>
         <div className="connection-dialog-content">
           <p role="status">{statusLabel}</p>
+          {localizedBuildTime && (
+            <>
+              <h3>{t('home.buildTime')}</h3>
+              <p title={buildTime}>{localizedBuildTime}</p>
+            </>
+          )}
           {lastError && (
             <>
               <h3>{t('connection.lastError')}</h3>

@@ -534,7 +534,7 @@ test('graph review #1: JSON view disables Validate/Save/Run and guards unapplied
   await expect(page.getByTestId('graph-run')).toBeEnabled()
 })
 
-test('graph review #39: JSON draft dirty guard covers Back, New, and selecting another workflow', async ({ page, request }) => {
+test('graph review #39: JSON draft dirty guard covers sidebar navigation, New, and selecting another workflow', async ({ page, request }) => {
   const agent = await createGraphAgent(request, 'json-draft-leave')
   const first = await createWorkflow(request, agent, `e2e-json-leave-a-${Date.now()}`)
   const second = await createWorkflow(request, agent, `e2e-json-leave-b-${Date.now()}`)
@@ -549,13 +549,13 @@ test('graph review #39: JSON draft dirty guard covers Back, New, and selecting a
 
   await page.getByTestId('graph-view-json').click()
   await page.getByTestId('graph-json-textarea').fill(JSON.stringify({ nodes: [], edges: [], variables: { jsonDraft: 'back' } }))
-  let backDialog = ''
+  let leaveDialog = ''
   page.once('dialog', (d) => {
-    backDialog = d.message()
+    leaveDialog = d.message()
     void d.dismiss()
   })
-  await page.getByRole('button', { name: 'Back to home' }).click()
-  await expect.poll(() => backDialog).toContain('unsaved')
+  await page.getByTestId('app-sidebar').getByRole('button', { name: 'Group chat', exact: true }).click()
+  await expect.poll(() => leaveDialog).toContain('unsaved')
   await expect(page.getByTestId('graph-json-textarea')).toBeVisible()
 
   await page.getByTestId('graph-json-textarea').fill(JSON.stringify({ nodes: [], edges: [], variables: { jsonDraft: 'new' } }))
@@ -1269,13 +1269,13 @@ test('graph review #5: leaving with unsaved changes prompts a confirm', async ({
   await page.getByTestId('graph-name-input').fill(`e2e-dirty-${Date.now()}`)
   await expect(page.getByTestId('graph-dirty-badge')).toBeVisible()
 
-  // Clicking Back triggers a discard confirm. Dismiss it -> stay on the page.
+  // Leaving through the sidebar prompts for confirmation.
   let dialogSeen = false
   page.once('dialog', (d) => {
     dialogSeen = true
     void d.dismiss()
   })
-  await page.getByRole('button', { name: 'Back to home' }).click()
+  await page.getByTestId('app-sidebar').getByRole('button', { name: 'Group chat', exact: true }).click()
   await expect.poll(() => dialogSeen).toBe(true)
   // Dismissed: still on the graph page (canvas visible, did not navigate away).
   await expect(page.getByTestId('graph-node-start')).toBeVisible()

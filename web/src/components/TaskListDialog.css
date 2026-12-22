@@ -1,14 +1,9 @@
-.panel-dialog.home-job-list-dialog {
-  max-width: min(94vw, 1040px);
-  height: min(680px, 85dvh);
-}
-
 .home-job-list {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 0 18px 12px;
+  padding: 0 var(--panel-gutter) 12px;
 }
 
 .home-job-list-header {
@@ -443,23 +438,6 @@
 }
 
 @media (max-width: 768px) {
-  .panel-dialog.home-job-list-dialog {
-    max-width: calc(100% - 20px);
-    height: 80dvh;
-    max-height: 80dvh;
-    border-radius: var(--radius-sheet);
-  }
-
-  .home-job-list-dialog .panel-dialog-header {
-    min-height: 54px;
-    padding: 8px 14px;
-    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  }
-
-  .home-job-list {
-    padding-inline: 10px;
-  }
-
   /* Two-line layout comes from the <=1200px block; only the phone-sized
      spacing is set here. */
 

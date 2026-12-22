@@ -12056,18 +12056,34 @@
         }
       }
     },
-    "将执行 make web，当前连接会短暂断开。" : {
+    "系统会先构建并验证新版本。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This will run make web. The current connection will briefly disconnect."
+            "value" : "Sophia will build and verify the new version first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将执行 make web，当前连接会短暂断开。"
+            "value" : "系统会先构建并验证新版本。"
+          }
+        }
+      }
+    },
+    "验证通过后会重启 Web，连接将短暂中断。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web restarts once checks pass, briefly interrupting the connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证通过后会重启 Web，连接将短暂中断。"
           }
         }
       }

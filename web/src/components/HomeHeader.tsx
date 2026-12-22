@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
-import { useConnectionStatus } from '../contexts/ConnectionStatus';
+import { SidebarContext } from '../contexts/Sidebar';
 import type { JobListCache } from '../hooks/useJobList';
 import type { TerminalTarget } from '../types/terminal';
 import { AgentInstructionsEditor } from './AgentInstructionsEditor';
-import { BackButton } from './BackButton';
-import { ConnectionIndicator } from './ConnectionIndicator';
 import { FileBrowser } from './FileBrowser';
-import { SidebarTools } from './SidebarControls';
+import { SidebarToolRegistration } from './SidebarControls';
 import { TerminalDialog } from './TerminalDialog';
 import './JobChat.css';
 import './HomeHeader.css';
@@ -28,8 +26,6 @@ interface HomeHeaderProps {
   refreshKey?: number;
   jobListCache?: JobListCache;
   viewTitle?: string;
-  onBack?: () => void;
-  backLabel?: string;
   onOpenTaskList?: () => void;
 }
 
@@ -54,8 +50,6 @@ export function HomeHeader({
   refreshKey,
   jobListCache,
   viewTitle,
-  onBack,
-  backLabel,
   onOpenTaskList,
 }: HomeHeaderProps) {
   const principal = useAuthPrincipal();
@@ -63,8 +57,9 @@ export function HomeHeader({
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const canWriteFiles = principal?.permissions.includes('file.write') ?? false;
   const canOpenTerminal = principal?.permissions.includes('terminal.open') ?? false;
-  const { buildTime } = useConnectionStatus();
-  const { t, i18n } = useTranslation();
+  const setJobListCache = useContext(SidebarContext)?.setJobListCache;
+  const { status: cacheStatus, lastError: cacheError } = jobListCache ?? {};
+  const { t } = useTranslation();
   const [userAvatarUrl, setUserAvatarUrl] = useState('');
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [instructionsTarget, setInstructionsTarget] = useState('');
@@ -79,6 +74,12 @@ export function HomeHeader({
   useEffect(() => setOpenedTerminal(null), [terminalAgentId, terminalJobId]);
 
   useEffect(() => {
+    if (!setJobListCache || !cacheStatus) return;
+    setJobListCache({ status: cacheStatus, lastError: cacheError ?? null });
+    return () => setJobListCache(undefined);
+  }, [setJobListCache, cacheStatus, cacheError]);
+
+  useEffect(() => {
     if (!isHome || !canReadConfig) {
       setUserAvatarUrl('');
       return;
@@ -90,29 +91,13 @@ export function HomeHeader({
     return () => { cancelled = true; };
   }, [canReadConfig, isHome, refreshKey]);
 
-  const localizedBuildTime = useMemo(() => {
-    if (!buildTime || buildTime === 'unknown') return { full: '', compact: '' };
-    const parsed = new Date(buildTime);
-    if (Number.isNaN(parsed.getTime())) return { full: buildTime, compact: buildTime };
-    const locale = i18n.resolvedLanguage || i18n.language;
-    return {
-      full: new Intl.DateTimeFormat(locale, {
-        dateStyle: 'short',
-        timeStyle: 'medium',
-      }).format(parsed),
-      compact: new Intl.DateTimeFormat(locale, {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }).format(parsed),
-    };
-  }, [buildTime, i18n.language, i18n.resolvedLanguage]);
-
   return (
     <>
-      <header className="chatbot-header home-header" data-testid={isHome ? 'home-header' : 'home-navigation'}>
+      <header
+        className={`chatbot-header home-header${isHome ? '' : ' home-header--view'}`}
+        data-testid={isHome ? 'home-header' : 'home-navigation'}
+      >
         <div className="header-left">
-          {onBack && <BackButton label={backLabel ?? t('chat.headerActions.home')} onClick={onBack} />}
           {isHome && userAvatarUrl && (
             <img src={userAvatarUrl} alt="" className="header-user-avatar" referrerPolicy="no-referrer" />
           )}
@@ -134,17 +119,10 @@ export function HomeHeader({
               </button>
             ) : viewTitle || agentTitle || 'Sophia'}
           </h1>
-          <ConnectionIndicator cache={jobListCache} />
         </div>
-        {isHome && localizedBuildTime.full && (
-          <span className="home-build-time" title={`${t('home.buildTime')}: ${buildTime}`} data-testid="home-build-time">
-            <span className="home-build-time-full">{t('home.buildTimeValue', { time: localizedBuildTime.full })}</span>
-            <span className="home-build-time-compact">{localizedBuildTime.compact}</span>
-          </span>
-        )}
       </header>
 
-      <SidebarTools
+      <SidebarToolRegistration
         onOpenTaskList={onOpenTaskList}
         onOpenTerminal={canOpenTerminal && terminalTarget ? () => setOpenedTerminal(terminalTarget) : undefined}
         files={canReadFiles ? {

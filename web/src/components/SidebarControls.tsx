@@ -1,7 +1,7 @@
-import { useContext, type ButtonHTMLAttributes } from 'react';
-import { createPortal } from 'react-dom';
+import { useContext, useLayoutEffect, type ButtonHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SidebarContext } from '../contexts/Sidebar';
+import { useAuthPrincipal } from '../auth';
+import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
 
 const icons = {
   sophia: <>
@@ -12,6 +12,7 @@ const icons = {
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  back: <path d="M19 12H5m7 7-7-7 7-7" />,
   chat: <path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.7-3.3A7.5 7.5 0 0 1 12 4h1a7.5 7.5 0 0 1 7.5 7.5Z" />,
   graph: <>
     <circle cx="5" cy="12" r="2" />
@@ -68,45 +69,46 @@ export function SidebarButton({ icon, label, onClick, title = label, ...props }:
   );
 }
 
-interface SidebarTool {
-  onClick: () => void;
-  open?: boolean;
-  disabled?: boolean;
-  title?: string;
+export function SidebarToolRegistration(actions: SidebarToolActions) {
+  const setToolActions = useContext(SidebarContext)?.setToolActions;
+  useLayoutEffect(() => {
+    if (!setToolActions) return;
+    setToolActions(actions);
+    return () => setToolActions(undefined);
+  }, [actions, setToolActions]);
+  return null;
 }
 
-interface SidebarToolsProps {
-  onOpenTaskList?: () => void;
-  onOpenTerminal?: () => void;
-  files?: SidebarTool;
-  instructions?: SidebarTool;
-}
-
-// Keep the dialog and its project context with the page that owns them.
-export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructions }: SidebarToolsProps) {
+export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructions }: SidebarToolActions) {
   const { t } = useTranslation();
-  const target = useContext(SidebarContext)?.toolsTarget;
-  if (!target || !(onOpenTaskList || onOpenTerminal || files || instructions)) return null;
-  return createPortal(
-    <>
+  const permissions = useAuthPrincipal()?.permissions;
+  const canReadJobs = permissions?.includes('job.read');
+  const canReadFiles = permissions?.includes('file.read');
+  const canWriteFiles = permissions?.includes('file.write');
+  const canOpenTerminal = permissions?.includes('terminal.open');
+  if (!(canReadJobs || canReadFiles || canWriteFiles || canOpenTerminal)) return null;
+
+  return (
+    <div className="app-sidebar-tools" role="group" aria-label={t('chat.headerActions.tools')}>
       <div className="app-sidebar-section-label">{t('chat.headerActions.tools')}</div>
-      {onOpenTaskList && (
-        <SidebarButton icon="history" label={t('home.jobHistory')} onClick={onOpenTaskList}
+      {canReadJobs && (
+        <SidebarButton icon="history" label={t('home.jobHistory')} onClick={onOpenTaskList} disabled={!onOpenTaskList}
           aria-haspopup="dialog" data-testid="task-list-button" />
       )}
-      {files && (
-        <SidebarButton icon="files" label={t('chat.headerActions.files')} onClick={files.onClick}
-          title={files.title} disabled={files.disabled} aria-expanded={files.open} aria-haspopup="dialog" />
+      {canReadFiles && (
+        <SidebarButton icon="files" label={t('chat.headerActions.files')} onClick={files?.onClick}
+          title={files?.title} disabled={!files || files.disabled} aria-expanded={files?.open} aria-haspopup="dialog" />
       )}
-      {instructions && (
-        <SidebarButton icon="instructions" label={t('chat.headerActions.instructions')} onClick={instructions.onClick}
-          title={instructions.title} disabled={instructions.disabled} aria-expanded={instructions.open} aria-haspopup="dialog" />
+      {canWriteFiles && (
+        <SidebarButton icon="instructions" label={t('chat.headerActions.instructions')} onClick={instructions?.onClick}
+          title={instructions?.title} disabled={!instructions || instructions.disabled}
+          aria-expanded={instructions?.open} aria-haspopup="dialog" />
       )}
-      {onOpenTerminal && (
+      {canOpenTerminal && (
         <SidebarButton icon="terminal" label={t('terminal.title')} onClick={onOpenTerminal}
-          title={t('terminal.open')} aria-label={t('terminal.open')} aria-haspopup="dialog" />
+          title={t(onOpenTerminal ? 'terminal.open' : 'terminal.missingTarget')} disabled={!onOpenTerminal}
+          aria-label={t('terminal.open')} aria-haspopup="dialog" />
       )}
-    </>,
-    target,
+    </div>
   );
 }

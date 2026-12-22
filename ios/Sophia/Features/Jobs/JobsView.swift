@@ -199,7 +199,6 @@ struct JobsView: View {
             }
             .fullScreenCover(item: $terminalAgent) { agent in
                 TerminalView(target: .agent(id: agent.id))
-                    .sophiaSheetStyle()
             }
             .onChange(of: activeHomeSelection?.id) { _, _ in
                 directoryAgent = nil
@@ -553,7 +552,7 @@ private func agentSelector(title: String, identifier: String, action: @escaping 
     .accessibilityIdentifier(identifier)
 }
 
-struct TaskListSheet: View {
+struct TaskListDialog: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Binding var showsOnlyActiveJobs: Bool
@@ -569,8 +568,7 @@ struct TaskListSheet: View {
         }
         .toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .presentationDetents([.medium, .large])
-        .sophiaSheetStyle()
+        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
         .sheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
@@ -632,6 +630,13 @@ struct TaskListSheet: View {
         .accessibilityAction(.escape) { dismiss() }
         .background(SophiaTheme.canvas)
         .sophiaNavigationTitle("任务列表")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("关闭") { dismiss() }
+                    .accessibilityIdentifier("task-list-close")
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .refreshable { await model.refreshDashboard() }
         .task(id: model.connectionState.isConnected) {
             guard model.connectionState.isConnected else { return }

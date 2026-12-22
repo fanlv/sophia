@@ -74,7 +74,7 @@ struct AgentDirectoryBrowserView: View {
                         .sophiaPlainNavigationBackButton()
                 }
         }
-        .sophiaCenteredDialog(maxWidth: 540)
+        .sophiaCenteredDialog()
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .fullScreenCover(item: $fileDestination) { destination in
             NavigationStack {

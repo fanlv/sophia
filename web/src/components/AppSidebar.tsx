@@ -1,11 +1,13 @@
-import { useCallback, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
-import { SidebarContext } from '../contexts/Sidebar';
+import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
 import { useIsMobile } from '../hooks/useIsMobile';
+import type { JobListCache } from '../hooks/useJobList';
 import type { AgentView } from '../utils/appRoute';
 import { ConfirmDialog } from './ConfirmDialog';
-import { SidebarButton, SidebarIcon } from './SidebarControls';
+import { ConnectionIndicator } from './ConnectionIndicator';
+import { SidebarButton, SidebarIcon, SidebarTools } from './SidebarControls';
 import './AppSidebar.css';
 
 const COLLAPSED_STORAGE_KEY = 'sophia:web-sidebar-collapsed';
@@ -100,6 +102,7 @@ interface AppSidebarProps {
   onOpenGroupChat?: () => void;
   availableViews: AgentView[];
   onOpenView: (view: AgentView) => void;
+  onReturnToConversation?: () => void;
   onOpenSettings: () => void;
   settingsOpen: boolean;
 }
@@ -157,7 +160,11 @@ function NavigationDrawer({ children, drawer, menuButton, onClose }: {
         className="app-sidebar-drawer"
         aria-label={t('chat.headerActions.navigation')}
         data-testid="app-sidebar"
+        onKeyDown={event => {
+          if (event.key === 'Escape') event.stopPropagation();
+        }}
         onCancel={event => {
+          if (event.target !== event.currentTarget) return;
           event.preventDefault();
           onClose();
         }}
@@ -175,7 +182,8 @@ function NavigationDrawer({ children, drawer, menuButton, onClose }: {
 }
 
 export function AppSidebar({
-  children, activeView, isGroupChat, onOpenGroupChat, availableViews, onOpenView, onOpenSettings, settingsOpen,
+  children, activeView, isGroupChat, onOpenGroupChat, availableViews, onOpenView, onReturnToConversation,
+  onOpenSettings, settingsOpen,
 }: AppSidebarProps) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
@@ -183,7 +191,8 @@ export function AppSidebar({
   const isDrawer = useIsMobile(960);
   const compactViewport = useIsMobile(1120);
   const [collapsedPreference, setCollapsedPreference] = useState(loadCollapsedPreference);
-  const [toolsTarget, setToolsTarget] = useState<HTMLDivElement | null>(null);
+  const [toolActions, setToolActions] = useState<SidebarToolActions>();
+  const [jobListCache, setJobListCache] = useState<JobListCache>();
   const drawer = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const restart = useWebRestart();
@@ -195,6 +204,7 @@ export function AppSidebar({
       menuButton.current?.focus({ preventScroll: true });
     }
   }, []);
+  const sidebar = useMemo(() => ({ closeDrawer, setToolActions, setJobListCache }), [closeDrawer]);
 
   const toggleCollapsed = () => {
     setCollapsedPreference(!collapsed);
@@ -226,9 +236,15 @@ export function AppSidebar({
               onClick={() => onOpenView(view)} aria-current={activeView === view ? 'page' : undefined} />
           ))}
         </nav>
-        <div className="app-sidebar-tools" ref={setToolsTarget} role="group" aria-label={t('chat.headerActions.tools')} />
+        <SidebarTools {...toolActions} />
+        {onReturnToConversation && (
+          <div className="app-sidebar-return">
+            <SidebarButton icon="back" label={t('chat.headerActions.backToChat')} onClick={onReturnToConversation} />
+          </div>
+        )}
       </div>
       <div className="app-sidebar-footer">
+        <ConnectionIndicator cache={jobListCache} />
         {canManageSystem && (
           <SidebarButton icon="restart" label={t(restart.restarting ? 'system.restartWebRunning' : 'system.restartWeb')}
             onClick={() => restart.setConfirmOpen(true)} disabled={restart.restarting}
@@ -241,7 +257,7 @@ export function AppSidebar({
   );
 
   return (
-    <SidebarContext.Provider value={{ toolsTarget, closeDrawer }}>
+    <SidebarContext.Provider value={sidebar}>
       <div className={`app-layout${isDrawer ? ' app-layout--navigation-drawer' : ''}`}>
         {isDrawer ? (
           <NavigationDrawer drawer={drawer} menuButton={menuButton} onClose={closeDrawer}>{content}</NavigationDrawer>
@@ -253,8 +269,14 @@ export function AppSidebar({
         {children}
         {canManageSystem && restart.confirmOpen && (
           <ConfirmDialog
+            className="restart-web-dialog"
             title={t('system.restartWebConfirmTitle')}
-            message={t('system.restartWebConfirmMessage')}
+            message={
+              <>
+                <p>{t('system.restartWebConfirmMessage')}</p>
+                <p className="restart-web-dialog-notice">{t('system.restartWebConnectionNotice')}</p>
+              </>
+            }
             cancelLabel={t('system.restartWebCancel')}
             confirmLabel={t('system.restartWebConfirm')}
             onClose={() => restart.setConfirmOpen(false)}

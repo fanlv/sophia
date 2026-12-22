@@ -426,7 +426,6 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
     <PanelDialog
       title={t('chat.headerActions.files')}
       insetOnMobile
-      className={previewing ? 'filebrowser-dialog is-previewing' : 'filebrowser-dialog'}
       onClose={onClose}
       onEscape={viewingFile ? closeViewer : onClose}
       headerActions={!previewing && (

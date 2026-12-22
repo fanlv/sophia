@@ -1,25 +1,15 @@
-.connection-indicator {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--success);
-  cursor: pointer;
+.connection-indicator svg {
+  color: var(--connection-icon, var(--success));
 }
 
 .connection-indicator[data-state='connecting'] {
   --connection-fg: var(--on-connecting);
-  color: var(--connecting);
+  --connection-icon: var(--connecting);
 }
 
 .connection-indicator[data-state='failed'] {
   --connection-fg: var(--on-danger);
-  color: var(--danger);
+  --connection-icon: var(--danger);
 }
 
 .connection-indicator-link,
@@ -59,15 +49,6 @@
     opacity: 1;
     transform: scaleX(1);
   }
-}
-
-.connection-indicator:hover {
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-
-.connection-indicator:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
 }
 
 .connection-dialog {
@@ -148,11 +129,4 @@
 
 .connection-dialog footer button:hover {
   background: var(--surface-hover);
-}
-
-@media (pointer: coarse) {
-  .connection-indicator {
-    width: 44px;
-    height: 44px;
-  }
 }

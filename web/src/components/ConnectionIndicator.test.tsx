@@ -45,6 +45,8 @@ describe('ConnectionIndicator', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     expect(button).toHaveAccessibleDescription('Connected');
     expect(within(dialog).getByRole('status')).toHaveTextContent('Connected');
+    expect(screen.getByText(/^Built /)).toHaveAttribute('title', '2026-01-01T00:00:00Z');
+    expect(within(dialog).getByRole('heading', { name: 'Build time' })).toBeVisible();
   });
 
   it('opens a dialog with the full error and copy and close actions', async () => {

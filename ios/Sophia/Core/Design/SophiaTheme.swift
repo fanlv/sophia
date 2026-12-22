@@ -741,15 +741,20 @@ extension View {
         modifier(SophiaSheetStyleModifier())
     }
 
-    func sophiaCenteredDialog(maxWidth: CGFloat = 780) -> some View {
+    func sophiaCenteredDialog(onSwipeToDismiss: (() -> Void)? = nil) -> some View {
         GeometryReader { geometry in
-            let width = min(maxWidth, max(0, geometry.size.width - 24))
+            let width = min(780, max(0, geometry.size.width - 24))
             let height = min(720, max(0, geometry.size.height - 24))
             self.frame(width: width, height: height)
                 .background(SophiaTheme.canvas)
                 .clipShape(.rect(cornerRadius: 18))
                 .shadow(color: SophiaTheme.dialogBackdrop, radius: 20, y: 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background {
+            if let onSwipeToDismiss {
+                SophiaSheetSwipeBackInstaller(onDismiss: onSwipeToDismiss)
+            }
         }
         .presentationBackground(SophiaTheme.dialogBackdrop)
     }

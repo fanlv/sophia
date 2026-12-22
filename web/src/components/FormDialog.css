@@ -18,7 +18,7 @@
 }
 
 .form-dialog[data-confirmation='true'] {
-  max-width: 328px;
+  max-width: var(--confirmation-max-width, 328px);
   border-radius: var(--radius-dialog);
 }
 

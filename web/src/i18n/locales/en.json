@@ -508,7 +508,8 @@
     "restartWebFailed": "Restart failed: {{message}}",
     "restartWebTimeout": "Timed out waiting for the restarted Web service. Full restart log: {{logPath}}",
     "restartWebConfirmTitle": "Restart Web?",
-    "restartWebConfirmMessage": "This will build and verify a candidate release first. The current page disconnects only after the checks pass. Continue?",
+    "restartWebConfirmMessage": "Sophia will build and verify the new version first.",
+    "restartWebConnectionNotice": "Web restarts once checks pass, briefly interrupting the connection.",
     "restartWebCancel": "Cancel",
     "restartWebConfirm": "Restart"
   },
