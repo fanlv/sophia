@@ -393,12 +393,9 @@
     padding: 6px 12px;
   }
 
-  .file-viewer-path {
-    font-size: 10px;
-  }
-
+  .file-viewer-path,
   .file-viewer-line-count {
-    font-size: 10px;
+    font-size: var(--text-caption);
   }
 }
 

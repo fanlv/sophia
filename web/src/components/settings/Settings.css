@@ -28,10 +28,8 @@
   flex: none;
   min-height: var(--compact-control-height);
   padding: 5px 11px;
-  border: 1px solid transparent;
   border-radius: var(--radius-control);
   color: var(--muted);
-  background: transparent;
   font-size: var(--text-control);
   font-weight: 500;
   line-height: 1.4;
@@ -55,8 +53,8 @@
 }
 
 :is(.settings-nav-item, .settings-subtab):hover {
+  --button-background: var(--elevated);
   color: var(--fg);
-  background: var(--elevated);
 }
 
 :is(.settings-nav-item, .settings-subtab):focus-visible,
@@ -66,9 +64,9 @@
 }
 
 :is(.settings-nav-item, .settings-subtab).active {
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft);
   color: var(--accent-deep);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
   font-weight: 600;
 }
 
@@ -371,8 +369,8 @@
   .settings-nav {
     width: 100%;
     flex-direction: row;
-    gap: 4px;
-    padding: 6px 12px;
+    gap: 2px;
+    padding: 2px 12px;
     border-inline-end: 0;
     border-bottom: 1px solid var(--border);
     scroll-padding-inline: 12px;
@@ -381,6 +379,21 @@
 
   .settings-nav-item {
     white-space: nowrap;
+  }
+
+  .settings-nav-item,
+  .settings-subtab {
+    padding-inline: 8px;
+  }
+
+  .settings-subtabs,
+  .settings-footer {
+    padding-block-start: 2px;
+  }
+
+  .settings-subtabs {
+    gap: 2px;
+    padding-block-end: 2px;
   }
 
   .settings-main {

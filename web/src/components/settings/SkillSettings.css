@@ -71,12 +71,12 @@
 
 .settings-btn.skill-project-install-btn {
   color: var(--accent-deep);
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft);
 }
 
 .settings-btn.skill-project-install-btn:hover:not(:disabled) {
-  background: var(--accent-soft-strong);
+  --button-background: var(--accent-soft-strong);
 }
 
 /* Scope tabs */

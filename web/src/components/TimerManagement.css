@@ -39,13 +39,13 @@
 }
 
 .timer-tabs .timer-tab:hover {
-  background: var(--elevated);
+  --button-background: var(--elevated);
 }
 
 .timer-tabs .timer-tab[aria-current='page'] {
-  border-color: var(--border);
+  --button-border: var(--border);
+  --button-background: var(--surface);
   color: var(--accent-deep);
-  background: var(--surface);
 }
 
 .timer-toolbar > .timer-button-primary {
@@ -201,21 +201,21 @@
 }
 
 .timer-entry .timer-job-action {
+  --button-border: transparent;
+  --button-background: var(--accent-soft);
   position: relative;
   z-index: 1;
-  border-color: transparent;
   color: var(--accent-deep);
-  background: var(--accent-soft);
 }
 
 .timer-entry .timer-job-action:hover:not(:disabled) {
   color: var(--accent-deep);
-  background: var(--accent-soft-strong);
+  --button-background: var(--accent-soft-strong);
 }
 
 .timer-entry .timer-job-action:disabled {
   color: var(--muted);
-  background: var(--elevated);
+  --button-background: var(--elevated);
 }
 
 .timer-execution-row > .timer-job-action {
@@ -479,6 +479,19 @@
 }
 
 @media (max-width: 768px) {
+  .timer-toolbar {
+    gap: 4px;
+    padding-block: 4px;
+  }
+
+  .timer-entry .timer-job-action:not(:disabled, :hover) {
+    --button-background: transparent;
+  }
+
+  .timer-latest-result .timer-job-action {
+    margin-block: -6px;
+  }
+
   .timer-columns {
     display: none;
   }
@@ -486,8 +499,8 @@
   .timer-entry {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 10px 12px;
-    padding-block: 12px;
+    gap: 8px 12px;
+    padding-block: 10px;
   }
 
   .timer-entry > .timer-record-title {
@@ -503,7 +516,7 @@
 
   .timer-row-chevron {
     position: absolute;
-    top: 20px;
+    top: 18px;
     inset-inline-end: 14px;
   }
 
@@ -514,7 +527,7 @@
     clip-path: none;
     color: var(--muted);
     font-size: var(--text-caption);
-    font-weight: 600;
+    font-weight: 500;
     white-space: normal;
   }
 
@@ -556,12 +569,6 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .timer-tabs .timer-tab,
-  :is(.timer-toolbar, .timer-content) .timer-button,
-  .timer-filter {
-    min-height: 44px;
-  }
-
   /* iOS browsers zoom on focus when a native control is smaller than 16px. */
   .timer-filter > select {
     font-size: var(--text-reading);

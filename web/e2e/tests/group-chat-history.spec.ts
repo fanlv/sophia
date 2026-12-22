@@ -84,12 +84,16 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
       json: { code: 0, job_enable: true, ai_provider_list: [provider] },
     }))
     await page.route(isGroupChat, route => route.fulfill({ json: { messages: messages(1, 2), nextCursor: '', revision: 'mobile' } }))
-    await openGroupChat(page)
+    const timeline = await openGroupChat(page)
 
     const footer = page.getByTestId('chat-input-footer')
     const thinking = footer.getByRole('button', { name: 'Thinking level', exact: true })
+    const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
     for (const width of [viewport.width, 320]) {
       if (page.viewportSize()?.width !== width) await page.setViewportSize({ ...viewport, width })
+      await expect(timeline).toHaveCSS('width', `${width}px`)
+      await expect(messageNavigator).toHaveCSS('width', '44px')
+      await expect(messageNavigator).toHaveCSS('height', '44px')
       for (const label of ['AI provider', 'Model', 'Thinking level']) {
         const trigger = footer.getByRole('button', { name: label, exact: true })
         await expect(trigger).toBeVisible()
@@ -110,9 +114,7 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     await expect(thinking).toHaveText('Max')
     await expect(page.locator('.mobile-dropdown-sheet')).toHaveCount(0)
 
-    const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
     await expect(messageNavigator.locator('span')).toHaveCount(2)
-    await expect(messageNavigator).toHaveCSS('width', '44px')
     await messageNavigator.tap()
     await expect(page.getByRole('region', { name: 'Jump to a user message', exact: true })).toBeInViewport()
   } finally {

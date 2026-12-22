@@ -265,22 +265,16 @@
     padding-inline: 12px;
   }
 
-  #root :is(
-    .back-button,
-    .header-filebrowser-btn,
-    .graph-sidebar-icon-btn,
-    .graph-session-sidebar-toggle
-  ) {
-    width: 32px;
-    height: 32px;
-  }
-
   #root :is(.home-input-container, .timer-shell) {
     padding-inline: 12px 6px;
   }
 
   #root .chat-input-container {
-    padding: 8px calc(6px + var(--message-list-scrollbar-gutter, 6px)) calc(12px + env(safe-area-inset-bottom)) 12px;
+    padding: 6px calc(6px + var(--message-list-scrollbar-gutter, 6px)) max(8px, env(safe-area-inset-bottom)) 12px;
+  }
+
+  #root .graph-page-main {
+    padding: 8px;
   }
 
   #root .user-message .message-content {

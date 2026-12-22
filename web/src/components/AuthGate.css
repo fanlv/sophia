@@ -116,7 +116,6 @@
   padding: 4px 8px;
   font-size: var(--text-control);
   border-radius: var(--radius-control);
-  border: 1px solid transparent;
   cursor: pointer;
   transition: background var(--motion-fast), border-color var(--motion-fast);
 }
@@ -127,26 +126,25 @@
 }
 
 .auth-gate-btn-primary {
-  background: var(--accent);
+  --button-background: var(--accent);
   color: var(--accent-fg);
 }
 
 .auth-gate-btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  --button-background: var(--accent-hover);
 }
 
 .auth-gate-btn-primary:active:not(:disabled) {
-  background: var(--accent-pressed);
+  --button-background: var(--accent-pressed);
 }
 
 .auth-gate-btn-secondary {
-  background: transparent;
+  --button-border: var(--color-border, #30363d);
   color: inherit;
-  border-color: var(--color-border, #30363d);
 }
 
 .auth-gate-btn-secondary:hover:not(:disabled) {
-  border-color: var(--color-accent, #62ff98);
+  --button-border: var(--color-accent, #62ff98);
 }
 
 @media (max-width: 640px) {

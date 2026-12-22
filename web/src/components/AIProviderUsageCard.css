@@ -14,15 +14,15 @@
 }
 
 .ai-provider-usage-inline > .refresh-button {
+  --button-background: transparent;
   justify-content: flex-start;
   padding-inline-start: 2px;
-  background: transparent;
   color: var(--muted);
   transition: color var(--motion-fast);
 }
 
 .ai-provider-usage-inline > .refresh-button:hover:not(:disabled, [aria-disabled='true']) {
-  background: transparent;
+  --button-background: transparent;
   color: var(--accent-deep);
 }
 

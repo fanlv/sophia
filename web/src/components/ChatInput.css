@@ -142,10 +142,6 @@
   height: 0;
 }
 
-.chat-input::placeholder {
-  font-size: inherit;
-}
-
 .chat-input:disabled {
   cursor: not-allowed;
   opacity: 0.6;
@@ -665,16 +661,20 @@
     padding: 4px calc(6px + var(--message-list-scrollbar-gutter, 6px)) max(env(safe-area-inset-bottom, 0px), 6px) 12px;
   }
 
-  .chat-input {
-    padding: 10px 12px;
-  }
-
+  .chat-input,
   .chat-input-backdrop {
-    padding: 10px 12px;
+    padding: 8px 10px;
   }
 
   .chat-input-footer {
-    padding: 6px 8px;
+    gap: 0 2px;
+    padding: 2px 6px;
+  }
+
+  .chat-input-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
   }
 
   .model-dropdown {
@@ -718,31 +718,13 @@
   .upload-btn {
     flex-shrink: 0;
   }
-
-  .chat-btn {
-    width: 36px;
-    height: 36px;
-  }
-}
-
-@media (pointer: coarse) {
-  /* Keep the compact visible button inside the touch target. */
-  .chat-input-actions .chat-btn {
-    width: 44px;
-    height: 44px;
-    padding: 4px;
-    border-radius: 12px;
-    background-clip: content-box;
-  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .chat-input-actions :is(.history-btn, .send-btn, .stop-btn) {
+  /* Keep the compact visible button inside the touch target. */
+  .chat-input-footer .chat-btn {
     --chat-action-inset: calc((var(--inline-control-height) - 28px) / 2);
-    box-sizing: border-box;
     flex: none;
-    width: var(--inline-control-height);
-    height: var(--inline-control-height);
     padding: var(--chat-action-inset);
     border-radius: calc(var(--radius-control) + var(--chat-action-inset));
     background-clip: content-box;

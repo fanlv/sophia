@@ -81,9 +81,7 @@
   min-width: var(--compact-control-height);
   min-height: var(--compact-control-height);
   padding: 4px 8px;
-  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: transparent;
   color: var(--muted);
   font-size: var(--text-control);
   line-height: 1.4;
@@ -97,22 +95,18 @@
 
 .reader-button:hover:not(:disabled) {
   color: var(--fg);
-  background: var(--elevated);
+  --button-background: var(--elevated);
 }
 
 .reader-button:is([aria-pressed='true'], [aria-expanded='true']) {
-  border-color: var(--accent-border);
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft-surface);
   color: var(--accent-deep);
-  background: var(--accent-soft-surface);
 }
 
 .reader-button:focus-visible {
   outline: 2px solid var(--accent-deep);
   outline-offset: -2px;
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .reader-button { min-width: 44px; min-height: 44px; }
 }
 
 .reader-settings {

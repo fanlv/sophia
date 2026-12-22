@@ -269,11 +269,19 @@
   .usage-activity-toolbar .usage-range-menu { display: block; }
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .usage-scopes select,
+  .usage-mode-menu,
+  .usage-range-menu {
+    font-size: var(--text-compact-input);
+  }
+}
+
 @media (max-width: 680px) {
   .stats-toolbar {
     --stats-toolbar-padding-inline: 12px;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
     gap: 8px;
     padding-block: 8px;
   }
@@ -284,20 +292,20 @@
   .usage-toolbar .usage-range { display: none; }
   .usage-mode-menu,
   .usage-range-menu { display: block; }
+  .usage-range-menu { grid-column: 2 / -1; }
   .usage-scopes,
   .stats-custom-range {
     display: grid;
-    grid-column: 1 / -1;
+    grid-column: 1 / 3;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     width: 100%;
   }
+  .stats-toolbar:has(.stats-custom-range) .usage-scopes { grid-column: 1 / -1; }
   .usage-scopes > select:only-child { grid-column: 1 / -1; }
   .stats-toolbar > .refresh-button {
-    grid-column: 2;
-    justify-self: end;
-    min-width: 44px;
-    min-height: 44px;
+    grid-column: 3;
+    align-self: end;
   }
   .usage-segmented .stats-segmented-btn,
   .usage-scopes select,
@@ -307,14 +315,12 @@
   .usage-agent-link,
   .usage-detail-scope button,
   .usage-metric-definition summary,
-  .usage-show-all { min-height: 44px; }
+  .usage-show-all { min-height: var(--touch-target-size); }
   .usage-scopes select,
   .usage-mode-menu,
   .usage-range-menu {
     width: 100%;
     min-width: 0;
     max-width: none;
-    font-size: 16px;
   }
-  .stats-custom-range input[type='date'] { font-size: 16px; }
 }

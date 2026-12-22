@@ -35,23 +35,22 @@
 }
 
 .file-preview-icon {
+  --button-background: var(--accent-soft);
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
   padding: 0;
-  border: 1px solid transparent;
   border-radius: 9px;
   color: var(--preview-accent);
-  background: var(--accent-soft);
   cursor: pointer;
 }
 
 .file-preview-icon:hover:not(:disabled),
 .file-preview-icon.active {
-  border-color: var(--accent-border);
-  background: var(--accent-soft-strong);
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft-strong);
 }
 
 .file-preview-icon:focus-visible {
@@ -158,9 +157,7 @@
 .file-preview-button,
 .file-preview-segmented button {
   min-height: var(--compact-control-height);
-  border: 1px solid var(--border-strong);
   color: var(--fg);
-  background: var(--surface);
   font: inherit;
   font-size: var(--text-caption);
   font-weight: 550;
@@ -168,6 +165,8 @@
 }
 
 .file-preview-button {
+  --button-background: var(--surface);
+  --button-border: var(--border-strong);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -178,7 +177,12 @@
 }
 
 .file-preview-button:hover,
-.file-preview-button.active,
+.file-preview-button.active {
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
 .file-preview-segmented button:hover,
 .file-preview-segmented button.active {
   border-color: var(--accent-border);
@@ -219,13 +223,13 @@
 
 .file-preview-return,
 .file-preview-return:hover {
-  border-color: transparent;
+  --button-background: var(--accent-deep);
+  --button-border: transparent;
   color: var(--accent-fg);
-  background: var(--accent-deep);
 }
 
 .file-preview-return:hover {
-  background: color-mix(in srgb, var(--accent-deep) 88%, var(--fg));
+  --button-background: color-mix(in srgb, var(--accent-deep) 88%, var(--fg));
 }
 
 .file-preview-segmented {
@@ -696,8 +700,17 @@
 }
 
 @media (pointer: coarse), (max-width: 768px) {
-  .markdown-preview .file-preview-icon { width: 44px; height: 44px; flex-basis: 44px; }
-  .markdown-preview .file-preview-button { min-height: 44px; }
+  .file-preview-icon {
+    --button-face-inline-inset: 5px;
+    width: var(--touch-target-size);
+    height: var(--touch-target-size);
+    flex-basis: var(--touch-target-size);
+  }
+
+  .file-preview-button,
+  .file-preview-segmented button { font-size: var(--text-control); }
+
+  .file-preview-editor { font-size: var(--text-compact-input); }
 }
 
 @media (prefers-reduced-motion: reduce) {

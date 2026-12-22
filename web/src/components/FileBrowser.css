@@ -322,6 +322,12 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+  .fb-parent-button {
+    padding: 6px;
+    border-radius: calc(var(--radius-control) + 6px);
+    background-clip: content-box;
+  }
+
   .fb-tree-item {
     padding-inline-end: 0;
     font-size: var(--text-small);

@@ -1,12 +1,13 @@
 .chatbot-main:has(.user-message-navigation) {
   --user-message-navigation-width: 28px;
+  --user-message-navigation-inset: calc(-1 * var(--user-message-navigation-width));
   padding-inline-end: var(--user-message-navigation-width);
 }
 
 .user-message-navigation {
   position: absolute;
   inset-block: 6px;
-  inset-inline: 0 calc(-1 * var(--user-message-navigation-width));
+  inset-inline: 0 var(--user-message-navigation-inset);
   z-index: 8;
   display: flex;
   align-items: center;
@@ -136,14 +137,38 @@
   to { background-color: transparent; }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .chatbot-main:has(.user-message-navigation) {
-    --user-message-navigation-width: 44px;
+    --user-message-navigation-width: var(--touch-target-size);
+    --user-message-navigation-inset: 0px;
+    padding-inline-end: 0;
   }
 
-  .user-message-navigation-trigger { align-items: center; }
+  .user-message-navigation-trigger {
+    isolation: isolate;
+    min-height: var(--touch-target-size);
+    padding-block: 4px;
+    padding-inline-end: 2px;
+  }
+
+  .user-message-navigation-trigger::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset-block: 3px;
+    inset-inline: auto 0;
+    width: 18px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+  }
+
   .user-message-navigation-entry,
-  .user-message-navigation-earlier { min-height: 44px; }
+  .user-message-navigation-earlier { min-height: var(--touch-target-size); }
+}
+
+@media (pointer: coarse) {
+  .user-message-navigation[data-open="true"]::after { content: none; }
 }
 
 @media (max-width: 480px) {

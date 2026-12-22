@@ -145,15 +145,15 @@
 .ai-provider-proxy-actions > button,
 .ai-provider-proxy-more,
 .ai-provider-proxy-menu button {
+  --button-background: var(--canvas);
+  --button-border: var(--border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   min-height: 34px;
   padding: 4px 10px;
-  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--canvas);
   color: var(--fg);
   font: inherit;
   font-size: var(--text-control);
@@ -167,12 +167,12 @@
 .ai-provider-proxy-menu button:not(:disabled):hover,
 .ai-provider-proxy-more:not(:disabled):hover,
 .ai-provider-proxy-more[aria-expanded="true"] {
-  background: var(--elevated);
+  --button-background: var(--elevated);
 }
 
 .ai-provider-proxy-actions > button.ai-provider-proxy-primary {
-  border-color: transparent;
-  background: var(--accent-deep);
+  --button-background: var(--accent-deep);
+  --button-border: transparent;
   color: var(--accent-fg);
 }
 
@@ -544,11 +544,12 @@
   .ai-provider-proxy-menu button,
   .ai-provider-proxy-disclosure,
   .ai-provider-proxy-latency-error {
-    min-height: 44px;
+    min-height: var(--touch-target-size);
   }
 
   .ai-provider-proxy-more {
-    width: 44px;
+    --button-face-inline-inset: 5px;
+    width: var(--touch-target-size);
   }
 
   .ai-provider-proxy-subscription-meta summary {

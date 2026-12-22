@@ -110,9 +110,7 @@
 
 .app-sidebar-item,
 .app-sidebar-icon-button {
-  border: 1px solid transparent;
   border-radius: var(--radius-menu);
-  background: transparent;
   color: var(--muted);
   font: inherit;
   cursor: pointer;
@@ -141,6 +139,8 @@
 }
 
 .app-sidebar-icon-button {
+  border: 1px solid transparent;
+  background: transparent;
   display: grid;
   flex: none;
   place-items: center;
@@ -150,9 +150,17 @@
 }
 
 @media (hover: hover) {
-  :is(.app-sidebar-item, .app-sidebar-icon-button):where(:hover:not(:disabled)) {
-    background: var(--surface-hover);
+  .app-sidebar-item:where(:hover:not(:disabled)),
+  .app-sidebar-icon-button:where(:hover:not(:disabled)) {
     color: var(--fg);
+  }
+
+  .app-sidebar-item:where(:hover:not(:disabled)) {
+    --button-background: var(--surface-hover);
+  }
+
+  .app-sidebar-icon-button:where(:hover:not(:disabled)) {
+    background: var(--surface-hover);
   }
 }
 
@@ -162,8 +170,8 @@
 }
 
 .app-sidebar-item:is([aria-current='page'], [aria-expanded='true']) {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft);
   color: var(--accent-deep);
   font-weight: 650;
 }
@@ -235,7 +243,7 @@
 }
 
 .app-sidebar-drawer .app-sidebar-item {
-  min-block-size: 44px;
+  min-block-size: var(--touch-target-size);
 }
 
 .app-sidebar-drawer .app-sidebar-icon-button {

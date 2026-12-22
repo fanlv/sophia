@@ -25,6 +25,7 @@
   --inline-control-height: 28px;
   --menu-row-height: 30px;
   --menu-gap: 4px;
+  --touch-target-size: 44px;
   font-family: var(--font-sans);
   font-size: 100%;
   line-height: 1.55;
@@ -275,6 +276,48 @@ button {
   font-weight: 500;
 }
 
+/* Keep the button face inside its touch target. The entire button remains clickable. */
+:where(
+  .app-sidebar-item, .auth-gate-btn, .timer-tab, .timer-button, .settings-btn,
+  .settings-nav-item, .settings-subtab, .prompt-tab-pill, .refresh-button,
+  .ai-provider-proxy-actions > button, .ai-provider-proxy-more, .ai-provider-proxy-menu button,
+  .reader-button, .file-preview-icon, .file-preview-button,
+  .graph-primary-icon-btn, .graph-primary-btn, .graph-secondary-btn, .graph-danger-btn, .graph-run-btn,
+  .graph-library-tab, .graph-view-toggle > button,
+  .push-message-controls button[aria-pressed], .push-message-toolbar button, .push-message-more, .push-message-error button,
+  .terminal-icon-button, .terminal-key
+) {
+  border: 1px solid var(--button-border, transparent);
+  background-color: var(--button-background, transparent);
+
+  @media (max-width: 768px), (pointer: coarse) {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+    background-color: transparent;
+
+    &::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset-block: 5px;
+      inset-inline: var(--button-face-inline-inset, -1px);
+      border: 1px solid var(--button-border, transparent);
+      border-radius: inherit;
+      background-color: var(--button-background, transparent);
+      pointer-events: none;
+      transition: background-color var(--motion-fast), border-color var(--motion-fast);
+    }
+  }
+
+  @media (forced-colors: active) {
+    border-color: var(--button-border, transparent);
+    background-color: var(--button-background, transparent);
+
+    &::before { content: none; }
+  }
+}
+
 :where(h1, h2, h3) {
   font-family: var(--font-heading);
 }
@@ -287,9 +330,9 @@ button {
   :root {
     --text-input: var(--text-reading);
     --text-compact-input: var(--text-reading);
-    --control-height: 44px;
-    --inline-control-height: 44px;
-    --menu-row-height: 44px;
+    --control-height: var(--touch-target-size);
+    --inline-control-height: var(--touch-target-size);
+    --menu-row-height: var(--touch-target-size);
   }
 }
 

@@ -99,3 +99,13 @@
 .form-dialog-body > .timer-feedback {
   margin-block-end: 12px;
 }
+
+@media (max-width: 768px) {
+  .form-dialog-header {
+    padding-block: 2px;
+  }
+
+  .form-dialog-header .timer-button-icon:focus-visible {
+    outline-offset: -5px;
+  }
+}

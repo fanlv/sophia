@@ -422,10 +422,10 @@
   padding: 1px;
 }
 
-@media (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .message-footer .message-action-btn {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--touch-target-size);
+    min-height: var(--touch-target-size);
   }
 }
 

@@ -38,6 +38,7 @@
 }
 
 .prompt-tab-pill {
+  --button-background: var(--canvas);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -45,8 +46,6 @@
   font-size: var(--text-control);
   font-weight: 500;
   color: var(--muted);
-  background: var(--canvas);
-  border: 1px solid transparent;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
@@ -55,14 +54,14 @@
 }
 
 .prompt-tab-pill:hover {
-  background: var(--elevated);
+  --button-background: var(--elevated);
   color: var(--fg);
 }
 
 .prompt-tab-pill.active {
-  background: var(--accent-soft);
+  --button-background: var(--accent-soft);
+  --button-border: var(--accent-border);
   color: var(--accent);
-  border-color: var(--accent-border);
   box-shadow: 0 1px 2px rgba(22, 163, 74, 0.08);
 }
 
@@ -418,8 +417,7 @@
   }
 
   .prompt-tab-pill {
-    padding: 5px 10px;
-    font-size: 12.5px;
+    padding-inline: 8px;
   }
 
   .prompt-info-card {
@@ -449,5 +447,15 @@
 
   .prompt-footer {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .prompt-tab-pill {
+    min-height: var(--touch-target-size);
+  }
+
+  .prompt-tab-pill.active {
+    box-shadow: none;
   }
 }

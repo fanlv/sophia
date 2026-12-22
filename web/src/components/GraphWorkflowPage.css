@@ -86,6 +86,8 @@
 .graph-secondary-btn,
 .graph-danger-btn,
 .graph-run-btn {
+  --button-background: var(--accent);
+  --button-border: var(--accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -95,19 +97,15 @@
   border-radius: var(--radius-control);
   font-size: var(--text-control);
   font-weight: 600;
-  border: 1px solid transparent;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
-  background: var(--accent);
-  border-color: var(--accent);
   color: var(--accent-fg);
 }
 
 .graph-primary-icon-btn {
+  --button-face-inline-inset: 5px;
   width: var(--inline-control-height);
   padding: 0;
-  color: var(--accent-fg);
-  background: var(--accent);
 }
 
 .graph-sidebar-icon-btn {
@@ -135,46 +133,31 @@
   flex-shrink: 0;
 }
 
-.graph-primary-btn {
-  color: var(--accent-fg);
-  background: var(--accent);
-}
-
-.graph-run-btn {
-  color: var(--accent-fg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
 .graph-primary-icon-btn:hover,
 .graph-primary-btn:hover {
-  background: var(--accent-hover);
+  --button-background: var(--accent-hover);
 }
 
 .graph-run-btn:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  --button-background: var(--accent-hover);
+  --button-border: var(--accent-hover);
 }
 
 .graph-secondary-btn {
+  --button-background: var(--surface);
+  --button-border: var(--border);
   color: var(--fg);
-  background: var(--surface);
-  border-color: var(--border);
 }
 
 .graph-secondary-btn:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  --button-background: var(--surface-hover);
+  --button-border: var(--border-strong);
 }
 
 .graph-danger-btn {
+  --button-background: var(--danger-soft);
+  --button-border: var(--control-border-invalid);
   color: var(--danger);
-  background: var(--danger-soft);
-  border-color: var(--control-border-invalid);
-}
-
-.graph-danger-btn:hover {
-  background: var(--danger-soft);
 }
 
 .graph-primary-btn:disabled,
@@ -203,12 +186,12 @@
 }
 
 .graph-library-tab {
+  --button-background: var(--surface);
+  --button-border: var(--border);
   flex: 1;
   min-height: var(--inline-control-height);
   padding: 0 10px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--surface);
   color: var(--muted);
   font-size: var(--text-caption);
   font-weight: 600;
@@ -217,14 +200,14 @@
 }
 
 .graph-library-tab:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  --button-background: var(--surface-hover);
+  --button-border: var(--border-strong);
   color: var(--fg);
 }
 
 .graph-library-tab.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  --button-background: var(--accent-soft);
+  --button-border: var(--accent-border);
   color: var(--accent-deep);
 }
 
@@ -447,7 +430,8 @@
   .graph-editor-head {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 4px;
+    padding: 6px 8px;
   }
 
   .graph-editor-title {
@@ -456,15 +440,14 @@
     flex-wrap: wrap;
   }
 
-  .graph-name-input {
-    flex: 1 1 100%;
-    min-width: 0;
+  .graph-editor-title .graph-name-input {
+    flex: 1 1 120px;
     max-width: none;
   }
 
   .graph-editor-actions {
     width: 100%;
-    gap: 6px;
+    gap: 4px;
     justify-content: stretch;
   }
 
@@ -483,8 +466,18 @@
   }
 
   /* The view toggle shares the actions row instead of taking a full row. */
-  .graph-view-toggle {
+  .graph-editor-actions > .graph-view-toggle {
     flex: 0 0 auto;
+  }
+
+  .graph-editor-actions > .graph-primary-btn:has(~ .graph-run-btn) {
+    --button-background: var(--surface);
+    --button-border: var(--border);
+    color: var(--fg);
+  }
+
+  .graph-editor-actions > .graph-primary-btn:has(~ .graph-run-btn):hover:not(:disabled) {
+    --button-background: var(--surface-hover);
   }
 
   /* "⋯" overflow menu holding validate/reset/delete/save-as. The wrapper must
@@ -497,11 +490,12 @@
   }
 
   .graph-actions-more {
+    --button-face-inline-inset: 5px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 44px;
-    font-size: 18px;
+    min-width: var(--touch-target-size);
+    font-size: var(--text-heading);
     line-height: 1;
     letter-spacing: 1px;
   }
@@ -617,12 +611,11 @@
   overflow: hidden;
 }
 .graph-view-toggle button {
+  --button-background: var(--surface);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: none;
-  background: var(--surface);
   color: var(--muted);
   min-height: var(--inline-control-height);
   padding: 3px 8px;
@@ -633,8 +626,28 @@
   outline-offset: -2px;
 }
 .graph-view-toggle button.active {
-  background: var(--accent-soft);
+  --button-background: var(--accent-soft);
   color: var(--accent-deep);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .graph-view-toggle {
+    gap: 2px;
+    border: 0;
+  }
+
+  .graph-view-toggle button {
+    --button-background: var(--elevated);
+    min-width: var(--touch-target-size);
+    border-radius: var(--radius-control);
+    font-size: var(--text-control);
+  }
+}
+
+@media (max-width: 480px) {
+  .graph-view-toggle .graph-action-icon {
+    display: none;
+  }
 }
 
 .graph-editor-body {
@@ -666,6 +679,10 @@
   font-size: var(--text-caption);
   line-height: 1.55;
   outline: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .graph-json-pane textarea { font-size: var(--text-compact-input); }
 }
 .graph-json-pane textarea:focus-visible {
   border-color: var(--control-border-active);

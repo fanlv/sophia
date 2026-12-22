@@ -63,9 +63,7 @@
   min-width: var(--compact-control-height);
   min-height: var(--compact-control-height);
   padding: 4px 8px;
-  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: transparent;
   color: var(--muted);
   font-size: var(--text-control);
   line-height: 1.4;
@@ -82,7 +80,7 @@
 .push-message-toolbar button:hover:not(:disabled),
 .push-message-more:hover:not(:disabled),
 .push-message-error button:hover {
-  background: var(--elevated);
+  --button-background: var(--elevated);
   color: var(--fg);
 }
 
@@ -90,15 +88,15 @@
 .push-message-toolbar button[aria-expanded="true"],
 .push-message-toolbar .push-message-source-toggle[aria-pressed="true"],
 .push-message-toolbar .push-message-mark-read {
-  border-color: var(--accent-border);
-  background: var(--accent-soft-surface);
+  --button-border: var(--accent-border);
+  --button-background: var(--accent-soft-surface);
   color: var(--accent-deep);
   font-weight: 500;
 }
 
 .push-message-controls button[aria-pressed="true"]:hover,
 .push-message-toolbar .push-message-mark-read:hover:not(:disabled) {
-  background: var(--accent-soft-strong);
+  --button-background: var(--accent-soft-strong);
   color: var(--accent-deep);
 }
 
@@ -352,7 +350,7 @@
 
 .push-message-error pre { white-space: inherit; }
 .push-message-status button,
-.push-message-more { border-color: var(--border); }
+.push-message-more { --button-border: var(--border); }
 .push-message-action-error {
   max-height: 25%;
   overflow: auto;
@@ -367,14 +365,6 @@
   .push-message-unselected { display: none; }
   .push-message-reader .push-message-back { display: inline-flex; }
   .push-message-library { border-inline-end: 0; }
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .push-message-controls button:where([aria-pressed]),
-  .push-message-toolbar button,
-  .push-message-more,
-  .push-message-error button {
-    min-width: 44px;
-    min-height: 44px;
-  }
+  .push-message-controls,
+  .push-message-toolbar { padding: 2px 12px; }
 }

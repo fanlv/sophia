@@ -446,6 +446,15 @@
     padding-inline: 10px;
   }
 
+  .home-job-history-row:has(> button) {
+    --task-row-actions-width: var(--touch-target-size);
+    padding-inline-end: 10px;
+  }
+
+  .home-job-history-row:has(> button + button) {
+    --task-row-actions-width: calc(2 * var(--touch-target-size));
+  }
+
   .home-job-history-row-icon {
     width: 24px;
     height: 24px;
@@ -457,23 +466,43 @@
   }
 
   .home-job-history-row-title {
+    font-size: var(--text-control);
     line-height: 1.3;
   }
 
-  /* Always visible and finger-sized on phones; the <=1200px block already
-     anchors them to the right edge. */
+  .home-job-day-divider {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .home-job-list-count,
+  .home-job-list-filter,
+  .home-job-day-divider-text,
+  .home-job-day-divider-count,
+  .home-job-day-divider-stats,
+  .home-job-history-row-model,
+  .home-job-history-row-ws,
+  .home-job-history-row-time {
+    font-size: var(--text-caption);
+  }
+
   .home-job-history-row-pin,
   .home-job-history-row-delete {
     opacity: 1;
-    width: 24px;
-    height: 24px;
-    font-size: 18px;
-    color: #7a897f;
-    background: rgba(241, 245, 249, 0.6);
+    inset-block: auto 4px;
+    right: 4px;
+    width: var(--touch-target-size);
+    height: var(--touch-target-size);
+    font-size: var(--text-heading);
+    color: var(--muted);
   }
 
   .home-job-history-row-pin {
-    font-size: 14px;
+    font-size: var(--text-small);
+  }
+
+  .home-job-history-row-pin:has(+ .home-job-history-row-delete) {
+    right: calc(var(--touch-target-size) + 4px);
   }
 
   .home-job-history-row-delete:active {
@@ -481,12 +510,14 @@
     color: #ef4444;
   }
 
-  /* Tighter indent than the <=1200px block: the phone row uses a 24px icon,
-     an 18px status icon and 6px gaps. */
   .home-job-history-row-meta {
     flex-wrap: wrap;
     gap: 3px 6px;
-    margin-left: 54px;
+    margin-inline: 0 var(--task-row-actions-width, 0px);
+  }
+
+  .home-job-history-row:has(> button) .home-job-history-row-meta {
+    min-height: var(--touch-target-size);
   }
 
   .home-job-history-row-model {

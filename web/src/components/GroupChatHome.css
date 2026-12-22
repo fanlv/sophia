@@ -382,10 +382,6 @@
   max-height: min(120px, 28dvh);
 }
 
-.group-chat-input::placeholder {
-  font-size: min(1em, var(--text-small));
-}
-
 /* The picker wrapper is the flex item and needs the same width limit as its button. */
 #root .group-chat-composer :is(.chat-model-selector, .model-tag) {
   max-width: min(11rem, 100%);
@@ -434,9 +430,26 @@
     min-height: 44px;
   }
 
-  .group-chat-home :is(.chat-btn, .group-chat-dismiss) {
-    min-width: 44px;
-    min-height: 44px;
+  .group-chat-history-button {
+    min-height: var(--touch-target-size);
+  }
+}
+
+@media (max-width: 768px) {
+  #root .group-chat-dock {
+    padding-block: 6px max(8px, env(safe-area-inset-bottom));
+  }
+
+  .chat-input.group-chat-input {
+    min-height: var(--touch-target-size);
+  }
+
+  .group-chat-rows {
+    gap: 10px;
+  }
+
+  .group-chat-reply-label {
+    font-size: var(--text-caption);
   }
 }
 

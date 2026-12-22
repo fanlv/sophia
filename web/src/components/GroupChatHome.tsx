@@ -746,11 +746,11 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
                     <span>{replyConfiguration.thoughtLevelName}</span>
                   </span>}
               </div>}
+              {!reply && <button className="chat-btn upload-btn group-chat-at" type="button" disabled={sending}
+                aria-label={t('groupChat.mentionAgent')} title={t('groupChat.mentionAgent')} aria-expanded={composer.open?.kind === 'agent'}
+                aria-controls={composer.open?.kind === 'agent' ? composer.listId : undefined}
+                onMouseDown={event => event.preventDefault()} onClick={() => { setAgentPicker(false); composer.startAgentMention(); }}>@</button>}
               <div className="chat-input-actions">
-                {!reply && <button className="chat-btn upload-btn group-chat-at" type="button" disabled={sending}
-                  aria-label={t('groupChat.mentionAgent')} title={t('groupChat.mentionAgent')} aria-expanded={composer.open?.kind === 'agent'}
-                  aria-controls={composer.open?.kind === 'agent' ? composer.listId : undefined}
-                  onMouseDown={event => event.preventDefault()} onClick={() => { setAgentPicker(false); composer.startAgentMention(); }}>@</button>}
                 <MessagePresetHistoryMenu
                   disabled={sending}
                   isMobile={isMobile}

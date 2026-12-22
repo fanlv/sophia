@@ -122,15 +122,15 @@
 
 .terminal-icon-button,
 .terminal-key {
+  --button-border: var(--terminal-line);
+  --button-background: #1d2c30;
   display: inline-grid;
   place-items: center;
   min-width: 34px;
   min-height: 34px;
   padding: 0 8px;
-  border: 1px solid var(--terminal-line);
   border-radius: 7px;
   color: var(--terminal-fg);
-  background: #1d2c30;
   font-size: var(--text-caption);
   white-space: nowrap;
   cursor: pointer;
@@ -138,6 +138,7 @@
 }
 
 .terminal-icon-button {
+  --button-face-inline-inset: 5px;
   flex: none;
   color: var(--terminal-muted);
 }
@@ -153,7 +154,7 @@
 
 .terminal-icon-button:hover,
 .terminal-key:hover:not(:disabled) {
-  background: #2a3d41;
+  --button-background: #2a3d41;
 }
 
 .terminal-key:disabled {
@@ -276,6 +277,18 @@
   }
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .terminal-icon-button,
+  .terminal-key {
+    min-width: var(--touch-target-size);
+    min-height: var(--touch-target-size);
+  }
+
+  .terminal-key {
+    box-shadow: none;
+  }
+}
+
 @media (max-width: 700px), (pointer: coarse) and (max-height: 540px) {
   .terminal-panel {
     padding: 10px;
@@ -285,12 +298,6 @@
   .terminal-mark {
     width: 34px;
     height: 34px;
-  }
-
-  .terminal-icon-button,
-  .terminal-key {
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .terminal-titlebar {

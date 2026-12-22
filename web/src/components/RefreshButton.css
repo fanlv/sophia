@@ -1,4 +1,5 @@
 .refresh-button {
+  --button-background: var(--accent-soft);
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -7,9 +8,7 @@
   min-width: var(--compact-control-height);
   min-height: var(--compact-control-height);
   padding: 0;
-  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--accent-soft);
   color: var(--accent-deep);
   font-size: var(--text-control);
   line-height: 1.4;
@@ -19,6 +18,10 @@
 
 .refresh-button-labeled {
   padding: 5px 11px;
+}
+
+.refresh-button:not(.refresh-button-labeled) {
+  --button-face-inline-inset: 5px;
 }
 
 .refresh-button-compact {
@@ -37,7 +40,7 @@
 }
 
 .refresh-button:hover:not(:disabled, [aria-disabled='true']) {
-  background: var(--accent-soft-strong);
+  --button-background: var(--accent-soft-strong);
 }
 
 .refresh-button:focus-visible {
@@ -50,7 +53,7 @@
   cursor: default;
 }
 
-@media (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .refresh-button-compact {
     min-width: var(--compact-control-height);
     min-height: var(--compact-control-height);
