@@ -130,7 +130,7 @@ func (r *jobRunnerImpl) RunIteration(ctx context.Context, sessionID string, mess
 		r.h.tryUpdateSessionTitleFromUserContent(ctx, s, messages[0].Content)
 	}
 
-	return r.h.runACPInternal(ctx, s, messages, handler)
+	return r.h.runACPInternal(ctx, s, messages, handler, r.ReleasePreparedExecution)
 }
 
 // BeginShellSession mints a fresh session for a Graph Shell node and appends the

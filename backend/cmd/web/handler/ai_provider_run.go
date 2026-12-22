@@ -40,11 +40,13 @@ func (h *Handler) tryUpdateSessionTitleFromUserContent(ctx context.Context, s *m
 }
 
 // runACPInternal executes the ACP AI Provider for a Job turn.
-func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler) (runErr error) {
-	var watchCodexQuota bool
+func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler, releasePreparedExecution func()) (runErr error) {
+	var codexState *model.CodexAccountResponse
 	defer func() {
-		if watchCodexQuota && ctx.Err() == nil {
-			h.checkCodexAutomaticSwitch(runErr)
+		// The Job may hold a separate lease from session preparation.
+		releasePreparedExecution()
+		if codexState != nil && h.checkCodexAutomaticSwitch(ctx, codexState, runErr) {
+			runErr = fmt.Errorf("%w\nSophia switched to another saved Codex account for subsequent messages.", runErr)
 		}
 	}()
 	ss, err := h.getOrCreateSessionService(s.AgentID, s.JobID)
@@ -107,8 +109,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		)
 	}
 	if binding.AIProviderID == "codex" {
-		watchCodexQuota = true
-		defer h.saveCodexCredentials(ctx)
+		defer func() { codexState = h.saveCodexCredentials(ctx) }()
 	}
 
 	// Transient phase reporter: surfaces the "silent" preparation window

@@ -28,6 +28,21 @@ func IsBenignCloseErr(err error) bool {
 		errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
 }
 
+// IsCodexQuotaExceeded recognizes the ACP quota error and older Codex diagnostics.
+func IsCodexQuotaExceeded(err error) bool {
+	if err == nil {
+		return false
+	}
+	var rpcErr *acpsdk.RequestError
+	if errors.As(err, &rpcErr) && rpcErr.Code == -32003 {
+		return true
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "usage_limit_exceeded") ||
+		strings.Contains(text, "usagelimitexceeded") ||
+		strings.Contains(text, "hit your usage limit")
+}
+
 // IsSessionAlreadyLoaded reports whether err is an ACP AI Provider's rejection of a
 // session/resume|load issued for a session that is still loaded in the live
 // subprocess. Some AI Providers implement resume/load as a cold-restore-only

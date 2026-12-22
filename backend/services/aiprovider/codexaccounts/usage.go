@@ -18,6 +18,18 @@ import (
 var ErrInvalidReset = errors.New("invalid Codex reset request")
 
 func (s *Service) CurrentUsage(ctx context.Context, liveRevision string) (*model.CodexAccountUsageResponse, error) {
+	return s.readCurrentUsage(ctx, liveRevision, true)
+}
+
+func (s *Service) CurrentQuota(ctx context.Context, liveRevision string) (model.CodexUsage, error) {
+	result, err := s.readCurrentUsage(ctx, liveRevision, false)
+	if err != nil {
+		return model.CodexUsage{}, err
+	}
+	return result.Usage, nil
+}
+
+func (s *Service) readCurrentUsage(ctx context.Context, liveRevision string, includeResetCards bool) (*model.CodexAccountUsageResponse, error) {
 	s.mu.Lock()
 	client, err := s.currentUsageClient(liveRevision)
 	s.mu.Unlock()
@@ -25,7 +37,14 @@ func (s *Service) CurrentUsage(ctx context.Context, liveRevision string) (*model
 		return nil, err
 	}
 	defer client.Close()
-	result, err := client.Usage(ctx)
+	var result *model.CodexAccountUsageResponse
+	if includeResetCards {
+		result, err = client.Usage(ctx)
+	} else {
+		var quota model.CodexUsage
+		quota, err = client.Quota(ctx)
+		result = &model.CodexAccountUsageResponse{Usage: quota}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +55,32 @@ func (s *Service) CurrentUsage(ctx context.Context, liveRevision string) (*model
 }
 
 func (s *Service) SavedUsage(ctx context.Context, accountID, revision string) (*model.CodexAccountUsageResponse, error) {
+	client, err := s.savedUsageClient(accountID, revision)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	result, err := client.Usage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Card IDs are only needed by the live account's redemption flow.
+	for i := range result.ResetCards {
+		result.ResetCards[i].ID = ""
+	}
+	return result, nil
+}
+
+func (s *Service) SavedQuota(ctx context.Context, accountID, revision string) (model.CodexUsage, error) {
+	client, err := s.savedUsageClient(accountID, revision)
+	if err != nil {
+		return model.CodexUsage{}, err
+	}
+	defer client.Close()
+	return client.Quota(ctx)
+}
+
+func (s *Service) savedUsageClient(accountID, revision string) (*usage.CodexClient, error) {
 	state, err := s.repo.Load()
 	if err != nil {
 		return nil, err
@@ -57,20 +102,7 @@ func (s *Service) SavedUsage(ctx context.Context, accountID, revision string) (*
 	if err != nil {
 		return nil, err
 	}
-	client, err := subscriptionUsageClient(account.Auth, env)
-	if err != nil {
-		return nil, err
-	}
-	defer client.Close()
-	result, err := client.Usage(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Card IDs are only needed by the live account's redemption flow.
-	for i := range result.ResetCards {
-		result.ResetCards[i].ID = ""
-	}
-	return result, nil
+	return subscriptionUsageClient(account.Auth, env)
 }
 
 func (s *Service) RedeemReset(ctx context.Context, request model.CodexAccountResetRequest) (model.CodexAccountResetResponse, error) {

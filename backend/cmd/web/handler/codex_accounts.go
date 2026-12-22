@@ -15,13 +15,16 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-func (h *Handler) saveCodexCredentials(ctx context.Context) {
+func (h *Handler) saveCodexCredentials(ctx context.Context) *model.CodexAccountResponse {
 	if h.codexAccounts == nil {
-		return
+		return nil
 	}
-	if _, err := h.codexAccounts.List(context.WithoutCancel(ctx)); err != nil {
+	state, err := h.codexAccounts.List(context.WithoutCancel(ctx))
+	if err != nil {
 		logger.Warnf(ctx, "[codex.accounts] save live credentials after execution: %v", err)
+		return nil
 	}
+	return state
 }
 
 func (h *Handler) acquireCodexAccountUpdate(ctx context.Context, force bool) (func(), error) {
