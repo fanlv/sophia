@@ -39,6 +39,11 @@ type HistoryMessage struct {
 	RoundUsage        *chatmessage.RoundUsage `json:"roundUsage,omitempty"`
 }
 
+// GroupChatReplyID identifies the assistant row that groups a turn's replies.
+func GroupChatReplyID(sessionID, questionID string) string {
+	return "reply:" + sessionID + ":" + questionID
+}
+
 type HandoffPromptReference struct {
 	SessionID string `json:"sessionId"`
 	MessageID string `json:"messageId"`

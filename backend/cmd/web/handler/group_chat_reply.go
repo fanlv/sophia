@@ -61,7 +61,7 @@ type groupChatRound struct {
 }
 
 func newGroupChatRound(base, question groupChatMessage) *groupChatRound {
-	base.ID = "reply:" + base.SessionID + ":" + question.ID
+	base.ID = model.GroupChatReplyID(base.SessionID, question.ID)
 	base.Role = model.MessageRoleAssistant
 	base.QuestionID, base.Question = question.ID, chatExcerpt(question.Content)
 	base.Timestamp = question.Timestamp

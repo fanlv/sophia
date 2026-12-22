@@ -1,7 +1,13 @@
 // Package chatmessage defines the records stored in Sophia's chat history.
 package chatmessage
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/fanlv/sophia/backend/types/msgextra"
+)
 
 type Role string
 
@@ -86,6 +92,28 @@ type InputImage struct {
 type InputFile struct {
 	Media
 	Name string `json:"name,omitempty"`
+}
+
+// TranscriptID identifies a stored message in its session's history.
+func (m *Message) TranscriptID(sessionID string, position int64) string {
+	if id, _ := m.Extra[msgextra.KeyMsgID].(string); id != "" {
+		return id
+	}
+	return fmt.Sprintf("%s:msg_%d", sessionID, position)
+}
+
+// Text returns the stored text, falling back to text in multipart input.
+func (m *Message) Text() string {
+	if m.Content != "" {
+		return m.Content
+	}
+	var parts []string
+	for _, part := range m.UserInputMultiContent {
+		if part.Text != "" {
+			parts = append(parts, part.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func UserMessage(content string) *Message {

@@ -408,20 +408,12 @@ func appendHistoryMessage(messages []model.HistoryMessage, msg *chatmessage.Mess
 	}
 
 	historyMsg := model.HistoryMessage{
-		ID:               fmt.Sprintf("%s:msg_%d", sessionID, fallbackPosition),
+		ID:               msg.TranscriptID(sessionID, fallbackPosition),
 		Role:             model.MessageRole(msg.Role),
 		Content:          content,
 		ReasoningContent: msg.ReasoningContent,
 		ImageUrls:        imageUrls,
 		FileAttachments:  fileAttachments,
-	}
-
-	// Prefer the stable SSE message ID stored during persistence so that
-	// the frontend can correlate history entries with live SSE events.
-	if msg.Extra != nil {
-		if mid, ok := msg.Extra[msgextra.KeyMsgID].(string); ok && mid != "" {
-			historyMsg.ID = mid
-		}
 	}
 
 	// Duration timestamps from Extra

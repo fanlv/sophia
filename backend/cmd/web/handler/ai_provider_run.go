@@ -69,12 +69,12 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	}
 	var conversationHandoff acp.Handoff
 	if s.CarryConversationContext {
-		conversationHandoff.LoadPrefix = func(ctx context.Context) (string, error) {
+		conversationHandoff.LoadPrompt = func(ctx context.Context) (string, error) {
 			job, ok := h.jobService.Get(s.JobID)
 			if !ok {
 				return "", fmt.Errorf("load AI Provider handoff: job %q not found", s.JobID)
 			}
-			return handoff.LoadPromptPrefix(ctx, h.transcriptStore, job, s.ID)
+			return handoff.LoadPrompt(ctx, h.transcriptStore, job, s.ID, userMessages)
 		}
 		conversationHandoff.RecordPrompt = func(ctx context.Context, messageID, prompt string) error {
 			if !h.handoffPromptDebugEnabled(ctx) {

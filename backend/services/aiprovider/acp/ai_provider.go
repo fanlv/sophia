@@ -667,17 +667,17 @@ func (a *ACPAIProvider) restoreACPSession(ctx context.Context) error {
 // a no-op), so call sites need not nil-check.
 type PhaseReporter func(phase, detail string)
 
-// Handoff supplies prior history and optionally records the outgoing prompt.
+// Handoff supplies the first prompt after a provider switch and optionally records it.
 type Handoff struct {
-	LoadPrefix   func(context.Context) (string, error)
+	LoadPrompt   func(context.Context) (string, error)
 	RecordPrompt func(ctx context.Context, messageID, prompt string) error
 }
 
 func (a *ACPAIProvider) prepareInitialPrompt(
 	ctx context.Context, acpSession pkgacp.SessionID, prompt, agentInstructions string,
-	loadHandoffPrefix func(context.Context) (string, error),
+	loadHandoffPrompt func(context.Context) (string, error),
 ) (string, bool, error) {
-	if agentInstructions == "" && loadHandoffPrefix == nil {
+	if agentInstructions == "" && loadHandoffPrompt == nil {
 		return prompt, false, nil
 	}
 	if a.sessionStore == nil {
@@ -697,15 +697,18 @@ func (a *ACPAIProvider) prepareInitialPrompt(
 		prefix.WriteString(agentInstructions)
 		prefix.WriteString("\n\n")
 	}
-	if loadHandoffPrefix != nil {
-		history, err := loadHandoffPrefix(ctx)
+	if loadHandoffPrompt != nil {
+		handoffPrompt, err := loadHandoffPrompt(ctx)
 		if err != nil {
 			return "", false, err
 		}
-		prefix.WriteString(history)
+		if handoffPrompt != "" {
+			prefix.WriteString(handoffPrompt)
+			return prefix.String(), true, nil
+		}
 	}
 	if prefix.Len() == 0 {
-		return prompt, loadHandoffPrefix != nil, nil
+		return prompt, loadHandoffPrompt != nil, nil
 	}
 	prefix.WriteString("User message:\n")
 	prefix.WriteString(prompt)
@@ -914,7 +917,7 @@ func (a *ACPAIProvider) Run(
 
 	// Resolve the handoff against the ACP session selected after reconnect and
 	// restore. BeginRun has already persisted the user's message at this point.
-	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, handoff.LoadPrefix)
+	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, handoff.LoadPrompt)
 	if err != nil {
 		return err
 	}
@@ -1850,16 +1853,8 @@ func extractTextFromMessages(messages []*chatmessage.Message) string {
 		if m == nil {
 			continue
 		}
-		if m.Content != "" {
-			parts = append(parts, m.Content)
-			continue
-		}
-		// Fallback: extract text from UserInputMultiContent (multimodal
-		// messages where Content is empty and text lives in the parts).
-		for _, part := range m.UserInputMultiContent {
-			if part.Text != "" {
-				parts = append(parts, part.Text)
-			}
+		if text := m.Text(); text != "" {
+			parts = append(parts, text)
 		}
 	}
 	return strings.Join(parts, "\n")

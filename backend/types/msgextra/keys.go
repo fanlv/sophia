@@ -51,7 +51,7 @@ const (
 	KeyFileAttachments = "file_attachments"
 
 	// KeyOriginalUserContent keeps the user's text separate from the
-	// ACP-compatible attachment prefix added to Message.Content.
+	// ACP-compatible attachment and quote prefixes added to Message.Content.
 	KeyOriginalUserContent = "original_user_content"
 	KeyReplyTo             = "reply_to"
 	KeyReplyToSessionID    = "reply_to_session_id"
