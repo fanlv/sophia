@@ -584,6 +584,7 @@
       }
     },
     "title": "Settings",
+    "darkMode": "Dark mode",
     "categories": {
       "account": "Account & Preferences",
       "notifications": "Notifications & Integrations",

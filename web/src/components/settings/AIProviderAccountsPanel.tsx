@@ -172,7 +172,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
             <strong>{t('settings.aiProviders.accounts.autoSwitch')}</strong>
             <small>{t('settings.aiProviders.accounts.autoSwitchHint')}</small>
           </span>
-          <input type="checkbox" role="switch" aria-label={t('settings.aiProviders.accounts.autoSwitch')}
+          <input className="settings-switch" type="checkbox" role="switch" aria-label={t('settings.aiProviders.accounts.autoSwitch')}
             checked={!!snapshot?.auto_switch} disabled={!snapshot || !!busy}
             onChange={event => void mutate('auto_switch', { enabled: event.target.checked })} />
         </label>

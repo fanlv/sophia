@@ -5,7 +5,30 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🤖</text></svg>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Sophia</title>
+    <script>
+      try {
+        const theme = window.localStorage.getItem('quartet-theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {
+        // The initial appearance is light if browser storage is unavailable.
+      }
+    </script>
     <style>
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        background-color: var(--canvas, #141815);
+        --boot-canvas: #141815;
+        --boot-surface: #1b211d;
+        --boot-fg: #edf3ee;
+        --boot-muted: #b6c4b9;
+        --boot-border: #47524a;
+        --boot-track: #354038;
+        --boot-accent: #75d6a4;
+        --boot-on-accent: #112319;
+        --boot-error: #ffadb7;
+        --boot-error-surface: #3e252c;
+      }
+
       #boot-screen {
         position: fixed;
         inset: 0;
@@ -15,8 +38,8 @@
         align-items: center;
         justify-content: center;
         padding: 24px;
-        background: #f7f7f5;
-        color: #1f2328;
+        background: var(--boot-canvas, #f7f7f5);
+        color: var(--boot-fg, #1f2328);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
 
@@ -28,14 +51,14 @@
         box-sizing: border-box;
         width: min(100%, 560px);
         padding: 28px;
-        border: 1px solid #d8d8d4;
+        border: 1px solid var(--boot-border, #d8d8d4);
         border-radius: 14px;
-        background: #fff;
+        background: var(--boot-surface, #fff);
       }
 
       .boot-brand {
         margin: 0 0 14px;
-        color: #666b73;
+        color: var(--boot-muted, #666b73);
         font-size: 12px;
         font-weight: 700;
         letter-spacing: .12em;
@@ -50,7 +73,7 @@
 
       .boot-message {
         margin: 10px 0 0;
-        color: #656a72;
+        color: var(--boot-muted, #656a72);
         font-size: 14px;
         line-height: 1.6;
       }
@@ -61,7 +84,7 @@
         margin-top: 22px;
         overflow: hidden;
         border-radius: 999px;
-        background: #e8e8e4;
+        background: var(--boot-track, #e8e8e4);
       }
 
       .boot-progress::after {
@@ -69,13 +92,13 @@
         width: 38%;
         height: 100%;
         border-radius: inherit;
-        background: #30343b;
+        background: var(--boot-accent, #30343b);
         content: "";
         animation: boot-progress 1.2s ease-in-out infinite;
       }
 
       .boot-error .boot-title {
-        color: #a11a2b;
+        color: var(--boot-error, #a11a2b);
       }
 
       .boot-error .boot-progress {
@@ -96,10 +119,10 @@
       .boot-button {
         min-height: 38px;
         padding: 0 14px;
-        border: 1px solid #c9c9c4;
+        border: 1px solid var(--boot-border, #c9c9c4);
         border-radius: 8px;
-        background: #fff;
-        color: #25292f;
+        background: var(--boot-surface, #fff);
+        color: var(--boot-fg, #25292f);
         font: inherit;
         font-size: 13px;
         font-weight: 600;
@@ -107,9 +130,9 @@
       }
 
       .boot-button-primary {
-        border-color: #30343b;
-        background: #30343b;
-        color: #fff;
+        border-color: var(--boot-accent, #30343b);
+        background: var(--boot-accent, #30343b);
+        color: var(--boot-on-accent, #fff);
       }
 
       .boot-details {
@@ -118,10 +141,10 @@
         margin: 20px 0 0;
         padding: 14px;
         overflow: auto;
-        border: 1px solid #ead2d6;
+        border: 1px solid var(--boot-border, #ead2d6);
         border-radius: 8px;
-        background: #fff8f8;
-        color: #711523;
+        background: var(--boot-error-surface, #fff8f8);
+        color: var(--boot-error, #711523);
         font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         white-space: pre-wrap;
         word-break: break-word;

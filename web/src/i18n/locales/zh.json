@@ -566,6 +566,7 @@
       }
     },
     "title": "设置",
+    "darkMode": "深色模式",
     "categories": {
       "account": "账号与偏好",
       "notifications": "通知与集成",
