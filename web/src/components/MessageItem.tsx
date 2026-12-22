@@ -549,6 +549,10 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
   const copyText = [message.thinkingContent, message.content].filter(Boolean).join('\n\n');
   const bodyStartedAt = message.thinkingFinishedAt ?? (!message.thinkingContent ? message.startedAt ?? message.createdAt : undefined);
   const hasCopyActions = !!text && !isStreaming;
+  const tokenCount = usage?.totalTokens.toLocaleString(i18n.resolvedLanguage);
+  const tokenTitle = usage && (usage.finishedAt == null
+    ? t(usage.estimated ? 'chat.tokenUsageLocalLabel' : 'chat.tokenUsageVendorLabel', { count: tokenCount })
+    : t(usage.estimated ? 'chat.roundTokensEstimatedHint' : 'chat.roundTokensReportedHint', { amount: tokenCount }));
 
   const hasFooter = showReplyFooter && !!(text || usage || footerActions);
   if (!text && !(showThinking && message.thinkingContent) && !hasFooter) return null;
@@ -556,7 +560,7 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
     <div className="message-footer assistant-reply-meta">
       {isStreaming && <span className="thinking-indicator" />}
       <DurationBadge
-        key={usage?.id}
+        key={usage?.finishedAt != null ? usage.id : undefined}
         startedAt={usage?.startedAt ?? roundStartedAt ?? (text && (isStreaming || message.finishedAt != null) ? bodyStartedAt : undefined)}
         endedAt={usage?.finishedAt ?? (roundStartedAt != null ? roundFinishedAt : message.finishedAt)}
         variant="assistant"
@@ -566,9 +570,7 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
       {usage && (
         <span
           className="message-round-tokens"
-          title={t(usage.estimated ? 'chat.roundTokensEstimatedHint' : 'chat.roundTokensReportedHint', {
-            amount: usage.totalTokens.toLocaleString(i18n.resolvedLanguage),
-          })}
+          title={tokenTitle}
           data-testid="message-round-tokens"
         >
           {t('chat.roundTokens', {

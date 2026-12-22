@@ -369,8 +369,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const [backendPhase, setBackendPhase] = useState<ChatPreparationPhase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [titleGenerationError, setTitleGenerationError] = useState<string | null>(null);
-  const [totalTokens, setTotalTokens] = useState(0);
-  const [tokenUsageEstimated, setTokenUsageEstimated] = useState(true);
   const [sessionWorkdir, setSessionWorkdir] = useState<string | null>(null);
   const [sessionModelId, setSessionModelId] = useState<string | null>(null);
   const [sessionType, setSessionType] = useState<string | null>(null);
@@ -633,16 +631,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     [],
   );
 
-  // Per-session context size in tokens, keyed by session id. The composer
-  // badge must show the size of the session the user is looking at — the
-  // selected session in Graph mode, the newest one otherwise — so both
-  // the live usage events and the history loads land here first and only the
-  // displayed session's value is promoted to `totalTokens`. Without the map a
-  // background Graph node session usage event while the user reads
-  // iteration N) or an out-of-order parallel history load paints a foreign
-  // number over the badge.
-  const sessionTokensRef = useRef<Map<string, { totalTokens: number; estimated: boolean }>>(new Map());
-
   const [eventsReady, setEventsReady] = useState(false);
   const eventsReadyRef = useRef(false);
   const eventSseRef = useRef<SSEClient | null>(null);
@@ -790,45 +778,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     );
   }, [applyActiveSessionSelection]);
 
-  // Record a session's context size and promote it to the composer badge when
-  // that session is the one on screen. A null selection follows the Job's
-  // interactive conversation across sessions.
-  //
-  // 0 is a legal value (a freshly created session has an empty context), so the
-  // caller-side checks are `!= null`, not truthiness — otherwise switching to a
-  // brand-new session leaves the previous session's number on the badge.
-  const recordSessionTokens = useCallback((
-    sessionId: string | null | undefined,
-    tokens: number,
-    estimated: boolean,
-  ) => {
-    if (!Number.isFinite(tokens) || tokens < 0) return;
-    if (!sessionId) {
-      // Defensive: every backend usage event carries a session id. With
-      // nothing to key on, treat it as the current conversation's count.
-      setTotalTokens(tokens);
-      setTokenUsageEstimated(estimated);
-      return;
-    }
-    sessionTokensRef.current.set(sessionId, { totalTokens: tokens, estimated });
-    const displayedSessionId = activeSessionIdRef.current ?? historySessionIdsRef.current.at(-1);
-    if (!displayedSessionId || displayedSessionId === sessionId) {
-      setTotalTokens(tokens);
-      setTokenUsageEstimated(estimated);
-    }
-  }, []);
-
-  const refreshSessionTokenUsage = useCallback(async (sessionId: string, expectedJobId: string | null) => {
-    if (isPublic) return;
-    const response = await fetch(apiUrl(`/sessions/${sessionId}/token-usage`));
-    if (!response.ok) throw new Error(await readHTTPError(response, `GET /sessions/${sessionId}/token-usage`));
-    const data = await response.json();
-    if (jobIdRef.current !== expectedJobId) return;
-    if (data.tokenUsage) {
-      recordSessionTokens(sessionId, data.tokenUsage.totalTokens ?? 0, data.tokenUsage.estimated ?? true);
-    }
-  }, [apiUrl, isPublic, recordSessionTokens]);
-
   // Mirror isLoading -> ref so the SSE idle-watchdog interval can read the
   // current value without re-subscribing the SSE effect on every flip.
   useEffect(() => {
@@ -914,12 +863,9 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     // [TRACE-SEQ0] gate initial state on jobId change.
     console.debug(`[JobEvents][TRACE-SEQ0] gate-init existingJobId=${existingJobId ?? '(none)'} snapshotReadyInitial=${!existingJobId} lastEventSeqRef=${JSON.stringify(lastEventSeqRef.current)}`);
     sessionMetaMapRef.current = new Map();
-    sessionTokensRef.current = new Map();
     emptySessionLoadAttemptsRef.current.clear();
     setSessionLoadErrors(new Map());
     setLoadedSessionIds(new Set());
-    setTotalTokens(0);
-    setTokenUsageEstimated(true);
     setError(null);
     setIsLoading(false);
     setIsLoadingHistory(false);
@@ -1152,11 +1098,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             setSessionType(meta.type);
             setSessionModelId(meta.modelId);
             setSessionACPThoughtLevel(meta.acpThoughtLevel);
-            if (sessionIds.at(-1) !== sid) {
-              const usage = sessionTokensRef.current.get(sid);
-              setTotalTokens(usage?.totalTokens ?? 0);
-              setTokenUsageEstimated(usage?.estimated ?? true);
-            }
           }
         }
         if (event.clientMessageId) {
@@ -1221,8 +1162,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       case EventTypeEnum.RUN_ERROR:
         activeClientMessageIdRef.current = null;
         setIsLoading(messageQueueWillContinueRef.current);
-        // Mirror RUN_FINISHED so the ChatInput badge doesn't briefly disappear
-        // between RUN_ERROR and the subsequent JOB_* terminal event.
+        // Keep the round's finish time until the job publishes its terminal state.
         setJobFinishedAt((prev) => prev ?? (event.timestamp || Date.now()));
         setError(event.message);
         break;
@@ -1496,25 +1436,33 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           setBackendPhase(backendPhaseKind(value?.phase));
           break;
         }
-        if (event.name === 'token_usage') {
-          const usage = event.value as { totalTokens?: number; estimated?: boolean };
-          if (usage?.totalTokens != null) {
-            recordSessionTokens(event.sessionId, usage.totalTokens, usage.estimated ?? true);
+        if (event.name === 'token_usage' || event.name === 'round_usage') {
+          if (isPublic) break;
+          const value = event.value as { totalTokens?: number; estimated?: boolean; roundUsage?: RoundUsage } | null;
+          let usage = value?.roundUsage;
+          if (event.name === 'token_usage') {
+            const count = value?.totalTokens;
+            if (!event.runId || count == null || !Number.isFinite(count) || count < 0) break;
+            // Use the ID of the final summary so the saved count replaces this update.
+            usage = { id: `round:${event.runId}`, totalTokens: count, estimated: value?.estimated ?? true };
           }
-        }
-        if (event.name === 'round_usage') {
-          const usage = (event.value as { roundUsage?: RoundUsage } | undefined)?.roundUsage;
-          if (usage?.id) {
-            setMessages((previous) => previous.some((message) => message.id === usage.id) ? previous : [...previous, {
-              id: usage.id,
-              role: MessageRoleEnum.ASSISTANT,
-              status: MessageStatusEnum.Finished,
-              content: '',
-              createdAt: usage.finishedAt,
-              sessionId: event.sessionId,
-              roundUsage: usage,
-            }]);
-          }
+          if (!usage?.id) break;
+          const summary: AssistantMessage = {
+            id: usage.id,
+            role: MessageRoleEnum.ASSISTANT,
+            status: usage.finishedAt == null ? MessageStatusEnum.Started : MessageStatusEnum.Finished,
+            content: '',
+            createdAt: usage.finishedAt ?? event.timestamp,
+            sessionId: event.sessionId,
+            roundUsage: usage,
+          };
+          setMessages((previous) => {
+            const index = previous.findIndex((message) => message.id === summary.id);
+            if (index < 0) return [...previous, summary];
+            const existing = previous[index];
+            if (existing.role !== MessageRoleEnum.ASSISTANT || existing.roundUsage?.finishedAt != null) return previous;
+            return previous.map((message, position) => position === index ? summary : message);
+          });
           break;
         }
         if (event.name === 'job_title_updated') {
@@ -1544,7 +1492,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       default:
         break;
     }
-  }, [applyCommandEvent, finalizeInFlightMessages, isGraph, recordJobFinishedAt, recordSessionTokens, refreshMessageQueue, updateServerClock]);
+  }, [applyCommandEvent, finalizeInFlightMessages, isGraph, isPublic, recordJobFinishedAt, refreshMessageQueue, updateServerClock]);
 
   // Keep ref in sync so the SSE effect always uses the latest handler
   handleEventRef.current = handleEvent;
@@ -1562,8 +1510,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     if (inFlight) return inFlight;
 
     // Read synchronously so a response landing after the user switched jobs is
-    // recognisable as stale — see the token bookkeeping below. Call-site
-    // generation / cancelled guards cover the message merge, but this runs
+    // recognisable as stale. Call-site generation / cancelled guards cover the message merge, but this runs
     // inside the request.
     const requestJobId = jobIdRef.current;
     const requestGeneration = historyHydrationGenerationRef.current;
@@ -1597,17 +1544,12 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         if (data.type && !data.aiProviders?.[data.type]) markAIProviderDisplayUnknown(data.type, true);
       }
 
-      if (isCurrentJob()) {
-        if (!beforeCursor || !sessionMetaMapRef.current.has(sid)) {
-          sessionMetaMapRef.current.set(sid, {
-            modelId: data.modelId || null,
-            type: data.type || null,
-            acpThoughtLevel: data.acpThoughtLevel || null,
-          });
-        }
-        if (data.tokenUsage) {
-          recordSessionTokens(sid, data.tokenUsage.totalTokens, data.tokenUsage.estimated ?? true);
-        }
+      if (isCurrentJob() && (!beforeCursor || !sessionMetaMapRef.current.has(sid))) {
+        sessionMetaMapRef.current.set(sid, {
+          modelId: data.modelId || null,
+          type: data.type || null,
+          acpThoughtLevel: data.acpThoughtLevel || null,
+        });
       }
 
       const latestSession = historySessionIdsRef.current.at(-1);
@@ -1731,20 +1673,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         && typeof nextCursor === 'string' && nextCursor !== '' && nextCursor !== beforeCursor
         ? { hasMoreBefore: true, beforeCursor: nextCursor }
         : { hasMoreBefore: false };
-      if (!beforeCursor && !isPublic && isCurrentJob()) {
-        const refreshUsage = () => {
-          void refreshSessionTokenUsage(sid, requestJobId).catch((err) => {
-            if (jobIdRef.current === requestJobId) {
-              console.warn(`[history] token usage refresh failed for session ${sid}:`, err);
-            }
-          });
-        };
-        if (typeof requestIdleCallback === 'function') {
-          requestIdleCallback(refreshUsage, { timeout: 3000 });
-        } else {
-          setTimeout(refreshUsage, 300);
-        }
-      }
       return { sessionId: sid, messages: converted, page };
     })();
     historyLoadsInFlightRef.current.set(requestKey, request);
@@ -1757,7 +1685,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     };
     void request.then(clearInFlight, clearInFlight);
     return request;
-  }, [apiUrl, isPublic, recordSessionTokens, refreshSessionTokenUsage]);
+  }, [apiUrl, isPublic]);
 
   const fetchEarlierHistoryPage = useCallback(async (
     state?: HistoryPageInfo,
@@ -1902,11 +1830,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     if (!newestSid) return false;
     const seenLive = historySessionIdsRef.current.at(-1) === newestSid;
     historySessionIdsRef.current = sessionIds.includes(newestSid) ? sessionIds : [...sessionIds, newestSid];
-    const latestUsage = sessionTokensRef.current.get(newestSid);
-    if (latestUsage) {
-      setTotalTokens(latestUsage.totalTokens);
-      setTokenUsageEstimated(latestUsage.estimated);
-    }
     if (!oldestHistorySessionRef.current || (!seenLive && historyPagingSessionRef.current !== newestSid)) {
       oldestHistorySessionRef.current = newestSid;
       historyPageStateRef.current.set(newestSid, latestPage.page);
@@ -3230,15 +3153,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       setHasMoreEarlierMessages(pageState?.hasMoreBefore === true);
       if (pageState?.hasMoreBefore && !prefetchedHistoryRef.current) void prefetchEarlierMessages().catch(() => {});
     }
-    // The token badge follows the selected session too. Kept outside the
-    // `meta` guard below: a session can have a recorded context size before
-    // (or without) metadata, and leaving the previous session's number on
-    // screen misreports the context the next message would be sent into.
-    const usage = sessionTokensRef.current.get(activeSessionId);
-    if (usage != null) {
-      setTotalTokens(usage.totalTokens);
-      setTokenUsageEstimated(usage.estimated);
-    }
     const meta = sessionMetaMapRef.current.get(activeSessionId);
     if (!meta) return;
     if (meta.modelId != null) setSessionModelId(meta.modelId);
@@ -3393,8 +3307,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     titleGenerationError,
     clearTitleGenerationError: () => setTitleGenerationError(null),
     jobNotFound,
-    totalTokens,
-    tokenUsageEstimated,
     roundStartedAt: jobStartedAt,
     roundFinishedAt: jobFinishedAt,
     lastJobFinishedAt,

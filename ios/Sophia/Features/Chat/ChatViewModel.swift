@@ -162,8 +162,6 @@ final class ChatViewModel: ObservableObject {
     @Published var restoreDraftVersion = 0
     @Published var scrollAnchor = 0
     @Published var terminalStateVersion = 0
-    @Published private(set) var totalTokens = 0
-    @Published private(set) var tokenUsageEstimated = true
     @Published private(set) var runStartedAt: Int64?
     @Published private(set) var runFinishedAt: Int64?
     @Published private(set) var accumulatedDurationMs: Int64 = 0
@@ -208,7 +206,6 @@ final class ChatViewModel: ObservableObject {
     private var historyPageInfoBySession: [String: MessagePageInfo] = [:]
     private var prefetchedHistoryPage: PrefetchedHistoryPage?
     private var historyPrefetchTask: Task<Void, Never>?
-    private var tokenUsageTask: Task<Void, Never>?
     private var historyGeneration: UInt64 = 0
     /// Session whose transcript `messages` currently shows. A newest page for
     /// this session is spliced into the list; a page for any other session
@@ -365,8 +362,6 @@ final class ChatViewModel: ObservableObject {
         historyGeneration &+= 1
         historyPrefetchTask?.cancel()
         historyPrefetchTask = nil
-        tokenUsageTask?.cancel()
-        tokenUsageTask = nil
         prefetchedHistoryPage = nil
         let changesJob = !jobID.isEmpty && jobID != route.summary.id
         if changesJob {
@@ -379,8 +374,6 @@ final class ChatViewModel: ObservableObject {
             aiProviderDisplayName = nil
             aiProviderIconUrl = nil
             aiProviderDisplayInfoByReference = [:]
-            totalTokens = 0
-            tokenUsageEstimated = true
             runStartedAt = nil
             runFinishedAt = nil
             accumulatedDurationMs = 0
@@ -547,7 +540,6 @@ final class ChatViewModel: ObservableObject {
         thoughtLevelID = route.thoughtLevelID ?? route.summary.acpThoughtLevel
         aiProviderDisplayName = "TraeCode"
         aiProviderIconUrl = "✨"
-        totalTokens = 12_480
         runStartedAt = Int64(Date().addingTimeInterval(-83).timeIntervalSince1970 * 1_000)
         runFinishedAt = isGraph || route.summary.status == "running" ? nil : Int64(Date().timeIntervalSince1970 * 1_000)
         accumulatedDurationMs = 0
@@ -800,7 +792,6 @@ final class ChatViewModel: ObservableObject {
         removeEchoedOutboxItems()
         bumpScrollAnchor()
         preloadEarlierMessages()
-        refreshSessionTokenUsage(sessionID: sessionID, generation: historyGeneration)
     }
 
     private func loadInteractiveHistory(sessionIDs: [String]) async throws {
@@ -841,7 +832,6 @@ final class ChatViewModel: ObservableObject {
         removeEchoedOutboxItems()
         bumpScrollAnchor()
         preloadEarlierMessages()
-        refreshSessionTokenUsage(sessionID: currentSessionID, generation: historyGeneration)
     }
 
     /// The Job cursor also advances across session boundaries.
@@ -1040,27 +1030,6 @@ final class ChatViewModel: ObservableObject {
             await self.ensureEarlierPagePrefetched()
             guard !Task.isCancelled else { return }
             self.historyPrefetchTask = nil
-        }
-    }
-
-    private func refreshSessionTokenUsage(sessionID: String, generation: UInt64) {
-        guard let client else { return }
-        tokenUsageTask?.cancel()
-        tokenUsageTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-                let response = try await client.sessionTokenUsage(id: sessionID)
-                guard self.historyGeneration == generation, self.sessionID == sessionID else { return }
-                self.totalTokens = response.tokenUsage.totalTokens
-                self.tokenUsageEstimated = response.tokenUsage.estimated
-                self.tokenUsageTask = nil
-            } catch {
-                if Task.isCancelled { return }
-                guard self.historyGeneration == generation else { return }
-                self.errorDetail = self.errorText(error)
-                self.tokenUsageTask = nil
-            }
         }
     }
 
@@ -1946,10 +1915,6 @@ final class ChatViewModel: ObservableObject {
                     modelID = event.modelId ?? (changedSession ? nil : modelID)
                     thoughtLevelID = event.acpThoughtLevel ?? (changedSession ? nil : thoughtLevelID)
                     if draftAIProvider?.id == provider { draftAIProvider = nil }
-                    if changedSession {
-                        totalTokens = 0
-                        tokenUsageEstimated = true
-                    }
                 }
             }
             isTurnRunning = true
@@ -2086,18 +2051,15 @@ final class ChatViewModel: ObservableObject {
                 messages[index].handoffPrompt = reference
             }
         case "token_usage":
-            if let tokens = event.value?.totalTokens {
-                totalTokens = tokens
-                tokenUsageEstimated = event.value?.estimated ?? true
-            }
+            guard let runID = displayValue(event.runId), let tokens = event.value?.totalTokens, tokens >= 0 else { return }
+            // Use the ID of the final summary so the saved count replaces this update.
+            let usage = RoundUsage(
+                id: "round:\(runID)", startedAt: nil, finishedAt: nil,
+                totalTokens: tokens, estimated: event.value?.estimated ?? true
+            )
+            applyRoundUsage(usage, event: event)
         case "round_usage":
-            if let usage = event.value?.roundUsage, !messages.contains(where: { $0.id == usage.id }) {
-                messages.append(ChatMessage(
-                    id: usage.id, kind: .assistant, content: "", detail: nil,
-                    isFinished: true, isFailed: false, timestamp: usage.finishedAt, roundUsage: usage
-                ))
-                bumpScrollAnchor()
-            }
+            if let usage = event.value?.roundUsage { applyRoundUsage(usage, event: event) }
         case "job_title_updated":
             if let updatedTitle = event.value?.title, !updatedTitle.isEmpty {
                 applyAuthoritativeTitle(updatedTitle)
@@ -2113,6 +2075,22 @@ final class ChatViewModel: ObservableObject {
         default:
             break
         }
+    }
+
+    private func applyRoundUsage(_ usage: RoundUsage, event: ServerEvent) {
+        let summary = ChatMessage(
+            id: usage.id, kind: .assistant, content: "", detail: nil,
+            isFinished: usage.finishedAt != nil, isFailed: false, timestamp: usage.finishedAt ?? event.timestamp,
+            sourceSessionID: displayValue(event.sessionId) ?? sessionID, roundUsage: usage
+        )
+        if let index = messages.lastIndex(where: { $0.id == usage.id }) {
+            let previous = messages[index].roundUsage
+            guard previous?.finishedAt == nil, previous != usage else { return }
+            messages[index] = summary
+        } else {
+            messages.append(summary)
+        }
+        bumpScrollAnchor()
     }
 
     private func applyAuthoritativeTitle(_ title: String) {
@@ -2488,8 +2466,6 @@ final class ChatViewModel: ObservableObject {
             aiProviderType = nil
         }
         thoughtLevelID = response.acpThoughtLevel
-        totalTokens = response.tokenUsage?.totalTokens ?? totalTokens
-        tokenUsageEstimated = response.tokenUsage?.estimated ?? tokenUsageEstimated
         let displayInfo = aiProviderInfo ?? aiProviderDisplayInfo
         aiProviderDisplayName = resolvedAIProviderName(displayInfo)
         aiProviderIconUrl = displayValue(displayInfo?.iconUrl)

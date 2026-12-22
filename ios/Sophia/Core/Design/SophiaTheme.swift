@@ -235,11 +235,11 @@ struct SophiaRefreshButton: View {
                 }
             }
             .foregroundStyle(SophiaTheme.accentDeep)
-            .frame(minWidth: compact ? 24 : 34, minHeight: compact ? 24 : 34)
-            .background(SophiaTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: compact ? 7 : 10))
+            .frame(minWidth: compact ? 30 : 34, minHeight: compact ? 30 : 34)
+            .background(SophiaTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
             .opacity(isEnabled ? 1 : 0.55)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+            .frame(minWidth: compact ? 30 : 44, minHeight: compact ? 30 : 44)
+            .contentShape(.interaction, Rectangle().inset(by: compact ? -7 : 0))
         }
         .buttonStyle(.plain)
         .disabled(isLoading)

@@ -3290,6 +3290,7 @@
     "按 AI 提供商提供的金额或公开 API 标准费率估算。" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Based on the AI Provider's API estimate or standard public API rates."}}}},
     "处理的 Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tokens processed"}}}},
     "Tokens: %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tokens: %@"}}}},
+    "当前会话 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens in the current session"}}}},
     "本轮 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens this turn"}}}},
     "模型价格表刷新失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model price list refresh failed"}}}},
     "AI 提供商信息加载失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Provider details could not be loaded"}}}},

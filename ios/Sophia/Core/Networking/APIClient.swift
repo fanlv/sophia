@@ -1214,10 +1214,6 @@ struct APIClient: @unchecked Sendable {
         return try await request(path: "api/v1/job/\(id)/messages", query: query)
     }
 
-    func sessionTokenUsage(id: String) async throws -> SessionTokenUsageResponse {
-        try await request(path: "api/v1/sessions/\(id)/token-usage")
-    }
-
     func handoffPrompt(_ reference: HandoffPromptReference) async throws -> HandoffPromptResponse {
         try await request(
             path: "api/v1/sessions/\(reference.sessionId)/handoff-prompt",

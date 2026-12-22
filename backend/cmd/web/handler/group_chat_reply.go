@@ -107,6 +107,7 @@ func (r *groupChatRound) mergeRun(run *groupChatRun) {
 		return
 	}
 	r.row.State = "streaming"
+	r.row.TokenUsage = run.tokenUsage
 	r.startedAt = run.startedAt
 	for _, live := range run.parts.ordered {
 		saved := r.parts.byID[live.Kind+":"+live.ID]
@@ -171,6 +172,7 @@ type groupChatRun struct {
 	sessionID  string
 	questionID string
 	startedAt  int64
+	tokenUsage *model.TokenUsage
 	parts      groupChatParts
 }
 
@@ -229,6 +231,12 @@ replay:
 			switch event := entry.Event.(type) {
 			case *model.RunStartedEvent:
 				run = groupChatRun{runID: event.RunID, sessionID: event.SessionID, questionID: event.ClientMessageID, startedAt: event.Timestamp}
+			case *model.CustomEvent:
+				if event.Name == model.CustomNameTokenUsage && run.matches(event.BaseEvent) {
+					if usage, ok := event.Value.(model.TokenUsage); ok && usage.TotalTokens >= 0 {
+						run.tokenUsage = &usage
+					}
+				}
 			case *model.TextMessageStartEvent:
 				if event.Role == model.MessageRoleAssistant && run.matches(event.BaseEvent) {
 					run.text(event.BaseEvent, event.MessageID, false)

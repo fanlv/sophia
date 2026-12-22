@@ -20,12 +20,13 @@ var ErrSeqGone = errors.New("event buffer: requested sequence has been garbage-c
 // RUN_STARTED to RUN_FINISHED / RUN_ERROR; while open, all
 // non-boundary events published belong to it.
 type roundInfo struct {
-	id        string
-	startSeq  uint64
-	endSeq    uint64 // 0 while open
-	closed    bool
-	sessionID string
-	startedAt int64
+	id         string
+	startSeq   uint64
+	endSeq     uint64 // 0 while open
+	closed     bool
+	sessionID  string
+	startedAt  int64
+	tokenUsage readEntry
 }
 
 type bufferedEvent struct {
@@ -160,6 +161,11 @@ func (b *jobEventBuffer) appendClassified(event any, cls eventClassification) ui
 	}
 	b.events = append(b.events, be)
 
+	if event, ok := event.(*model.CustomEvent); ok && event.Name == model.CustomNameTokenUsage {
+		if round := b.rounds[roundID]; round != nil {
+			round.tokenUsage = readEntry{Seq: seq, Event: event}
+		}
+	}
 	if cls.isRoundEnd && roundID != "" {
 		if r, ok := b.rounds[roundID]; ok {
 			r.endSeq = seq
@@ -504,6 +510,11 @@ func (b *jobEventBuffer) Subscribe(startSeq uint64) (*Reader, error) {
 		return nil, ErrSeqGone
 	}
 	r := &bufferReader{buf: b, cursor: startSeq}
+	// A bounded replay can begin after the open round's most recent count.
+	// Seed that count without advancing the reader's cursor.
+	if round := b.rounds[b.openRoundID]; round != nil && round.tokenUsage.Seq != 0 && round.tokenUsage.Seq <= startSeq {
+		r.transient = append(r.transient, round.tokenUsage.Event)
+	}
 	b.readers[r] = struct{}{}
 	// Clear grace period: a reader has arrived, normal GC is now safe.
 	b.lastReaderLeftAt = time.Time{}

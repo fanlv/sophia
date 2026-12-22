@@ -41,6 +41,7 @@ type groupChatMessage struct {
 	Activity     []groupChatActivity    `json:"activity,omitempty"`
 	References   []string               `json:"references,omitempty"`
 	Replying     bool                   `json:"replying,omitempty"`
+	TokenUsage   *model.TokenUsage      `json:"tokenUsage,omitempty"`
 
 	ReplyToSessionID string `json:"replyToSessionId,omitempty"`
 }

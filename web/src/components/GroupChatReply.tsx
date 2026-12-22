@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum,
-  type AssistantMessage, type FileAttachment, type HandoffPromptReference, type JobAgentIdentity, type Message, type RoundUsage,
+  type AssistantMessage, type FileAttachment, type HandoffPromptReference, type JobAgentIdentity, type Message, type RoundUsage, type TokenUsage,
 } from '../types';
 import { projectChatTimeline } from '../utils/chatTimeline';
 import { ReplyProcessSummary, ToolActivityGroup } from './ChatExecution';
@@ -49,6 +49,7 @@ export interface GroupMessage {
   startedAt?: number;
   finishedAt?: number;
   roundUsage?: RoundUsage;
+  tokenUsage?: TokenUsage;
   replying?: boolean;
   activity?: GroupActivity[];
   references?: string[];
@@ -99,6 +100,7 @@ export function GroupChatReply({ row, footerActions, onBrowse }: { row: GroupMes
   const { reply, rows, phase, hasLiveProcess, hasReply } = useMemo(() => {
     const messages = (row.activity ?? []).map(activity => activityMessage(activity, row, isRunning));
     const openProcesses = new Set(processOpen ? messages.map(message => message.id) : []);
+    const liveUsage = row.tokenUsage && { ...row.tokenUsage, id: `${row.id}:usage`, startedAt: row.startedAt };
     const reply: AssistantMessage = {
       id: row.id,
       role: MessageRoleEnum.ASSISTANT,
@@ -108,7 +110,7 @@ export function GroupChatReply({ row, footerActions, onBrowse }: { row: GroupMes
       createdAt: row.timestamp,
       startedAt: row.startedAt,
       finishedAt: row.finishedAt,
-      roundUsage: row.roundUsage,
+      roundUsage: row.roundUsage ?? liveUsage,
     };
     messages.push(reply);
     const projection = projectChatTimeline(messages, openProcesses, {

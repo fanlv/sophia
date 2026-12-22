@@ -439,10 +439,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 if canSend {
                     composer
                         .tracksChatComposerVisibility()
-                        .padding(.horizontal, 12)
-                        .padding(.top, 10)
-                        .padding(.bottom, 12)
-                        .frame(maxWidth: .infinity)
+                        .chatComposerDock()
                 }
             }
         }
@@ -1858,10 +1855,16 @@ private struct GroupChatReplyContent<FooterActions: View>: View {
     }
 
     private var answer: ChatMessage {
+        let usage = row.roundUsage ?? row.tokenUsage.map {
+            RoundUsage(
+                id: "\(row.id):usage", startedAt: row.startedAt, finishedAt: nil,
+                totalTokens: $0.totalTokens, estimated: $0.estimated
+            )
+        }
         var message = ChatMessage(
             id: row.id + ":answer", kind: .assistant, content: row.content, detail: nil,
             isFinished: !isRunning || row.replying != true, isFailed: false,
-            timestamp: row.timestamp, finishedAt: row.finishedAt, roundUsage: row.roundUsage
+            timestamp: row.timestamp, finishedAt: row.finishedAt, roundUsage: usage
         )
         if isRunning || row.finishedAt != nil {
             message.roundStartedAt = row.startedAt

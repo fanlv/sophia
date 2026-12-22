@@ -1522,24 +1522,7 @@ struct AIProviderUsageStrip: View {
 
     var body: some View {
         if let provider {
-            usageStrip(for: provider)
-        }
-    }
-
-    private func usageStrip(for provider: AIProviderUsageProvider) -> some View {
-        let layout = provider == .codex || showsPercentages
-            ? AnyLayout(WrappingHStack(spacing: 5, rowAlignment: .center))
-            : AnyLayout(HStackLayout(spacing: 5))
-        return layout {
             usageContent(for: provider)
-
-            SophiaRefreshButton(
-                title: loading ? "正在获取 AI 提供商用量" : "刷新 AI 提供商用量",
-                isLoading: loading,
-                compact: true
-            ) {
-                Task { await refresh(provider) }
-            }
 
             if let requestError {
                 Button {
@@ -1548,14 +1531,25 @@ struct AIProviderUsageStrip: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.chat(.detail, weight: .semibold))
                         .foregroundStyle(SophiaTheme.failed)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 30, height: 30)
+                        .chatComposerTapTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("查看 AI 提供商用量错误")
             }
+
+            refreshButton(for: provider)
         }
-        .padding(.leading, 4)
-        .accessibilityElement(children: .contain)
+    }
+
+    private func refreshButton(for provider: AIProviderUsageProvider) -> some View {
+        SophiaRefreshButton(
+            title: loading ? "正在获取 AI 提供商用量" : "刷新 AI 提供商用量",
+            isLoading: loading,
+            compact: true
+        ) {
+            Task { await refresh(provider) }
+        }
         .task(id: identity) {
             requestError = nil
             usage = AIProviderUsageCache.usage(provider: provider, namespace: appModel.serverAddress)
@@ -1627,8 +1621,8 @@ struct AIProviderUsageStrip: View {
                 showsCodexAccountSwitcher = true
             } label: {
                 planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                    .frame(minWidth: 30, minHeight: 30)
+                    .chatComposerTapTarget()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("切换 Codex 账号")
@@ -1651,7 +1645,7 @@ struct AIProviderUsageStrip: View {
     }
 
     private func antigravityContent(_ value: AntigravityAIProviderUsage) -> some View {
-        HStack(spacing: 3) {
+        Group {
             if value.claude5h != nil || value.claudeWeekly != nil {
                 antigravityQuotaGroup(
                     name: value.gemini5h != nil || value.geminiWeekly != nil ? "Claude" : "Gemini",
@@ -1665,7 +1659,6 @@ struct AIProviderUsageStrip: View {
                 )
             }
         }
-        .fixedSize(horizontal: true, vertical: true)
     }
 
     private func kimiContent(_ value: KimiAIProviderUsage) -> some View {
@@ -1751,7 +1744,7 @@ struct AIProviderUsageStrip: View {
             UsageLane(id: "api", label: "API", window: value.tertiaryWindow),
             UsageLane(id: "grok", label: "Grok", window: value.grokBotWindow)
         ].compactMap { $0 }
-        return WrappingHStack(spacing: 4, rowAlignment: .center) {
+        return Group {
             if let plan = AIProviderUsageFormat.plan(value.membershipType) { planLabel(plan) }
             ForEach(lanes) { lane in
                 lanePill(label: lane.label, window: lane.window)

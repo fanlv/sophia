@@ -18,7 +18,6 @@ import { uploadChatAttachment, usePendingAttachments, type UploadedAttachment } 
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
 import type { FileAttachment } from '../types';
 import { agentColor } from '../utils/agent';
-import { TokenUsageBadge } from './TokenUsageBadge';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
@@ -64,8 +63,6 @@ interface ChatInputProps {
   overrideModelId?: string | null;
   /** Override thought-level ID display (per-session, takes priority over AI Provider.thoughtLevels.currentThoughtLevelId) */
   overrideThoughtLevelId?: string | null;
-  totalTokens?: number;
-  tokenUsageEstimated?: boolean;
   usageAIProviderType?: string;
   usageRefreshKey?: number;
   canReadStats?: boolean;
@@ -122,8 +119,6 @@ export function ChatInput({
   onSelectThoughtLevel,
   overrideModelId,
   overrideThoughtLevelId,
-  totalTokens = 0,
-  tokenUsageEstimated = true,
   usageAIProviderType,
   usageRefreshKey,
   canReadStats = false,
@@ -631,7 +626,6 @@ export function ChatInput({
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (
               <DurationBadge startedAt={totalDurationRunningStartedAts} baseMs={totalDurationBaseMs ?? 0} variant="total" showIcon showZero />
             )}
-            <TokenUsageBadge totalTokens={totalTokens} estimated={tokenUsageEstimated} />
           </div>
           <div className="chat-input-actions">
             <MessagePresetHistoryMenu

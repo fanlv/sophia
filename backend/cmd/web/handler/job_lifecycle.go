@@ -553,7 +553,10 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 				case *model.CommandSystemMessageEvent:
 					continue
 				case *model.CustomEvent:
-					if event.Name == model.CustomNameRoundUsage {
+					if event.Name == model.CustomNameRoundUsage || event.Name == model.CustomNameTokenUsage {
+						if entry.Seq > 0 {
+							reader.Ack(entry.Seq)
+						}
 						continue
 					}
 				}

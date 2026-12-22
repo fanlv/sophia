@@ -1916,7 +1916,6 @@ struct SessionMessagesResponse: Decodable, Sendable {
     let modelId: String
     let type: String?
     let messages: [HistoryMessage]
-    let tokenUsage: TokenUsage?
     let workdir: String?
     let acpMode: String?
     let acpThoughtLevel: String?
@@ -1929,19 +1928,15 @@ struct MessagePageInfo: Decodable, Sendable {
     let beforeCursor: String?
 }
 
-struct SessionTokenUsageResponse: Decodable, Sendable {
-    let tokenUsage: TokenUsage
-}
-
-struct TokenUsage: Decodable, Hashable, Sendable {
+struct TokenUsage: Decodable, Equatable, Sendable {
     let totalTokens: Int
     let estimated: Bool
 }
 
 struct RoundUsage: Decodable, Hashable, Sendable {
     let id: String
-    let startedAt: Int64
-    let finishedAt: Int64
+    let startedAt: Int64?
+    let finishedAt: Int64?
     let totalTokens: Int
     let estimated: Bool
 }
@@ -2180,6 +2175,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
 struct ServerEvent: Decodable, Sendable {
     let type: String
     let sessionId: String?
+    let runId: String?
     let clientMessageId: String?
     let aiProviderId: String?
     let modelId: String?
@@ -2204,7 +2200,7 @@ struct ServerEvent: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, sessionId, clientMessageId, name, value, timestamp, messageId, role, delta, message, text
-        case aiProviderId, modelId, acpThoughtLevel, providerHandoff
+        case runId, aiProviderId, modelId, acpThoughtLevel, providerHandoff
         case code, toolCallId, toolCallName, toolCallStatus, replace, external, runOutcome, totalTurnDurationMs
     }
 
@@ -2212,6 +2208,7 @@ struct ServerEvent: Decodable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         type = try values.decode(String.self, forKey: .type)
         sessionId = try values.decodeIfPresent(String.self, forKey: .sessionId)
+        runId = try values.decodeIfPresent(String.self, forKey: .runId)
         clientMessageId = try values.decodeIfPresent(String.self, forKey: .clientMessageId)
         aiProviderId = try values.decodeIfPresent(String.self, forKey: .aiProviderId)
         modelId = try values.decodeIfPresent(String.self, forKey: .modelId)
@@ -2416,6 +2413,7 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
     let startedAt: Int64?
     var finishedAt: Int64?
     let roundUsage: RoundUsage?
+    let tokenUsage: TokenUsage?
     let replying: Bool?
     let activity: [GroupChatActivity]?
     let references: [String]?
@@ -2428,7 +2426,7 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
         case messageID = "id"
         case jobId, sessionId, agentId, workdir, title, agent, timestamp, role, content
         case questionId, question, replyTo, replyToSessionId, quote, state, error, imageUrls, fileAttachments
-        case aiProviderId, modelId, thoughtLevel, startedAt, finishedAt, roundUsage, replying, activity, references
+        case aiProviderId, modelId, thoughtLevel, startedAt, finishedAt, roundUsage, tokenUsage, replying, activity, references
         case handoffPrompt
     }
 }

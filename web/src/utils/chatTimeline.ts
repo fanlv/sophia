@@ -107,7 +107,7 @@ function appendProcessRows(
     ? { startedAt: activeRoundStartedAt }
     : process.elapsed;
   for (const message of turn) {
-    if (message === summary && lastReply) continue;
+    if (message === summary) continue;
     if (message === firstReply) rows.push({ replyProvider: { id: message.id, sessionId: message.sessionId } });
     if (message.id === firstActivity) rows.push({ process, expanded });
     if (message.role === MessageRoleEnum.TOOL) {
@@ -123,6 +123,7 @@ function appendProcessRows(
       rows.push({ message: reply, showThinking: expanded, showReplyFooter, roundElapsed: isLastReply ? roundElapsed : undefined });
     }
   }
+  if (summary && !lastReply) rows.push({ message: summary, showThinking: false });
   return process;
 }
 

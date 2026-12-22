@@ -162,10 +162,6 @@ export function translateGraphEvent(ev: GraphEvent): AIProviderEvent | null {
       return evt;
     }
 
-    // aiProviderTokenUsage is intentionally dropped: feeding it as a token_usage
-    // CUSTOM event would make the chat header's total jump around as parallel
-    // graph nodes stream. Per-session token counts still arrive via the
-    // reconcile/history path.
     default:
       return null;
   }

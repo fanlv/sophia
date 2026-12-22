@@ -148,8 +148,6 @@ export function JobChat(props: JobChatProps) {
     sessionType,
     jobInitialAIProviderId,
     sessionACPThoughtLevel: latestSessionACPThoughtLevel,
-    totalTokens,
-    tokenUsageEstimated,
     roundStartedAt,
     roundFinishedAt,
     lastJobFinishedAt,
@@ -1406,8 +1404,6 @@ export function JobChat(props: JobChatProps) {
             readOnly={!canExecuteJobs}
             placeholder={activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
             localDraftKey={principal ? `user:${encodeURIComponent(principal.user.id)}:job:${encodeURIComponent(jobId || existingJobId)}` : undefined}
-            totalTokens={totalTokens}
-            tokenUsageEstimated={tokenUsageEstimated}
             usageAIProviderType={usageAIProviderType}
             usageRefreshKey={lastJobFinishedAt}
             canReadStats={canReadStats}

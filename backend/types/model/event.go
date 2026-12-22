@@ -192,6 +192,7 @@ type CustomEvent struct {
 // vanishes on page refresh, matching its ephemeral "current status"
 // semantics.
 const CustomNameAIProviderPhase = "ai_provider_phase"
+const CustomNameTokenUsage = "token_usage"
 const CustomNameRoundUsage = "round_usage"
 const CustomNameHandoffPrompt = "handoff_prompt"
 

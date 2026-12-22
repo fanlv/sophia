@@ -932,11 +932,6 @@ struct JobChatView<HomeActions: View>: View {
                 ChatComposerToolbar {
                     composerContext
 
-                    ChatComposerTokenChip(
-                        totalTokens: chat.totalTokens,
-                        tokenUsageEstimated: chat.tokenUsageEstimated
-                    )
-
                     ChatComposerHistoryButton {
                         composerFocused = false
                         loadSentMessageHistory()

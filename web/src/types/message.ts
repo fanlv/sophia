@@ -28,12 +28,15 @@ export interface FileAttachment {
   size?: number;
 }
 
-export interface RoundUsage {
-  id: string;
-  startedAt: number;
-  finishedAt: number;
+export interface TokenUsage {
   totalTokens: number;
   estimated: boolean;
+}
+
+export interface RoundUsage extends TokenUsage {
+  id: string;
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export interface HandoffPromptReference {

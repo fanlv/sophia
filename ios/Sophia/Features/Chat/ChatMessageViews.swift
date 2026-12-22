@@ -611,10 +611,11 @@ struct AssistantMessageCard<FooterActions: View>: View {
             if let usage = message.roundUsage {
                 let compactCount = AIProviderUsageFormat.compactTokenCount(usage.totalTokens)
                 let count = usage.totalTokens.formatted(.number.locale(locale))
+                let label = usage.finishedAt == nil ? "当前会话 %@ Token" : "本轮 %@ Token"
                 Text(AppLanguage.localizedFormat("Tokens: %@", compactCount))
                     .font(.chat(.compact))
                     .monospacedDigit()
-                    .accessibilityLabel(AppLanguage.localizedFormat("本轮 %@ Token", count))
+                    .accessibilityLabel(AppLanguage.localizedFormat(label, count))
                     .accessibilityValue((usage.estimated ? "本地估算" : "厂商上报").localizedForApp)
                     .accessibilityIdentifier("chat-message-round-tokens")
             }
@@ -1164,7 +1165,7 @@ enum ChatTimelineRow: Identifiable {
         let expanded = process.messageIDs.contains(where: openProcesses.contains)
         var tools: [ChatMessage] = []
         for var message in turn {
-            if message.id == summary?.id, lastReplyID != nil { continue }
+            if message.id == summary?.id { continue }
             if message.id == firstReply?.id {
                 rows.append(.provider(messageID: message.id, identity: replyIdentity))
             }
@@ -1190,6 +1191,7 @@ enum ChatTimelineRow: Identifiable {
             rows.append(.message(message, showThinking: expanded, showReplyFooter: showReplyFooter))
         }
         if !tools.isEmpty { rows.append(.tools(tools)) }
+        if let summary, lastReplyID == nil { rows.append(.message(summary, showThinking: false)) }
         return process
     }
 }

@@ -326,7 +326,7 @@ func (h *aiProviderEventHandler) OnTokenUsage(totalTokens int, estimated bool) e
 	}
 	h.publisher.Publish(h.jobID, &model.CustomEvent{
 		BaseEvent: h.baseEvent(model.EventTypeCustom),
-		Name:      "token_usage",
+		Name:      model.CustomNameTokenUsage,
 		Value:     model.TokenUsage{TotalTokens: totalTokens, Estimated: estimated},
 	})
 	return nil
