@@ -120,14 +120,15 @@ test('Terminal follows the selected Agent on home and workflow pages', async ({ 
 
   await page.goto('/')
   const home = page.getByTestId('group-chat-home')
-  const header = home.getByTestId('home-header')
+  const agentSelector = home.getByTestId('group-chat-agent-selector')
   const terminalButton = page.getByTestId('app-sidebar').getByRole('button', { name: openTerminal })
   await terminalButton.click()
   const dialog = await readyTerminal(page)
   await expect(dialog.locator('.terminal-location code')).toHaveText(await fs.realpath(main.workdir))
   await dialog.getByRole('button', { name: closeTerminal }).click()
 
-  await header.getByRole('button', { name: main.title, exact: true }).click()
+  await expect(agentSelector).toHaveText(main.title)
+  await agentSelector.click()
   const picker = home.getByRole('group', { name: /^(Select an agent|选择 Agent)$/ })
   await picker.getByRole('button', { name: path.basename(owner.workdir), exact: true }).click()
   await terminalButton.click()

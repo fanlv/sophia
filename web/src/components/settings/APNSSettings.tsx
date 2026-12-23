@@ -229,7 +229,7 @@ export function APNSSettings() {
         </div>
       </FormDialog>}
       {deletion && <FormDialog title={t(`${copy}.${deletion.external ? 'removeConfiguration' : 'deleteKey'}`)}
-        busy={busy} compact onClose={closeDialog}
+        busy={busy} confirmation="danger" onClose={closeDialog}
         onSubmit={event => { event.preventDefault(); changeKey(deletion.keyId, 'delete'); }}
         actions={<>
           <button type="button" className="timer-button" disabled={busy} onClick={closeDialog}>{t('common.cancel')}</button>

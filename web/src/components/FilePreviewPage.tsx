@@ -11,6 +11,7 @@ import { copyToClipboard } from '../utils/clipboard';
 import { buildFilePreviewUrl, buildServeFileUrl, decodePathTarget, fileNameFromPath, formatFileSize, isImageFile, isPdfFile, maxEditableFileSize, maxEmbeddedFileSize, readFile, writeFile, type FileContent } from '../utils/file';
 import { detectLanguage, getLanguageLabel } from '../utils/syntaxHighlight';
 import { useAuthPrincipal } from '../auth';
+import { useDiscardConfirmation } from '../contexts/Confirmation';
 import type { AgentSummary } from '../types';
 import { findMainAgent, getLastUsedAgentId } from '../utils/agent';
 import { FileBrowser } from './FileBrowser';
@@ -391,6 +392,7 @@ function FilePreviewImage({ name, src }: { name: string; src: string }) {
 
 export function FilePreviewPage() {
   const { t } = useTranslation();
+  const discard = useDiscardConfirmation();
   const principal = useAuthPrincipal();
   const [{ jobId, agentId, jobShareToken }] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -607,9 +609,10 @@ export function FilePreviewPage() {
     return () => controller.abort();
   }, [canBrowseFiles, fileBrowserOpen, browserRootPath, fileShareToken, loading, agentId, jobId, principal, t]);
 
-  const handleFileSelect = useCallback((target: ReturnType<typeof filePreviewTarget>, updateHistory = true): boolean => {
+  const handleFileSelect = useCallback(async (target: ReturnType<typeof filePreviewTarget>, updateHistory = true, signal?: AbortSignal) => {
     if (target.requestedPath === requestedPath && target.fileShareToken === fileShareToken) return true;
-    if (savingRef.current || shareLoading || (dirty && !window.confirm(t('filePreview.discardChanges')))) return false;
+    if (savingRef.current || shareLoading || (dirty && !(await discard(t('filePreview.discardChanges'), signal)))) return false;
+    if (signal?.aborted) return false;
     if (updateHistory) window.history.pushState(window.history.state, '', buildFilePreviewUrl(target.requestedPath));
     if (fullscreen) changeFullscreen(false);
     setTarget(target);
@@ -640,18 +643,26 @@ export function FilePreviewPage() {
     cancelReadingScrollRef.current = null;
     stageRef.current?.scrollTo({ top: 0, left: 0 });
     return true;
-  }, [requestedPath, fileShareToken, shareLoading, dirty, fullscreen, changeFullscreen, t]);
+  }, [requestedPath, fileShareToken, shareLoading, dirty, discard, fullscreen, changeFullscreen, t]);
 
   useEffect(() => {
     if (isSharedLink) return;
-    const handlePopState = () => {
-      if (!handleFileSelect(filePreviewTarget(), false)) {
+    let pendingNavigation: AbortController | undefined;
+    const handlePopState = async () => {
+      pendingNavigation?.abort();
+      const controller = new AbortController();
+      pendingNavigation = controller;
+      const proceeded = await handleFileSelect(filePreviewTarget(), false, controller.signal);
+      if (!controller.signal.aborted && !proceeded) {
         const currentUrl = fileShareToken ? buildFileShareUrl(fileShareToken) : buildFilePreviewUrl(path);
         window.history.pushState(window.history.state, '', currentUrl);
       }
     };
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      pendingNavigation?.abort();
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, [handleFileSelect, isSharedLink, path, fileShareToken]);
 
   useEffect(() => {
@@ -674,11 +685,11 @@ export function FilePreviewPage() {
     setEditing(true);
   }, [canEdit, data]);
 
-  const handleCancelEdit = useCallback(() => {
-    if (savingRef.current || (dirty && !window.confirm(t('filePreview.discardChanges')))) return;
+  const handleCancelEdit = useCallback(async () => {
+    if (savingRef.current || (dirty && !(await discard(t('filePreview.discardChanges'))))) return;
     setEditing(false);
     setSaveError('');
-  }, [dirty, t]);
+  }, [dirty, discard, t]);
 
   const handleSave = useCallback(async () => {
     if (!canEdit || !editing || !dirty || savingRef.current || !data) return;
@@ -1269,8 +1280,8 @@ export function FilePreviewPage() {
             rootPath={browserRootPath}
             jobId={jobId}
             selectedPath={browserFilePath}
-            onFileSelect={(nextPath) => {
-              if (nextPath === browserFilePath || handleFileSelect({ requestedPath: nextPath, fileShareToken: '' })) setFileBrowserOpen(false);
+            onFileSelect={async (nextPath) => {
+              if (nextPath === browserFilePath || await handleFileSelect({ requestedPath: nextPath, fileShareToken: '' })) setFileBrowserOpen(false);
             }}
             onClose={() => setFileBrowserOpen(false)}
           />

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { useConfirmation } from '../../contexts/Confirmation';
 import { clearDeletedAIProviderLocalPreferences } from '../../utils/agent';
 import { AIProviderIdentityIcon } from '../AIProviderIdentityIcon';
 import { RefreshIcon } from '../RefreshButton';
@@ -474,6 +475,7 @@ function readInstallResult(
 // validation results remain visible in the UI.
 export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsChanged?: () => void }) {
   const { t } = useTranslation();
+  const confirm = useConfirmation();
   const [catalog, setCatalog] = useState<CatalogAIProvider[]>([]);
   const [accountProviders, setAccountProviders] = useState<AccountProvider[]>([]);
   const [accountCounts, setAccountCounts] = useState<Record<string, number> | null>(null);
@@ -780,7 +782,12 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
         t('settings.aiProviders.deleteImpact.sessions', { value: impact.retained_sessions.join(', ') || t('common.none') }),
         t('settings.aiProviders.deleteImpact.blocking', { value: impact.blocking_job_ids.join(', ') || t('common.none') }),
       ];
-      if (!window.confirm(lines.join('\n'))) return;
+      if (!(await confirm({
+        title: t('common.delete'),
+        message: lines.join('\n'),
+        confirmLabel: t('common.delete'),
+        destructive: true,
+      }))) return;
       setCatalog((current) => current.map((item) => (
         item.ai_provider_id === aiProvider.ai_provider_id
           ? { ...item, lifecycle: 'deleting', availability: 'deleting' }
@@ -850,10 +857,15 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     if (installActionRunningRef.current || batchUpgradeRunningRef.current || operationPending) return;
     if (action === 'upgrade') {
       if (versionChecking || (component === 'cli' ? !aiProvider.cli_installed : !canUpgrade(aiProvider))) return;
-      if (!confirmed && !window.confirm(t('settings.aiProviders.version.upgradeConfirm', {
-        name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
-        changes: upgradeChanges(aiProvider, component),
+      if (!confirmed && !(await confirm({
+        title: t('settings.aiProviders.version.upgrade'),
+        message: t('settings.aiProviders.version.upgradeConfirm', {
+          name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
+          changes: upgradeChanges(aiProvider, component),
+        }),
+        confirmLabel: t('settings.aiProviders.version.upgrade'),
       }))) return;
+      if (installActionRunningRef.current || batchUpgradeRunningRef.current) return;
     }
     const id = aiProvider.ai_provider_id;
     installActionRunningRef.current = true;
@@ -873,10 +885,16 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
           name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
           commands: preview.commands.join('\n'),
         });
-        const consequence = force ? '\n\n' + t('settings.aiProviders.accounts.stopBeforeUninstall', {
+        const consequence = force ? t('settings.aiProviders.accounts.stopBeforeUninstall', {
           jobs: preview.blocking_job_ids.join(', '),
-        }) : '';
-        if (!window.confirm(confirmation + consequence)) return;
+        }) : undefined;
+        if (!(await confirm({
+          title: t('common.uninstall'),
+          message: confirmation,
+          notice: consequence,
+          confirmLabel: t('common.uninstall'),
+          destructive: true,
+        }))) return;
       }
       const outcome = await runInstallRequest(id, action, component, force);
       await refreshDirectory();
@@ -906,9 +924,13 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
         .join('\n');
       return `${aiProvider.display_name} (${aiProvider.ai_provider_id})${changes ? `\n${changes}` : ''}`;
     }).join('\n\n');
-    if (!window.confirm(t('settings.aiProviders.version.upgradeAllConfirm', {
-      count: candidates.length,
-      aiProviders: summary,
+    if (!(await confirm({
+      title: t('settings.aiProviders.version.upgradeAll'),
+      message: t('settings.aiProviders.version.upgradeAllConfirm', {
+        count: candidates.length,
+        aiProviders: summary,
+      }),
+      confirmLabel: t('settings.aiProviders.version.upgradeAll'),
     }))) {
       batchUpgradeRunningRef.current = false;
       return;

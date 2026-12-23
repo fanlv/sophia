@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useConfirmation } from '../../contexts/Confirmation';
 
 interface Account {
   ilink_bot_id: string;
@@ -33,6 +34,7 @@ const qrAutoRefreshMs = 110_000;
 
 export function WeChatSettings() {
   const { t } = useTranslation();
+  const confirm = useConfirmation();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [adminIds, setAdminIds] = useState<string[]>([]);
   const [pending, setPending] = useState<PendingContact[]>([]);
@@ -187,7 +189,10 @@ export function WeChatSettings() {
   };
 
   const logout = async (acc: Account) => {
-    if (!window.confirm(t('settings.wechat.confirmLogout', { id: acc.ilink_bot_id }))) return;
+    if (!(await confirm({
+      title: t('settings.wechat.confirmLogout', { id: acc.ilink_bot_id }),
+      confirmLabel: t('auth.logout'),
+    }))) return;
     try {
       const res = await fetch('/api/v1/wechat/logout', {
         method: 'POST',
@@ -240,7 +245,11 @@ export function WeChatSettings() {
   };
 
   const removeAdmin = async (id: string) => {
-    if (!window.confirm(t('settings.wechat.confirmRemoveAdmin', { id }))) return;
+    if (!(await confirm({
+      title: t('settings.wechat.confirmRemoveAdmin', { id }),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+    }))) return;
     try {
       const res = await fetch('/api/v1/wechat/admin/remove', {
         method: 'POST',

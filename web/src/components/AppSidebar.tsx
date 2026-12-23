@@ -270,14 +270,9 @@ export function AppSidebar({
         {children}
         {canManageSystem && restart.confirmOpen && (
           <ConfirmDialog
-            className="restart-web-dialog"
             title={t('system.restartWebConfirmTitle')}
-            message={
-              <>
-                <p>{t('system.restartWebConfirmMessage')}</p>
-                <p className="restart-web-dialog-notice">{t('system.restartWebConnectionNotice')}</p>
-              </>
-            }
+            message={t('system.restartWebConfirmMessage')}
+            notice={t('system.restartWebConnectionNotice')}
             cancelLabel={t('system.restartWebCancel')}
             confirmLabel={t('system.restartWebConfirm')}
             onClose={() => restart.setConfirmOpen(false)}

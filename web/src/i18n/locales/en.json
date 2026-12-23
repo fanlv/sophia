@@ -107,6 +107,8 @@
     "yes": "Yes",
     "no": "No",
     "confirm": "Confirm",
+    "discardChangesTitle": "Discard changes?",
+    "discardChanges": "Discard changes",
     "browse": "Browse",
     "create": "Create",
     "search": "Search",
@@ -514,6 +516,10 @@
     "restartWebConfirm": "Restart"
   },
   "settings": {
+    "confirmDeleteUser": "Delete user “{{name}}”?",
+    "confirmDeleteRole": "Delete role “{{name}}”?",
+    "roleUsage_one": "{{count}} user currently has this role.",
+    "roleUsage_other": "{{count}} users currently have this role.",
     "proxy": {
       "title": "Proxy",
       "binding": "Sophia proxy",

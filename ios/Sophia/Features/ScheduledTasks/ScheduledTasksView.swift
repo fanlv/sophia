@@ -128,23 +128,19 @@ struct ScheduledTasksView: View {
             .sophiaSheetStyle()
         }
         .sheet(item: $pendingEnable) { schedule in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(schedule.name).font(.sophia(.regular, weight: .semibold))
-                        Text(schedule.prompt ?? [workflowName(for: schedule), schedule.workflowVersion].compactMap { $0 }.joined(separator: " · "))
-                        Text([schedule.agentId, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
-                        Text([schedule.runAt ?? schedule.cronExpr, schedule.timeZone, schedule.endDate].compactMap { $0 }.joined(separator: " · "))
-                        Button("确认并启用") { pendingEnable = nil; toggle(schedule) }
-                            .accessibilityIdentifier("schedule-confirm-enable")
-                    }
-                    .font(.sophia(.control))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
+            SophiaConfirmationPanel(
+                title: Text("确认执行配置"), confirmTitle: Text("确认并启用"),
+                confirmIdentifier: "schedule-confirm-enable", cancelIdentifier: "schedule-cancel-enable",
+                onCancel: { pendingEnable = nil },
+                onConfirm: {
+                    pendingEnable = nil
+                    toggle(schedule)
                 }
-                .background(SophiaTheme.canvas)
-                .sophiaNavigationTitle("确认执行配置")
+            ) {
+                Text(schedule.name).font(.sophia(.regular, weight: .semibold))
+                Text(schedule.prompt ?? [workflowName(for: schedule), schedule.workflowVersion].compactMap { $0 }.joined(separator: " · "))
+                Text([schedule.agentId, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
+                Text([schedule.runAt ?? schedule.cronExpr, schedule.timeZone, schedule.endDate].compactMap { $0 }.joined(separator: " · "))
             }
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
@@ -646,36 +642,14 @@ private struct ScheduleActionsSheet: View {
     }
 
     private var deleteConfirmation: some View {
-        VStack(spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "trash.fill")
-                    .font(.sophia(.regular, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.failed)
-                    .frame(width: 44, height: 44)
-                    .background(SophiaTheme.failed.opacity(0.12), in: Circle())
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("确定删除这个定时任务？")
-                        .font(.sophia(.regular, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.primaryText)
-                    Text("仅删除调度规则，已产生的历史运行记录会保留。此操作无法撤销。")
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SophiaTheme.failed.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(SophiaTheme.failed.opacity(0.2)))
-
-            HStack(spacing: 10) {
-                sheetButton("保留任务", color: SophiaTheme.elevated, foreground: SophiaTheme.primaryText) {
-                    content = .actions
-                }
-                sheetButton("确认删除", color: SophiaTheme.failed, foreground: SophiaTheme.onDanger, action: onDelete)
-                    .accessibilityIdentifier("schedule-delete-confirm")
-            }
+        SophiaConfirmationPanel(
+            title: Text("确定删除这个定时任务？"), confirmTitle: Text("确认删除"), cancelTitle: Text("保留任务"),
+            tone: .destructive, confirmIdentifier: "schedule-delete-confirm", cancelIdentifier: "schedule-delete-cancel",
+            onCancel: { content = .actions }, onConfirm: onDelete
+        ) {
+            Text("仅删除调度规则，已产生的历史运行记录会保留。此操作无法撤销。")
         }
+        .clipShape(.rect(cornerRadius: 18))
     }
 
     private var divider: some View {
@@ -723,15 +697,6 @@ private struct ScheduleActionsSheet: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func sheetButton(_ title: String, color: Color, foreground: Color, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.sophia(.control, weight: .semibold))
-            .foregroundStyle(foreground)
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .buttonStyle(.plain)
-    }
 }
 
 private struct ScheduleEditorView: View {

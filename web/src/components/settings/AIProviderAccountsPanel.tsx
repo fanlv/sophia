@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useConfirmation } from '../../contexts/Confirmation';
 import { RefreshIcon } from '../RefreshButton';
 import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
 
@@ -62,6 +63,7 @@ interface Props {
 
 export function AIProviderAccountsPanel({ provider, request, availability, refreshKey, onConnect, onChanged }: Props) {
   const { t } = useTranslation();
+  const confirm = useConfirmation();
   const base = '/api/v1/ai-provider/' + encodeURIComponent(provider.id) + '/account';
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
@@ -361,8 +363,13 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                       <button type="button" disabled={!!busy} onClick={() => setForm({ account, name: account.name })}>
                         {t('common.edit')}
                       </button>
-                      <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={() => {
-                        if (window.confirm(t(shared ? 'settings.aiProviders.accounts.removeSavedLogin' : 'settings.aiProviders.accounts.deleteConfirm', { name: account.name }))) {
+                      <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={async () => {
+                        if (await confirm({
+                          title: t('common.delete'),
+                          message: t(shared ? 'settings.aiProviders.accounts.removeSavedLogin' : 'settings.aiProviders.accounts.deleteConfirm', { name: account.name }),
+                          confirmLabel: t('common.delete'),
+                          destructive: true,
+                        })) {
                           void mutate('delete', { account_id: account.id });
                         }
                       }}>{t('common.delete')}</button>
@@ -432,8 +439,12 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                 </button>
                 {snapshot.configured && (
                   <button type="button" className="ai-provider-quiet-button ai-provider-destructive-action" disabled={!!busy}
-                    onClick={() => {
-                      if (window.confirm(t('settings.aiProviders.accounts.clearCredential'))) void mutate('clear_credential');
+                    onClick={async () => {
+                      if (await confirm({
+                        title: t('settings.aiProviders.accounts.clearCredential'),
+                        confirmLabel: t('common.delete'),
+                        destructive: true,
+                      })) void mutate('clear_credential');
                     }}>{t('common.delete')}</button>
                 )}
               </div>

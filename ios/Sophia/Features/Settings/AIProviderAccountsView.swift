@@ -67,23 +67,18 @@ struct AIProviderAccountsView: View {
             }
             .sophiaSheetStyle()
         }
-        .confirmationDialog("删除账号", isPresented: Binding(
+        .sophiaConfirmation("删除账号", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
-        ), titleVisibility: .visible, presenting: deleting) { account in
-            Button("删除账号", role: .destructive) {
-                Task { await mutate("delete", account: account.id) }
-            }
-            Button("关闭", role: .cancel) {}
-        } message: { account in
+        ), presenting: deleting, confirmTitle: "删除账号", tone: .destructive, identifier: "ai-provider-account-delete",
+                            onConfirm: { account in Task { await mutate("delete", account: account.id) } }) { account in
             Text(shared
                 ? AppLanguage.localizedFormat("删除“%@”的已保存登录？服务端当前的 agy 登录会保留。", account.name)
                 : AppLanguage.localizedFormat("删除账号“%@”及其独立目录内的登录和 CLI 会话？删除当前账号后，新会话使用服务端默认账号。", account.name))
         }
-        .confirmationDialog("移除保存的凭据？", isPresented: $clearingCredential, titleVisibility: .visible) {
-            Button("移除凭据", role: .destructive) {
-                Task { await mutate("clear_credential") }
-            }
-            Button("关闭", role: .cancel) {}
+        .sophiaConfirmation("移除保存的凭据？", isPresented: $clearingCredential, confirmTitle: "移除凭据",
+                            tone: .destructive, identifier: "ai-provider-credential-clear",
+                            onConfirm: { Task { await mutate("clear_credential") } }) {
+            EmptyView()
         }
     }
 

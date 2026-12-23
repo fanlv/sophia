@@ -330,8 +330,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     var body: some View {
-        let agentName = reply?.agent.name ?? target?.displayName
-        let title = agentName.map { Text(verbatim: $0) } ?? Text("群聊")
         VStack(spacing: 0) {
             HomeActionBar {
                 homeActions()
@@ -339,26 +337,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             chatContent
         }
-        .sophiaNavigationTitle(title, accessibilityIdentifier: "home-agent-title") {
-            if canSend && reply == nil {
-                Button(action: openAgentPicker) {
-                    HStack(spacing: 5) {
-                        title
-                        Image(systemName: "chevron.down")
-                            .font(.sophia(.compact, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("点按选择其他 Agent")
-                .disabled(isSending)
-            } else {
-                title.accessibilityAddTraits(.isHeader)
-            }
-        }
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -984,6 +963,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .compactMap(\.finishedAt).max()
         return ChatComposerToolbar {
             Group {
+                if reply == nil {
+                    let name = target?.displayName ?? "选择 Agent".localizedForApp
+                    Button(action: openAgentPicker) {
+                        ComposerMetadataChip(icon: "chevron.down", text: name, accessibilityLabel: name)
+                            .chatComposerTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("点按选择其他 Agent")
+                    .accessibilityIdentifier("group-chat-agent-selector")
+                }
                 composerConfiguration
 
                 ChatComposerHistoryButton(identifier: "group-chat-message-history") {

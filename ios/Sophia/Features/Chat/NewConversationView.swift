@@ -948,53 +948,52 @@ struct MessagePresetHistorySheet: View {
                 } else if !hasContent, errors.isEmpty {
                     ContentUnavailableView("暂无预置消息或历史", systemImage: "text.badge.plus")
                 } else {
-                    List {
-                        if loading {
-                            HStack(spacing: 10) {
-                                ProgressView().controlSize(.small)
-                                Text("正在刷新预置消息…")
-                            }
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                        }
-
-                        if !errors.isEmpty {
-                            Section("加载错误") {
-                                ForEach(Array(errors.enumerated()), id: \.offset) { _, error in
-                                    Text(error)
-                                        .font(.sophia(.detail, design: .monospaced))
-                                        .foregroundStyle(SophiaTheme.failed)
-                                        .textSelection(.enabled)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if loading {
+                                HStack(spacing: 10) {
+                                    ProgressView().controlSize(.small)
+                                    Text("正在刷新预置消息…")
+                                        .font(.sophia(.detail))
                                 }
+                                .foregroundStyle(SophiaTheme.secondaryText)
                             }
-                        }
 
-                        if !presets.isEmpty {
-                            Section("配置消息") {
-                                ForEach(presets) { preset in
-                                    presetRow(preset)
-                                }
-                            }
-                        }
-
-                        if !history.isEmpty {
-                            Section("最近发送") {
-                                ForEach(history) { item in
-                                    Button { applyHistory(item) } label: {
-                                        MessageLibraryRow(
-                                            title: historyPreview(item),
-                                            subtitle: historySubtitle(item),
-                                            icon: "clock.arrow.circlepath"
-                                        )
+                            if !errors.isEmpty {
+                                messageGroup("加载错误") {
+                                    ForEach(Array(errors.enumerated()), id: \.offset) { _, error in
+                                        Text(error)
+                                            .font(.sophia(.detail, design: .monospaced))
+                                            .foregroundStyle(SophiaTheme.failed)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(12)
                                     }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(historyPreview(item))
-                                    .accessibilityHint("替换当前输入内容")
-                                    .accessibilityIdentifier("sent-message-history-item-\(item.id)")
+                                }
+                            }
+
+                            if !presets.isEmpty {
+                                messageGroup("配置消息") {
+                                    ForEach(presets) { preset in
+                                        presetRow(preset)
+                                        if preset.id != presets.last?.id { rowDivider }
+                                    }
+                                }
+                            }
+
+                            if !history.isEmpty {
+                                messageGroup("最近发送") {
+                                    ForEach(history) { item in
+                                        historyRow(item)
+                                        if item.id != history.last?.id { rowDivider }
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
                     }
-                    .scrollContentBackground(.hidden)
                 }
             }
             .background(SophiaTheme.canvas)
@@ -1011,18 +1010,57 @@ struct MessagePresetHistorySheet: View {
         }
     }
 
+    private func messageGroup<Content: View>(
+        _ title: LocalizedStringKey,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+
+            LazyVStack(spacing: 0, content: content)
+                .sophiaRecordListStyle()
+        }
+    }
+
+    private var rowDivider: some View {
+        Divider()
+            .overlay(SophiaTheme.divider)
+            .padding(.leading, 50)
+            .padding(.trailing, 12)
+            .accessibilityHidden(true)
+    }
+
     private func presetRow(_ preset: MessagePreset) -> some View {
         let preview = messagePreview(preset.content)
         let name = preset.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = name.isEmpty ? preview : name
+        let detail = title == preview ? nil : preview
         let isCommand = preset.content.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
         return Button { applyPreset(preset) } label: {
-            MessageLibraryRow(title: title, subtitle: name.isEmpty ? nil : preview, icon: isCommand ? "terminal" : "text.bubble")
+            MessageLibraryRow(title: title, subtitle: detail, icon: isCommand ? "terminal" : "text.bubble")
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+        .accessibilityValue(detail ?? "")
         .accessibilityHint(currentMessage.isEmpty ? "填入消息输入框" : "追加到当前输入内容")
         .accessibilityIdentifier("message-preset-\(preset.id)")
+    }
+
+    private func historyRow(_ item: SentMessageHistoryItem) -> some View {
+        let title = historyPreview(item)
+        let detail = historySubtitle(item)
+        return Button { applyHistory(item) } label: {
+            MessageLibraryRow(title: title, subtitle: detail, icon: "clock.arrow.circlepath", tint: SophiaTheme.secondaryText)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail)
+        .accessibilityHint("替换当前输入内容")
+        .accessibilityIdentifier("sent-message-history-item-\(item.id)")
     }
 
     private func applyPreset(_ preset: MessagePreset) {
@@ -1068,24 +1106,27 @@ struct MessagePresetHistorySheet: View {
 }
 
 private struct MessageLibraryRow: View {
+    @ScaledMetric(relativeTo: .body) private var iconSize = 28.0
+
     let title: String
     let subtitle: String?
     let icon: String
+    var tint = SophiaTheme.accentDeep
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.sophia(.control, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accent)
-                .frame(width: 32, height: 32)
-                .background(SophiaTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .foregroundStyle(tint)
+                .frame(width: iconSize, height: iconSize)
+                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.sophia(.control, weight: .medium))
+                    .font(.sophia(.control, weight: .semibold))
                     .foregroundStyle(SophiaTheme.primaryText)
                     .lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.sophia(.compact))
@@ -1093,13 +1134,16 @@ private struct MessageLibraryRow: View {
                         .lineLimit(2)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Image(systemName: "chevron.right")
-                .font(.sophia(.compact, weight: .bold))
-                .foregroundStyle(SophiaTheme.secondaryText.opacity(0.7))
-                .padding(.top, 8)
+                .font(.sophia(.compact, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, 5)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 }

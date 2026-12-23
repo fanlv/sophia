@@ -88,7 +88,8 @@ export function StorageHistoryCleanupDialog({ target, agents, onClose, onApplied
     <FormDialog
       title={t(`${key}.${target}.title`)}
       busy={busy}
-      compact
+      compact={!review || !!result}
+      confirmation={review && !result ? 'danger' : undefined}
       onClose={onClose}
       onSubmit={(event) => { event.preventDefault(); void submit(); }}
       actions={<>

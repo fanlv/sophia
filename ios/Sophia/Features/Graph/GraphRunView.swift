@@ -114,26 +114,22 @@ struct GraphRunView: View {
                 .sophiaSheetStyle()
             }
         }
-        .alert(
-            confirmation?.confirmationTitle ?? "控制工作流",
+        .sophiaConfirmation(
+            LocalizedStringKey(confirmation?.confirmationTitle ?? "控制工作流"),
             isPresented: Binding(
                 get: { confirmation != nil },
                 set: { if !$0 { confirmation = nil } }
-            )
-        ) {
-            if let confirmation {
-                Button("关闭", role: .cancel) {}
-                Button(confirmation.label, role: confirmation.isDestructive ? .destructive : nil) {
-                    Task { await perform(confirmation) }
-                }
-            }
-        } message: {
-            if let confirmation {
-                Text(confirmation.confirmationMessage(
-                    runID: run?.id ?? "未知",
-                    nodeName: currentInstance?.displayNameWithPath ?? "无当前节点"
-                ))
-            }
+            ),
+            presenting: confirmation,
+            confirmTitle: LocalizedStringKey(confirmation?.label ?? "确认"),
+            tone: confirmation?.isDestructive == true ? .destructive : .standard,
+            identifier: "graph-action",
+            onConfirm: { action in Task { await perform(action) } }
+        ) { action in
+            Text(action.confirmationMessage(
+                runID: run?.id ?? "未知",
+                nodeName: currentInstance?.displayNameWithPath ?? "无当前节点"
+            ))
         }
     }
 

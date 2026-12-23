@@ -252,30 +252,6 @@
   block-size: 44px;
 }
 
-.restart-web-dialog {
-  --confirmation-max-width: 464px;
-}
-
-.restart-web-dialog .form-dialog-header {
-  padding-block: 10px 4px;
-}
-
-.restart-web-dialog .form-dialog-message {
-  display: grid;
-  gap: 10px;
-}
-
-.restart-web-dialog-notice {
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  color: var(--warn);
-  background: var(--warn-soft);
-}
-
-.restart-web-dialog .form-dialog-footer .timer-button {
-  min-inline-size: 72px;
-}
-
 @media (pointer: coarse) {
   .app-sidebar-item {
     min-block-size: 44px;

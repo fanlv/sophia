@@ -147,18 +147,16 @@ struct CodexAccountsSettingsView: View {
         .sheet(item: $page, onDismiss: { clearFiles() }) { presentedPage in
             sheet(for: page ?? presentedPage)
         }
-        .alert("删除", isPresented: $confirmsDelete, presenting: deleteAccount) { account in
-            Button("关闭", role: .cancel) {}
-            Button("删除", role: .destructive) { Task { await mutate("delete", account: account) } }
-        } message: { account in
+        .sophiaConfirmation("删除", isPresented: $confirmsDelete, presenting: deleteAccount, confirmTitle: "删除",
+                            tone: .destructive, identifier: "codex-account-delete",
+                            onConfirm: { account in Task { await mutate("delete", account: account) } }) { account in
             Text(LocalizedStringKey(snapshot?.current.managedId == account.id
                  ? "从管理中移除此账号？本机登录将保留，状态变为未纳管。"
                  : "删除此账号记录及保存的文件？本机当前登录不会改变。"))
         }
-        .alert("恢复登录态", isPresented: $confirmsRestore) {
-            Button("关闭", role: .cancel) {}
-            Button("恢复登录态", role: .destructive) { Task { await mutate("restore") } }
-        } message: {
+        .sophiaConfirmation("恢复登录态", isPresented: $confirmsRestore, confirmTitle: "恢复登录态",
+                            tone: .warning, identifier: "codex-account-restore",
+                            onConfirm: { Task { await mutate("restore") } }) {
             Text("将恢复最近一次切换前的登录态和配置。正在运行的 Codex 任务会阻止恢复。继续恢复？")
         }
     }
@@ -662,7 +660,7 @@ struct CodexAccountsSettingsView: View {
             accountTitle($0) == accountTitle(account) || ($0.email != nil && $0.email == account.email)
         } ?? false
 
-        return AIProviderSettingsCard {
+        return VStack(alignment: .leading, spacing: 12) {
             if appliesCurrentConfig {
                 accountIdentity(account)
             } else {
@@ -687,13 +685,7 @@ struct CodexAccountsSettingsView: View {
                     .accessibilityIdentifier("codex-account-apply-config")
             }
             aiProviderSettingsHint(applyConfig ? "将整份替换用户级配置，包括模型、MCP 和权限设置。" : "仅应用此账号的登录状态。")
-            primaryButton(
-                appliesCurrentConfig ? "应用账号配置" : "确认切换",
-                id: "codex-account-confirm-switch",
-                busyTitle: appliesCurrentConfig ? "正在处理…" : "正在切换账号…"
-            ) {
-                Task { await mutate("activate", account: account, appliesCurrentConfig: appliesCurrentConfig) }
-            }
+
         }
     }
 
@@ -701,6 +693,35 @@ struct CodexAccountsSettingsView: View {
         if case .error = page {
             AIProviderSettingsErrorSheet(error: PresentedError(title: "操作失败", detail: errorDetail))
                 .sophiaSheetStyle()
+        } else if case .activate(let account, let current, let appliesCurrentConfig) = page {
+            let action = appliesCurrentConfig ? "应用账号配置" : "确认切换"
+            let busyTitle = appliesCurrentConfig ? "正在处理…" : "正在切换账号…"
+            SophiaConfirmationPanel(
+                title: Text(LocalizedStringKey(sheetTitle(for: page))),
+                confirmTitle: Text(LocalizedStringKey(isBusy ? busyTitle : action)),
+                confirmIdentifier: "codex-account-confirm-switch", cancelIdentifier: "codex-account-cancel-switch",
+                busy: isBusy, onCancel: { self.page = nil },
+                onConfirm: { Task { await mutate("activate", account: account, appliesCurrentConfig: appliesCurrentConfig) } }
+            ) {
+                activationContent(account, from: current, appliesCurrentConfig: appliesCurrentConfig)
+            }
+            .sophiaSheetStyle()
+            .interactiveDismissDisabled(isBusy)
+        } else if case .reset(let intent) = page {
+            SophiaConfirmationPanel(
+                title: Text(LocalizedStringKey(sheetTitle(for: page))),
+                confirmTitle: Text(isBusy ? "正在处理…" : "确认使用"),
+                tone: .warning, confirmIdentifier: "codex-account-confirm-reset", cancelIdentifier: "codex-account-cancel-reset",
+                busy: isBusy, onCancel: { self.page = nil }, onConfirm: { Task { await redeemReset(intent) } }
+            ) {
+                Text(AppLanguage.localizedFormat(
+                    "将为「%@」使用这张重置卡，恢复符合条件的 Codex 额度。使用后无法撤销。",
+                    intent.accountName
+                ))
+                detail(resetExpiry(intent.card))
+            }
+            .sophiaSheetStyle()
+            .interactiveDismissDisabled(isBusy)
         } else {
             let title = sheetTitle(for: page)
             NavigationStack {
@@ -709,21 +730,8 @@ struct CodexAccountsSettingsView: View {
                         switch page {
                         case .form(let mode, let account):
                             formContent(mode, account: account)
-                        case .activate(let account, let current, let appliesCurrentConfig):
-                            activationContent(account, from: current, appliesCurrentConfig: appliesCurrentConfig)
-                        case .reset(let intent):
-                            AIProviderSettingsCard {
-                                aiProviderSettingsHint(AppLanguage.localizedFormat(
-                                    "将为「%@」使用这张重置卡，恢复符合条件的 Codex 额度。使用后无法撤销。",
-                                    intent.accountName
-                                ))
-                                detail(resetExpiry(intent.card))
-                                primaryButton("确认使用", id: "codex-account-confirm-reset") {
-                                    Task { await redeemReset(intent) }
-                                }
-                            }
                         case .login: loginContent
-                        case .error: EmptyView()
+                        case .activate, .reset, .error: EmptyView()
                         }
                     }
                     .padding(18)

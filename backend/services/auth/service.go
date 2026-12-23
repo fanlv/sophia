@@ -152,6 +152,7 @@ type Service struct {
 	roles          map[string]*model.Role
 	loginFailures  map[string]*loginFailure
 	loginCleanupAt time.Time
+	totpChallenges map[string]*pendingTOTP
 	auditSamples   auditSamples
 }
 
@@ -185,7 +186,10 @@ func NewService() (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{repo: repo, users: map[string]*model.User{}, roles: map[string]*model.Role{}, loginFailures: map[string]*loginFailure{}}
+	s := &Service{
+		repo: repo, users: map[string]*model.User{}, roles: map[string]*model.Role{},
+		loginFailures: map[string]*loginFailure{}, totpChallenges: map[string]*pendingTOTP{},
+	}
 	s.load()
 	return s, nil
 }
@@ -209,7 +213,7 @@ func (s *Service) load() {
 		s.setRecovery(errors.New("authentication system marker is not initialized"))
 		return
 	}
-	if system.SchemaVersion != 1 {
+	if system.SchemaVersion != 1 && system.SchemaVersion != totpSchemaVersion {
 		s.setRecovery(fmt.Errorf("unsupported authentication schema version %d", system.SchemaVersion))
 		return
 	}
@@ -351,17 +355,17 @@ func (s *Service) Initialize(req model.InitAdminRequest) (string, *model.AuthPri
 	return s.createSessionLocked(user)
 }
 
-func (s *Service) Login(username, password, source string) (string, *model.AuthPrincipal, error) {
+func (s *Service) Login(req model.LoginRequest, source string, secure bool) (string, *model.AuthPrincipal, *model.TOTPChallenge, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.requireReadyLocked(); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	username = strings.ToLower(strings.TrimSpace(username))
+	username := strings.ToLower(strings.TrimSpace(req.Username))
 	now := time.Now().UTC()
 	failureScopes := loginFailureScopes(username, source)
 	if retryAt := s.loginBlockedUntilLocked(failureScopes, now); !retryAt.IsZero() {
-		return "", nil, &loginRateLimitError{retryAt: retryAt}
+		return "", nil, nil, &loginRateLimitError{retryAt: retryAt}
 	}
 	var user *model.User
 	for _, candidate := range s.users {
@@ -370,19 +374,30 @@ func (s *Service) Login(username, password, source string) (string, *model.AuthP
 			break
 		}
 	}
-	if user == nil || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
+	if user == nil || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
 		s.recordLoginFailureLocked(failureScopes, now)
-		return "", nil, ErrInvalidCredentials
+		return "", nil, nil, ErrInvalidCredentials
 	}
 	if user.Status != UserStatusActive {
 		s.recordLoginFailureLocked(failureScopes, now)
-		return "", nil, ErrUserDisabled
+		return "", nil, nil, ErrUserDisabled
+	}
+	if user.TOTP != nil {
+		if !secure {
+			return "", nil, nil, ErrTOTPHTTPS
+		}
+		if nonce, err := uuid.Parse(req.LoginNonce); err != nil || len(req.LoginNonce) != 36 || nonce.Version() != 4 {
+			return "", nil, nil, ErrTOTPClient
+		}
+		challenge, err := s.newTOTPChallengeLocked(user, pendingTOTP{purpose: totpLogin, loginNonce: req.LoginNonce}, now)
+		return "", nil, &challenge, err
 	}
 	// A valid login proves the account credential, so clear the account scope.
 	// Keep the source-IP history: otherwise one known credential could reset the
 	// IP bucket between password-spraying attempts against other accounts.
 	delete(s.loginFailures, loginAccountFailureKey(username))
-	return s.createSessionLocked(user)
+	token, principal, err := s.createSessionLocked(user)
+	return token, principal, nil, err
 }
 
 func (s *Service) createSessionLocked(user *model.User) (string, *model.AuthPrincipal, error) {
@@ -394,7 +409,10 @@ func (s *Service) createSessionLocked(user *model.User) (string, *model.AuthPrin
 	if err != nil {
 		return "", nil, err
 	}
-	session := &model.AuthSession{TokenHash: tokenHash(token), UserID: user.ID, CSRFToken: csrf, CreatedAt: time.Now().UTC()}
+	session := &model.AuthSession{
+		TokenHash: tokenHash(token), UserID: user.ID, CSRFToken: csrf,
+		CreatedAt: time.Now().UTC(), Generation: user.SessionGeneration,
+	}
 	if err := s.repo.SaveSession(session); err != nil {
 		return "", nil, err
 	}
@@ -429,7 +447,7 @@ func (s *Service) authenticateSessionLocked(hash string) (*model.AuthPrincipal, 
 		return nil, err
 	}
 	user := s.users[session.UserID]
-	if user == nil || user.Status != UserStatusActive {
+	if user == nil || user.Status != UserStatusActive || session.Generation != user.SessionGeneration {
 		return nil, ErrUnauthorized
 	}
 	principal, err := s.principalLocked(user, session.CSRFToken)
@@ -979,6 +997,9 @@ func (s *Service) validateLocked() error {
 		if strings.TrimSpace(u.PasswordHash) == "" {
 			return fmt.Errorf("user %s has no password hash", u.ID)
 		}
+		if u.TOTP != nil && s.system.SchemaVersion != totpSchemaVersion {
+			return fmt.Errorf("user %s has a TOTP binding in an unsupported authentication schema", u.ID)
+		}
 		if prior := seen[normalized]; prior != "" {
 			return fmt.Errorf("duplicate username %s in users %s and %s", normalized, prior, u.ID)
 		}
@@ -1135,7 +1156,11 @@ func validatePermissions(values []string) ([]string, error) {
 }
 func userView(u *model.User) model.UserView {
 	roleIDs := append([]string{}, u.RoleIDs...)
-	return model.UserView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, RoleIDs: roleIDs, Status: u.Status, MustChangePassword: u.MustChangePassword, Version: u.Version, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, CreatedBy: u.CreatedBy, UpdatedBy: u.UpdatedBy}
+	return model.UserView{
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, RoleIDs: roleIDs, Status: u.Status,
+		MustChangePassword: u.MustChangePassword, TOTPEnabled: u.TOTP != nil, Version: u.Version,
+		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, CreatedBy: u.CreatedBy, UpdatedBy: u.UpdatedBy,
+	}
 }
 func cloneRole(role *model.Role) *model.Role {
 	next := *role

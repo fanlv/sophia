@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { AuthUser } from '../../auth';
 import { useAuthPrincipal } from '../../auth';
+import { useConfirmation } from '../../contexts/Confirmation';
 
 interface Role { id: string; name: string; builtIn: boolean }
 async function apiError(response: Response) { const raw = await response.text(); try { const body = JSON.parse(raw) as { msg?: string; error?: string }; return body.msg || body.error || raw; } catch { return raw; } }
 
 export function UserManagement() {
+  const { t } = useTranslation();
+  const confirm = useConfirmation();
   const principal = useAuthPrincipal();
   const canManage = principal?.permissions.includes('users.manage') ?? false;
   const canReadRoles = principal?.permissions.includes('roles.read') ?? false;
@@ -47,7 +51,21 @@ export function UserManagement() {
     if (!response.ok) { setMessage(await apiError(response)); return; }
     await load();
   };
-  const remove = async () => { if (!selected || !window.confirm(`删除用户 ${selected.username}？`)) return; const response = await fetch(`/api/v1/users/${selected.id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: selected.version }) }); if (!response.ok) { setMessage(await apiError(response)); return; } setSelectedID(''); await load(); };
+  const remove = async () => {
+    if (!selected || !(await confirm({
+      title: t('settings.confirmDeleteUser', { name: selected.username }),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+    }))) return;
+    const response = await fetch(`/api/v1/users/${selected.id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: selected.version }),
+    });
+    if (!response.ok) { setMessage(await apiError(response)); return; }
+    setSelectedID('');
+    await load();
+  };
   const resetPassword = async () => { if (!selected || !password) return; const response = await fetch(`/api/v1/users/${selected.id}/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: selected.version, password }) }); if (!response.ok) { setMessage(await apiError(response)); return; } setPassword(''); setMessage('密码已重置，用户下次登录必须修改密码。'); await load(); };
 
   return <div className="auth-admin">

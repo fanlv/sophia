@@ -246,19 +246,17 @@ struct JobChatView<HomeActions: View>: View {
             appModel.cancelOptimisticJobExecution(id: route.summary.id)
             Task { await appModel.reloadJobs() }
         }
-        .alert("停止当前执行？", isPresented: $confirmsStop) {
-            Button("关闭", role: .cancel) {}
-            Button("停止", role: .destructive) {
-                Task {
-                    do {
-                        try await appModel.stopJob(id: route.summary.id)
-                        chat.markStopped()
-                    } catch {
-                        appModel.present(error)
-                    }
+        .sophiaConfirmation("停止当前执行？", isPresented: $confirmsStop, confirmTitle: "停止",
+                            tone: .destructive, identifier: "chat-stop", onConfirm: {
+            Task {
+                do {
+                    try await appModel.stopJob(id: route.summary.id)
+                    chat.markStopped()
+                } catch {
+                    appModel.present(error)
                 }
             }
-        } message: {
+        }) {
             Text((chat.serverQueue.items.isEmpty
                 ? "正在执行的 AI 提供商将收到停止请求。"
                 : "正在执行的 AI 提供商将收到停止请求，后续排队消息会保留并暂停，需手动继续。").localizedForApp)

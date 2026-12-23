@@ -8,6 +8,7 @@ import { codexPlanLabel, notifyCodexAccountChanged, notifyCodexUsageChanged } fr
 import { copyToClipboard } from '../../utils/clipboard';
 import { RefreshButton } from '../RefreshButton';
 import { CodexAccountQuota, CodexAccountUsagePanel } from './CodexAccountUsagePanel';
+import { ConfirmDialog } from '../ConfirmDialog';
 import './CodexAccountsSettings.css';
 
 const baseKey = 'settings.codexAccounts';
@@ -239,16 +240,17 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     };
   }, [refresh, refreshKey]);
 
-  const dialogOpen = !!form || !!switching || loginOpen || !!confirmation || !!resetIntent;
+  const editorOpen = !!form || loginOpen;
+  const dialogOpen = editorOpen || !!switching || !!confirmation || !!resetIntent;
   useEffect(() => {
-    if (dialogOpen && !dialog.current?.open) {
+    if (editorOpen && !dialog.current?.open) {
       previousFocus.current = document.activeElement as HTMLElement | null;
       dialog.current?.showModal();
-    } else if (!dialogOpen && dialog.current?.open) {
+    } else if (!editorOpen && dialog.current?.open) {
       dialog.current?.close();
       previousFocus.current?.focus();
     }
-  }, [dialogOpen]);
+  }, [editorOpen]);
 
   useEffect(() => {
     if (!data || !['pending_validation', 'validating'].includes(data.current.availability)) return;
@@ -441,9 +443,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     setDialogError('');
   };
   const appliesCurrentConfig = !!switching && switching.id === intentState.current?.current.managed_id;
-  const dialogLabel = form?.mode || (resetIntent ? 'useReset'
-    : confirmation ? confirmation.action
-      : switching ? (appliesCurrentConfig ? 'apply' : 'activate') : 'login');
+  const dialogLabel = form?.mode || 'login';
   const showFiles = importing || form?.mode === 'update';
   const filePickerLabel = (file: string, requirement: string) => `${t(`${baseKey}.chooseFile`, { file })} ${label(requirement)}`;
   const accountDetails = form && <>
@@ -590,52 +590,6 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
         {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
         <div className="codex-account-dialog-footer"><button type="button" disabled={busy} onClick={closeDialog}>{label('close')}</button><button className="codex-account-primary" type="submit" disabled={busy || !canSave}>{label(busy ? 'working' : form.mode === 'login' ? 'startLogin' : 'save')}</button></div>
       </form>}
-      {switching && <>
-        <p>{t(`${baseKey}.${appliesCurrentConfig ? 'applyConfirm' : 'activateConfirm'}`, { name: switching.name })}</p>
-        <p className="codex-account-hint">{label('switchHint')}</p>
-        {switching.has_config && !appliesCurrentConfig && <label className="codex-account-check"><input type="checkbox" checked={applyConfig} disabled={busy} onChange={(event) => setApplyConfig(event.target.checked)} />{label('applyConfig')}</label>}
-        <p className="codex-account-hint">{label(applyConfig ? 'replaceConfigHint' : 'keepConfigHint')}</p>
-        <details className="codex-account-technical codex-account-advanced">
-          <summary>{label('advanced')}</summary>
-          <label className="codex-account-check"><input type="checkbox" checked={forceSwitch} disabled={busy}
-            onChange={(event) => setForceSwitch(event.target.checked)} />{label('forceActivate')}</label>
-          {forceSwitch && <p className="codex-account-hint">{label('forceActivateHint')}</p>}
-        </details>
-        {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
-        <div className="codex-account-dialog-footer">
-          <button type="button" disabled={busy} onClick={closeDialog}>{label('close')}</button>
-          <button type="button" className="codex-account-primary" disabled={busy}
-            onClick={() => { void run('activate', switching.id, { apply_config: applyConfig, force: forceSwitch }); }}>
-            {label(busy ? 'working' : forceSwitch ? 'forceActivate' : appliesCurrentConfig ? 'apply' : 'switch')}
-          </button>
-        </div>
-      </>}
-      {confirmation && <>
-        {confirmation.action === 'delete' && <strong>{accountName(confirmation.account)}</strong>}
-        <p>{label(confirmation.action === 'restore' ? 'restoreConfirm'
-          : intentState.current?.current.managed_id === confirmation.account.id ? 'deleteActiveConfirm' : 'deleteConfirm')}</p>
-        {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
-        <div className="codex-account-dialog-footer">
-          <button type="button" disabled={busy} onClick={closeDialog}>{label('close')}</button>
-          <button type="button" className={confirmation.action === 'delete' ? 'codex-account-danger' : 'codex-account-primary'}
-            disabled={busy} onClick={() => { void run(confirmation.action, confirmation.action === 'delete' ? confirmation.account.id : undefined); }}>
-            {label(busy ? 'working' : confirmation.action)}
-          </button>
-        </div>
-      </>}
-      {resetIntent && <>
-        <p>{t(`${baseKey}.resetConfirm`, { name: resetIntent.accountName })}</p>
-        <p className="codex-account-detail">{resetIntent.card.expires_at
-          ? t(`${baseKey}.resetExpiry`, { time: usageTime(resetIntent.card.expires_at) })
-          : label(resetIntent.card.never_expires ? 'neverExpires' : 'expiryUnknown')}</p>
-        {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
-        <div className="codex-account-dialog-footer">
-          <button type="button" disabled={busy} onClick={closeDialog}>{label('close')}</button>
-          <button type="button" className="codex-account-primary" disabled={busy} onClick={() => { void confirmReset(); }}>
-            {label(busy ? 'working' : 'confirmReset')}
-          </button>
-        </div>
-      </>}
       {loginOpen && login && <>
         <p>{label(`loginStatus.${login.status}`)}</p>
         <LoginOutput text={login.output} />
@@ -648,5 +602,61 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
         </div>
       </>}
     </dialog>
+    {switching && <ConfirmDialog
+      title={label(appliesCurrentConfig ? 'apply' : 'activate')}
+      busy={busy}
+      cancelLabel={label('close')}
+      confirmLabel={label(busy ? 'working' : forceSwitch ? 'forceActivate' : appliesCurrentConfig ? 'apply' : 'switch')}
+      onClose={closeDialog}
+      onConfirm={() => run('activate', switching.id, { apply_config: applyConfig, force: forceSwitch })}
+      message={<>
+        <p className="form-dialog-message">{t(`${baseKey}.${appliesCurrentConfig ? 'applyConfirm' : 'activateConfirm'}`, { name: switching.name })}</p>
+        <p className="codex-account-hint">{label('switchHint')}</p>
+        {switching.has_config && !appliesCurrentConfig && <label className="codex-account-check">
+          <input type="checkbox" checked={applyConfig} disabled={busy} onChange={event => setApplyConfig(event.target.checked)} />
+          {label('applyConfig')}
+        </label>}
+        <p className="codex-account-hint">{label(applyConfig ? 'replaceConfigHint' : 'keepConfigHint')}</p>
+        <details className="codex-account-technical codex-account-advanced">
+          <summary>{label('advanced')}</summary>
+          <label className="codex-account-check">
+            <input type="checkbox" checked={forceSwitch} disabled={busy} onChange={event => setForceSwitch(event.target.checked)} />
+            {label('forceActivate')}
+          </label>
+          {forceSwitch && <p className="codex-account-hint">{label('forceActivateHint')}</p>}
+        </details>
+        {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
+      </>}
+    />}
+    {confirmation && <ConfirmDialog
+      title={label(confirmation.action)}
+      busy={busy}
+      destructive={confirmation.action === 'delete'}
+      cancelLabel={label('close')}
+      confirmLabel={label(busy ? 'working' : confirmation.action)}
+      onClose={closeDialog}
+      onConfirm={() => run(confirmation.action, confirmation.action === 'delete' ? confirmation.account.id : undefined)}
+      message={<>
+        {confirmation.action === 'delete' && <strong>{accountName(confirmation.account)}</strong>}
+        <p className="form-dialog-message">{label(confirmation.action === 'restore' ? 'restoreConfirm'
+          : intentState.current?.current.managed_id === confirmation.account.id ? 'deleteActiveConfirm' : 'deleteConfirm')}</p>
+        {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
+      </>}
+    />}
+    {resetIntent && <ConfirmDialog
+      title={label('useReset')}
+      busy={busy}
+      cancelLabel={label('close')}
+      confirmLabel={label(busy ? 'working' : 'confirmReset')}
+      onClose={closeDialog}
+      onConfirm={confirmReset}
+      message={<>
+        <p className="form-dialog-message">{t(`${baseKey}.resetConfirm`, { name: resetIntent.accountName })}</p>
+        <p className="codex-account-detail">{resetIntent.card.expires_at
+          ? t(`${baseKey}.resetExpiry`, { time: usageTime(resetIntent.card.expires_at) })
+          : label(resetIntent.card.never_expires ? 'neverExpires' : 'expiryUnknown')}</p>
+        {dialogError && <pre className="codex-account-error" role="alert">{dialogError}</pre>}
+      </>}
+    />}
   </section>;
 }

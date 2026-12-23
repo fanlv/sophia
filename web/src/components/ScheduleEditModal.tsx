@@ -158,6 +158,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
   return (
     <FormDialog
       title={t(preview ? 'timers.confirm' : schedule ? 'timers.editTimer' : 'timers.add')}
+      confirmation={preview ? 'default' : undefined}
       busy={busy}
       onClose={onClose}
       onSubmit={save}

@@ -155,7 +155,6 @@ private struct AIProviderCatalogConfirmation: Identifiable, Hashable {
     let message: String
     let confirmTitle: String
     let cancelTitle: String
-    let destructive: Bool
 
     var id: AIProviderCatalogIntent { intent }
 }
@@ -1392,8 +1391,7 @@ struct AIProviderCatalogSettingsView: View {
                 ? AppLanguage.localizedFormat("将按目录预置流程升级“%@”。", name)
                 : AppLanguage.localizedFormat("将在 Sophia 服务端升级“%@”。\n\n%@", name, changes),
             confirmTitle: "确认升级",
-            cancelTitle: "关闭",
-            destructive: false
+            cancelTitle: "关闭"
         )))
     }
 
@@ -1412,8 +1410,7 @@ struct AIProviderCatalogSettingsView: View {
                 names
             ),
             confirmTitle: "确认全部更新",
-            cancelTitle: "关闭",
-            destructive: false
+            cancelTitle: "关闭"
         )))
     }
 
@@ -1447,8 +1444,7 @@ struct AIProviderCatalogSettingsView: View {
                     title: "卸载这个 AI 提供商？",
                     message: message,
                     confirmTitle: "确认卸载",
-                    cancelTitle: "保留安装",
-                    destructive: true
+                    cancelTitle: "保留安装"
                 )))
             } catch {
                 if generation == model.currentConnectionGeneration { presentError(error, summary: "读取卸载方式失败") }
@@ -1721,8 +1717,7 @@ struct AIProviderCatalogSettingsView: View {
                     title: stopJobs ? "强制删除这个 AI 提供商？" : "删除这个 AI 提供商？",
                     message: deleteMessage(item, impact: impact, force: stopJobs),
                     confirmTitle: stopJobs ? "确认强制删除" : "确认删除",
-                    cancelTitle: "保留 AI 提供商",
-                    destructive: true
+                    cancelTitle: "保留 AI 提供商"
                 )))
             } catch {
                 pendingAIProviderId = nil
@@ -2044,67 +2039,27 @@ private struct AIProviderCatalogConfirmationSheet: View {
     let confirmation: AIProviderCatalogConfirmation
     let onConfirm: (AIProviderCatalogIntent) -> Void
 
-    private var tint: Color {
+    private var tone: SophiaConfirmationTone {
         switch confirmation.intent {
-        case .upgrade, .upgradeAll: SophiaTheme.upgradeAction
-        case .uninstall: SophiaTheme.uninstallAction
-        case .delete: SophiaTheme.failed
-        }
-    }
-
-    private var foreground: Color {
-        switch confirmation.intent {
-        case .upgrade, .upgradeAll: SophiaTheme.onUpgradeAction
-        case .uninstall: SophiaTheme.onUninstallAction
-        case .delete: SophiaTheme.onDanger
+        case .upgrade, .upgradeAll: .upgrade
+        case .uninstall: .uninstall
+        case .delete: .destructive
         }
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: confirmation.destructive ? "exclamationmark.triangle.fill" : "questionmark.circle.fill")
-                        .font(.sophia(.regular, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .frame(width: 44, height: 44)
-                        .background(tint.opacity(0.12), in: Circle())
-                    ScrollView {
-                        Text(confirmation.message)
-                            .font(.sophia(.detail))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(tint.opacity(0.2)))
-
-                HStack(spacing: 10) {
-                    Button(LocalizedStringKey(confirmation.cancelTitle)) { dismiss() }
-                        .foregroundStyle(SophiaTheme.primaryText)
-                        .frame(maxWidth: .infinity).frame(height: 50)
-                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    Button(LocalizedStringKey(confirmation.confirmTitle)) {
-                        dismiss()
-                        onConfirm(confirmation.intent)
-                    }
-                    .foregroundStyle(foreground)
-                    .frame(maxWidth: .infinity).frame(height: 50)
-                    .background(tint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityIdentifier("ai-provider-catalog-confirm")
-                }
-                .font(.sophia(.control, weight: .semibold))
-                .buttonStyle(.plain)
-                Spacer(minLength: 0)
+        SophiaConfirmationPanel(
+            title: Text(LocalizedStringKey(confirmation.title)),
+            confirmTitle: Text(LocalizedStringKey(confirmation.confirmTitle)),
+            cancelTitle: Text(LocalizedStringKey(confirmation.cancelTitle)),
+            tone: tone, confirmIdentifier: "ai-provider-catalog-confirm", cancelIdentifier: "ai-provider-catalog-cancel",
+            onCancel: { dismiss() },
+            onConfirm: {
+                dismiss()
+                onConfirm(confirmation.intent)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle(confirmation.title.localizedForApp)
+        ) {
+            Text(confirmation.message).textSelection(.enabled)
         }
     }
 }

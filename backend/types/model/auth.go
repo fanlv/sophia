@@ -16,6 +16,8 @@ type User struct {
 	RoleIDs            []string  `json:"roleIds"`
 	Status             string    `json:"status"`
 	MustChangePassword bool      `json:"mustChangePassword"`
+	TOTP               *TOTPBinding `json:"totp,omitempty"`
+	SessionGeneration  uint64    `json:"sessionGeneration,omitempty"`
 	Version            int64     `json:"version"`
 	CreatedAt          time.Time `json:"createdAt"`
 	UpdatedAt          time.Time `json:"updatedAt"`
@@ -41,6 +43,19 @@ type AuthSession struct {
 	UserID    string    `json:"userId"`
 	CSRFToken string    `json:"csrfToken"`
 	CreatedAt time.Time `json:"createdAt"`
+	Generation uint64   `json:"generation,omitempty"`
+}
+
+type TOTPBinding struct {
+	EncryptedSecret []byte   `json:"encryptedSecret"`
+	LastUsedStep    int64    `json:"lastUsedStep"`
+	RecoveryHashes  []string `json:"recoveryHashes"`
+}
+
+type TOTPRecoveryGrant struct {
+	UserID     string    `json:"userId"`
+	Version    int64     `json:"version"`
+	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
 // AuthAuditEvent contains server-observed authentication and session activity.
@@ -63,6 +78,7 @@ type UserView struct {
 	RoleIDs            []string  `json:"roleIds"`
 	Status             string    `json:"status"`
 	MustChangePassword bool      `json:"mustChangePassword"`
+	TOTPEnabled        bool      `json:"totpEnabled"`
 	Version            int64     `json:"version"`
 	CreatedAt          time.Time `json:"createdAt"`
 	UpdatedAt          time.Time `json:"updatedAt"`
@@ -93,6 +109,34 @@ type InitAdminRequest struct {
 type LoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	LoginNonce string `json:"loginNonce,omitempty"`
+}
+
+type TOTPChallenge struct {
+	Challenge string    `json:"challenge"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type TOTPVerification struct {
+	Challenge string `json:"challenge"`
+	LoginNonce string `json:"loginNonce,omitempty"`
+	Code string `json:"code"`
+}
+
+type TOTPEnrollment struct {
+	TOTPChallenge
+	Secret string `json:"secret"`
+	QRPNG []byte   `json:"qrPng"`
+}
+
+type TOTPManageRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	Code string `json:"code,omitempty"`
+}
+
+type TOTPChangeResponse struct {
+	Principal *AuthPrincipal `json:"principal"`
+	RecoveryCodes []string   `json:"recoveryCodes,omitempty"`
 }
 
 type UpdateProfileRequest struct {

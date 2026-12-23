@@ -548,14 +548,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   return (
     <section className="group-chat-home" aria-label={t('groupChat.title')} data-testid="group-chat-home">
       <HomeHeader
-        refreshKey={refreshKey}
+        showTitle={false}
         homeFileBrowserRoot={agentList || (!canExecute && !canReadAgents) ? mainAgent?.workdir ?? '' : null}
-        agentTitle={targetName || t('groupChat.title')}
-        agentPicker={canExecute && !reply ? {
-          onOpen: openAgentPicker,
-          panelId: agentPicker ? agentPickerId : undefined,
-          disabled: sending,
-        } : undefined}
         instructionsWorkdir={instructionsWorkdir}
         terminalTarget={terminalTarget}
         jobListCache={taskList.cache}
@@ -719,13 +713,21 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
               />
             </div>
             <div className="chat-input-footer" data-testid="chat-input-footer">
-              {target && provider && !reply && <div className="chat-input-options">
-                <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={providerID(provider)} disabled={sending}
-                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: id })} />
-                {!!models.length && <ModelPicker label={t('groupChat.model')} models={models} value={modelId} disabled={sending}
-                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
-                {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
-                  disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
+              {!reply && <div className="chat-input-options">
+                <button type="button" className="model-tag" data-testid="group-chat-agent-selector"
+                  title={t('groupChat.selectAgent')} disabled={sending} aria-expanded={agentPicker}
+                  aria-controls={agentPicker ? agentPickerId : undefined} onClick={agentPicker ? closeAgentPicker : openAgentPicker}>
+                  <span className="group-chat-agent-name">{targetName || t('groupChat.selectAgent')}</span>
+                  <span className="dropdown-chevron" aria-hidden="true" />
+                </button>
+                {target && provider && <>
+                  <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={providerID(provider)} disabled={sending}
+                    onChange={id => setConfigurationChoices({ primaryId, aiProviderId: id })} />
+                  {!!models.length && <ModelPicker label={t('groupChat.model')} models={models} value={modelId} disabled={sending}
+                    onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
+                  {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
+                    disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
+                </>}
               </div>}
               {reply && <div className="chat-input-options">
                 <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={replyProviderId ?? ''}

@@ -8,6 +8,7 @@ import App from './App.tsx'
 import { AuthGate } from './components/AuthGate'
 import { ArticleLoadingSkeleton } from './components/LoadingSkeleton'
 import { BootComplete } from './components/BootComplete'
+import { ConfirmationProvider } from './components/ConfirmationProvider'
 import { markBootStage, reportBootFailure } from './utils/boot'
 import { installFrontendLogForwarder } from './utils/frontend-log'
 import { normalizeAgentUrl } from './utils/appRoute'
@@ -360,15 +361,17 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BootComplete />
     <AuthGate>
-      {view === 'terminal' ? (
-        <Suspense fallback={<div className="app-lazy-loading" role="status">{i18n.t('common.loading')}</div>}>
-          <TerminalPage />
-        </Suspense>
-      ) : view === 'file-preview' ? (
-        <Suspense fallback={<ArticleLoadingSkeleton label={i18n.t('filePreview.loadingFile')} />}>
-          <FilePreviewPage />
-        </Suspense>
-      ) : <App />}
+      <ConfirmationProvider>
+        {view === 'terminal' ? (
+          <Suspense fallback={<div className="app-lazy-loading" role="status">{i18n.t('common.loading')}</div>}>
+            <TerminalPage />
+          </Suspense>
+        ) : view === 'file-preview' ? (
+          <Suspense fallback={<ArticleLoadingSkeleton label={i18n.t('filePreview.loadingFile')} />}>
+            <FilePreviewPage />
+          </Suspense>
+        ) : <App />}
+      </ConfirmationProvider>
     </AuthGate>
   </StrictMode>,
 )

@@ -445,8 +445,7 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
       {deleteConfirm && (
         <FormDialog
           title={t('sidebar.deleteJob')}
-          compact
-          busy={false}
+          confirmation="danger"
           onClose={() => setDeleteConfirm(null)}
           onSubmit={(event) => {
             event.preventDefault();
@@ -457,7 +456,7 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
             <button type="submit" className="timer-button timer-button-destructive">{t('common.delete')}</button>
           </>}
         >
-          <p>{t('home.confirmDeleteJob', { title: deleteConfirm.title })}</p>
+          <p className="form-dialog-message">{t('home.confirmDeleteJob', { title: deleteConfirm.title })}</p>
         </FormDialog>
       )}
     </>

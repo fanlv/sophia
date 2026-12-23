@@ -69,38 +69,19 @@ struct StorageHistoryCleanupSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    if let result {
-                        resultCard(result)
-                    } else if let review {
-                        reviewCard(review)
-                    } else {
-                        formCard
-                    }
+        Group {
+            if let review, result == nil {
+                SophiaConfirmationPanel(
+                    title: Text("清理所选数据？"),
+                    confirmTitle: Text(isBusy ? "正在清理…" : "确认清理"),
+                    cancelTitle: Text("返回修改"), tone: .destructive,
+                    confirmIdentifier: "storage-history-submit", cancelIdentifier: "storage-history-edit",
+                    busy: isBusy, confirmDisabled: !canSubmit, onCancel: { self.review = nil }, onConfirm: submit
+                ) {
+                    reviewSummary(review)
                 }
-                .padding(20)
-            }
-            .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle(target.actionTitle)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                        .disabled(isBusy)
-                        .accessibilityIdentifier("storage-history-close")
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                AIProviderSettingsSaveBar(
-                    title: result != nil ? "完成" : review == nil ? "预览清理" : "确认清理",
-                    savingTitle: review == nil ? "正在预览…" : "正在清理…",
-                    isSaving: isBusy,
-                    isEnabled: canSubmit,
-                    identifier: "storage-history-submit",
-                    destructive: review != nil && result == nil,
-                    action: submit
-                )
+            } else {
+                formOrResult
             }
         }
         .interactiveDismissDisabled(isBusy)
@@ -121,6 +102,34 @@ struct StorageHistoryCleanupSheet: View {
                 .sophiaSheetStyle()
         }
         .onDisappear { operation?.cancel() }
+    }
+
+    private var formOrResult: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let result { resultCard(result) } else { formCard }
+                }
+                .padding(20)
+            }
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle(target.actionTitle)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                        .disabled(isBusy)
+                        .accessibilityIdentifier("storage-history-close")
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                AIProviderSettingsSaveBar(
+                    title: result != nil ? "完成" : "预览清理",
+                    savingTitle: "正在预览…",
+                    isSaving: isBusy, isEnabled: canSubmit,
+                    identifier: "storage-history-submit", action: submit
+                )
+            }
+        }
     }
 
     private var formCard: some View {
@@ -148,8 +157,8 @@ struct StorageHistoryCleanupSheet: View {
         .disabled(isBusy)
     }
 
-    private func reviewCard(_ review: Review) -> some View {
-        AIProviderSettingsCard {
+    private func reviewSummary(_ review: Review) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 let date = SophiaCalendarDateField.formattedDate(review.request.beforeDate, locale: locale)
                 Text(AppLanguage.localizedFormat("清理 %@ 之前的数据，保留当天。", date))
@@ -165,12 +174,6 @@ struct StorageHistoryCleanupSheet: View {
                 aiProviderSettingsHint("没有符合条件的项目。")
             }
             if review.preview.skippedCount > 0 { skippedRows(review.preview.skippedCount) }
-            Button("返回修改") { self.review = nil }
-                .buttonStyle(.plain)
-                .foregroundStyle(SophiaTheme.accent)
-                .frame(minHeight: 44)
-                .disabled(isBusy)
-                .accessibilityIdentifier("storage-history-edit")
         }
         .font(.sophia(.control))
         .accessibilityElement(children: .contain)

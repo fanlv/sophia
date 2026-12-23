@@ -17,11 +17,6 @@
   max-width: 440px;
 }
 
-.form-dialog[data-confirmation='true'] {
-  max-width: var(--confirmation-max-width, 328px);
-  border-radius: var(--radius-dialog);
-}
-
 .form-dialog[open] {
   animation: surface-enter var(--motion-base) var(--ease-out);
 }
@@ -80,15 +75,6 @@
   padding-bottom: 12px;
 }
 
-.form-dialog[data-confirmation='true'] :is(.form-dialog-header, .form-dialog-body, .form-dialog-footer) {
-  padding-inline: 12px;
-}
-
-.form-dialog[data-confirmation='true'] .form-dialog-footer .timer-button {
-  min-height: var(--inline-control-height);
-  padding-block: 3px;
-}
-
 .form-dialog-message {
   color: var(--muted);
   font-size: var(--text-control);
@@ -107,5 +93,140 @@
 
   .form-dialog-header .timer-button-icon:focus-visible {
     outline-offset: -5px;
+  }
+}
+
+.form-dialog[data-confirmation] {
+  --confirmation-inset: clamp(20px, 6vw, 32px);
+  --confirmation-gutter: clamp(16px, 5vw, 24px);
+  --confirmation-color: var(--accent-deep);
+  --confirmation-fill: var(--accent-soft);
+  width: min(528px, calc(100% - 2 * var(--confirmation-gutter)));
+  border-color: var(--border-strong);
+  border-radius: 22px;
+  box-shadow: 0 20px 56px rgb(10 20 14 / .24), var(--shadow-soft);
+}
+
+.form-dialog[data-confirmation='warning'] {
+  --confirmation-color: var(--warn);
+  --confirmation-fill: var(--warn-soft);
+}
+
+.form-dialog[data-confirmation='danger'] {
+  --confirmation-color: var(--on-danger-soft);
+  --confirmation-fill: var(--danger-soft);
+}
+
+.form-dialog[data-confirmation]::backdrop {
+  background: color-mix(in srgb, var(--overlay), rgb(10 20 14 / .55) 40%);
+  backdrop-filter: blur(3px);
+}
+
+.form-dialog[data-confirmation] .form-dialog-form {
+  max-height: min(720px, calc(100dvh - 2 * var(--confirmation-gutter) - 2px));
+}
+
+.form-dialog[data-confirmation] .form-dialog-header {
+  align-items: flex-start;
+  padding: 24px var(--confirmation-inset) 12px;
+}
+
+.confirmation-heading {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  min-inline-size: 0;
+}
+
+.confirmation-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 12px;
+  background: var(--confirmation-fill);
+  color: var(--confirmation-color);
+}
+
+.confirmation-icon .timer-icon {
+  inline-size: 20px;
+  block-size: 20px;
+}
+
+.form-dialog[data-confirmation] .form-dialog-header .timer-button-icon {
+  --button-face-inline-inset: 0;
+  width: max(34px, var(--inline-control-height));
+  min-height: max(34px, var(--inline-control-height));
+  border-radius: 50%;
+}
+
+.form-dialog[data-confirmation] .form-dialog-header .timer-button-icon:not(:hover, :active) {
+  --button-background: var(--elevated);
+}
+
+.form-dialog[data-confirmation] .form-dialog-body {
+  padding: 0 var(--confirmation-inset) 24px;
+}
+
+.confirmation-content {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.form-dialog[data-confirmation] .form-dialog-message {
+  line-height: 1.65;
+}
+
+.confirmation-notice {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 20%, var(--warn-soft));
+  border-radius: 10px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  font-size: var(--text-control);
+  white-space: pre-wrap;
+}
+
+.form-dialog[data-confirmation] .form-dialog-footer {
+  gap: 10px;
+  padding: 16px var(--confirmation-inset) 20px;
+  border-block-start: 1px solid var(--border);
+  background: color-mix(in srgb, var(--elevated) 38%, var(--surface));
+}
+
+.form-dialog[data-confirmation] .form-dialog-footer .timer-button {
+  min-block-size: max(40px, var(--inline-control-height));
+  min-inline-size: min(88px, 100%);
+  max-inline-size: 100%;
+  padding: 8px 16px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .form-dialog[data-confirmation] .timer-button::before {
+    inset-block: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .form-dialog[data-confirmation] .form-dialog-footer .timer-button {
+    flex: 1 1 0;
+  }
+}
+
+@media (max-height: 420px) {
+  .form-dialog[data-confirmation] :is(.form-dialog-header, .form-dialog-footer) {
+    padding-block: 10px;
+  }
+
+  .confirmation-heading {
+    grid-auto-flow: column;
+    align-items: center;
+  }
+
+  .form-dialog[data-confirmation] .form-dialog-body {
+    padding-block-end: 12px;
   }
 }

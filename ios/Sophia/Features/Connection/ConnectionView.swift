@@ -33,12 +33,10 @@ struct ConnectionView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .alert("使用未加密连接？", isPresented: $confirmsHTTP) {
-            Button("关闭", role: .cancel) {}
-            Button("继续连接", role: .destructive) {
-                Task { await model.connect() }
-            }
-        } message: {
+        .sophiaConfirmation("使用未加密连接？", isPresented: $confirmsHTTP, confirmTitle: "继续连接",
+                            tone: .warning, identifier: "connection-http", onConfirm: {
+            Task { await model.connect() }
+        }) {
             Text("HTTP 会让登录凭证和对话内容在局域网中以明文传输。只应连接你信任的网络。")
         }
         .sheet(isPresented: $showsServerSwitcher) {

@@ -91,21 +91,17 @@ struct ServerSwitcherSheet: View {
             }
         }
         .animation(.snappy(duration: 0.28), value: step)
-        .alert("删除服务器？", isPresented: deleteAlertBinding) {
-            Button("关闭", role: .cancel) { deletingBookmark = nil }
-            Button("删除", role: .destructive) { confirmDelete() }
-        } message: {
-            if let deletingBookmark {
-                Text(AppLanguage.localizedFormat(
-                    "只会移除本机保存的“%@”和它在本机的登录状态，不影响该服务器上的任何数据。",
-                    deletingBookmark.displayName
-                ))
-            }
+        .sophiaConfirmation("删除服务器？", isPresented: deleteAlertBinding, presenting: deletingBookmark,
+                            confirmTitle: "删除", tone: .destructive, identifier: "server-delete",
+                            onConfirm: confirmDelete) { bookmark in
+            Text(AppLanguage.localizedFormat(
+                "只会移除本机保存的“%@”和它在本机的登录状态，不影响该服务器上的任何数据。",
+                bookmark.displayName
+            ))
         }
-        .alert("使用未加密连接？", isPresented: plainHTTPAlertBinding) {
-            Button("关闭", role: .cancel) { plainHTTPBookmark = nil }
-            Button("继续连接", role: .destructive) { confirmPlainHTTPSwitch() }
-        } message: {
+        .sophiaConfirmation("使用未加密连接？", isPresented: plainHTTPAlertBinding, presenting: plainHTTPBookmark,
+                            confirmTitle: "继续连接", tone: .warning, identifier: "server-http",
+                            onConfirm: confirmPlainHTTPSwitch) { _ in
             Text("HTTP 会让登录凭证和对话内容在局域网中以明文传输。只应连接你信任的网络。")
         }
         .sheet(item: $sheetError) { error in
@@ -437,9 +433,7 @@ struct ServerSwitcherSheet: View {
         )
     }
 
-    private func confirmPlainHTTPSwitch() {
-        guard let bookmark = plainHTTPBookmark else { return }
-        plainHTTPBookmark = nil
+    private func confirmPlainHTTPSwitch(_ bookmark: ServerBookmark) {
         dismiss()
         onSelect(bookmark)
     }
@@ -490,9 +484,7 @@ struct ServerSwitcherSheet: View {
         )
     }
 
-    private func confirmDelete() {
-        guard let bookmark = deletingBookmark else { return }
-        deletingBookmark = nil
+    private func confirmDelete(_ bookmark: ServerBookmark) {
         Task {
             do {
                 try await model.removeServerBookmark(id: bookmark.id)

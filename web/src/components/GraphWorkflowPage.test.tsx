@@ -90,7 +90,6 @@ afterEach(() => {
 
 describe('GraphWorkflowPage JSON view lifecycle', () => {
   it('resets the JSON view when switching to another workflow', async () => {
-    vi.stubGlobal('confirm', vi.fn(() => true));
     stubBaseFetch();
     renderPage();
 

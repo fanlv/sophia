@@ -1163,51 +1163,14 @@ private struct JobActionsSheet: View {
     }
 
     private var deleteConfirmation: some View {
-        VStack(spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "trash.fill")
-                    .font(.sophia(.regular, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.failed)
-                    .frame(width: 44, height: 44)
-                    .background(SophiaTheme.failed.opacity(0.12), in: Circle())
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("确定删除这个任务？")
-                        .font(.sophia(.regular, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.primaryText)
-                    Text("运行中的任务会先停止，随后删除相关会话。此操作无法撤销。")
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SophiaTheme.failed.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(SophiaTheme.failed.opacity(0.2), lineWidth: 1)
-            }
-
-            HStack(spacing: 10) {
-                secondaryButton("保留任务") {
-                    content = .actions
-                }
-
-                Button(role: .destructive) {
-                    onDelete()
-                } label: {
-                    Text("确认删除")
-                        .font(.sophia(.control, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.onDanger)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(SophiaTheme.failed, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("job-delete-confirm")
-            }
+        SophiaConfirmationPanel(
+            title: Text("确定删除这个任务？"), confirmTitle: Text("确认删除"), cancelTitle: Text("保留任务"),
+            tone: .destructive, confirmIdentifier: "job-delete-confirm", cancelIdentifier: "job-delete-cancel",
+            onCancel: { content = .actions }, onConfirm: onDelete
+        ) {
+            Text("运行中的任务会先停止，随后删除相关会话。此操作无法撤销。")
         }
+        .clipShape(.rect(cornerRadius: 18))
     }
 
     private func actionRow(

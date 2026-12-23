@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useConfirmation } from '../../contexts/Confirmation';
 import { invalidateSkillsCache, type SkillInfo } from '../../utils/skills';
 import { useAuthPrincipal } from '../../auth';
 import '../TimerControls.css';
@@ -91,6 +92,7 @@ function SkillAIProviderTags({ aiProviders }: { aiProviders: string[] }) {
 
 export function SkillSettings({ agentId }: { agentId?: string }) {
   const { t } = useTranslation();
+  const confirm = useConfirmation();
   const principal = useAuthPrincipal();
   const canManage = !!principal?.permissions.includes('skills.manage');
 
@@ -313,7 +315,11 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
   }, [loadSkills]);
 
   const handleRemove = async (skill: SkillInfo) => {
-    if (!confirm(t('settings.skill.confirmUninstall', { name: skill.name }))) return;
+    if (!(await confirm({
+      title: t('settings.skill.confirmUninstall', { name: skill.name }),
+      confirmLabel: t('common.uninstall'),
+      destructive: true,
+    }))) return;
     // Uninstall in the scope the skill itself reports, not the visible tab.
     const payload = scopePayload(skill.scope === 'global');
     if (!payload) {
@@ -400,7 +406,11 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
       return;
     }
     const scopeName = scope === 'global' ? t('settings.skill.scopeGlobal') : t('settings.skill.scopeProject');
-    if (!confirm(t('settings.skill.confirmUpdateAll', { scope: scopeName }))) return;
+    if (!(await confirm({
+      title: t('settings.skill.updateAll'),
+      message: t('settings.skill.confirmUpdateAll', { scope: scopeName }),
+      confirmLabel: t('settings.skill.updateAll'),
+    }))) return;
     try {
       setUpdating(true);
       setUpdateOutput(null);

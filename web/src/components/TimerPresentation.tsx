@@ -15,6 +15,7 @@ const iconPaths = {
   play: 'm8 5 11 7-11 7V5Z',
   open: 'M13 5h6v6m0-6-8 8m7 1v5H5V6h5',
   check: 'm5 12 4 4L19 6',
+  warning: 'M12 9v4m0 4h.01M10.3 4.5 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0Z',
   close: 'm6 6 12 12M18 6 6 18',
 };
 

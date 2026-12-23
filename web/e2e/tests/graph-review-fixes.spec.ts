@@ -419,6 +419,10 @@ async function openGraphCanvas(page: Page, request: APIRequestContext, name: str
   return agent
 }
 
+function discardDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Discard changes?', exact: true })
+}
+
 async function applyJsonConfig(page: Page, config: GraphConfig) {
   await page.getByTestId('graph-view-json').click()
   await page.getByTestId('graph-json-textarea').fill(JSON.stringify(config))
@@ -522,13 +526,13 @@ test('graph review #1: JSON view disables Validate/Save/Run and guards unapplied
   await expect(jsonTextarea).toHaveCSS('outline-style', 'solid')
   await expect(jsonTextarea).toHaveCSS('outline-width', '2px')
 
-  page.once('dialog', (d) => void d.dismiss())
   await page.getByTestId('graph-view-canvas').click()
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(jsonTextarea).toBeVisible()
 
   // Accepting the confirm discards the draft and returns to the canvas.
-  page.once('dialog', (d) => void d.accept())
   await page.getByTestId('graph-view-canvas').click()
+  await discardDialog(page).getByRole('button', { name: 'Discard changes', exact: true }).click()
   await expect(page.getByTestId('graph-node-start')).toBeVisible()
   // Back on canvas the actions are enabled again.
   await expect(page.getByTestId('graph-run')).toBeEnabled()
@@ -549,33 +553,21 @@ test('graph review #39: JSON draft dirty guard covers sidebar navigation, New, a
 
   await page.getByTestId('graph-view-json').click()
   await page.getByTestId('graph-json-textarea').fill(JSON.stringify({ nodes: [], edges: [], variables: { jsonDraft: 'back' } }))
-  let leaveDialog = ''
-  page.once('dialog', (d) => {
-    leaveDialog = d.message()
-    void d.dismiss()
-  })
   await page.getByTestId('app-sidebar').getByRole('button', { name: 'Group chat', exact: true }).click()
-  await expect.poll(() => leaveDialog).toContain('unsaved')
+  await expect(discardDialog(page)).toContainText(/unsaved/i)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByTestId('graph-json-textarea')).toBeVisible()
 
   await page.getByTestId('graph-json-textarea').fill(JSON.stringify({ nodes: [], edges: [], variables: { jsonDraft: 'new' } }))
-  let newDialog = ''
-  page.once('dialog', (d) => {
-    newDialog = d.message()
-    void d.dismiss()
-  })
   await page.getByRole('button', { name: 'New workflow' }).click()
-  await expect.poll(() => newDialog).toContain('unsaved')
+  await expect(discardDialog(page)).toContainText(/unsaved/i)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByTestId('graph-json-textarea')).toBeVisible()
 
   await page.getByTestId('graph-json-textarea').fill(JSON.stringify({ nodes: [], edges: [], variables: { jsonDraft: 'select' } }))
-  let selectDialog = ''
-  page.once('dialog', (d) => {
-    selectDialog = d.message()
-    void d.dismiss()
-  })
   await page.getByTestId(`graph-workflow-row-${second.id}`).click()
-  await expect.poll(() => selectDialog).toContain('unsaved')
+  await expect(discardDialog(page)).toContainText(/unsaved/i)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByTestId('graph-json-textarea')).toContainText('jsonDraft')
   await expect(page.getByTestId('graph-name-input')).toHaveValue(first.name)
 })
@@ -1270,13 +1262,8 @@ test('graph review #5: leaving with unsaved changes prompts a confirm', async ({
   await expect(page.getByTestId('graph-dirty-badge')).toBeVisible()
 
   // Leaving through the sidebar prompts for confirmation.
-  let dialogSeen = false
-  page.once('dialog', (d) => {
-    dialogSeen = true
-    void d.dismiss()
-  })
   await page.getByTestId('app-sidebar').getByRole('button', { name: 'Group chat', exact: true }).click()
-  await expect.poll(() => dialogSeen).toBe(true)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   // Dismissed: still on the graph page (canvas visible, did not navigate away).
   await expect(page.getByTestId('graph-node-start')).toBeVisible()
 })
@@ -1671,18 +1658,13 @@ test('graph review #16: deleting a dirty selected workflow asks to discard befor
   await page.getByTestId('graph-name-input').fill(`${name}-unsaved`)
   await expect(page.getByTestId('graph-dirty-badge')).toBeVisible()
 
-  let dialogSeen = false
-  page.once('dialog', (d) => {
-    dialogSeen = true
-    void d.dismiss()
-  })
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect.poll(() => dialogSeen).toBe(true)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   const deleteDialog = page.getByRole('dialog', { name: 'Delete workflow', exact: true })
   await expect(deleteDialog).toHaveCount(0)
 
-  page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await discardDialog(page).getByRole('button', { name: 'Discard changes', exact: true }).click()
   await expect(deleteDialog).toBeVisible()
 })
 
@@ -2429,13 +2411,8 @@ test('graph review #35: embedded edit shows clickable validation errors and guar
   // Dirty cancel: editing a node config and pressing Cancel must ask first.
   await page.getByTestId('graph-run-editor').getByTestId('graph-node-boom').click()
   await page.locator('.graph-run-inspector .gi-field', { hasText: 'Shell script' }).locator('textarea').fill('echo dirty')
-  let cancelDialogSeen = false
-  page.once('dialog', (d) => {
-    cancelDialogSeen = true
-    void d.dismiss()
-  })
   await page.getByRole('button', { name: 'Cancel edit' }).click()
-  await expect.poll(() => cancelDialogSeen).toBe(true)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByTestId('graph-run-editor')).toBeVisible()
 
   // Re-enter a known-invalid graph by deleting the edge to end, then save.
@@ -2465,20 +2442,15 @@ test('graph review #36: browser Back is guarded when Graph has unsaved changes',
     window.history.pushState({}, '', `/?agentId=${agentId}&view=graph`)
   }, agent.agentId)
 
-  let dialogSeen = false
-  page.once('dialog', (d) => {
-    dialogSeen = true
-    void d.dismiss()
-  })
   await page.evaluate(() => window.history.back())
-  await expect.poll(() => dialogSeen).toBe(true)
+  await discardDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page).toHaveURL(/view=graph/)
   await expect(page).toHaveURL(new RegExp(`agentId=${agent.agentId}`))
   await expect(page.getByTestId('graph-name-input')).toHaveValue(/e2e-browser-back-/)
   await expect(page.getByTestId('graph-dirty-badge')).toBeVisible()
 
-  page.once('dialog', (d) => void d.accept())
   await page.evaluate(() => window.history.back())
+  await discardDialog(page).getByRole('button', { name: 'Discard changes', exact: true }).click()
   await expect(page).not.toHaveURL(/view=graph/)
   await expect(page.getByTestId('graph-node-start')).toHaveCount(0)
   expect(agent.agentId).toMatch(/^agent-/)

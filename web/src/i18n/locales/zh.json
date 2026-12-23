@@ -107,6 +107,8 @@
     "yes": "是",
     "no": "否",
     "confirm": "确认",
+    "discardChangesTitle": "放弃修改？",
+    "discardChanges": "放弃修改",
     "browse": "浏览",
     "create": "创建",
     "search": "搜索",
@@ -497,6 +499,9 @@
     "restartWebConfirm": "重启"
   },
   "settings": {
+    "confirmDeleteUser": "删除用户「{{name}}」？",
+    "confirmDeleteRole": "删除角色「{{name}}」？",
+    "roleUsage": "当前有 {{count}} 个用户使用此角色。",
     "proxy": {
       "title": "代理",
       "binding": "Sophia 代理",

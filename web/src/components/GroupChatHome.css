@@ -9,6 +9,10 @@
   background: var(--canvas);
 }
 
+.app-layout--navigation-drawer .group-chat-home {
+  padding-block-start: calc(env(safe-area-inset-top) + 52px);
+}
+
 .group-chat-button,
 .group-chat-member,
 .group-chat-reference {
@@ -40,6 +44,7 @@
   color: var(--fg);
 }
 
+.group-chat-agent-name,
 .group-chat-member > .agent-avatar + span,
 .group-chat-target-line > *,
 .group-chat-quote-preview {

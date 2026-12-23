@@ -34,16 +34,17 @@ final class SophiaUITests: XCTestCase {
         launchDashboard()
 
         XCTAssertFalse(app.tabBars.firstMatch.exists)
-        let homeBar = app.navigationBars["Sophia Studio"]
-        let title = homeBar.buttons["home-agent-title"]
+        let homeBar = app.navigationBars.firstMatch
+        let agentSelector = app.buttons["group-chat-agent-selector"]
         let connectionStatus = homeBar.buttons["connection-status-button"]
         let settings = homeBar.buttons["home-settings-button"]
-        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertTrue(agentSelector.waitForExistence(timeout: 3))
+        XCTAssertEqual(agentSelector.label, "Sophia Studio")
+        XCTAssertFalse(homeBar.buttons["home-agent-title"].exists)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)
-        XCTAssertLessThan(title.frame.midX, settings.frame.midX)
         XCTAssertFalse(homeBar.buttons["new-conversation-button"].exists)
-        XCTAssertEqual(homeBar.buttons.count, 3)
+        XCTAssertEqual(homeBar.buttons.count, 2)
 
         let workflow = app.buttons["new-graph-workflow-button"]
         XCTAssertFalse(app.buttons["home-more-menu"].exists)
@@ -120,13 +121,13 @@ final class SophiaUITests: XCTestCase {
         mentionStudio.tap()
         XCTAssertEqual(composer.value as? String, "@实验室 @Sophia Studio ")
         let lab = app.buttons["group-chat-agent-picker-agent-lab"]
-        let labTitle = app.navigationBars["实验室"].buttons["home-agent-title"]
-        XCTAssertTrue(labTitle.waitForExistence(timeout: 3))
-        labTitle.tap()
+        XCTAssertEqual(agentSelector.label, "实验室")
+        agentSelector.tap()
         XCTAssertTrue(lab.waitForExistence(timeout: 3))
         XCTAssertEqual(lab.value as? String, "已选择")
         app.buttons["group-chat-agent-picker-agent-studio"].tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertTrue(agentSelector.waitForExistence(timeout: 3))
+        XCTAssertEqual(agentSelector.label, "Sophia Studio")
         app.buttons["group-chat-clear-target"].tap()
 
         connectionStatus.tap()
@@ -240,7 +241,9 @@ final class SophiaUITests: XCTestCase {
         for _ in 0..<4 where !logout.isHittable { app.swipeUp() }
         XCTAssertTrue(logout.isHittable)
         logout.tap()
-        app.alerts.buttons["退出"].tap()
+        let confirmLogout = app.buttons["settings-logout-confirm"]
+        XCTAssertTrue(confirmLogout.waitForExistence(timeout: 3))
+        confirmLogout.tap()
         XCTAssertTrue(app.buttons["connection-submit"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.textFields["connection-server"].value as? String, "https://quartet.example.test/")
         XCTAssertEqual(app.textFields["connection-username"].value as? String, "admin")
@@ -1201,7 +1204,7 @@ final class SophiaUITests: XCTestCase {
         app.secureTextFields["connection-password"].tap()
         app.secureTextFields["connection-password"].typeText("Timer-Test-Password-1")
         app.buttons["connection-submit"].tap()
-        let confirmHTTP = app.alerts.buttons["继续连接"]
+        let confirmHTTP = app.buttons["connection-http-confirm"]
         if confirmHTTP.waitForExistence(timeout: 5) { confirmHTTP.tap() }
         app.openHomeAction("home-scheduled-tasks-button", timeout: 30)
         let planAction = app.buttons["schedule-more-Native timer E2E"]

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setAuthPrincipal, useAuthPrincipal } from '../../auth';
+import { useDiscardConfirmation } from '../../contexts/Confirmation';
 import { PanelDialog } from '../PanelDialog';
 import { SettingsSubTabs } from './SettingsSubTabs';
 import '../FormControls.css';
@@ -87,6 +88,7 @@ interface SettingsProps {
 
 export function Settings({ onClose, onSettingsChanged, initialTab = 'general', agentId }: SettingsProps) {
   const { t } = useTranslation();
+  const discard = useDiscardConfirmation();
   const principal = useAuthPrincipal();
   const visibleCategories = useMemo(
     () => categoryDefs.map((category) => ({
@@ -109,11 +111,11 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
   const activeCategoryRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
 
-  const confirmLeavingTab = () =>
-    activeTab !== 'message-presets' || !messagePresetsDirty || window.confirm(t('settings.messagePresets.discardConfirm'));
+  const confirmLeavingTab = async () =>
+    activeTab !== 'message-presets' || !messagePresetsDirty || await discard(t('settings.messagePresets.discardConfirm'));
 
-  const requestClose = () => {
-    if (confirmLeavingTab()) onClose();
+  const requestClose = async () => {
+    if (await confirmLeavingTab()) onClose();
   };
 
   const changeTheme = (dark: boolean) => {
@@ -128,7 +130,7 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
   };
 
   const logout = async () => {
-    if (accountBusy || !confirmLeavingTab()) return;
+    if (accountBusy || !(await confirmLeavingTab())) return;
     setAccountBusy(true);
     setLogoutError('');
     const endpoint = '/api/v1/auth/logout';
@@ -145,8 +147,8 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
     }
   };
 
-  const selectTab = (tab: SettingsTab) => {
-    if (tab !== activeTab && confirmLeavingTab()) setRequestedTab(tab);
+  const selectTab = async (tab: SettingsTab) => {
+    if (tab !== activeTab && await confirmLeavingTab()) setRequestedTab(tab);
   };
 
   useEffect(() => {

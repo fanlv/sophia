@@ -106,16 +106,10 @@ struct AgentSettingsView: View {
             .presentationDetents([.medium])
             .sophiaSheetStyle()
         }
-        .alert("删除 Agent？", isPresented: deleteAlertBinding) {
-            Button("关闭", role: .cancel) { deletingAgent = nil }
-            Button("删除", role: .destructive) { deleteSelectedAgent() }
-        } message: {
-            if let agent = deletingAgent {
-                Text(AppLanguage.localizedFormat(
-                    "删除“%@”？已有对话将保留。",
-                    agent.displayName
-                ))
-            }
+        .sophiaConfirmation("删除 Agent？", isPresented: deleteAlertBinding, presenting: deletingAgent,
+                            confirmTitle: "删除", tone: .destructive, identifier: "agent-delete",
+                            onConfirm: deleteAgent) { agent in
+            Text(AppLanguage.localizedFormat("删除“%@”？已有对话将保留。", agent.displayName))
         }
     }
 
@@ -445,9 +439,8 @@ struct AgentSettingsView: View {
         }
     }
 
-    private func deleteSelectedAgent() {
-        guard let agent = deletingAgent, !agent.isMainAgent else { return }
-        deletingAgent = nil
+    private func deleteAgent(_ agent: AgentSummary) {
+        guard !agent.isMainAgent else { return }
         performMutation { client in
             try await client.deleteAgent(id: agent.id)
             let response = try await client.agents()

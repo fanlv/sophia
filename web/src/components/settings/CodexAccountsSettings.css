@@ -148,7 +148,7 @@ details.codex-account-error[open] { padding-bottom: 10px; }
 .codex-account-dialog-heading button { font-size: 22px; border: 0; padding: 2px 8px; }
 .codex-account-dialog form { display: flex; flex-direction: column; gap: 14px; }
 .codex-account-dialog form > label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-control); }
-.codex-account-dialog .codex-account-check { display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--text-control); margin: 12px 0; }
+.codex-account-check { display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--text-control); margin: 12px 0; }
 .codex-account-dialog > p + p { margin-top: 8px; }
 .codex-account-dialog > pre { margin-top: 10px; }
 .codex-account-advanced { margin-top: 8px; }

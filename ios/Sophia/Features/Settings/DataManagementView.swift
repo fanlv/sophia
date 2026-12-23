@@ -72,14 +72,11 @@ struct DataManagementView: View {
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
         }
-        .alert("清理所选数据？", isPresented: $confirmsCleanup, presenting: confirmation) { items in
-            Button("关闭", role: .cancel) {}
-            Button("清理", role: .destructive) {
-                guard reportConnection == connection, !isLoading, !isCleaning,
-                      model.can("system.manage") else { return }
-                cleaningIDs = items.map(\.id)
-            }
-        } message: { items in
+        .sophiaConfirmation("清理所选数据？", isPresented: $confirmsCleanup, presenting: confirmation,
+                            confirmTitle: "清理", tone: .destructive, identifier: "storage-cleanup", onConfirm: { items in
+            guard reportConnection == connection, !isLoading, !isCleaning, model.can("system.manage") else { return }
+            cleaningIDs = items.map(\.id)
+        }) { items in
             let sizes = items.map { "\(itemTitle($0))  \(size($0.cleanupBytes ?? 0))" }.joined(separator: "\n")
             Text("将永久删除下列项目中的可清理文件。缓存会按需重建，服务会继续写入新日志。".localized(in: locale) + "\n\n" + sizes)
         }

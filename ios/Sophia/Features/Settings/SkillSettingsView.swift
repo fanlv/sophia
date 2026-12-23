@@ -164,29 +164,19 @@ struct SkillSettingsView: View {
         .sheet(item: $sheet) { sheet in
             sheetContent(sheet)
         }
-        .alert("卸载这个技能？", isPresented: removalAlertBinding) {
-            Button("关闭", role: .cancel) { pendingRemoval = nil }
-            Button("卸载", role: .destructive) {
-                guard let skill = pendingRemoval else { return }
-                pendingRemoval = nil
-                remove(skill)
-            }
-        } message: {
+        .sophiaConfirmation("卸载这个技能？", isPresented: removalAlertBinding, presenting: pendingRemoval,
+                            confirmTitle: "卸载", tone: .uninstall, identifier: "skill-uninstall", onConfirm: remove) { _ in
             Text(removalAlertMessage)
         }
-        .alert("更新全部技能？", isPresented: $confirmsUpdateAll) {
-            Button("关闭", role: .cancel) {}
-            Button("更新全部技能", role: .destructive) { updateAll() }
-        } message: {
+        .sophiaConfirmation("更新全部技能？", isPresented: $confirmsUpdateAll, confirmTitle: "更新全部技能",
+                            tone: .warning, identifier: "skill-update-all", onConfirm: updateAll) {
             Text(AppLanguage.localizedFormat(
                 "将把「%@」作用域下所有已安装技能更新到最新版本。skills CLI 没有只读的检查模式，这一步会直接覆盖已安装的技能。",
                 activeScopeTitle
             ))
         }
-        .alert("安装 CLI 与项目技能？", isPresented: $confirmsProjectTools) {
-            Button("关闭", role: .cancel) {}
-            Button("开始安装", role: .destructive) { installProjectTools() }
-        } message: {
+        .sophiaConfirmation("安装 CLI 与项目技能？", isPresented: $confirmsProjectTools, confirmTitle: "开始安装",
+                            identifier: "skill-install-project-tools", onConfirm: installProjectTools) {
             Text("将构建并安装当前项目的 sophia-cli，并把项目自带技能装到全局作用域。过程可能持续几分钟。")
         }
     }

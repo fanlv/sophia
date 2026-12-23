@@ -237,7 +237,7 @@ export function DataManagementSettings({ onHistoryChanged }: { onHistoryChanged?
         <FormDialog
           title={t(`${key}.confirmTitle`)}
           busy={cleaning}
-          compact
+          confirmation="danger"
           onClose={() => setConfirmation([])}
           onSubmit={(event) => { event.preventDefault(); void runCleanup(); }}
           actions={<>

@@ -74,10 +74,8 @@ struct JobDetailView: View {
             }
             .sophiaSheetStyle()
         }
-        .alert("停止这个 Job？", isPresented: $confirmsStop) {
-            Button("关闭", role: .cancel) {}
-            Button("停止 \(summary.displayTitle)", role: .destructive) { Task { await stop() } }
-        } message: {
+        .sophiaConfirmation("停止这个 Job？", isPresented: $confirmsStop, confirmTitle: "停止 \(summary.displayTitle)",
+                            tone: .destructive, identifier: "job-detail-stop", onConfirm: { Task { await stop() } }) {
             Text("正在执行的 AI 提供商或工作流将收到停止请求。")
         }
     }

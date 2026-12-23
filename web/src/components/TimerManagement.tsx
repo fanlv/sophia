@@ -427,7 +427,7 @@ export default function TimerManagement({ permissions }: { permissions: string[]
         <FormDialog
           title={t(`timers.confirmAction.${confirm.action}`, { name: confirm.timer.name })}
           busy={busy}
-          compact={confirm.action === 'delete'}
+          confirmation={confirm.action === 'delete' ? 'danger' : 'default'}
           onClose={() => setConfirm(undefined)}
           onSubmit={event => { event.preventDefault(); void doAction(confirm.timer, confirm.action); }}
           actions={

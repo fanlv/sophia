@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RequestConfirmation } from '../../contexts/Confirmation';
 import { clearDeletedAIProviderLocalPreferences } from '../../utils/agent';
 import { AIProviderInstallSettings } from './AIProviderInstallSettings';
+
+const requestConfirmation = vi.hoisted(() => vi.fn<RequestConfirmation>());
+vi.mock('../../contexts/Confirmation', () => ({ useConfirmation: () => requestConfirmation }));
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -130,6 +134,9 @@ describe('clearDeletedAIProviderLocalPreferences', () => {
 });
 
 describe('AIProviderInstallSettings batch upgrades', () => {
+  beforeEach(() => {
+    requestConfirmation.mockReset().mockResolvedValue(true);
+  });
   it('starts every AI Provider collapsed and keeps one card expanded', async () => {
     const aiProviders = [
       catalogAIProvider('first-ai-provider', { display_name: 'First AI Provider' }),
@@ -232,7 +239,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
       catalogAIProvider('second-ai-provider', { display_name: 'Second AI Provider' }),
     ];
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const path = requestPath(input);
       calls.push(`${init?.method || 'GET'} ${path}`);
@@ -264,8 +270,8 @@ describe('AIProviderInstallSettings batch upgrades', () => {
 
     await user.click(updateAll);
 
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('First AI Provider (first-ai-provider)'));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Second AI Provider (second-ai-provider)'));
+    expect(requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('First AI Provider (first-ai-provider)') }));
+    expect(requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Second AI Provider (second-ai-provider)') }));
     expect(await screen.findByText('Completed 0 / 2')).toBeInTheDocument();
     expect(screen.getByText('Updating First AI Provider')).toBeInTheDocument();
     expect(updateAll).toBeDisabled();
@@ -317,9 +323,7 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     const user = userEvent.setup();
     const calls: string[] = [];
     const aiProvider = catalogAIProvider('cancelled-ai-provider', { display_name: 'Cancelled AI Provider' });
-    const confirm = vi.spyOn(window, 'confirm')
-      .mockReturnValueOnce(false)
-      .mockReturnValue(true);
+    requestConfirmation.mockResolvedValueOnce(false);
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const path = requestPath(input);
       calls.push(`${init?.method || 'GET'} ${path}`);
@@ -342,7 +346,7 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     await waitFor(() => expect(updateAll).toBeEnabled());
     await user.click(updateAll);
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(requestConfirmation).toHaveBeenCalledTimes(1);
     expect(calls.some((call) => call.includes('/upgrade'))).toBe(false);
     expect(calls).not.toContain('GET /api/v1/ai-provider/versions?force=1');
     expect(screen.queryByTestId('ai-provider-batch-upgrade-progress')).not.toBeInTheDocument();
@@ -350,7 +354,7 @@ describe('AIProviderInstallSettings batch upgrades', () => {
 
     await user.click(updateAll);
     expect(await screen.findByText(/Cancelled AI Provider · Upgraded and validated/)).toBeInTheDocument();
-    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(requestConfirmation).toHaveBeenCalledTimes(2);
     expect(calls).toContain('POST /api/v1/ai-provider/cancelled-ai-provider/upgrade');
     expect(calls.filter((call) => call === 'GET /api/v1/ai-provider/versions?force=1')).toHaveLength(1);
   });
@@ -358,7 +362,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
   it('allows only one batch to start when the action is triggered twice in one run loop', async () => {
     const upgradeRequest = deferred<Response>();
     const aiProvider = catalogAIProvider('double-trigger-ai-provider', { display_name: 'Double Trigger AI Provider' });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const upgradeCalls: string[] = [];
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
@@ -385,7 +388,7 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     });
 
     await waitFor(() => expect(upgradeCalls).toHaveLength(1));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(requestConfirmation).toHaveBeenCalledTimes(1);
     expect(updateAll).toBeDisabled();
     expect(updateAll).toHaveClass('ai-provider-upgrade-all-btn');
     expect(screen.getByTestId('ai-provider-upgrade-button')).toBeDisabled();
@@ -405,7 +408,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
       catalogAIProvider('busy-ai-provider', { display_name: 'Busy AI Provider' }),
       catalogAIProvider('skipped-ai-provider', { display_name: 'Skipped AI Provider' }),
     ];
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
       if (path === '/api/v1/ai-provider/catalog') return jsonResponse({ code: 0, aiProviders });
@@ -456,7 +458,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
       catalogAIProvider('invalid-install-error', { display_name: 'Invalid Install Error' }),
       catalogAIProvider('invalid-validation', { display_name: 'Invalid Validation' }),
     ];
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
       if (path === '/api/v1/ai-provider/catalog') return jsonResponse({ code: 0, aiProviders });
@@ -605,7 +606,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
   it('clears stale update candidates when the forced refresh after a batch fails', async () => {
     const user = userEvent.setup();
     const aiProvider = catalogAIProvider('stale-ai-provider', { display_name: 'Stale AI Provider' });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
       if (path === '/api/v1/ai-provider/catalog') return jsonResponse({ code: 0, aiProviders: [aiProvider] });
@@ -643,7 +643,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
       catalogAIProvider('error-ai-provider', { display_name: 'Error AI Provider' }),
     ];
     let catalogLoads = 0;
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
       if (path === '/api/v1/ai-provider/catalog') {
@@ -687,7 +686,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
       auto_uninstallable: false,
     });
     const aiProviders = [builtIn, custom];
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
       if (path === '/api/v1/ai-provider/catalog') return jsonResponse({ code: 0, aiProviders });
@@ -711,7 +709,7 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     expect(screen.getByTestId('ai-provider-upgrade-button')).toBeDisabled();
     expect(screen.getByTestId('ai-provider-uninstall-button')).toBeDisabled();
     await user.click(updateAll);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(requestConfirmation).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(updateAll);
@@ -731,7 +729,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     let catalogLoads = 0;
     let versionLoads = 0;
     let upgradeCalls = 0;
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = requestPath(input);
       if (path === '/api/v1/ai-provider/catalog') {

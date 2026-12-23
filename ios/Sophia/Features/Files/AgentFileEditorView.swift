@@ -189,36 +189,28 @@ private struct AgentFileEditorView: View {
         }
         .task { await load() }
         .onDisappear { saveFeedbackTask?.cancel() }
-        .alert(
+        .sophiaConfirmation(
             "放弃未保存的修改？",
             isPresented: Binding(
                 get: { pendingDiscard != nil },
                 set: { if !$0 { pendingDiscard = nil } }
             ),
-            presenting: pendingDiscard
+            presenting: pendingDiscard,
+            confirmTitle: "放弃修改", tone: .destructive, identifier: "file-discard",
+            onConfirm: perform
         ) { intent in
-            Button("关闭", role: .cancel) { pendingDiscard = nil }
-            Button("放弃修改", role: .destructive) {
-                pendingDiscard = nil
-                perform(intent)
-            }
-        } message: { intent in
             Text(LocalizedStringKey(intent.message))
         }
-        .alert(
+        .sophiaConfirmation(
             "覆盖保存？",
             isPresented: Binding(
                 get: { overwriteDetail != nil },
                 set: { if !$0 { overwriteDetail = nil } }
             ),
-            presenting: overwriteDetail
-        ) { _ in
-            Button("关闭", role: .cancel) { overwriteDetail = nil }
-            Button("覆盖保存", role: .destructive) {
-                overwriteDetail = nil
-                Task { await save(overwritingExternalChanges: true) }
-            }
-        } message: { detail in
+            presenting: overwriteDetail,
+            confirmTitle: "覆盖保存", tone: .destructive, identifier: "file-overwrite",
+            onConfirm: { _ in Task { await save(overwritingExternalChanges: true) } }
+        ) { detail in
             Text(detail)
         }
     }

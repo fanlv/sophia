@@ -6,6 +6,7 @@ import { ChatLoadingSkeleton } from './components/LoadingSkeleton';
 import type { CommandAction, FileAttachment, AgentSummary } from './types';
 import { Settings, type SettingsTab } from './components/settings/Settings';
 import { ConnectionStatusProvider } from './contexts/ConnectionStatus';
+import { useDiscardConfirmation } from './contexts/Confirmation';
 import { markBootStage, reportBootFailure } from './utils/boot';
 import { prefetchSkills } from './utils/skills';
 import { useAuthPrincipal } from './auth';
@@ -91,6 +92,7 @@ function agentFromCache(id?: string): AgentSummary | undefined {
 
 function AgentApp() {
   const { t } = useTranslation();
+  const discard = useDiscardConfirmation();
   const principal = useAuthPrincipal();
   const userId = principal?.user.id;
   const canReadJobs = principal?.permissions.includes('job.read') ?? false;
@@ -136,9 +138,9 @@ function AgentApp() {
     if (!isReadonly && principal?.permissions.includes('skills.read')) prefetchSkills(currentAgent?.id);
   }, [isReadonly, principal, currentAgent?.id]);
 
-  const canLeaveAgentView = useCallback(() => (
-    agentView !== 'graph' || !graphDirtyRef.current || window.confirm(t('graph.messages.discardUnsavedConfirm'))
-  ), [agentView, t]);
+  const canLeaveAgentView = useCallback((signal?: AbortSignal) => (
+    agentView !== 'graph' || !graphDirtyRef.current || discard(t('graph.messages.discardUnsavedConfirm'), signal)
+  ), [agentView, discard, t]);
 
   const resetInitialChat = useCallback(() => {
     setInitialMessage(null);
@@ -204,11 +206,20 @@ function AgentApp() {
   }, [canRestoreHomeConversation, userId, cancelHomeJobLookup, resetInitialChat]);
 
   useEffect(() => {
-    const handlePopState = () => {
+    let pendingNavigation: AbortController | undefined;
+    const handlePopState = async () => {
+      pendingNavigation?.abort();
       const nextView = getAgentViewFromUrl();
-      if (graphPageUrl && nextView !== 'graph' && !canLeaveAgentView()) {
-        window.history.pushState({}, '', graphPageUrl);
-        return;
+      if (graphPageUrl && nextView !== 'graph' && graphDirtyRef.current) {
+        const controller = new AbortController();
+        pendingNavigation = controller;
+        const target = window.location.href;
+        const proceed = await canLeaveAgentView(controller.signal);
+        if (controller.signal.aborted || window.location.href !== target) return;
+        if (!proceed) {
+          window.history.pushState({}, '', graphPageUrl);
+          return;
+        }
       }
       cancelHomeJobLookup();
       normalizeAgentUrl();
@@ -228,7 +239,10 @@ function AgentApp() {
       if (isHome) showAgentHome(wsId);
     };
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      pendingNavigation?.abort();
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, [cancelHomeJobLookup, canLeaveAgentView, currentJobId, graphPageUrl, resetInitialChat, showAgentHome]);
 
   const handleSelectAgent = useCallback((ws: AgentSummary) => {
@@ -433,8 +447,8 @@ function AgentApp() {
     setShowChat(false);
   }, [canRestoreHomeConversation, currentAgent?.id, handleStartNewChat, showAgentHome, resetInitialChat]);
 
-  const handleSelectJob = useCallback((jobId: string, jobAgentId?: string, sessionId?: string) => {
-    if (!canLeaveAgentView()) return;
+  const handleSelectJob = useCallback(async (jobId: string, jobAgentId?: string, sessionId?: string) => {
+    if (!(await canLeaveAgentView())) return;
     const fromGroupChat = isGroupChatHomeUrl();
     cancelHomeJobLookup();
     setMissingJobNotice(null);
@@ -882,8 +896,8 @@ function AgentApp() {
     setShowSettings(false);
     setHomeRefreshKey((key) => key + 1);
   }, []);
-  const handleChangeAgentView = useCallback((view?: AgentView) => {
-    if (agentView === view || !canLeaveAgentView()) return;
+  const handleChangeAgentView = useCallback(async (view?: AgentView) => {
+    if (agentView === view || !(await canLeaveAgentView())) return;
     cancelHomeJobLookup();
 
     // Statistics can also be opened from a conversation and return to it.
@@ -901,8 +915,8 @@ function AgentApp() {
       setInitialSessionId(undefined);
     }
   }, [cancelHomeJobLookup, canLeaveAgentView, currentJobId, currentAgent?.id, showChat, showAgentHome, agentView]);
-  const handleOpenGroupChat = () => {
-    if (isGroupChatHomeUrl() || !canLeaveAgentView()) return;
+  const handleOpenGroupChat = async () => {
+    if (isGroupChatHomeUrl() || !(await canLeaveAgentView())) return;
     updateUrlWithAgentView();
     setAgentView(undefined);
     showAgentHome();

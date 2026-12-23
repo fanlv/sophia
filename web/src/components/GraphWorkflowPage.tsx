@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import i18n from '../i18n';
+import { useDiscardConfirmation } from '../contexts/Confirmation';
 import {
   addEdge,
   applyEdgeChanges,
@@ -572,6 +573,7 @@ function upsertWorkflow(list: GraphWorkflowSummary[], workflow: GraphWorkflow | 
 
 export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflowPageProps) {
   const { t } = useTranslation();
+  const discard = useDiscardConfirmation();
   const principal = useAuthPrincipal();
   const canReadWorkflows = principal?.permissions.includes('workflow.read') ?? false;
   const canWriteWorkflows = principal?.permissions.includes('workflow.write') ?? false;
@@ -944,10 +946,13 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   }, [discardGuardDirty]);
 
   // Confirm before leaving the current workflow or cancelling run-version edits.
-  const guardDiscard = useCallback((): boolean => {
-    if (!dirtyRef.current) return true;
-    return window.confirm(i18n.t('graph.messages.discardUnsavedConfirm'));
-  }, []);
+  const guardDiscard = (action: () => void) => {
+    if (!dirtyRef.current) {
+      action();
+      return;
+    }
+    void discard(t('graph.messages.discardUnsavedConfirm')).then(confirmed => { if (confirmed) action(); });
+  };
 
   // The inspector reads global meta (variables/disabledVars/runConfig) AND the
   // live node/edge structure — the latter drives condition variable suggestions
@@ -2037,7 +2042,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   // current canvas; switching back to canvas WITHOUT applying would silently drop
   // edits, so guard it: if the draft diverges from the canvas, confirm first.
   const switchView = useCallback(
-    (mode: ViewMode) => {
+    async (mode: ViewMode) => {
       if (mode === 'json') {
         setJsonText(JSON.stringify(buildConfig(), null, 2));
         setViewMode('json');
@@ -2045,12 +2050,12 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
       }
       // mode === 'canvas': warn if there is an unapplied JSON edit.
       const canvasJson = JSON.stringify(buildConfig(), null, 2);
-      if (jsonText && jsonText !== canvasJson && !window.confirm(i18n.t('graph.messages.discardJsonDraftConfirm'))) {
+      if (jsonText && jsonText !== canvasJson && !(await discard(t('graph.messages.discardJsonDraftConfirm')))) {
         return;
       }
       setViewMode('canvas');
     },
-    [buildConfig, jsonText],
+    [buildConfig, discard, jsonText, t],
   );
   const applyJson = useCallback(() => {
     try {
@@ -2097,7 +2102,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
                 loading={loading}
                 onClick={() => void loadWorkflows()}
               />
-              {canWriteWorkflows && <button className="graph-primary-icon-btn" onClick={() => { if (guardDiscard()) startNew(); }} title={t('graph.sidebar.newWorkflow')} aria-label={t('graph.sidebar.newWorkflow')}>
+              {canWriteWorkflows && <button className="graph-primary-icon-btn" onClick={() => guardDiscard(startNew)} title={t('graph.sidebar.newWorkflow')} aria-label={t('graph.sidebar.newWorkflow')}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M12 5v14" />
                   <path d="M5 12h14" />
@@ -2157,7 +2162,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
                   type="button"
                   className={`graph-workflow-row ${wf.id === selectedId ? 'active' : ''}`}
                   data-testid={`graph-workflow-row-${wf.id}`}
-                  onClick={() => { if (guardDiscard()) void selectWorkflow(wf); }}
+                  onClick={() => guardDiscard(() => { void selectWorkflow(wf); })}
                 >
                   <span className="graph-workflow-row-title">{wf.name}</span>
                   <span className="graph-workflow-row-date">{formatDate(wf.updatedAt)}</span>
@@ -2254,7 +2259,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
                       <GraphButtonIcon name="save" />
                       {saving ? t('graph.editor.saving') : t('graph.editor.saveRunVersion')}
                     </button>
-                    <button className="graph-secondary-btn" data-testid="graph-cancel-run-edit" onClick={() => { if (guardDiscard()) cancelRunEdit(); }} disabled={editingLocked}>
+                    <button className="graph-secondary-btn" data-testid="graph-cancel-run-edit" onClick={() => guardDiscard(cancelRunEdit)} disabled={editingLocked}>
                       <GraphButtonIcon name="cancel" />
                       {t('graph.editor.cancelEdit')}
                     </button>
@@ -2296,7 +2301,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
                         {t('graph.editor.reset')}
                       </button>
                       {canWriteWorkflows && selectedWorkflow && (
-                        <button className="graph-danger-btn" data-testid="graph-delete" onClick={() => { setActionsMenuOpen(false); if (guardDiscard()) setDeleteTarget(selectedWorkflow); }} disabled={editingLocked}>
+                        <button className="graph-danger-btn" data-testid="graph-delete" onClick={() => { setActionsMenuOpen(false); guardDiscard(() => setDeleteTarget(selectedWorkflow)); }} disabled={editingLocked}>
                           <GraphButtonIcon name="trash" />
                           {t('graph.editor.delete')}
                         </button>

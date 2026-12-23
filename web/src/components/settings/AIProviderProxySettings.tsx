@@ -496,7 +496,7 @@ export function AIProviderProxySettings() {
         </section>
       )}
       {dialog && (
-        <FormDialog compact busy={false}
+        <FormDialog compact={dialog.kind === 'details'} confirmation={dialog.kind !== 'details' ? 'danger' : undefined}
           title={dialogTitle ?? ''}
           onClose={() => setDialog(undefined)}
           onSubmit={event => {

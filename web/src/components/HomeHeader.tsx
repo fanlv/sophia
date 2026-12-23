@@ -14,11 +14,7 @@ import './HomeHeader.css';
 
 interface HomeHeaderProps {
   agentTitle?: string;
-  agentPicker?: {
-    onOpen: () => void;
-    panelId?: string;
-    disabled: boolean;
-  };
+  showTitle?: boolean;
   workdir?: string;
   homeFileBrowserRoot?: string | null;
   instructionsWorkdir?: string;
@@ -42,7 +38,7 @@ async function fetchUserAvatar(): Promise<string> {
 
 export function HomeHeader({
   agentTitle,
-  agentPicker,
+  showTitle = true,
   workdir = '',
   homeFileBrowserRoot,
   instructionsWorkdir = workdir,
@@ -67,6 +63,7 @@ export function HomeHeader({
   const terminalAgentId = terminalTarget?.agentId;
   const terminalJobId = terminalTarget?.jobId;
   const isHome = !viewTitle;
+  const showAvatar = showTitle && isHome && canReadConfig;
   const fileBrowserStorageKey = homeFileBrowserRoot !== undefined && principal
     ? `quartet:lastHomeFileDirectory:${principal.user.id}`
     : undefined;
@@ -80,7 +77,7 @@ export function HomeHeader({
   }, [setJobListCache, cacheStatus, cacheError]);
 
   useEffect(() => {
-    if (!isHome || !canReadConfig) {
+    if (!showAvatar) {
       setUserAvatarUrl('');
       return;
     }
@@ -89,38 +86,25 @@ export function HomeHeader({
       if (!cancelled) setUserAvatarUrl(avatarUrl);
     });
     return () => { cancelled = true; };
-  }, [canReadConfig, isHome, refreshKey]);
+  }, [showAvatar, refreshKey]);
 
   return (
     <>
-      <header
-        className={`chatbot-header home-header${isHome ? '' : ' home-header--view'}`}
-        data-testid={isHome ? 'home-header' : 'home-navigation'}
-      >
-        <div className="header-left">
-          {isHome && userAvatarUrl && (
-            <img src={userAvatarUrl} alt="" className="header-user-avatar" referrerPolicy="no-referrer" />
-          )}
-          <h1 className={isHome ? 'home-header-title home-header-title--agent' : 'home-header-title'} title={agentTitle}>
-            {agentPicker ? (
-              <button
-                type="button"
-                className="home-header-agent-button"
-                onClick={agentPicker.onOpen}
-                disabled={agentPicker.disabled}
-                aria-expanded={!!agentPicker.panelId}
-                aria-controls={agentPicker.panelId}
-                title={t('groupChat.selectAgent')}
-              >
-                <span>{agentTitle || 'Sophia'}</span>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-            ) : viewTitle || agentTitle || 'Sophia'}
-          </h1>
-        </div>
-      </header>
+      {showTitle && (
+        <header
+          className={`chatbot-header home-header${isHome ? '' : ' home-header--view'}`}
+          data-testid={isHome ? 'home-header' : 'home-navigation'}
+        >
+          <div className="header-left">
+            {showAvatar && userAvatarUrl && (
+              <img src={userAvatarUrl} alt="" className="header-user-avatar" referrerPolicy="no-referrer" />
+            )}
+            <h1 className={isHome ? 'home-header-title home-header-title--agent' : 'home-header-title'} title={agentTitle}>
+              {viewTitle || agentTitle || 'Sophia'}
+            </h1>
+          </div>
+        </header>
+      )}
 
       <SidebarToolRegistration
         onOpenTaskList={onOpenTaskList}

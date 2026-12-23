@@ -851,6 +851,180 @@ private struct SophiaPlainNavigationBackButtonModifier: ViewModifier {
     }
 }
 
+enum SophiaConfirmationTone: Equatable {
+    case standard, warning, destructive, upgrade, uninstall
+
+    var color: Color {
+        switch self {
+        case .standard: SophiaTheme.accentDeep
+        case .warning: SophiaTheme.warning
+        case .destructive: SophiaTheme.failed
+        case .upgrade: SophiaTheme.upgradeAction
+        case .uninstall: SophiaTheme.uninstallAction
+        }
+    }
+
+    var actionColor: Color { self == .warning ? SophiaTheme.accentDeep : color }
+
+    var actionForeground: Color {
+        switch self {
+        case .standard, .warning: SophiaTheme.onAccent
+        case .destructive: SophiaTheme.onDanger
+        case .upgrade: SophiaTheme.onUpgradeAction
+        case .uninstall: SophiaTheme.onUninstallAction
+        }
+    }
+
+    var isDestructive: Bool { self == .destructive || self == .uninstall }
+}
+
+struct SophiaConfirmationPanel<Message: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let title: Text
+    let confirmTitle: Text
+    var cancelTitle = Text("取消")
+    var tone: SophiaConfirmationTone = .standard
+    var notice: Text?
+    var confirmIdentifier = "confirmation-confirm"
+    var cancelIdentifier = "confirmation-cancel"
+    var busy = false
+    var confirmDisabled = false
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+    @ViewBuilder let message: () -> Message
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Image(systemName: tone == .warning || tone.isDestructive ? "exclamationmark.triangle" : "checkmark")
+                        .font(.sophia(.regular, weight: .semibold))
+                        .foregroundStyle(tone.color)
+                        .frame(width: 40, height: 40)
+                        .background(tone.color.opacity(0.12), in: .rect(cornerRadius: 12))
+                        .accessibilityHidden(true)
+                    title
+                        .font(.sophia(.regular, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .accessibilityAddTraits(.isHeader)
+                    message()
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                    if let notice {
+                        notice
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(SophiaTheme.warning.opacity(0.12), in: .rect(cornerRadius: 10))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 24)
+                .padding(.bottom, 20)
+            }
+            Divider().overlay(SophiaTheme.divider)
+            actions
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .background(SophiaTheme.elevated.opacity(0.45))
+        }
+        .background(SophiaTheme.surface)
+    }
+
+    private var actions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button(role: .cancel, action: onCancel) {
+                actionLabel(cancelTitle, color: SophiaTheme.primaryText, background: SophiaTheme.surface)
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(SophiaTheme.divider).allowsHitTesting(false) }
+            }
+            .disabled(busy)
+            .accessibilityIdentifier(cancelIdentifier)
+
+            Button(role: tone.isDestructive ? .destructive : nil, action: onConfirm) {
+                actionLabel(confirmTitle, color: tone.actionForeground, background: tone.actionColor)
+            }
+            .disabled(busy || confirmDisabled)
+            .opacity(busy || confirmDisabled ? 0.55 : 1)
+            .accessibilityIdentifier(confirmIdentifier)
+        }
+        .font(.sophia(.control, weight: .semibold))
+        .buttonStyle(.plain)
+    }
+
+    private func actionLabel(_ label: Text, color: Color, background: Color) -> some View {
+        label
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(background, in: .rect(cornerRadius: 12))
+            .contentShape(Rectangle())
+    }
+}
+
+private struct SophiaConfirmationModifier<Message: View>: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Binding var isPresented: Bool
+    let title: LocalizedStringKey
+    let confirmTitle: LocalizedStringKey
+    let tone: SophiaConfirmationTone
+    let notice: LocalizedStringKey?
+    let identifier: String
+    let onConfirm: () -> Void
+    let message: Message
+    @State private var confirmedAction: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented, onDismiss: {
+            let action = confirmedAction
+            confirmedAction = nil
+            action?()
+        }) {
+            SophiaConfirmationPanel(
+                title: Text(title), confirmTitle: Text(confirmTitle), tone: tone, notice: notice.map { Text($0) },
+                confirmIdentifier: "\(identifier)-confirm", cancelIdentifier: "\(identifier)-cancel",
+                onCancel: { isPresented = false },
+                onConfirm: {
+                    confirmedAction = onConfirm
+                    isPresented = false
+                }
+            ) { message }
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(290), .large])
+            .sophiaSheetStyle()
+        }
+    }
+}
+
+extension View {
+    func sophiaConfirmation<Message: View>(
+        _ title: LocalizedStringKey, isPresented: Binding<Bool>, confirmTitle: LocalizedStringKey,
+        tone: SophiaConfirmationTone = .standard, notice: LocalizedStringKey? = nil, identifier: String = "confirmation",
+        onConfirm: @escaping () -> Void, @ViewBuilder message: () -> Message
+    ) -> some View {
+        modifier(SophiaConfirmationModifier(
+            isPresented: isPresented, title: title, confirmTitle: confirmTitle, tone: tone,
+            notice: notice, identifier: identifier, onConfirm: onConfirm, message: message()
+        ))
+    }
+
+    func sophiaConfirmation<Item, Message: View>(
+        _ title: LocalizedStringKey, isPresented: Binding<Bool>, presenting item: Item?,
+        confirmTitle: LocalizedStringKey, tone: SophiaConfirmationTone = .standard, identifier: String = "confirmation",
+        onConfirm: @escaping (Item) -> Void, @ViewBuilder message: (Item) -> Message
+    ) -> some View {
+        sophiaConfirmation(title, isPresented: isPresented, confirmTitle: confirmTitle, tone: tone, identifier: identifier,
+                           onConfirm: { if let item { onConfirm(item) } }) {
+            if let item { message(item) }
+        }
+    }
+}
+
 private struct SophiaSheetStyleModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
 

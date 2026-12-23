@@ -128,6 +128,30 @@ func (r *AuthRepo) ListSessions() ([]*model.AuthSession, error) {
 	return listJSONFiles[model.AuthSession](r.sessionsDir)
 }
 
+func (r *AuthRepo) LoadTOTPKey() ([]byte, error) {
+	return os.ReadFile(filepath.Join(filepath.Dir(r.sessionsDir), "totp.key"))
+}
+
+func (r *AuthRepo) SaveTOTPKey(key []byte) error {
+	return AtomicWriteFile(filepath.Join(filepath.Dir(r.sessionsDir), "totp.key"), key, 0o600)
+}
+
+func (r *AuthRepo) SaveTOTPRecoveryGrant(hash string, grant *model.TOTPRecoveryGrant) error {
+	return writeJSONFile(r.totpRecoveryGrantPath(hash), grant, 0o600)
+}
+
+func (r *AuthRepo) LoadTOTPRecoveryGrant(hash string) (*model.TOTPRecoveryGrant, error) {
+	return readJSONFile[model.TOTPRecoveryGrant](r.totpRecoveryGrantPath(hash))
+}
+
+func (r *AuthRepo) DeleteTOTPRecoveryGrant(hash string) error {
+	return os.Remove(r.totpRecoveryGrantPath(hash))
+}
+
+func (r *AuthRepo) totpRecoveryGrantPath(hash string) string {
+	return filepath.Join(filepath.Dir(r.sessionsDir), "totp-recovery", hash+".json")
+}
+
 // AppendAudit writes one complete JSON Lines record to the UTC day's audit file.
 func (r *AuthRepo) AppendAudit(event model.AuthAuditEvent) error {
 	data, err := json.Marshal(event)

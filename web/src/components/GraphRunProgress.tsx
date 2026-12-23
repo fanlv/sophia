@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardConfirmation } from '../contexts/Confirmation';
 import {
   addEdge,
   applyEdgeChanges,
@@ -213,6 +214,7 @@ function statusLabel(t: TFunction, status?: GraphRunStatus): string {
 
 export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapshot, readOnly, shareToken, aiProviders = [], canEdit, executionBlocked, executionBlockedHint, getSessionAIProviderReference }: GraphRunProgressProps) {
   const { t } = useTranslation();
+  const discard = useDiscardConfirmation();
   const isMobile = useIsMobile();
   // On phones the control panel (expand / edit / step-stop / stop / resume)
   // wraps into several rows and eats a lot of vertical space, so it is hidden
@@ -533,19 +535,27 @@ export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapsh
   useEffect(() => {
     const binding = `${jobId || ''}:${runId || ''}`;
     if (bindingRef.current === binding) return;
-    if (editing && editDirty && !window.confirm(t('graph.messages.discardUnsavedConfirm'))) {
+    const resetBinding = () => {
+      bindingRef.current = binding;
+      setEditing(false);
+      setEditNodes([]);
+      setEditEdges([]);
+      setEditSnapshot(null);
+      setSelectedNodeId(null);
+      setValidationErrors([]);
+      setSavedEditFingerprint('');
+      setError('');
+    };
+    if (!editDirty) {
+      resetBinding();
       return;
     }
-    bindingRef.current = binding;
-    setEditing(false);
-    setEditNodes([]);
-    setEditEdges([]);
-    setEditSnapshot(null);
-    setSelectedNodeId(null);
-    setValidationErrors([]);
-    setSavedEditFingerprint('');
-    setError('');
-  }, [editDirty, editing, jobId, runId, t]);
+    const controller = new AbortController();
+    void discard(t('graph.messages.discardUnsavedConfirm'), controller.signal).then(confirmed => {
+      if (confirmed && !controller.signal.aborted) resetBinding();
+    });
+    return () => controller.abort();
+  }, [discard, editDirty, jobId, runId, t]);
 
   // Nodes whose execution config is frozen for a version edit. A node inside a
   // loop body re-runs each round, so it stays editable and the next round uses
@@ -633,10 +643,10 @@ export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapsh
     setError('');
   }, [isMobile]);
 
-  const cancelEdit = useCallback(() => {
-    if (editDirty && !window.confirm(t('graph.messages.discardUnsavedConfirm'))) return;
+  const cancelEdit = useCallback(async () => {
+    if (editDirty && !(await discard(t('graph.messages.discardUnsavedConfirm')))) return;
     discardEdit();
-  }, [discardEdit, editDirty, t]);
+  }, [discard, discardEdit, editDirty, t]);
 
   const focusValidationError = useCallback((err: GraphValidationError) => {
     if (err.nodeId) {

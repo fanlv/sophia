@@ -119,22 +119,19 @@ struct AIProviderProxySettingsView: View {
             }
         }
         .refreshable { await reload() }
-        .alert("卸载 Mihomo？", isPresented: $confirmsUninstall) {
-            Button("关闭", role: .cancel) {}
-            Button("卸载 Mihomo", role: .destructive) { perform(.init(kind: "uninstall")) }
-        } message: {
+        .sophiaConfirmation("卸载 Mihomo？", isPresented: $confirmsUninstall, confirmTitle: "卸载 Mihomo",
+                            tone: .uninstall, identifier: "proxy-uninstall",
+                            onConfirm: { perform(.init(kind: "uninstall")) }) {
             Text("订阅和 AI 提供商绑定会保留。")
         }
-        .alert("删除订阅？", isPresented: Binding(
+        .sophiaConfirmation("删除订阅？", isPresented: Binding(
             get: { deletion != nil },
             set: { if !$0 { deletion = nil } }
-        ), presenting: deletion) { subscription in
-            Button("关闭", role: .cancel) {}
-            Button("删除订阅", role: .destructive) {
-                guard canDelete else { return }
-                submit("delete") { try await $0.deleteAIProviderProxySubscription(id: subscription.id) }
-            }
-        } message: { subscription in
+        ), presenting: deletion, confirmTitle: "删除订阅", tone: .destructive, identifier: "proxy-delete",
+                            onConfirm: { subscription in
+            guard canDelete else { return }
+            submit("delete") { try await $0.deleteAIProviderProxySubscription(id: subscription.id) }
+        }) { subscription in
             Text(AppLanguage.localizedFormat("删除「%@」及其全部节点和测速结果？", subscription.name))
         }
     }

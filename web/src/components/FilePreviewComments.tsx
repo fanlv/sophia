@@ -295,7 +295,9 @@ export function FilePreviewComments({ id, path, userId, canWrite, open, anchored
       {anchored && canAdd && !editor && <CommentAnchorButton stageRef={stageRef} lines={lines} onAdd={add} />}
       {editor && canWrite && (
         <FormDialog title={t(deleting ? 'fileComments.delete' : editor.method === 'PATCH' ? 'fileComments.edit' : 'fileComments.add')}
-          initialFocus={deleting ? undefined : textarea} compact busy={saving} onClose={() => { setEditor(null); setActionError(''); }}
+          initialFocus={deleting ? undefined : textarea} compact={!deleting}
+          confirmation={deleting ? 'danger' : undefined} busy={saving}
+          onClose={() => { setEditor(null); setActionError(''); }}
           onSubmit={event => void save(event)}
           actions={<>
             <button type="button" className="timer-button" disabled={saving} onClick={() => { setEditor(null); setActionError(''); }}>{t('common.cancel')}</button>

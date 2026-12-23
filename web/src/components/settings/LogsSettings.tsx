@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useConfirmation } from '../../contexts/Confirmation';
 import { RefreshButton } from '../RefreshButton';
 import './LogsSettings.css';
 
@@ -27,6 +28,7 @@ const LEVEL_ORDER: Record<LogLevel, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERRO
 
 export function LogsSettings() {
   const { t } = useTranslation();
+  const confirm = useConfirmation();
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [paused, setPaused] = useState(false);
@@ -94,7 +96,11 @@ export function LogsSettings() {
   }, [autoRefresh, paused, levelFilter, sourceFilter, keyword]);
 
   const onClear = async () => {
-    if (!window.confirm(t('settings.logs.confirmClear'))) return;
+    if (!(await confirm({
+      title: t('settings.logs.confirmClear'),
+      confirmLabel: t('settings.logs.clearBuffer'),
+      destructive: true,
+    }))) return;
     await fetch('/api/v1/logs/clear', { method: 'POST' });
     sinceRef.current = 0;
     setEntries([]);
