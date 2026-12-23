@@ -1219,6 +1219,7 @@ func (h *Handler) catalogItemByID(ctx context.Context, aiProviderID string) (mod
 	}
 	for _, item := range items {
 		if item.AIProviderID == aiProviderID {
+			setCatalogDisplayIcon(&item)
 			return item, nil
 		}
 	}

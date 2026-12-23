@@ -73,6 +73,7 @@ type AIProviderCatalogItem struct {
 	Source                AIProviderCatalogSource       `json:"source"`
 	DisplayName           string                        `json:"display_name"`
 	IconURL               string                        `json:"icon_url"`
+	DisplayIconURL        string                        `json:"display_icon_url,omitempty"`
 	Definition            AIProviderRuntimeDefinition   `json:"definition"`
 	CLIExecutableEnv      string                        `json:"cli_executable_env,omitempty"`
 	HistoricalIdentifiers []AIProviderCatalogIdentifier `json:"historical_identifiers,omitempty"`

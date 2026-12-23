@@ -19,6 +19,8 @@ import (
 	"github.com/fanlv/sophia/backend/types/path"
 )
 
+const remoteIconCacheLifetime = 24 * time.Hour
+
 func (h *Handler) IconProxy(ctx context.Context, c *app.RequestContext) {
 	iconURL := strings.TrimSpace(string(c.Query("url")))
 	if iconURL == "" {
@@ -29,6 +31,7 @@ func (h *Handler) IconProxy(ctx context.Context, c *app.RequestContext) {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
+	c.Response.Header.Add("Vary", "Cookie")
 	h.serveRemoteIcon(ctx, c, iconURL, true)
 }
 
@@ -156,13 +159,16 @@ func (h *Handler) serveRemoteIcon(ctx context.Context, c *app.RequestContext, ic
 		return
 	}
 
+	cachedAt := time.Now()
 	h.storage.WithIconCache(func() {
 		_ = os.WriteFile(dataPath, body, 0o644)
 		_ = os.WriteFile(metaPath, []byte(contentType), 0o644)
+		if info, err := os.Stat(dataPath); err == nil {
+			cachedAt = info.ModTime()
+		}
 	})
 
-	c.Header("Content-Type", contentType)
-	c.Header("Cache-Control", "private, max-age=86400")
+	setRemoteIconCacheHeaders(c, cachedAt)
 	c.Data(http.StatusOK, contentType, body)
 }
 
@@ -170,19 +176,31 @@ func (h *Handler) serveCachedIcon(c *app.RequestContext, dataPath, metaPath stri
 	served := false
 	h.storage.WithIconCache(func() {
 		info, err := os.Stat(dataPath)
-		if err != nil || info.Size() == 0 || time.Since(info.ModTime()) >= 24*time.Hour {
+		if err != nil || info.Size() == 0 || time.Since(info.ModTime()) >= remoteIconCacheLifetime {
 			return
 		}
 		meta, err := os.ReadFile(metaPath)
 		if err != nil || !strings.HasPrefix(string(meta), "image/") {
 			return
 		}
-		c.Header("Content-Type", string(meta))
-		c.Header("Cache-Control", "private, max-age=86400")
-		c.File(dataPath)
 		served = true
+		setRemoteIconCacheHeaders(c, info.ModTime())
+		if !c.IfModifiedSince(info.ModTime()) {
+			c.SetStatusCode(http.StatusNotModified)
+			return
+		}
+		c.Header("Content-Type", string(meta))
+		c.File(dataPath)
 	})
 	return served
+}
+
+func setRemoteIconCacheHeaders(c *app.RequestContext, cachedAt time.Time) {
+	// Keep the browser's freshness window within the proxy's disk cache lifetime.
+	seconds := max(0, int(time.Until(cachedAt.Add(remoteIconCacheLifetime))/time.Second))
+	c.Header("Cache-Control", fmt.Sprintf("private, max-age=%d, immutable", seconds))
+	c.Header("Last-Modified", cachedAt.UTC().Format(http.TimeFormat))
+	c.Response.Header.Add("Vary", "Accept-Encoding")
 }
 
 func PublicAIProviderIconURL(jobID, aiProviderID string) string {

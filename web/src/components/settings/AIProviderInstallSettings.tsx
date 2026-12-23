@@ -69,6 +69,7 @@ interface CatalogAIProvider {
   source: 'builtin' | 'custom';
   display_name: string;
   icon_url: string;
+  display_icon_url?: string;
   definition: RuntimeDefinition;
   supports_headless_print: boolean;
   deprecated: boolean;
@@ -1208,7 +1209,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
           >
             <span className="ai-provider-install-card-summary">
               <span className="ai-provider-install-card-title">
-                <AIProviderIdentityIcon iconUrl={aiProvider.icon_url} displayName={name} className="ai-provider-install-icon" />
+                <AIProviderIdentityIcon iconUrl={aiProvider.display_icon_url ?? aiProvider.icon_url} displayName={name} className="ai-provider-install-icon" />
                 <span className="ai-provider-install-name">{name}</span>
                 {accountsCount !== undefined && (
                   <span className="ai-provider-account-count" title={t('settings.aiProviders.accounts.savedCount', { count: accountsCount })}>

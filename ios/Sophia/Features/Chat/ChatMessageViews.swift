@@ -728,15 +728,30 @@ private struct SelectableChatTextView: UIViewRepresentable {
 struct AIProviderIdentityIcon: View {
     @EnvironmentObject private var appModel: AppModel
     let iconUrl: String?
-    @State private var image: UIImage?
+    @State private var loaded: (request: ChatImageLoader.IconRequest, image: UIImage?)?
+
+    private var iconValue: String? {
+        guard let value = iconUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
+
+    private var request: ChatImageLoader.IconRequest? {
+        guard let value = iconValue,
+              value.hasPrefix("http://") || value.hasPrefix("https://")
+                || value.hasPrefix("data:image/") || value.hasPrefix("/api/v1/icon") else { return nil }
+        return .init(path: value, namespace: appModel.identityIconCacheNamespace, maxPixelSize: 20, kind: .aiProvider)
+    }
 
     var body: some View {
-        Group {
+        let request = request
+        let image = request.flatMap { ChatImageLoader.shared.cachedIcon($0) }
+            ?? (loaded?.request == request ? loaded?.image : nil)
+        return Group {
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-            } else if let icon = textIcon {
+            } else if request == nil, let icon = iconValue {
                 Text(icon)
                     .font(.chat(.control))
             } else {
@@ -747,31 +762,15 @@ struct AIProviderIdentityIcon: View {
         .frame(width: 20, height: 20)
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: iconUrl) {
-            guard textIcon == nil, let iconUrl, !iconUrl.isEmpty else {
-                image = nil
-                return
+        .task(id: request) {
+            guard let request, request.namespace == appModel.identityIconCacheNamespace,
+                  let client = try? appModel.apiClient() else { return }
+            let image = try? await ChatImageLoader.shared.icon(request) {
+                try await client.fileData(path: request.path)
             }
-            guard let client = try? appModel.apiClient() else { return }
-            // 多轮回复可能复用同一个 AI 提供商头像，交给共享缓存去重：
-            // 命中直接同步返回，未命中时多条消息也只合并成一个请求。
-            image = try? await ChatImageLoader.shared.image(
-                path: iconUrl,
-                namespace: appModel.serverAddress,
-                maxPixelSize: 20
-            ) {
-                try await client.fileData(path: iconUrl)
-            }
+            guard !Task.isCancelled, request.namespace == appModel.identityIconCacheNamespace else { return }
+            loaded = (request, image)
         }
-    }
-
-    private var textIcon: String? {
-        guard let value = iconUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-        if value.hasPrefix("http://") || value.hasPrefix("https://")
-            || value.hasPrefix("data:image/") || value.hasPrefix("/api/v1/icon") {
-            return nil
-        }
-        return value
     }
 }
 

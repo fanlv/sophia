@@ -1,6 +1,8 @@
 import Foundation
 
 struct APIClient: @unchecked Sendable {
+    static let mainAgentLogoPath = "api/v1/branding/logo"
+
     let baseURL: URL
     private let csrfToken: String
     private let session: URLSession
@@ -46,7 +48,7 @@ struct APIClient: @unchecked Sendable {
     }
 
     func mainAgentLogo() async throws -> Data {
-        let url = endpointURL(path: "api/v1/branding/logo", query: [])
+        let url = endpointURL(path: Self.mainAgentLogoPath, query: [])
         return try await fileData(path: url.absoluteString)
     }
 

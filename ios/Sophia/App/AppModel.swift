@@ -2016,31 +2016,28 @@ final class AppModel: ObservableObject {
         try makeClient()
     }
 
-    var mainAgentLogoAddress: String? {
-        guard !isRunningUITests else { return nil }
-        return StorageKey.connectionIdentity(for: serverAddress)
+    var mainAgentLogoRequest: ChatImageLoader.IconRequest? {
+        guard !isRunningUITests, let address = StorageKey.connectionIdentity(for: serverAddress) else { return nil }
+        return .init(path: APIClient.mainAgentLogoPath, namespace: address, maxPixelSize: 48, kind: .branding)
     }
 
-    func loadMainAgentLogo(from address: String) async -> UIImage? {
-        do {
+    func loadMainAgentLogo(_ request: ChatImageLoader.IconRequest) async -> UIImage? {
+        try? await ChatImageLoader.shared.icon(request) { @MainActor [weak self] in
             try await Task.sleep(for: .milliseconds(350))
-            guard address == mainAgentLogoAddress else { return nil }
+            guard let self, self.mainAgentLogoRequest == request else { throw CancellationError() }
             let client: APIClient
-            if hasResolvedServerAddress, let resolvedServerAddress {
+            if self.hasResolvedServerAddress, let resolvedServerAddress = self.resolvedServerAddress {
                 client = try APIClient(serverAddress: resolvedServerAddress)
             } else {
-                let entry = try APIClient(serverAddress: address)
+                let entry = try APIClient(serverAddress: request.namespace)
                 let resolved = try await entry.resolvedBaseURL()
                 client = try APIClient(serverAddress: resolved.absoluteString)
             }
-            let data = try await client.mainAgentLogo()
-            return UIImage(data: data)
-        } catch {
-            return nil
+            return try await client.mainAgentLogo()
         }
     }
 
-    var agentAvatarCacheNamespace: String {
+    var identityIconCacheNamespace: String {
         "\(resolvedServerAddress ?? serverAddress)|\(credentialCacheNamespace)"
     }
 

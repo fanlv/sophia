@@ -2,7 +2,9 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -196,6 +198,8 @@ const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="
 </g>
 </svg>`
 
+const versionedAgentImageCacheControl = "private, max-age=31536000, immutable"
+
 // MainAgentLogo serves the instance's branding before sign-in. The service
 // resolves the current selection and its current avatar from local settings.
 func (h *Handler) MainAgentLogo(ctx context.Context, c *app.RequestContext) {
@@ -203,12 +207,21 @@ func (h *Handler) MainAgentLogo(ctx context.Context, c *app.RequestContext) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		logger.Warnf(ctx, "read main Agent logo: %v", err)
 	}
-	c.Header("Cache-Control", "no-store")
-	c.Header("X-Content-Type-Options", "nosniff")
-	if err != nil || len(data) == 0 {
+	hasAvatar := err == nil && len(data) > 0
+	if !hasAvatar {
 		data, contentType = []byte(defaultLogo), "image/svg+xml"
 	}
-	c.Data(http.StatusOK, contentType, data)
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	version := string(c.Query("v"))
+	cacheControl := "no-store"
+	switch {
+	case err != nil:
+	case hasAvatar && version == digest:
+		cacheControl = versionedAgentImageCacheControl
+	case version == "" || (!hasAvatar && version == "default"):
+		cacheControl = "private, max-age=60"
+	}
+	writeAgentImage(c, data, contentType, digest, cacheControl)
 }
 
 func (h *Handler) AgentAvatar(_ context.Context, c *app.RequestContext) {
@@ -220,14 +233,28 @@ func (h *Handler) AgentAvatar(_ context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "Agent avatar requires access to tasks, configuration, or workflows"})
 		return
 	}
-	data, contentType, err := h.agents.Avatar(c.Param("id"), string(c.Query("asset")))
+	asset := string(c.Query("asset"))
+	data, contentType, err := h.agents.Avatar(c.Param("id"), asset)
 	if err != nil {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
 	// The asset digest in the URL changes whenever the image bytes change.
-	c.Header("Cache-Control", "private, max-age=31536000, immutable")
 	c.Response.Header.Add("Vary", "Cookie")
+	writeAgentImage(c, data, contentType, asset, versionedAgentImageCacheControl)
+}
+
+func writeAgentImage(c *app.RequestContext, data []byte, contentType, digest, cacheControl string) {
+	etag := `"` + digest + `"`
+	c.Header("Cache-Control", cacheControl)
+	c.Header("ETag", etag)
 	c.Header("X-Content-Type-Options", "nosniff")
+	for candidate := range strings.SplitSeq(string(c.GetHeader("If-None-Match")), ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == etag {
+			c.SetStatusCode(http.StatusNotModified)
+			return
+		}
+	}
 	c.Data(http.StatusOK, contentType, data)
 }

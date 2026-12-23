@@ -130,7 +130,7 @@ function AgentApp() {
 
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const mainAvatarQuery = findMainAgent(agents)?.avatarUrl?.split('?')[1];
-  const logoAsset = new URLSearchParams(mainAvatarQuery).get('asset');
+  const logoAsset = new URLSearchParams(mainAvatarQuery).get('asset') ?? (agents.length ? 'default' : null);
   const logoUrl = logoAsset ? `${MAIN_AGENT_LOGO_URL}?v=${encodeURIComponent(logoAsset)}` : MAIN_AGENT_LOGO_URL;
   useEffect(() => {
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

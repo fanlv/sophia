@@ -2993,6 +2993,7 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
     let source: String
     let displayName: String
     let iconUrl: String
+    let displayIconUrl: String?
     let definition: AIProviderRuntimeDefinition
     let cliExecutableEnv: String?
     let supportsHeadlessPrint: Bool
@@ -3054,6 +3055,7 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
         case source
         case displayName = "display_name"
         case iconUrl = "icon_url"
+        case displayIconUrl = "display_icon_url"
         case definition
         case cliExecutableEnv = "cli_executable_env"
         case supportsHeadlessPrint = "supports_headless_print"
@@ -3084,6 +3086,7 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
         source = try values.decodeIfPresent(String.self, forKey: .source) ?? "builtin"
         displayName = try values.decodeIfPresent(String.self, forKey: .displayName) ?? ""
         iconUrl = try values.decodeIfPresent(String.self, forKey: .iconUrl) ?? ""
+        displayIconUrl = try values.decodeIfPresent(String.self, forKey: .displayIconUrl)
         definition = try values.decodeIfPresent(AIProviderRuntimeDefinition.self, forKey: .definition)
             ?? AIProviderRuntimeDefinition(bin: "", acpProgram: "", acpArgs: [])
         cliExecutableEnv = try values.decodeIfPresent(String.self, forKey: .cliExecutableEnv)

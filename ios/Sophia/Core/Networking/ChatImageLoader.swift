@@ -1,3 +1,4 @@
+import CryptoKit
 import ImageIO
 import UIKit
 
@@ -16,15 +17,32 @@ final class ChatImageLoader {
     final class LoadedImage: Sendable {
         let image: UIImage
         let originalData: Data?
+        let expiresAt: Date?
 
-        init(image: UIImage, originalData: Data?) {
+        init(image: UIImage, originalData: Data?, expiresAt: Date?) {
             self.image = image
             self.originalData = originalData
+            self.expiresAt = expiresAt
         }
     }
 
     /// 头像等小图的展示边长上限，用于降采样。传 `nil` 表示按原图解码。
     typealias PixelSize = CGFloat
+
+    struct IconRequest: Equatable, Sendable {
+        enum Kind: TimeInterval {
+            case aiProvider = 86_400
+            case agentAvatar = 2_592_000
+            case branding = 60
+        }
+
+        let path: String
+        let namespace: String
+        let maxPixelSize: PixelSize
+        let kind: Kind
+
+        fileprivate var cacheNamespace: String { "icon|\(kind)|\(namespace)" }
+    }
 
     private let cache: NSCache<NSString, LoadedImage> = {
         let cache = NSCache<NSString, LoadedImage>()
@@ -35,6 +53,7 @@ final class ChatImageLoader {
     }()
 
     private var inFlight: [String: Task<LoadedImage, Error>] = [:]
+    private let iconDiskCache = IconDiskCache()
     /// 缩略图上一次渲染出来的高度。位图会被 `NSCache` 在内存压力下逐出，但一个高度只有
     /// 几个字节，留着就能让「还没加载出来」的占位按同样高度预留空间：图片落地时不再撑开
     /// 内容。撑开如果发生在视口上方，会把用户正在读的位置顶走。
@@ -45,7 +64,21 @@ final class ChatImageLoader {
     /// 同步取已解码的图片。命中时视图第一帧就能用真实图片渲染，不必先摆一个高度不同的
     /// 占位、加载完再换。
     func cachedImage(path: String, namespace: String, maxPixelSize: PixelSize?) -> UIImage? {
-        cache.object(forKey: cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize) as NSString)?.image
+        cachedResult(for: cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize))?.image
+    }
+
+    func cachedIcon(_ request: IconRequest) -> UIImage? {
+        cachedImage(path: request.path, namespace: request.cacheNamespace, maxPixelSize: request.maxPixelSize)
+    }
+
+    func icon(_ request: IconRequest, loader: @escaping @Sendable () async throws -> Data) async throws -> UIImage {
+        try await loadImage(
+            path: request.path,
+            namespace: request.cacheNamespace,
+            maxPixelSize: request.maxPixelSize,
+            diskLifetime: request.path.hasPrefix("data:") ? nil : request.kind.rawValue,
+            loader: loader
+        ).image
     }
 
     /// 这张缩略图之前渲染过的高度，供占位预留出一致的空间。
@@ -74,10 +107,11 @@ final class ChatImageLoader {
         path: String,
         namespace: String,
         maxPixelSize: PixelSize?,
+        diskLifetime: TimeInterval? = nil,
         loader: @escaping @Sendable () async throws -> Data
     ) async throws -> LoadedImage {
         let key = cacheKey(path: path, namespace: namespace, maxPixelSize: maxPixelSize)
-        if let cached = cache.object(forKey: key as NSString) {
+        if let cached = cachedResult(for: key) {
             return cached
         }
         if let existing = inFlight[key] {
@@ -85,11 +119,19 @@ final class ChatImageLoader {
         }
         // 屏幕缩放只能在主线程读，先取出来交给下面的解码用。
         let scale = max(UITraitCollection.current.displayScale, 1)
+        let diskKey = diskLifetime.map { _ in "\(key)|\(scale)" }
 
         let task = Task<LoadedImage, Error> {
+            if let diskKey, let diskLifetime,
+               let stored = await iconDiskCache.load(diskKey, lifetime: diskLifetime),
+               let image = try? await Self.decode(stored.data, maxPixelSize: maxPixelSize, scale: scale, path: path) {
+                return LoadedImage(image: image, originalData: nil, expiresAt: stored.expiresAt)
+            }
             let data = try await loader()
             let image = try await Self.decode(data, maxPixelSize: maxPixelSize, scale: scale, path: path)
-            return LoadedImage(image: image, originalData: maxPixelSize == nil ? data : nil)
+            let expiresAt = diskLifetime.map { Date().addingTimeInterval($0) }
+            if let diskKey { await iconDiskCache.save(image, for: diskKey) }
+            return LoadedImage(image: image, originalData: maxPixelSize == nil ? data : nil, expiresAt: expiresAt)
         }
         inFlight[key] = task
 
@@ -103,6 +145,15 @@ final class ChatImageLoader {
             inFlight[key] = nil
             throw error
         }
+    }
+
+    private func cachedResult(for key: String) -> LoadedImage? {
+        guard let result = cache.object(forKey: key as NSString) else { return nil }
+        if let expiresAt = result.expiresAt, expiresAt <= Date() {
+            cache.removeObject(forKey: key as NSString)
+            return nil
+        }
+        return result
     }
 
     private func cacheKey(path: String, namespace: String, maxPixelSize: PixelSize?) -> String {
@@ -146,5 +197,51 @@ final class ChatImageLoader {
             return try fallback()
         }
         return UIImage(cgImage: thumbnail, scale: scale, orientation: .up)
+    }
+}
+
+private actor IconDiskCache {
+    private let directory = URL.cachesDirectory.appending(path: "Sophia/identity-icons", directoryHint: .isDirectory)
+    private let maxEntries = 128
+    private let maxEntryBytes = 256 * 1024
+
+    func load(_ key: String, lifetime: TimeInterval) -> (data: Data, expiresAt: Date)? {
+        let file = fileURL(for: key)
+        guard let modifiedAt = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else {
+            return nil
+        }
+        let expiresAt = modifiedAt.addingTimeInterval(lifetime)
+        guard expiresAt > Date() else {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return (data, expiresAt)
+    }
+
+    func save(_ image: UIImage, for key: String) {
+        guard let data = image.pngData(), data.count <= maxEntryBytes else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: fileURL(for: key), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            return
+        }
+
+        let dateKey: URLResourceKey = .contentModificationDateKey
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [dateKey], options: [.skipsHiddenFiles]
+        ), files.count > maxEntries else { return }
+        let newestFirst = files.map { file in
+            (file: file, modifiedAt: (try? file.resourceValues(forKeys: [dateKey]).contentModificationDate) ?? .distantPast)
+        }.sorted { $0.modifiedAt > $1.modifiedAt }
+        for entry in newestFirst.dropFirst(maxEntries) {
+            try? FileManager.default.removeItem(at: entry.file)
+        }
+    }
+
+    private func fileURL(for key: String) -> URL {
+        let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory.appending(path: "\(name).png")
     }
 }

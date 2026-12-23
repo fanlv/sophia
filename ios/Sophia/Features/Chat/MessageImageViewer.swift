@@ -3,32 +3,24 @@ import SwiftUI
 import UIKit
 
 struct AgentAvatarView: View {
-    private struct Request: Equatable {
-        let path: String
-        let namespace: String
-        let thumbnailSize: CGFloat
-    }
-
     @EnvironmentObject private var model: AppModel
     let name: String
     let url: String?
     let tint: Color
     let size: CGFloat
     var preview: UIImage?
-    @State private var loaded: (request: Request, image: UIImage?)?
+    @State private var loaded: (request: ChatImageLoader.IconRequest, image: UIImage?)?
 
-    private var request: Request? {
+    private var request: ChatImageLoader.IconRequest? {
         guard preview == nil, let url, !url.isEmpty else { return nil }
         // 聊天列表、输入栏和设置共用同一份缩略图。
-        return Request(path: url, namespace: model.agentAvatarCacheNamespace, thumbnailSize: max(size, 48))
+        return .init(path: url, namespace: model.identityIconCacheNamespace, maxPixelSize: max(size, 48), kind: .agentAvatar)
     }
 
     var body: some View {
         let request = request
         let result = loaded?.request == request ? loaded : nil
-        let image = preview ?? result?.image ?? request.flatMap {
-            ChatImageLoader.shared.cachedImage(path: $0.path, namespace: $0.namespace, maxPixelSize: $0.thumbnailSize)
-        }
+        let image = preview ?? request.flatMap { ChatImageLoader.shared.cachedIcon($0) } ?? result?.image
         return Group {
             if let image {
                 Image(uiImage: image)
@@ -48,19 +40,17 @@ struct AgentAvatarView: View {
         .clipShape(Circle())
         .accessibilityHidden(true)
         .task(id: request) {
-            guard let request, request.namespace == model.agentAvatarCacheNamespace else { return }
+            guard let request, request.namespace == model.identityIconCacheNamespace else { return }
             let image: UIImage?
             do {
                 let client = try model.apiClient()
-                image = try await ChatImageLoader.shared.image(
-                    path: request.path, namespace: request.namespace, maxPixelSize: request.thumbnailSize
-                ) {
+                image = try await ChatImageLoader.shared.icon(request) {
                     try await client.fileData(path: request.path)
                 }
             } catch {
                 image = nil
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, request.namespace == model.identityIconCacheNamespace else { return }
             loaded = (request, image)
         }
     }

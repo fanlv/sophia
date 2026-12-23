@@ -24,6 +24,7 @@ func (h *Handler) AIProviderCatalog(ctx context.Context, c *app.RequestContext) 
 	checker := aiproviderinstall.Checker{}
 	for index := range aiProviders {
 		item := &aiProviders[index]
+		setCatalogDisplayIcon(item)
 		status := checker.Check(aiproviderinstall.Definition{
 			Bin:        item.Definition.Bin,
 			ACPProgram: item.Definition.ACPProgram,
@@ -97,6 +98,9 @@ func (h *Handler) DeletedAIProviderCatalog(ctx context.Context, c *app.RequestCo
 		httputil.InternalErrorLog(ctx, c, "aiProvider.catalog.deleted", err)
 		return
 	}
+	for index := range aiProviders {
+		setCatalogDisplayIcon(&aiProviders[index])
+	}
 	c.JSON(http.StatusOK, model.AIProviderCatalogResponse{Code: 0, AIProviders: aiProviders})
 }
 
@@ -154,8 +158,15 @@ func (h *Handler) catalogItemByIDIncludingDeleted(ctx context.Context, aiProvide
 	items = append(items, deleted...)
 	for _, item := range items {
 		if item.AIProviderID == aiProviderID {
+			setCatalogDisplayIcon(&item)
 			return item, nil
 		}
 	}
 	return model.AIProviderCatalogItem{}, fmt.Errorf("AIProviderID %q is missing from the management projection", aiProviderID)
+}
+
+func setCatalogDisplayIcon(item *model.AIProviderCatalogItem) {
+	if isRemoteIconURL(item.IconURL) {
+		item.DisplayIconURL = IconCacheURL(item.IconURL)
+	}
 }

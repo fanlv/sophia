@@ -819,7 +819,7 @@ struct AIProviderCatalogSettingsView: View {
         let canInstall = canManage && item.isBuiltin && !item.deprecated && !item.installed && item.autoInstallable
         return Button { toggleProvider(item.id) } label: {
             HStack(spacing: 9) {
-                AIProviderIdentityIcon(iconUrl: item.iconUrl)
+                AIProviderIdentityIcon(iconUrl: item.displayIconUrl ?? item.iconUrl)
                     .foregroundStyle(SophiaTheme.secondaryText)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {

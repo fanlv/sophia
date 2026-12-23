@@ -507,13 +507,15 @@ private extension UIColor {
 
 struct MainAgentLogoView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var loaded: (address: String, image: UIImage?)?
+    @State private var loaded: (request: ChatImageLoader.IconRequest, image: UIImage?)?
     let size: CGFloat
 
     var body: some View {
-        let address = model.mainAgentLogoAddress
-        Group {
-            if loaded?.address == address, let image = loaded?.image {
+        let request = model.mainAgentLogoRequest
+        let image = request.flatMap { ChatImageLoader.shared.cachedIcon($0) }
+            ?? (loaded?.request == request ? loaded?.image : nil)
+        return Group {
+            if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -524,11 +526,11 @@ struct MainAgentLogoView: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size / 4))
         .accessibilityHidden(true)
-        .task(id: address) {
-            guard let address else { return }
-            let image = await model.loadMainAgentLogo(from: address)
-            guard !Task.isCancelled, model.mainAgentLogoAddress == address else { return }
-            loaded = (address, image)
+        .task(id: request) {
+            guard let request else { return }
+            let image = await model.loadMainAgentLogo(request)
+            guard !Task.isCancelled, model.mainAgentLogoRequest == request else { return }
+            loaded = (request, image)
         }
     }
 }
