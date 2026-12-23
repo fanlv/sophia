@@ -2328,6 +2328,7 @@
       "model": "Model",
       "thoughtLevel": "Thinking level",
       "send": "Send",
+      "sendUnconfirmed": "Send could not be confirmed. Your draft and attachments are still available. You can retry.",
       "state": {
         "pending": "Queued",
         "queued": "Queued",

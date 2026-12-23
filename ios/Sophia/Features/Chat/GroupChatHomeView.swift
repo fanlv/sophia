@@ -28,6 +28,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var sentMessageHistory: [SentMessageHistoryItem] = []
     @State private var configurationPicker: ChatLaunchConfigurationPicker?
     @State private var isSending = false
+    @State private var localMessages: [LocalMessage] = []
+    @State private var sendError: APIError?
     @State private var isLoadingOlder = false
     @State private var isFollowing = true
     @State private var timelineEdges = TimelineEdges()
@@ -144,6 +146,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let locale: Locale
         let dynamicTypeSize: DynamicTypeSize
         let loadContext: LoadContext
+    }
+
+    private struct LocalMessage: Identifiable {
+        let intent: GroupChatSendIntent
+        let agent: JobAgentIdentity
+        var isSending = true
+
+        var id: String { intent.id }
     }
 
     private struct MessageRow<Content: View>: View, Equatable {
@@ -374,6 +384,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var chatContent: some View {
         let connection = model.connectionState
         let sessions = runningSessions
+        let localIDs = Set(localMessages.map(\.id))
+        let confirmedIDs = localIDs.isEmpty ? [] : Set(history.rows.lazy.compactMap { row in
+            row.role == "user" && localIDs.contains(row.referenceID) ? row.referenceID : nil
+        })
+        let previews = localMessages.filter { !confirmedIDs.contains($0.id) }
         let rowPresentation = RowPresentation(
             providers: providerCatalog, canSend: canSend, isSending: isSending,
             locale: locale, dynamicTypeSize: dynamicTypeSize, loadContext: loadContext
@@ -388,10 +403,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
                 GeometryReader { viewport in
                     timelineView(width: contentWidth, viewportHeight: viewport.size.height,
-                                 horizontalPadding: horizontalPadding, presentation: rowPresentation)
+                                 horizontalPadding: horizontalPadding, presentation: rowPresentation,
+                                 previews: previews)
                 }
                 .overlay {
-                    if history.rows.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
+                    if history.rows.isEmpty, previews.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
                         Group {
                             if !connection.isConnected, connection.phase == .booting || connection.isReconnecting {
                                 SophiaChatSkeleton(title: "正在连接", alignment: .bottom)
@@ -414,11 +430,22 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         .accessibilityIdentifier("group-chat-load-error")
                 }
                 if canSend {
+                    if let sendError {
+                        ViewThatFits(in: .horizontal) {
+                            HStack { sendErrorNotice(sendError) }
+                            VStack(alignment: .leading, spacing: 0) { sendErrorNotice(sendError) }
+                        }
+                        .font(.chat(.detail))
+                        .padding(.horizontal, horizontalPadding)
+                    }
                     composer
                         .tracksChatComposerVisibility()
                         .chatComposerDock()
                 }
             }
+        }
+        .onChange(of: confirmedIDs) { _, ids in
+            if !ids.isEmpty { localMessages.removeAll { ids.contains($0.id) } }
         }
         .overlay {
             if isVisible && canRead {
@@ -533,7 +560,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func timelineView(
-        width: CGFloat, viewportHeight: CGFloat, horizontalPadding: CGFloat, presentation: RowPresentation
+        width: CGFloat, viewportHeight: CGFloat, horizontalPadding: CGFloat, presentation: RowPresentation,
+        previews: [LocalMessage]
     ) -> some View {
         let rows = visibleRows
         return ScrollViewReader { reader in
@@ -551,6 +579,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
                             .id(row.id)
                             .background(navigatorTargetID == row.id ? SophiaTheme.accent.opacity(0.12) : .clear,
                                         in: .rect(cornerRadius: 8))
+                        }
+                        ForEach(previews) { message in
+                            localMessageRow(message, width: width)
                         }
                     }
                     .scrollTargetLayout()
@@ -763,20 +794,77 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .accessibilityHidden(true)
     }
 
+    @ViewBuilder
+    private func sendErrorNotice(_ error: APIError) -> some View {
+        Text("未能确认发送。原稿和附件已保留，可以重试。")
+            .foregroundStyle(SophiaTheme.failed)
+        Button("查看完整错误") { model.present(error) }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("group-chat-send-error")
+    }
+
+    private func localMessageRow(_ preview: LocalMessage, width: CGFloat) -> some View {
+        let payload = preview.intent.payload
+        return VStack(alignment: .trailing, spacing: 5) {
+            userRecipient(preview.agent)
+            if let quote = payload.quote { quoteLabel(quote) }
+            UserMessageBubble(message: ChatMessage(
+                id: preview.id, kind: .user, content: payload.content, detail: nil,
+                isFinished: !preview.isSending, isFailed: false, timestamp: preview.intent.timestamp,
+                imagePaths: payload.imagePaths, fileAttachments: payload.files
+            ), contentWidth: width) {
+                if preview.isSending {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.mini).accessibilityHidden(true)
+                        Text("发送中…").font(.chat(.compact))
+                    }
+                    .accessibilityIdentifier("group-chat-sending-message")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .environment(\.chatMarkdownWorkdir, payload.workdir)
+        .environment(\.openURL, messageLinks(workdir: payload.workdir, jobID: payload.jobID ?? ""))
+    }
+
+    private func userRecipient(_ agent: JobAgentIdentity, state: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            AgentAvatarView(name: agent.name, url: agent.avatarUrl,
+                            tint: SophiaTheme.agentTint(agent.id, color: agent.color), size: 22)
+            Text("@\(agent.name)").font(.chat(.detail, weight: .semibold))
+            if agent.deleted == true { Text("已删除") }
+            if let state { Text(statusLabel(state)) }
+        }
+        .font(.chat(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+    }
+
+    private func quoteLabel(_ quote: String) -> some View {
+        Text(ChatComposerReferences(quote).display)
+            .lineLimit(1).font(.chat(.detail))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func messageLinks(workdir: String, jobID: String) -> OpenURLAction {
+        OpenURLAction { url in
+            let opener = ChatLinkOpener()
+            opener.configure(baseURL: try? model.apiClient().baseURL, workdir: workdir, jobID: jobID, canReadFiles: model.can("file.read"))
+            opener.presentError = { model.present($0) }
+            opener.presentDestination = { webDestination = $0 }
+            opener.action(url)
+            return .handled
+        }
+    }
+
     private func messageRow(_ row: GroupChatMessage, width: CGFloat, onReference: @escaping (String) -> Void) -> some View {
         let isUser = row.role == "user"
         let provider = providerCatalog.first { $0.id == row.aiProviderId || $0.type == row.aiProviderId }
         return VStack(alignment: isUser ? .trailing : .leading, spacing: 5) {
             if isUser {
-                HStack(spacing: 6) {
-                    AgentAvatarView(name: row.agent.name, url: row.agent.avatarUrl,
-                                    tint: SophiaTheme.agentTint(row.agent.id, color: row.agent.color), size: 22)
-                    Text("@\(row.agent.name)").font(.chat(.detail, weight: .semibold))
-                    if row.agent.deleted == true { Text("已删除") }
-                    if let state = row.state { Text(statusLabel(state)) }
-                }
-                .font(.chat(.detail))
-                .foregroundStyle(SophiaTheme.secondaryText)
+                userRecipient(row.agent, state: row.state)
             } else {
                 ChatReplyProvider(
                     identity: ChatReplyIdentity(aiProviderReference: row.aiProviderId,
@@ -791,12 +879,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 Button {
                     onReference(reference)
                 } label: {
-                    Text(ChatComposerReferences(row.quote ?? "引用的消息".localizedForApp).display)
-                        .lineLimit(1).font(.chat(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                    quoteLabel(row.quote ?? "引用的消息".localizedForApp)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -817,14 +900,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
             }
             .environment(\.chatMarkdownWorkdir, row.workdir)
-            .environment(\.openURL, OpenURLAction { url in
-                let opener = ChatLinkOpener()
-                opener.configure(baseURL: try? model.apiClient().baseURL, workdir: row.workdir, jobID: row.jobId, canReadFiles: model.can("file.read"))
-                opener.presentError = { model.present($0) }
-                opener.presentDestination = { webDestination = $0 }
-                opener.action(url)
-                return .handled
-            })
+            .environment(\.openURL, messageLinks(workdir: row.workdir, jobID: row.jobId))
             if let error = row.error, !error.isEmpty {
                 Button("查看完整错误") { model.present(APIError(summary: "执行失败", detail: error)) }
                     .accessibilityIdentifier("group-chat-error-\(row.id)")
@@ -1578,10 +1654,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let content = references.withoutAgents.trimmingCharacters(in: .whitespacesAndNewlines)
         let mentioned = references.agentIDs
         let ids = mentioned.isEmpty ? [target?.id ?? ""] : mentioned
-        let recipients: [(id: String, name: String, directory: String, configuration: LaunchConfiguration)]
+        let recipients: [(agent: JobAgentIdentity, directory: String, configuration: LaunchConfiguration)]
         recipients = currentReply == nil ? ids.map { id in
             let agent = agents.first { $0.id == id }
-            return (id: id, name: agent?.displayName ?? id, directory: agent?.workdir ?? "",
+            let identity = JobAgentIdentity(id: id, name: agent?.displayName ?? id, avatarUrl: agent?.avatarUrl,
+                                            color: agent?.color, deleted: nil)
+            return (agent: identity, directory: agent?.workdir ?? "",
                     configuration: launchConfiguration(for: agent, usingChoices: id == target?.id))
         } : []
         if currentReply == nil, ids.first?.isEmpty == true {
@@ -1590,7 +1668,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         let unavailable = recipients.filter { $0.directory.isEmpty || $0.configuration.provider == nil || !jobEnabled }
         if !unavailable.isEmpty {
-            let detail = unavailable.map { $0.name + "\n" + "当前 Agent 缺少可用的工作目录或 AI 提供商。".localizedForApp }
+            let detail = unavailable.map { $0.agent.name + "\n" + "当前 Agent 缺少可用的工作目录或 AI 提供商。".localizedForApp }
             model.present(APIError(summary: "Agent 不可用", detail: detail.joined(separator: "\n\n")))
             return
         }
@@ -1603,10 +1681,15 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
 
         let generation = loadContext.generation
+        let account = model.conversationHomeAccount
         let submittedImports = model.importedChatAttachments
         let pendingUploads = pendingAttachments + submittedImports
         isSending = true
-        defer { isSending = false }
+        sendError = nil
+        defer {
+            localMessages.removeAll(where: \.isSending)
+            isSending = false
+        }
         do {
             let client = try model.apiClient()
             var images: [String] = []
@@ -1615,16 +1698,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 let file: FileAttachment
                 if let existing = uploaded[upload.id] { file = existing } else {
                     file = try await client.uploadFile(data: upload.data, filename: upload.filename, mimeType: upload.mimeType)
-                    guard generation == loadContext.generation else { return }
+                    guard generation == model.currentConnectionGeneration else { throw CancellationError() }
                     uploaded[upload.id] = file
                 }
                 if upload.isImage { images.append(file.path) } else { files.append(file) }
             }
 
             let quote = currentReply.map { String(ChatComposerReferences($0.content).display.unicodeScalars.prefix(500)) }
-            let deliveries: [(address: String, name: String, payload: GroupChatSendPayload)]
+            let deliveries: [(address: String, agent: JobAgentIdentity, payload: GroupChatSendPayload)]
             if let currentReply {
-                deliveries = [("job:\(currentReply.jobId)", currentReply.agent.name, GroupChatSendPayload(
+                deliveries = [("job:\(currentReply.jobId)", currentReply.agent, GroupChatSendPayload(
                     agentID: currentReply.agentId, workdir: currentReply.workdir, jobID: currentReply.jobId,
                     sessionID: replyProviderID == nil ? currentReply.sessionId : nil,
                     provider: replyProviderID, model: replyConfiguration.model.isEmpty ? nil : replyConfiguration.model,
@@ -1635,26 +1718,32 @@ struct GroupChatHomeView<HomeActions: View>: View {
             } else {
                 deliveries = recipients.map { recipient in
                     let config = recipient.configuration
-                    return ("agent:\(recipient.id)", recipient.name, GroupChatSendPayload(
-                        agentID: recipient.id, workdir: recipient.directory, jobID: nil, sessionID: nil,
+                    return ("agent:\(recipient.agent.id)", recipient.agent, GroupChatSendPayload(
+                        agentID: recipient.agent.id, workdir: recipient.directory, jobID: nil, sessionID: nil,
                         provider: config.provider?.id, model: config.model, thought: config.thought,
                         content: content, imagePaths: images, files: files, replyTo: nil, replyToSessionID: nil, quote: nil
                     ))
                 }
             }
 
-            let pending = deliveries.compactMap { delivery -> (String, GroupChatSendIntent)? in
+            let pending = deliveries.compactMap { delivery -> (address: String, preview: LocalMessage)? in
+                let intent: GroupChatSendIntent
                 if let existing = intents[delivery.address], existing.payload == delivery.payload {
-                    return existing.accepted ? nil : (delivery.address, existing)
+                    intent = existing
+                } else {
+                    intent = GroupChatSendIntent(payload: delivery.payload, id: UUID().uuidString.lowercased(),
+                                                 timestamp: Int64(Date().timeIntervalSince1970 * 1000))
+                    intents[delivery.address] = intent
                 }
-                let intent = GroupChatSendIntent(payload: delivery.payload, id: UUID().uuidString.lowercased(),
-                                        timestamp: Int64(Date().timeIntervalSince1970 * 1000))
-                intents[delivery.address] = intent
-                return (delivery.address, intent)
+                return intent.accepted ? nil : (delivery.address, LocalMessage(intent: intent, agent: delivery.agent))
             }
+            followLatest()
+            localMessages.append(contentsOf: pending.map { $0.preview })
+
             let alreadyAccepted = pending.count < deliveries.count
             let results = await withTaskGroup(of: (String, Result<Void, Error>).self) { group in
-                for (address, intent) in pending {
+                for (address, preview) in pending {
+                    let intent = preview.intent
                     group.addTask { [model] in
                         do {
                             try await intent.deliver(client: client, model: model, generation: generation)
@@ -1665,24 +1754,34 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     }
                 }
                 var results: [String: Result<Void, Error>] = [:]
-                for await (address, result) in group { results[address] = result }
+                for await (address, result) in group {
+                    results[address] = result
+                    guard generation == model.currentConnectionGeneration, let id = intents[address]?.id else { continue }
+                    switch result {
+                    case .success:
+                        intents[address]?.accepted = true
+                        if let index = localMessages.firstIndex(where: { $0.id == id }) {
+                            localMessages[index].isSending = false
+                        }
+                    case .failure:
+                        localMessages.removeAll { $0.id == id }
+                    }
+                }
                 return results
             }
-            guard generation == loadContext.generation else { return }
-
-            var errors: [String] = []
-            var historyErrors: [String] = []
-            var acceptedAgentID: String?
-            for delivery in deliveries {
-                guard let result = results[delivery.address] else { continue }
-                switch result {
-                case .success:
-                    acceptedAgentID = delivery.payload.agentID
-                    intents[delivery.address]?.accepted = true
-                case .failure(let error):
-                    errors.append(delivery.name + "\n" + errorDetails(error))
-                }
+            guard model.conversationHomeAccount == account else { return }
+            let errors = deliveries.compactMap { delivery -> String? in
+                guard case let .failure(error)? = results[delivery.address] else { return nil }
+                return delivery.agent.name + "\n" + errorDetails(error)
             }
+            guard generation == model.currentConnectionGeneration else {
+                throw APIError(summary: "连接已中断", detail: errors.joined(separator: "\n\n"))
+            }
+            var historyErrors: [String] = []
+            let acceptedAgentID = deliveries.first { delivery in
+                if case .success? = results[delivery.address] { return true }
+                return false
+            }?.payload.agentID
             if let acceptedAgentID, !alreadyAccepted {
                 do {
                     try model.recordSentMessage(content, attachments: pendingUploads, agentID: acceptedAgentID)
@@ -1698,18 +1797,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 uploaded = [:]
                 model.consumeImportedChatAttachments(submittedImports)
             }
-            if acceptedAgentID != nil || errors.isEmpty {
-                followLatest()
-                await refresh(loadContext)
-            }
-            guard generation == loadContext.generation else { return }
             if !errors.isEmpty {
-                model.present(APIError(summary: "发送失败", detail: (errors + historyErrors).joined(separator: "\n\n")))
+                sendError = APIError(summary: "未能确认发送。原稿和附件已保留，可以重试。",
+                                     detail: (errors + historyErrors).joined(separator: "\n\n"))
             } else if !historyErrors.isEmpty {
                 model.present(APIError(summary: "无法保存发送历史", detail: historyErrors.joined(separator: "\n\n")))
             }
+            let context = loadContext
+            Task { await refresh(context) }
         } catch {
-            if generation == loadContext.generation { model.present(error) }
+            guard model.conversationHomeAccount == account else { return }
+            sendError = error as? APIError ?? APIError(
+                summary: "未能确认发送。原稿和附件已保留，可以重试。", detail: errorDetails(error)
+            )
         }
     }
 

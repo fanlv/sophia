@@ -2287,6 +2287,7 @@
       "model": "模型",
       "thoughtLevel": "思考级别",
       "send": "发送",
+      "sendUnconfirmed": "未能确认发送。原稿和附件已保留，可以重试。",
       "state": {
         "pending": "排队中",
         "queued": "排队中",

@@ -222,8 +222,10 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
     agent: { id: alpha.agentId, name: 'Dispatch Alpha' }, workdir: alphaDir, title: 'Quoted conversation',
     role: 'assistant', content: 'Original group reply', timestamp: Date.now(),
   }
+  let timelineMessages = [quote]
+  let timelineRevision = 'mention-e2e'
   await page.route(url => url.pathname === '/api/v1/job/group-chat', route =>
-    route.fulfill({ json: { messages: [quote], nextCursor: '', revision: 'mention-e2e' } }))
+    route.fulfill({ json: { messages: timelineMessages, nextCursor: '', revision: timelineRevision } }))
   await page.addInitScript((agentId) => {
     const older = { id: 'previous-workspace-prompt', ts: 1, content: 'Previous workspace message' }
     const newer = { id: 'previous-agent-prompt', ts: 2, content: 'Previous Agent message' }
@@ -262,11 +264,18 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   expect(alphaBody.messages[0].content).toBe(betaBody.messages[0].content)
   expect(alphaBody.messages[0].content).toMatch(/^Review \[#guide\.md\]\(file:\/\//)
   expect(alphaBody.clientMessageId).not.toBe(betaBody.clientMessageId)
+  const alphaBubble = groupChat.locator(`[data-message-id="${alphaBody.clientMessageId}"]`)
+  const betaBubble = groupChat.locator(`[data-message-id="${betaBody.clientMessageId}"]`)
+  await expect(alphaBubble.getByRole('status')).toHaveText('Sending…')
+  await expect(betaBubble.getByRole('status')).toHaveText('Sending…')
   await Promise.all([
     success.fulfill({ json: { clientMessageId: alphaBody.clientMessageId } }),
     failure.fulfill({ status: 503, body: 'Beta temporarily unavailable' }),
   ])
   await expect(groupChat.getByRole('alert').filter({ hasText: 'Beta temporarily unavailable' })).toContainText('Dispatch Beta')
+  await expect(alphaBubble).toContainText('Review')
+  await expect(betaBubble).toHaveCount(0)
+  await expect(composer).toHaveValue('Review @Dispatch Alpha @Dispatch Beta #guide.md ')
   await composer.press('Enter')
   await expect.poll(() => outgoing.length).toBe(3)
   expect(outgoing[2].request().url()).toBe(failure.request().url())
@@ -274,6 +283,17 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   expect(creates.filter(id => id === alpha.agentId)).toHaveLength(1)
   await outgoing[2].fulfill({ json: { clientMessageId: betaBody.clientMessageId } })
   await expect(composer).toHaveValue('')
+  await expect(betaBubble).toContainText('Review')
+  await expect(betaBubble.getByRole('status')).toHaveCount(0)
+  timelineMessages = [quote, {
+    ...quote, id: betaBody.clientMessageId, jobId: 'mention-' + beta.agentId, sessionId: 'beta-session',
+    agentId: beta.agentId, agent: { id: beta.agentId, name: 'Dispatch Beta' }, workdir: betaDir,
+    role: 'user', content: betaBody.messages[0].content,
+  }]
+  timelineRevision = 'mention-e2e-reconciled'
+  await expect(betaBubble).toHaveCount(1)
+  await expect(betaBubble).toHaveAttribute('data-session-id', 'beta-session')
+  await expect(betaBubble).toHaveCount(1)
 
   await composer.press('ArrowUp')
   await expect(composer).toHaveValue('Review #guide.md')
@@ -314,7 +334,13 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   expect(creates.at(-1)).toBe('agent-1')
   const mainMessage = outgoing[3].request().postDataJSON()
   expect(mainMessage.messages[0].content).toBe('Send to the main Agent')
-  await outgoing[3].fulfill({ json: { clientMessageId: mainMessage.clientMessageId } })
+  await outgoing[3].abort('connectionrefused')
+  await expect(groupChat.getByRole('alert').filter({ hasText: 'Send could not be confirmed.' })).toContainText('/message')
+  await expect(composer).toHaveValue('Send to the main Agent')
+  await composer.press('Enter')
+  await expect.poll(() => outgoing.length).toBe(5)
+  expect(outgoing[4].request().postDataJSON()).toEqual(mainMessage)
+  await outgoing[4].fulfill({ json: { clientMessageId: mainMessage.clientMessageId } })
   await expect(composer).toHaveValue('')
 })
 

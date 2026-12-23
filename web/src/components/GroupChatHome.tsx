@@ -44,19 +44,32 @@ import './MessageList.css';
 import './GroupChatHome.css';
 
 async function requestJSON<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, options);
-  const raw = await res.text();
-  if (!res.ok) throw new Error(`${options?.method || 'GET'} ${url} — HTTP ${res.status}\n${raw}`);
+  const request = `${options?.method || 'GET'} ${new URL(url, window.location.href)}`;
+  let res: Response | undefined;
+  let raw: string;
+  try {
+    res = await fetch(url, options);
+    raw = await res.text();
+  } catch (cause) {
+    const status = res ? ` — HTTP ${res.status}` : '';
+    const detail = options?.signal?.aborted ? options.signal.reason : cause;
+    throw new Error(`${request}${status}\n${String(detail)}`, { cause });
+  }
+  if (!res.ok) throw new Error(`${request} — HTTP ${res.status}\n${raw}`);
   try {
     return JSON.parse(raw) as T;
   } catch (cause) {
-    throw new Error(`${options?.method || 'GET'} ${url} — HTTP ${res.status}\n${raw}`, { cause });
+    throw new Error(`${request} — HTTP ${res.status}\n${raw}`, { cause });
   }
 }
 
 const post = (body: unknown): RequestInit => ({
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 });
+
+function sendPost<T>(url: string, body: unknown) {
+  return requestJSON<T>(url, { ...post(body), signal: AbortSignal.timeout(60_000) });
+}
 
 function groupPage({ before, revision, runningJobId, signal }: {
   before?: string; revision?: string; runningJobId?: string; signal?: AbortSignal;
@@ -98,6 +111,8 @@ interface SendIntent {
   accepted: boolean;
 }
 
+type LocalMessage = GroupMessage & { deliveryStatus: 'sending' | 'sent' };
+
 export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl }: {
   active: boolean;
   onOpenConversation: (jobId: string, agentId?: string, sessionId?: string) => void;
@@ -129,7 +144,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
   }>();
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState('');
+  const [sendError, setSendError] = useState('');
   const [sending, setSending] = useState(false);
+  const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
   const intents = useRef(new Map<string, SendIntent>());
   const submitting = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -140,10 +157,20 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow,
     jumpToRunningReply, loadEarlier,
   } = useGroupChatTimeline(active, canRead, groupPage);
+  const confirmedIds = useMemo(() => new Set(rows.flatMap(row =>
+    row.role === MessageRoleEnum.USER ? [row.id] : [])), [rows]);
+  const timelineRows = useMemo<(GroupMessage | LocalMessage)[]>(() => [
+    ...visibleRows, ...localMessages.filter(row => !confirmedIds.has(row.id)),
+  ], [visibleRows, localMessages, confirmedIds]);
   const userMessages = useMemo(() => rows.filter((row) => row.role === MessageRoleEnum.USER).map((row) => ({
     id: groupChatRowID(row), content: row.content, createdAt: row.timestamp,
     imageUrls: row.imageUrls, fileAttachments: row.fileAttachments,
   })), [rows]);
+
+  useEffect(() => {
+    setLocalMessages(current => current.some(row => confirmedIds.has(row.id))
+      ? current.filter(row => !confirmedIds.has(row.id)) : current);
+  }, [confirmedIds]);
 
   const agents = agentList?.agents ?? [];
   const mainAgent = findMainAgent(agents);
@@ -226,7 +253,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
   }, undefined);
   const isConnecting = connectionStatus === 'connecting';
   const isLoadingTimeline = isConnecting || (canRead && !head);
-  const showTimelineStatus = active && !rows.length && !hasEarlier && !loadError;
+  const showTimelineStatus = active && !timelineRows.length && !hasEarlier && !loadError;
   useMessageListScrollbarGutter(timeline, active);
 
   useEffect(() => {
@@ -325,7 +352,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
     }
     const destinations = reply
       ? [{
-        id: reply.agentId, name: reply.agent.name, workdir, jobId: reply.jobId,
+        id: reply.agentId, agent: reply.agent, workdir, jobId: reply.jobId,
         sessionId: replyProviderOverride ? undefined : reply.sessionId,
       }]
       : (mentionedIds.length ? mentionedIds : [target?.id ?? '']).map(id => {
@@ -335,11 +362,14 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
           groupChat: true, agentId: id, mode: 'interactive', workdir: agent.workdir, aiProviderType: providerID(config.provider),
           modelId: config.modelId, acpThoughtLevel: config.thoughtLevel,
         } : undefined;
-        return { id, name: agent?.title || id, workdir: agent?.workdir ?? '', create };
+        return {
+          id, agent: { id, name: agent?.title || id, avatarUrl: agent?.avatarUrl, color: agent?.color },
+          workdir: agent?.workdir ?? '', create,
+        };
       });
     const unavailable = destinations.filter(destination => !('jobId' in destination) && !destination.create);
     if (unavailable.length) {
-      setError(unavailable.map(({ name }) => name + '\n' + t('groupChat.unavailableAgent')).join('\n\n'));
+      setError(unavailable.map(({ agent }) => agent.name + '\n' + t('groupChat.unavailableAgent')).join('\n\n'));
       return;
     }
     if (projection.mentions.some(item => item.kind === 'file' && !destinations.some(({ workdir }) =>
@@ -364,8 +394,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
     setSending(true);
     composer.close();
     setError('');
+    setSendError('');
     try {
-      const results = await Promise.allSettled(destinations.map(async destination => {
+      const deliveries = destinations.map(destination => {
         const create = 'create' in destination ? destination.create : undefined;
         const existingJob = 'jobId' in destination ? destination.jobId : undefined;
         const sessionId = 'sessionId' in destination ? destination.sessionId : undefined;
@@ -384,28 +415,43 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
           intent = { key, id, timestamp, accepted: false };
           intents.current.set(address, intent);
         }
-        if (intent.accepted) return 'alreadyAccepted';
-        const { id, timestamp } = intent;
-        const jobId = existingJob || (await requestJSON<{ jobId: string }>('/api/v1/job/create', post({ ...create, clientMessageId: id }))).jobId;
-        const endpoint = '/api/v1/job/' + encodeURIComponent(jobId) + '/message';
-        const receipt = await requestJSON<{ clientMessageId?: string; messageState?: string }>(endpoint, post({
-          ...execution, messages: [{ ...message, id, timestamp }], clientMessageId: id, bypassCommand: true,
-        }));
-        if (receipt.clientMessageId !== id || receipt.messageState === 'deleted') {
-          throw new Error('POST ' + endpoint + '\n' + JSON.stringify(receipt));
-        }
-        intent.accepted = true;
-        return 'accepted';
+        return { destination, create, existingJob, execution, intent };
+      });
+      const pending = deliveries.filter(({ intent }) => !intent.accepted);
+      const previews: LocalMessage[] = pending.map(({ destination, existingJob, intent }) => ({
+        ...message, role: MessageRoleEnum.USER, deliveryStatus: 'sending',
+        id: intent.id, timestamp: intent.timestamp, jobId: existingJob ?? '', sessionId: reply?.sessionId ?? '',
+        agent: destination.agent, agentId: destination.id, workdir: destination.workdir, title: reply?.title ?? '',
       }));
-      const accepted = results.some(result => result.status === 'fulfilled' && result.value === 'accepted');
-      const alreadyAccepted = results.some(result => result.status === 'fulfilled' && result.value === 'alreadyAccepted');
-      if (accepted && !alreadyAccepted) {
+      follow();
+      setLocalMessages(current => [...current, ...previews.filter(row => !confirmedIds.has(row.id))]);
+
+      const results = await Promise.allSettled(pending.map(async ({ create, existingJob, execution, intent }) => {
+        const { id, timestamp } = intent;
+        try {
+          const jobId = existingJob || (await sendPost<{ jobId: string }>('/api/v1/job/create', { ...create, clientMessageId: id }))?.jobId;
+          if (!jobId) throw new Error('POST /api/v1/job/create returned an empty jobId');
+          const endpoint = '/api/v1/job/' + encodeURIComponent(jobId) + '/message';
+          const receipt = await sendPost<{ clientMessageId?: string; messageState?: string }>(endpoint, {
+            ...execution, messages: [{ ...message, id, timestamp }], clientMessageId: id, bypassCommand: true,
+          });
+          if (receipt?.clientMessageId !== id || receipt.messageState === 'deleted') {
+            throw new Error('POST ' + endpoint + '\n' + JSON.stringify(receipt));
+          }
+          intent.accepted = true;
+          setLocalMessages(current => current.map(row => row.id === id ? { ...row, deliveryStatus: 'sent' } : row));
+        } catch (error) {
+          setLocalMessages(current => current.filter(row => row.id !== id));
+          throw error;
+        }
+      }));
+      if (results.some(result => result.status === 'fulfilled') && pending.length === deliveries.length) {
         appendLocalSentMessage({ content: message.content, imageUrls, fileAttachments });
       }
       const errors = results.flatMap((result, index) => result.status === 'rejected'
-        ? [destinations[index].name + '\n' + String(result.reason)] : []);
+        ? [pending[index].destination.agent.name + '\n' + String(result.reason)] : []);
       if (errors.length) {
-        setError(errors.join('\n\n'));
+        setSendError(errors.join('\n\n'));
       } else {
         intents.current.clear();
         resetHistoryNavigation();
@@ -413,10 +459,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
         resetTarget();
         attachments.clearAttachments();
       }
-      if (!errors.length || accepted) {
-        follow();
-        await refresh();
-      }
+      void refresh();
     } finally {
       submitting.current = false;
       setSending(false);
@@ -443,20 +486,21 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
     }
   }
 
-  const messageRows = useMemo(() => visibleRows.map(row => {
+  const messageRows = useMemo(() => timelineRows.map(row => {
     const assistant = row.role === MessageRoleEnum.ASSISTANT;
+    const local = 'deliveryStatus' in row;
     const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
     const providerName = replyProvider?.display_name || row.aiProviderId;
     const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
     const reference = row.replyTo;
     const footerActions = <>
-      {row.sessionId && canExecute && <button type="button" className="message-action-btn" disabled={sending}
+      {!local && row.sessionId && canExecute && <button type="button" className="message-action-btn" disabled={sending}
         title={t('groupChat.reply')} aria-label={t('groupChat.reply')} onClick={() => startReply(row)}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M9 10l-5 5 5 5M4 15h11a4 4 0 0 0 4-4V6" />
         </svg>
       </button>}
-      {row.sessionId && <a className="message-action-btn"
+      {!local && row.sessionId && <a className="message-action-btn"
         href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
         title={t('groupChat.open')} aria-label={t('groupChat.open')}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -479,7 +523,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
     </>;
     return (
       <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={groupChatRowID(row)}
-        id={groupChatRowID(row)} data-user-message-id={assistant ? undefined : groupChatRowID(row)} tabIndex={-1}>
+        id={groupChatRowID(row)} data-user-message-id={assistant || local ? undefined : groupChatRowID(row)} tabIndex={-1}>
         <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
           <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
           {assistant ? (
@@ -499,14 +543,14 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
           <GroupChatReply row={row} footerActions={footerActions} onBrowse={beginBrowsing} />
         ) : (
           <MessageItem message={{ ...row, role: MessageRoleEnum.USER, createdAt: row.timestamp, status: MessageStatusEnum.Finished }}
-            jobId={row.jobId} workdir={row.workdir} footerActions={footerActions} />
+            jobId={row.jobId || undefined} workdir={row.workdir} footerActions={local ? undefined : footerActions} />
         )}
         {row.error && <details className="group-chat-disclosure"><summary>{t('groupChat.errorDetails')}</summary>
           <pre className="group-chat-error-detail">{row.error}</pre>
         </details>}
       </article>
     );
-  }), [beginBrowsing, canExecute, providerCatalog, refresh, reveal, sending, startReply, t, visibleRows]);
+  }), [beginBrowsing, canExecute, providerCatalog, refresh, reveal, sending, startReply, t, timelineRows]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
@@ -577,6 +621,13 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
         <div className="chat-input-container group-chat-dock">
           {(loadError || earlierFailure) && <div className="group-chat-error" role="alert">
             <pre className="group-chat-error-detail">{[loadError, earlierFailure?.error].filter(Boolean).join('\n\n')}</pre>
+          </div>}
+          {sendError && <div className="group-chat-error" role="alert">
+            <div>
+              <div>{t('groupChat.sendUnconfirmed')}</div>
+              <pre className="group-chat-error-detail">{sendError}</pre>
+            </div>
+            <button className="chat-btn upload-btn" type="button" aria-label={t('common.close')} onClick={() => setSendError('')}>×</button>
           </div>}
           {error && <div className="group-chat-error" role="alert">
             <pre className="group-chat-error-detail">{error}</pre>

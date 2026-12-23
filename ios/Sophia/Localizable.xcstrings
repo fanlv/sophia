@@ -10278,6 +10278,26 @@
         }
       }
     },
+    "发送中…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Sending…" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "发送中…" }
+        }
+      }
+    },
+    "未能确认发送。原稿和附件已保留，可以重试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Send could not be confirmed. Your draft and attachments are still available. You can retry." }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "未能确认发送。原稿和附件已保留，可以重试。" }
+        }
+      }
+    },
     "发送消息" : {
       "localizations" : {
         "en" : {
