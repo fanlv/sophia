@@ -78,6 +78,75 @@
   border-block-start: 1px solid var(--border);
 }
 
+.app-sidebar-favorites {
+  display: grid;
+  gap: 3px;
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+.app-sidebar-favorites-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-sidebar-favorite {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  border-radius: var(--radius-menu);
+}
+
+.app-sidebar-favorite:where(:hover, :focus-within) {
+  background: var(--surface-hover);
+}
+
+.app-sidebar-favorite-link {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  padding: 7px 4px 7px 12px;
+  border-radius: var(--radius-menu);
+  color: var(--fg);
+  font-size: var(--text-control);
+  line-height: 1.35;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-sidebar-favorite-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.app-sidebar-icon-button.app-sidebar-favorite-remove {
+  color: var(--accent-deep);
+}
+
+.app-sidebar-favorites-status,
+.app-sidebar-favorites-error {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.app-sidebar-favorites-error pre {
+  color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.app-sidebar-drawer .app-sidebar-favorite-link {
+  min-block-size: var(--touch-target-size);
+  padding-block: 13px;
+}
+
 .app-sidebar-return {
   margin-block-start: 12px;
 }
@@ -253,7 +322,8 @@
 }
 
 @media (pointer: coarse) {
-  .app-sidebar-item {
+  .app-sidebar-item,
+  .app-sidebar-favorite-link {
     min-block-size: 44px;
   }
 

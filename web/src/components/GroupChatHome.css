@@ -249,6 +249,10 @@
   color: var(--danger);
 }
 
+.group-chat-message .group-chat-favorite[aria-pressed='true'] {
+  color: var(--accent-deep);
+}
+
 .group-chat-disclosure > summary {
   padding-block: 4px;
   color: var(--muted);

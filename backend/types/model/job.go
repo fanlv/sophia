@@ -223,6 +223,11 @@ type Job struct {
 	FirstModelID string `json:"firstModelId,omitempty"`
 }
 
+// HasSession checks both interactive and graph node sessions owned by the job.
+func (j *Job) HasSession(id string) bool {
+	return id != "" && (slices.Contains(j.SessionIDs, id) || slices.Contains(j.GraphSessionIDs, id))
+}
+
 // SessionOverrides carries optional AI Provider/model overrides for session creation.
 // Zero/empty values mean "use job-level defaults".
 type SessionOverrides struct {

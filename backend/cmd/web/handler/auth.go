@@ -188,6 +188,9 @@ func (h *Handler) UserDelete(ctx context.Context, c *app.RequestContext) {
 		if err := h.fileCommentsService.ClearAuthor(id); err != nil {
 			return fmt.Errorf("clear file comment attribution: %w", err)
 		}
+		if err := h.sessionFavorites.DeleteUserData(id); err != nil {
+			return fmt.Errorf("delete session favorites: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

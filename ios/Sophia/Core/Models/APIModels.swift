@@ -2389,6 +2389,23 @@ struct SendMessageResponse: Decodable, Sendable {
     var isDuplicate: Bool { status == "duplicate" }
 }
 
+struct SessionFavorite: Decodable, Equatable, Identifiable, Sendable {
+    let jobId: String
+    let sessionId: String
+    let title: String
+    let agentName: String
+
+    var id: String { "\(jobId)/\(sessionId)" }
+}
+
+struct SessionFavoritesResponse: Decodable, Sendable {
+    let favorites: [SessionFavorite]
+}
+
+struct SessionFavoriteRequest: Encodable, Sendable {
+    let favorite: Bool
+}
+
 struct GroupChatPage: Decodable, Sendable {
     let messages: [GroupChatMessage]
     let nextCursor: String

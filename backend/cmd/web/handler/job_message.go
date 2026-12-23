@@ -69,7 +69,7 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 			httputil.BadRequest(c, "a quoted reply requires a group chat session, a message ID and a quote of at most 4096 bytes")
 			return
 		}
-		if !sessionBelongsToJob(j, quotedSessionID) {
+		if !j.HasSession(quotedSessionID) {
 			httputil.BadRequest(c, fmt.Sprintf("quoted session %s does not belong to job %s", quotedSessionID, j.ID))
 			return
 		}
@@ -672,7 +672,7 @@ func (h *Handler) sameAIProviderReference(ctx context.Context, session *model.Se
 // client always sends an explicit sessionId.
 func (h *Handler) resolveSessionID(j *model.Job, reqSessionID string) (string, error) {
 	if reqSessionID != "" {
-		if sessionBelongsToJob(j, reqSessionID) {
+		if j.HasSession(reqSessionID) {
 			return reqSessionID, nil
 		}
 		return "", fmt.Errorf("session %s does not belong to job %s", reqSessionID, j.ID)

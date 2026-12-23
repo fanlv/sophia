@@ -3,6 +3,7 @@ import UIKit
 
 struct JobsView: View {
     enum Destination: Hashable {
+        case sessionFavorites
         case scheduledTasks
         case timerExecution(TimerExecution, timeZone: String?)
         case stats
@@ -70,6 +71,11 @@ struct JobsView: View {
             homePage
                 .navigationDestination(for: Destination.self) { destination in
                     switch destination {
+                    case .sessionFavorites:
+                        SessionFavoritesView { route in
+                            guard path.last == .sessionFavorites else { return }
+                            path.append(.job(route))
+                        }
                     case .scheduledTasks:
                         ScheduledTasksView(
                             selection: $scheduledTasksSelection,
@@ -208,6 +214,15 @@ struct JobsView: View {
                 guard let request else { return }
                 await restoreHomeConversation(request)
             }
+            .task(id: favoritesRefreshRevision) {
+                guard favoritesRefreshRevision != nil else { return }
+                await model.refreshSessionFavorites()
+            }
+    }
+
+    private var favoritesRefreshRevision: UInt64? {
+        guard path.isEmpty, scenePhase == .active, model.connectionState.isConnected else { return nil }
+        return model.connectionRevision
     }
 
     @ViewBuilder
@@ -437,6 +452,13 @@ struct JobsView: View {
         Group {
             TaskListToolbarButton { presentsTaskList = true }
 
+            if model.can("job.read") {
+                toolbarButton("收藏的会话", icon: "star", identifier: "session-favorites-button") {
+                    sophiaDismissKeyboard()
+                    path.append(.sessionFavorites)
+                }
+            }
+
             toolbarButton("创建 Graph Workflow 任务", icon: "point.3.connected.trianglepath.dotted", identifier: "new-graph-workflow-button") {
                 sophiaDismissKeyboard()
                 path.append(.graphLaunch)
@@ -515,6 +537,131 @@ struct JobsView: View {
         } catch {
             guard isCurrent() else { return }
             model.present(error as? APIError ?? APIError(summary: "最近执行 Job 加载失败", detail: String(describing: error)))
+        }
+    }
+}
+
+private struct SessionFavoritesView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var opening: SessionFavorite?
+    let onOpen: (ChatRoute) -> Void
+
+    private var refreshRevision: UInt64? {
+        guard scenePhase == .active, model.connectionState.isConnected else { return nil }
+        return model.connectionRevision
+    }
+
+    var body: some View {
+        let state = model.sessionFavorites
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let error = state.loadError {
+                    ContentUnavailableView {
+                        Label("无法加载收藏的会话", systemImage: "star")
+                    } actions: {
+                        Button("重试") { Task { await model.refreshSessionFavorites() } }
+                            .accessibilityIdentifier("session-favorites-retry")
+                        Button("查看完整错误") { model.present(error) }
+                            .accessibilityIdentifier("session-favorites-error")
+                    }
+                }
+                if let items = state.items, !items.isEmpty {
+                    LazyVStack(spacing: 0) {
+                        ForEach(items) { favorite in
+                            if favorite.id != items.first?.id {
+                                Divider().overlay(SophiaTheme.divider).padding(.horizontal, 14)
+                            }
+                            favoriteRow(favorite)
+                        }
+                    }
+                    .sophiaRecordListStyle()
+                } else if state.loadError == nil {
+                    if state.items == nil {
+                        ProgressView("正在加载收藏…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                    } else {
+                        ContentUnavailableView("暂无收藏的会话", systemImage: "star")
+                    }
+                }
+            }
+            .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+            .padding(.vertical, 12)
+        }
+        .background(SophiaTheme.canvas)
+        .sophiaNavigationTitle("收藏的会话")
+        .sophiaPlainNavigationBackButton()
+        .accessibilityIdentifier("session-favorites-list")
+        .refreshable { await model.refreshSessionFavorites() }
+        .task(id: refreshRevision) {
+            guard refreshRevision != nil else { return }
+            await model.refreshSessionFavorites()
+        }
+        .task(id: opening) {
+            if let favorite = opening { await openConversation(favorite) }
+        }
+    }
+
+    private func favoriteRow(_ favorite: SessionFavorite) -> some View {
+        let title = favorite.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return HStack(spacing: 0) {
+            Button {
+                opening = favorite
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: title.isEmpty ? "未命名会话".localizedForApp : title)
+                            .font(.sophia(.regular, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                        if !favorite.agentName.isEmpty {
+                            Text(verbatim: favorite.agentName)
+                                .font(.sophia(.compact))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if opening == favorite {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.sophia(.compact, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(opening != nil)
+            .accessibilityIdentifier("session-favorite-item-\(favorite.jobId)-\(favorite.sessionId)")
+
+            toolbarButton("取消收藏", icon: "star.fill",
+                          identifier: "session-favorite-remove-\(favorite.jobId)-\(favorite.sessionId)") {
+                Task { await model.setSessionFavorite(favorite, saved: false) }
+            }
+            .disabled(model.sessionFavorites.isSaving || !model.connectionState.isConnected)
+        }
+    }
+
+    private func openConversation(_ favorite: SessionFavorite) async {
+        let connection = model.currentConnectionGeneration
+        defer {
+            if opening == favorite { opening = nil }
+        }
+        do {
+            let detail = try await model.jobDetail(id: favorite.jobId)
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
+            var route = JobsView.chatRoute(for: detail.summary)
+            if detail.mode == "graph" { route.targetSessionID = favorite.sessionId }
+            onOpen(route)
+        } catch {
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
+            model.present(error)
+            await model.refreshSessionFavorites()
         }
     }
 }

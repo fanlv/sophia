@@ -941,6 +941,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .help(title.isEmpty ? "未命名会话".localizedForApp : title)
             .accessibilityLabel("查看会话")
             .accessibilityIdentifier("group-chat-open-\(row.id)")
+
+            GroupChatFavoriteButton(row: row)
         }
         if canSend, row.state == "processing" || row.state == "streaming" {
             Button { Task { await stop(row) } } label: {
@@ -1820,6 +1822,30 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return String(describing: error)
     }
 
+}
+
+private struct GroupChatFavoriteButton: View {
+    @EnvironmentObject private var model: AppModel
+    let row: GroupChatMessage
+
+    var body: some View {
+        let favorite = SessionFavorite(jobId: row.jobId, sessionId: row.sessionId, title: row.title, agentName: row.agent.name)
+        let state = model.sessionFavorites
+        let isFavorite = state.items?.contains { $0.id == favorite.id } == true
+        let label = isFavorite ? "取消收藏" : "收藏会话"
+        Button {
+            Task { await model.setSessionFavorite(favorite, saved: !isFavorite) }
+        } label: {
+            ChatFooterIcon(systemName: isFavorite ? "star.fill" : "star")
+                .foregroundStyle(isFavorite ? SophiaTheme.accent : SophiaTheme.secondaryText)
+        }
+        .buttonStyle(.plain)
+        .disabled(state.items == nil || state.isSaving || !model.connectionState.isConnected)
+        .help(label.localizedForApp)
+        .accessibilityLabel(Text(LocalizedStringKey(label)))
+        .accessibilityAddTraits(isFavorite ? .isSelected : [])
+        .accessibilityIdentifier("group-chat-favorite-\(row.id)")
+    }
 }
 
 private struct GroupChatSendPayload: Equatable, Sendable {

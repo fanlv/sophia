@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
+import { requestJSON } from '../api/requestJSON';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
@@ -11,6 +12,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { usePendingAttachments, uploadChatAttachment } from '../hooks/usePendingAttachments';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
+import { sessionFavoriteKey, type SessionFavorites } from '../hooks/useSessionFavorites';
 import { useTaskList } from '../hooks/useTaskList';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type AgentSummary } from '../types';
 import { aiProviderConfigurationLabels } from '../utils/aiProviderDisplay';
@@ -33,6 +35,7 @@ import { MessageItem } from './MessageItem';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { RunningChatSessions, type RunningChatSession } from './RunningChatSessions';
+import { SidebarIcon } from './SidebarControls';
 import { ComposerBackdrop } from './SlashCompletion';
 import { SophiaLogo } from './SophiaLogo';
 import { SystemStatsRings } from './stats/SystemStatsRings';
@@ -42,26 +45,6 @@ import { UserMessageNavigator } from './UserMessageNavigator';
 import './ChatInput.css';
 import './MessageList.css';
 import './GroupChatHome.css';
-
-async function requestJSON<T>(url: string, options?: RequestInit): Promise<T> {
-  const request = `${options?.method || 'GET'} ${new URL(url, window.location.href)}`;
-  let res: Response | undefined;
-  let raw: string;
-  try {
-    res = await fetch(url, options);
-    raw = await res.text();
-  } catch (cause) {
-    const status = res ? ` — HTTP ${res.status}` : '';
-    const detail = options?.signal?.aborted ? options.signal.reason : cause;
-    throw new Error(`${request}${status}\n${String(detail)}`, { cause });
-  }
-  if (!res.ok) throw new Error(`${request} — HTTP ${res.status}\n${raw}`);
-  try {
-    return JSON.parse(raw) as T;
-  } catch (cause) {
-    throw new Error(`${request} — HTTP ${res.status}\n${raw}`, { cause });
-  }
-}
 
 const post = (body: unknown): RequestInit => ({
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -113,11 +96,12 @@ interface SendIntent {
 
 type LocalMessage = GroupMessage & { deliveryStatus: 'sending' | 'sent' };
 
-export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl }: {
+export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl, sessionFavorites }: {
   active: boolean;
   onOpenConversation: (jobId: string, agentId?: string, sessionId?: string) => void;
   refreshKey?: number;
   logoUrl?: string;
+  sessionFavorites: SessionFavorites;
 }) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
@@ -129,6 +113,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
   const canReadAgents = principal?.permissions.includes('agent.read') ?? false;
   const canReadStats = principal?.permissions.includes('stats.read') ?? false;
   const canReadAIProviders = principal?.permissions.includes('ai-provider.read') ?? false;
+  const { items: favorites, keys: favoriteKeys, updating: updatingFavorite, setFavorite, refresh: refreshFavorites } = sessionFavorites;
   const attachments = usePendingAttachments(uploadChatAttachment);
   const taskList = useTaskList(canRead && active, { refreshKey });
   const [agentList, setAgentList] = useState<{ agents: AgentSummary[]; refreshKey?: number }>();
@@ -493,6 +478,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
     const providerName = replyProvider?.display_name || row.aiProviderId;
     const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
     const reference = row.replyTo;
+    const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
+    const favoriteLabel = t(isFavorite ? 'sessionFavorites.remove' : 'sessionFavorites.add');
     const footerActions = <>
       {!local && row.sessionId && canExecute && <button type="button" className="message-action-btn" disabled={sending}
         title={t('groupChat.reply')} aria-label={t('groupChat.reply')} onClick={() => startReply(row)}>
@@ -507,6 +494,11 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
           <path d="M13 4h7v7m0-7-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
         </svg>
       </a>}
+      {!local && row.sessionId && canRead && <button type="button" className="message-action-btn group-chat-favorite"
+        disabled={!favorites || updatingFavorite} aria-pressed={isFavorite} aria-label={favoriteLabel} title={favoriteLabel}
+        onClick={() => { void setFavorite(row, !isFavorite).catch(err => setError(String(err))); }}>
+        <SidebarIcon name="favorite" size={14} filled={isFavorite} />
+      </button>}
       {canExecute && (row.state === 'processing' || row.state === 'streaming') && <button type="button" className="message-action-btn"
         title={t('groupChat.stop')} aria-label={t('groupChat.stop')} onClick={() => {
           void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/stop`, post({}))
@@ -550,7 +542,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
         </details>}
       </article>
     );
-  }), [beginBrowsing, canExecute, providerCatalog, refresh, reveal, sending, startReply, t, timelineRows]);
+  }), [beginBrowsing, canExecute, canRead, favoriteKeys, favorites, providerCatalog, refresh, reveal, sending, setFavorite,
+    startReply, t, timelineRows, updatingFavorite]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
@@ -765,7 +758,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
           </form>}
         </div>
       </div>
-      {taskList.isOpen && <TaskListDialog taskList={taskList} agents={agents} aiProviders={providers} onSelectJob={onOpenConversation} />}
+      {taskList.isOpen && <TaskListDialog taskList={taskList} agents={agents} aiProviders={providers}
+        onSelectJob={onOpenConversation} onDeleteJob={refreshFavorites} />}
     </section>
   );
 }

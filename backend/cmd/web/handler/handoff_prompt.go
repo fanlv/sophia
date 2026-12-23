@@ -85,7 +85,7 @@ func (h *Handler) GetHandoffPrompt(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	j, ok := h.jobService.Get(s.JobID)
-	if !ok || j.Deleted || !sessionBelongsToJob(j, s.ID) {
+	if !ok || j.Deleted || !j.HasSession(s.ID) {
 		httputil.NotFound(c, "handoff prompt not found")
 		return
 	}

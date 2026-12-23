@@ -54,6 +54,23 @@ type Session struct {
 	ACPLastSyncedMessageHash  string `json:"acp_last_synced_message_hash,omitempty"`
 }
 
+type SessionFavoriteRef struct {
+	JobID     string `json:"jobId"`
+	SessionID string `json:"sessionId"`
+}
+
+type SessionFavorite struct {
+	SessionFavoriteRef
+	Title     string  `json:"title"`
+	AgentID   string  `json:"agentId"`
+	AgentName string  `json:"agentName"`
+	Mode      JobMode `json:"mode"`
+}
+
+type SessionFavoritesResponse struct {
+	Favorites []SessionFavorite `json:"favorites"`
+}
+
 func NewSession() *Session {
 	return &Session{
 		ID:        newSessionID(),

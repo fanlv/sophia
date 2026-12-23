@@ -41,7 +41,7 @@ func (h *Handler) PublicGetSessionMessages(ctx context.Context, c *app.RequestCo
 	}
 
 	// Verify sessionId belongs to this job (interactive or graph node session).
-	if !sessionBelongsToJob(job, sessionID) {
+	if !job.HasSession(sessionID) {
 		c.JSON(http.StatusForbidden, map[string]string{"error": "session does not belong to this job"})
 		return
 	}

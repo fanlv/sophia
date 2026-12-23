@@ -2249,6 +2249,13 @@
       "missed": "已错过"
     }
   },
+  "sessionFavorites": {
+    "title": "收藏的会话",
+    "add": "收藏会话",
+    "remove": "取消收藏",
+    "removeNamed": "取消收藏「{{title}}」",
+    "empty": "暂无收藏的会话"
+  },
   "groupChat": {
       "title": "首页",
       "runningSessions": {

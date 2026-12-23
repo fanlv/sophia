@@ -14,6 +14,7 @@ const icons = {
   close: <path d="m6 6 12 12M18 6 6 18" />,
   back: <path d="M19 12H5m7 7-7-7 7-7" />,
   chat: <path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.7-3.3A7.5 7.5 0 0 1 12 4h1a7.5 7.5 0 0 1 7.5 7.5Z" />,
+  favorite: <path d="m12 3 2.8 5.7 6.3.9-4.6 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.4 6.3-.9L12 3Z" />,
   graph: <>
     <circle cx="5" cy="12" r="2" />
     <circle cx="12" cy="5" r="2" />
@@ -35,9 +36,9 @@ const icons = {
   </>,
 };
 
-export function SidebarIcon({ name }: { name: keyof typeof icons }) {
+export function SidebarIcon({ name, size = 18, filled = false }: { name: keyof typeof icons; size?: number; filled?: boolean }) {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {icons[name]}
     </svg>
   );
@@ -47,9 +48,10 @@ interface SidebarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   icon: keyof typeof icons;
   label: string;
   onClick?: () => void;
+  keepDrawerOpen?: boolean;
 }
 
-export function SidebarButton({ icon, label, onClick, title = label, ...props }: SidebarButtonProps) {
+export function SidebarButton({ icon, label, onClick, title = label, keepDrawerOpen, ...props }: SidebarButtonProps) {
   const sidebar = useContext(SidebarContext);
   return (
     <button
@@ -59,7 +61,7 @@ export function SidebarButton({ icon, label, onClick, title = label, ...props }:
       title={title}
       aria-label={props['aria-label'] ?? label}
       onClick={() => {
-        sidebar?.closeDrawer();
+        if (!keepDrawerOpen) sidebar?.closeDrawer();
         onClick?.();
       }}
     >

@@ -1283,6 +1283,19 @@ struct APIClient: @unchecked Sendable {
         return try await request(path: "api/v1/job/group-chat", query: query)
     }
 
+    func sessionFavorites() async throws -> [SessionFavorite] {
+        let response: SessionFavoritesResponse = try await request(path: "api/v1/sessions/favorites")
+        return response.favorites
+    }
+
+    func setSessionFavorite(jobID: String, sessionID: String, saved: Bool) async throws -> [SessionFavorite] {
+        let response: SessionFavoritesResponse = try await request(
+            path: "api/v1/job/\(jobID)/sessions/\(sessionID)/favorite",
+            method: "PUT", body: SessionFavoriteRequest(favorite: saved)
+        )
+        return response.favorites
+    }
+
     func searchChatFiles(keyword: String, workdir: String) async throws -> [ChatFileMatch] {
         let response: ChatFileSearchResponse = try await request(path: "api/v1/search-files", query: [
             URLQueryItem(name: "keyword", value: keyword),

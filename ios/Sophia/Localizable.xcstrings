@@ -15128,6 +15128,56 @@
         }
       }
     },
+    "收藏会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Favorite conversation" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "收藏会话" }
+        }
+      }
+    },
+    "收藏的会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Favorite conversations" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "收藏的会话" }
+        }
+      }
+    },
+    "暂无收藏的会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "No favorite conversations yet" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "暂无收藏的会话" }
+        }
+      }
+    },
+    "无法加载收藏的会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Couldn’t load favorite conversations" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "无法加载收藏的会话" }
+        }
+      }
+    },
+    "正在加载收藏…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Loading favorites…" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "正在加载收藏…" }
+        }
+      }
+    },
     "收藏" : {
       "extractionState" : "stale",
       "localizations" : {

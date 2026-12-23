@@ -2290,6 +2290,13 @@
       "missed": "Missed"
     }
   },
+  "sessionFavorites": {
+    "title": "Favorite conversations",
+    "add": "Favorite conversation",
+    "remove": "Remove from favorites",
+    "removeNamed": "Remove {{title}} from favorites",
+    "empty": "No favorite conversations yet"
+  },
   "groupChat": {
       "title": "Group chat",
       "runningSessions": {

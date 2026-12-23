@@ -81,6 +81,12 @@ final class AppModel: ObservableObject {
         let userID: String
     }
 
+    struct SessionFavoritesState {
+        var items: [SessionFavorite]?
+        var loadError: Error?
+        var isSaving = false
+    }
+
     private struct ImportedChatAttachment {
         let account: ConversationHomeAccount?
         var upload: PendingUpload
@@ -135,6 +141,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var jobs: [JobSummary] = []
     @Published private(set) var aiProviderCatalogSnapshot: [AIProviderSummary] = []
     @Published private(set) var messagePresetSnapshot = MessagePresetSnapshot()
+    @Published private(set) var sessionFavorites = SessionFavoritesState()
     @Published private(set) var codexAccountGeneration: UInt64 = 0
     @Published private(set) var selectedAgentID: String?
     @Published private(set) var hideScheduledJobs: Bool
@@ -181,7 +188,10 @@ final class AppModel: ObservableObject {
     private var nextCursor: String?
     private var hasLoadedCachedDashboard = false
     private var dashboardGeneration: UInt64 = 0
-    private var connectionGeneration: UInt64 = 0
+    private var connectionGeneration: UInt64 = 0 {
+        didSet { sessionFavorites = SessionFavoritesState() }
+    }
+    private var sessionFavoritesLoadGeneration: UInt64 = 0
     private var messagePresetCacheAccount: MessagePresetCacheStore.Account?
     private var messagePresetRequest: Task<Void, Never>?
     private var dashboardRefreshTask: Task<Void, Never>?
@@ -2080,6 +2090,50 @@ final class AppModel: ObservableObject {
         }
 #endif
         return try await makeClient().groupChat(before: before, revision: revision)
+    }
+
+    func refreshSessionFavorites() async {
+        guard connectionState.isConnected, can("job.read"), !sessionFavorites.isSaving else { return }
+        let connection = connectionGeneration
+        sessionFavoritesLoadGeneration &+= 1
+        let generation = sessionFavoritesLoadGeneration
+        func isCurrent() -> Bool {
+            !Task.isCancelled && connection == connectionGeneration && generation == sessionFavoritesLoadGeneration
+        }
+
+        do {
+            let items = isRunningUITests ? sessionFavorites.items ?? [] : try await makeClient().sessionFavorites()
+            guard isCurrent() else { return }
+            sessionFavorites = SessionFavoritesState(items: items)
+        } catch {
+            guard isCurrent() else { return }
+            sessionFavorites.loadError = error
+        }
+    }
+
+    func setSessionFavorite(_ favorite: SessionFavorite, saved: Bool) async {
+        guard connectionState.isConnected, can("job.read"), !sessionFavorites.isSaving,
+              let currentItems = sessionFavorites.items else { return }
+        let connection = connectionGeneration
+        sessionFavoritesLoadGeneration &+= 1
+        sessionFavorites.isSaving = true
+        defer {
+            if connection == connectionGeneration { sessionFavorites.isSaving = false }
+        }
+        do {
+            let items: [SessionFavorite]
+            if isRunningUITests {
+                let remaining = currentItems.filter { $0.id != favorite.id }
+                items = saved ? [favorite] + remaining : remaining
+            } else {
+                items = try await makeClient().setSessionFavorite(jobID: favorite.jobId, sessionID: favorite.sessionId, saved: saved)
+            }
+            guard !Task.isCancelled, connection == connectionGeneration else { return }
+            sessionFavorites.items = items
+            sessionFavorites.loadError = nil
+        } catch {
+            if !Task.isCancelled, connection == connectionGeneration { present(error) }
+        }
     }
 
     var currentConnectionGeneration: UInt64 { connectionGeneration }

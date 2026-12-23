@@ -13,6 +13,7 @@ import { prefetchSkills } from './utils/skills';
 import { useAuthPrincipal } from './auth';
 import { fetchLatestConversationJobId } from './api/jobs';
 import type { JobSnapshotIdentity } from './hooks/useJobChat';
+import { useSessionFavorites } from './hooks/useSessionFavorites';
 import { claimJobCreateIntent, clearJobCreateIntent, clearJobCreateIntentScope } from './utils/jobCreateIntent';
 import {
   findMainAgent,
@@ -107,6 +108,8 @@ function AgentApp() {
   const [initialSessionId, setInitialSessionId] = useState<string | undefined>(() => getSessionIdFromUrl());
   const [shareToken] = useState<string | undefined>(() => getShareTokenFromUrl());
   const isReadonly = !!shareToken;
+  const sessionFavorites = useSessionFavorites(!isReadonly && canReadJobs ? userId : undefined);
+  const { refresh: refreshFavorites } = sessionFavorites;
   const canRestoreHomeConversation = !isReadonly && canReadJobs && !!principal?.permissions.includes('agent.read');
   const [isInitializing, setIsInitializing] = useState(false);
   const [initialWorkdir, setInitialWorkdir] = useState<string | undefined>();
@@ -517,11 +520,13 @@ function AgentApp() {
     if (getJobIdFromUrl() !== staleJobId) return;
     forgetUnavailableJob(staleJobId);
     setMissingJobNotice({ id: staleJobId, detail });
-  }, [forgetUnavailableJob]);
+    void refreshFavorites();
+  }, [forgetUnavailableJob, refreshFavorites]);
 
   const handleTaskListJobDeleted = useCallback((jobId: string) => {
     if (getJobIdFromUrl() === jobId) forgetUnavailableJob(jobId);
-  }, [forgetUnavailableJob]);
+    void refreshFavorites();
+  }, [forgetUnavailableJob, refreshFavorites]);
 
   // The `/ws` command switches agent and reuses or creates an empty Job.
   // Empty Job = sessionCount === 0 (an existing job becomes non-empty
@@ -1018,10 +1023,13 @@ function AgentApp() {
         ? () => handleChangeAgentView() : undefined}
       onOpenSettings={handleOpenSettings}
       settingsOpen={showSettings}
+      sessionFavorites={canReadJobs && userId ? sessionFavorites : undefined}
+      onOpenFavorite={handleSelectJob}
     >
       <div className={groupChatVisible ? 'app-main' : undefined} hidden={!groupChatVisible}>
         <Suspense fallback={chatFallback}>
-          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey} logoUrl={logoUrl} />
+          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey}
+            logoUrl={logoUrl} sessionFavorites={sessionFavorites} />
         </Suspense>
       </div>
       {(missingJobNotice || homeJobLookupError) && (

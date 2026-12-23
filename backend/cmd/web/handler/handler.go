@@ -136,6 +136,7 @@ type Handler struct {
 	recentDirsService        agent.RecentDirsService
 	userInputService         userinput.Service
 	transcriptStore          session.TranscriptStore
+	sessionFavorites         *session.Favorites
 	agentService             agent.Catalog
 	agents                   *agent.Service
 	scheduleDefinitions      repository.ScheduleRepo
@@ -280,6 +281,10 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	sessionFavorites, err := session.NewFavorites(js.Get)
+	if err != nil {
+		return nil, fmt.Errorf("initialize session favorites: %w", err)
+	}
 
 	messagePresetSvc, err := messagepreset.NewService()
 	if err != nil {
@@ -361,6 +366,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		recentDirsService:    recentDirs,
 		userInputService:     userinput.NewService(),
 		transcriptStore:      session.NewTranscriptStore(),
+		sessionFavorites:     sessionFavorites,
 		agentService:         agents,
 		agents:               agents,
 		scheduleDefinitions:  scheduleDefinitions,
@@ -789,7 +795,7 @@ func (h *Handler) reloadSessionByID(sessionID string) (*model.Session, bool) {
 	// message targeting a finished graph node's session can reload it from disk
 	// after the session service was evicted.
 	for _, j := range h.jobService.List() {
-		if !sessionBelongsToJob(j, sessionID) {
+		if !j.HasSession(sessionID) {
 			continue
 		}
 		ss, err := h.getOrCreateSessionService(j.AgentID, j.ID)
@@ -804,22 +810,6 @@ func (h *Handler) reloadSessionByID(sessionID string) (*model.Session, bool) {
 		return nil, false
 	}
 	return nil, false
-}
-
-// sessionBelongsToJob reports whether sessionID is owned by job j, checking
-// both its SessionIDs and its graph node GraphSessionIDs.
-func sessionBelongsToJob(j *model.Job, sessionID string) bool {
-	for _, sid := range j.SessionIDs {
-		if sid == sessionID {
-			return true
-		}
-	}
-	for _, sid := range j.GraphSessionIDs {
-		if sid == sessionID {
-			return true
-		}
-	}
-	return false
 }
 
 // sessionIdleTimeout is how long a session service entry can sit idle

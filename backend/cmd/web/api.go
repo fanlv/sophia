@@ -160,6 +160,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	api.GET("/terminal/:terminalId", permit(auth.PermissionTerminalOpen), h.TerminalConnect)
 
 	sessions := api.Group("/sessions")
+	sessions.GET("/favorites", permit(auth.PermissionJobRead), h.ListSessionFavorites)
 	sessions.GET("/:sessionId/messages", permit(auth.PermissionJobRead), h.GetSessionMessages)
 	sessions.GET("/:sessionId/handoff-prompt", permit(auth.PermissionJobRead), permit(auth.PermissionConfigRead), h.GetHandoffPrompt)
 	sessions.GET("/:sessionId/token-usage", permit(auth.PermissionJobRead), h.GetSessionTokenUsage)
@@ -249,6 +250,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	jobGroup.DELETE("/:jobId", permit(auth.PermissionJobManage), h.JobDelete)
 	jobGroup.PUT("/:jobId/title", permit(auth.PermissionJobManage), h.JobUpdateTitle)
 	jobGroup.PUT("/:jobId/pin", permit(auth.PermissionJobManage), h.JobUpdatePin)
+	jobGroup.PUT("/:jobId/sessions/:sessionId/favorite", permit(auth.PermissionJobRead), h.SetSessionFavorite)
 	jobGroup.POST("/:jobId/message", permit(auth.PermissionJobExecute), h.JobMessage)
 	jobGroup.GET("/:jobId/message/:messageId", permit(auth.PermissionJobRead), h.JobGetMessageReceipt)
 	jobGroup.GET("/:jobId/message-queue", permit(auth.PermissionJobRead), h.JobMessageQueue)

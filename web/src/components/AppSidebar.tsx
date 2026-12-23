@@ -4,7 +4,8 @@ import { useAuthPrincipal } from '../auth';
 import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type { JobListCache } from '../hooks/useJobList';
-import type { AgentView } from '../utils/appRoute';
+import { sessionFavoriteKey, type SessionFavorites } from '../hooks/useSessionFavorites';
+import { jobListEntryUrl, type AgentView } from '../utils/appRoute';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConnectionIndicator, SidebarBuildTime } from './ConnectionIndicator';
 import { SidebarButton, SidebarIcon, SidebarTools } from './SidebarControls';
@@ -107,6 +108,8 @@ interface AppSidebarProps {
   onReturnToConversation?: () => void;
   onOpenSettings: () => void;
   settingsOpen: boolean;
+  sessionFavorites?: SessionFavorites;
+  onOpenFavorite: (jobId: string, agentId?: string, sessionId?: string) => void;
 }
 
 const viewLabels = {
@@ -126,10 +129,11 @@ function loadCollapsedPreference(): boolean | null {
   return null;
 }
 
-function NavigationDrawer({ children, drawer, menuButton, onClose }: {
+function NavigationDrawer({ children, drawer, menuButton, onOpen, onClose }: {
   children: ReactNode;
   drawer: RefObject<HTMLDialogElement | null>;
   menuButton: RefObject<HTMLButtonElement | null>;
+  onOpen?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -152,6 +156,7 @@ function NavigationDrawer({ children, drawer, menuButton, onClose }: {
         onClick={() => {
           drawer.current?.showModal();
           setOpen(true);
+          onOpen?.();
         }}
       >
         <SidebarIcon name="menu" />
@@ -183,9 +188,73 @@ function NavigationDrawer({ children, drawer, menuButton, onClose }: {
   );
 }
 
+function SidebarFavorites({ collapsed, expandSidebar, closeDrawer, favorites, onOpenFavorite }: {
+  collapsed: boolean;
+  expandSidebar: () => void;
+  closeDrawer: () => void;
+  favorites: SessionFavorites;
+  onOpenFavorite: AppSidebarProps['onOpenFavorite'];
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(true);
+  const [actionError, setActionError] = useState('');
+  const listId = useId();
+  const visible = expanded && !collapsed;
+  const label = t('sessionFavorites.title');
+  const removeLabel = t('sessionFavorites.remove');
+  const error = actionError || favorites.error;
+
+  return (
+    <section className="app-sidebar-favorites" aria-label={label}>
+      <SidebarButton icon="favorite" label={label} keepDrawerOpen aria-expanded={visible} aria-controls={listId}
+        onClick={() => {
+          if (collapsed) expandSidebar();
+          setExpanded(!visible);
+          if (!visible) void favorites.refresh();
+        }} />
+      <div id={listId} hidden={!visible}>
+        {error && <div className="app-sidebar-favorites-error" role="alert">
+          <pre>{error}</pre>
+          <button type="button" onClick={() => { setActionError(''); void favorites.refresh(); }}>{t('common.retry')}</button>
+        </div>}
+        {favorites.items?.length ? (
+          <ul className="app-sidebar-favorites-list">
+            {favorites.items.map(favorite => {
+              const title = favorite.title.trim() || t('groupChat.runningSessions.untitled');
+              const sessionId = favorite.mode === 'graph' ? favorite.sessionId : undefined;
+              return (
+                <li key={sessionFavoriteKey(favorite)} className="app-sidebar-favorite">
+                  <a className="app-sidebar-favorite-link" href={jobListEntryUrl(favorite.jobId, sessionId).href}
+                    title={[title, favorite.agentName].filter(Boolean).join(' · ')}
+                    onClick={event => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      closeDrawer();
+                      onOpenFavorite(favorite.jobId, favorite.agentId, sessionId);
+                    }}>{title}</a>
+                  <button type="button" className="app-sidebar-icon-button app-sidebar-favorite-remove"
+                    title={removeLabel} aria-label={t('sessionFavorites.removeNamed', { title })} disabled={favorites.updating}
+                    onClick={() => {
+                      setActionError('');
+                      void favorites.setFavorite(favorite, false).catch(err => setActionError(String(err)));
+                    }}>
+                    <SidebarIcon name="favorite" size={14} filled />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : !error && <p className="app-sidebar-favorites-status" role="status">
+          {t(favorites.items ? 'sessionFavorites.empty' : 'common.loading')}
+        </p>}
+      </div>
+    </section>
+  );
+}
+
 export function AppSidebar({
   children, logoUrl, activeView, isGroupChat, onOpenGroupChat, availableViews, onOpenView, onReturnToConversation,
-  onOpenSettings, settingsOpen,
+  onOpenSettings, settingsOpen, sessionFavorites, onOpenFavorite,
 }: AppSidebarProps) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
@@ -239,6 +308,8 @@ export function AppSidebar({
           ))}
         </nav>
         <SidebarTools {...toolActions} />
+        {sessionFavorites && <SidebarFavorites collapsed={collapsed} expandSidebar={toggleCollapsed}
+          closeDrawer={closeDrawer} favorites={sessionFavorites} onOpenFavorite={onOpenFavorite} />}
         {onReturnToConversation && (
           <div className="app-sidebar-return">
             <SidebarButton icon="back" label={t('chat.headerActions.backToChat')} onClick={onReturnToConversation} />
@@ -263,7 +334,9 @@ export function AppSidebar({
     <SidebarContext.Provider value={sidebar}>
       <div className={`app-layout${isDrawer ? ' app-layout--navigation-drawer' : ''}`}>
         {isDrawer ? (
-          <NavigationDrawer drawer={drawer} menuButton={menuButton} onClose={closeDrawer}>{content}</NavigationDrawer>
+          <NavigationDrawer drawer={drawer} menuButton={menuButton} onClose={closeDrawer} onOpen={sessionFavorites?.refresh}>
+            {content}
+          </NavigationDrawer>
         ) : (
           <aside className="app-sidebar" data-collapsed={collapsed || undefined} data-testid="app-sidebar">
             {content}
