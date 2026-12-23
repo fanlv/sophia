@@ -44,6 +44,10 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 	case http.MethodGet:
 		comments, err = h.fileCommentsService.List(path)
 	case http.MethodPost:
+		if !h.lockUserData(c, principal.User.ID) {
+			return
+		}
+		defer h.userDataMu.RUnlock()
 		comments, err = h.fileCommentsService.Create(path, req.ID, req.Content, req.FileCommentAnchor, principal.User)
 	case http.MethodPatch:
 		comments, err = h.fileCommentsService.Change(path, c.Param("commentId"), principal.User.ID, &req.Content)

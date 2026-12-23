@@ -267,6 +267,7 @@ struct AuthUser: Decodable, Sendable {
     let roleIds: [String]
     let status: String
     let mustChangePassword: Bool
+    let totpEnabled: Bool?
 }
 
 struct AuthPrincipal: Decodable, Sendable {
@@ -359,6 +360,41 @@ struct PushMessageReadRequest: Codable, Equatable, Sendable {
 struct LoginRequest: Encodable, Sendable {
     let username: String
     let password: String
+    let loginNonce: String
+}
+
+struct TOTPChallenge: Decodable, Sendable, Error {
+    let challenge: String
+    let expiresAt: String
+}
+
+struct TOTPLoginRequired: Error, Sendable {
+    let challenge: TOTPChallenge
+    let nonce: String
+    let server: URL
+}
+
+struct TOTPVerification: Encodable, Sendable {
+    let challenge: String
+    let loginNonce: String?
+    let code: String
+}
+
+struct TOTPEnrollment: Decodable, Sendable {
+    let challenge: String
+    let expiresAt: String
+    let secret: String
+    let qrPng: Data
+}
+
+struct TOTPManageRequest: Encodable, Sendable {
+    let currentPassword: String
+    let code: String
+}
+
+struct TOTPChangeResponse: Decodable, Sendable {
+    let principal: AuthPrincipal
+    let recoveryCodes: [String]?
 }
 
 struct WebRestartResponse: Decodable, Sendable {

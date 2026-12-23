@@ -22,6 +22,7 @@ const (
 
 type auditSource struct {
 	action    string
+	userID    string
 	sessionID string
 	ip        string
 	https     bool
@@ -37,11 +38,23 @@ type auditSamples struct {
 // RecordAudit stores login outcomes and authenticated activity independently of
 // the application log level. The audit ID links requests without exposing the session lookup key.
 func (s *Service) RecordAudit(ctx context.Context, event model.AuthAuditEvent, principal *model.AuthPrincipal) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	s.recordAuditLocked(ctx, event, principal)
+}
+
+func (s *Service) recordAuditLocked(ctx context.Context, event model.AuthAuditEvent, principal *model.AuthPrincipal) {
 	event.At = time.Now().UTC()
 	if principal != nil {
 		event.UserID = principal.User.ID
 		if principal.SessionHash != "" {
 			event.SessionID = tokenHash("auth-audit:" + principal.SessionHash)[:32]
+		}
+	}
+	if event.UserID != "" {
+		user := s.users[event.UserID]
+		if user == nil || user.Status == UserStatusDeleted {
+			return
 		}
 	}
 
@@ -71,7 +84,7 @@ func (s *Service) recordSample(ctx context.Context, event model.AuthAuditEvent) 
 		samples.seen = make(map[auditSource]struct{})
 	}
 	key := auditSource{
-		action: event.Action, sessionID: event.SessionID, ip: event.SourceIP,
+		action: event.Action, userID: event.UserID, sessionID: event.SessionID, ip: event.SourceIP,
 		https: event.HTTPS, status: event.Status,
 	}
 	if _, ok := samples.seen[key]; ok {

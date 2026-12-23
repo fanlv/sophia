@@ -8,6 +8,7 @@ export interface AuthUser {
   roleIds: string[];
   status: string;
   mustChangePassword: boolean;
+  totpEnabled?: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;

@@ -13,6 +13,7 @@ type Service interface {
 	Get(token string) (*model.FileShare, bool)
 	GetByTarget(target model.FileShareTarget) (*model.FileShare, bool)
 	Delete(token string) error
+	DeleteUserPushShares(userID string) error
 }
 
 type serviceImpl struct {
@@ -37,4 +38,8 @@ func (s *serviceImpl) GetByTarget(target model.FileShareTarget) (*model.FileShar
 
 func (s *serviceImpl) Delete(token string) error {
 	return s.repo.Delete(token)
+}
+
+func (s *serviceImpl) DeleteUserPushShares(userID string) error {
+	return s.repo.DeleteUserPushShares(userID)
 }

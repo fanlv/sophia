@@ -369,7 +369,7 @@ func (s *Service) Login(req model.LoginRequest, source string, secure bool) (str
 	}
 	var user *model.User
 	for _, candidate := range s.users {
-		if candidate.Username == username {
+		if candidate.Username == username && candidate.Status != UserStatusDeleted {
 			user = candidate
 			break
 		}
@@ -635,6 +635,13 @@ func (s *Service) GetUser(id string) (model.UserView, error) {
 	return userView(user), nil
 }
 
+func (s *Service) IsUserActive(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	user := s.users[id]
+	return s.state == StateReady && user != nil && user.Status == UserStatusActive
+}
+
 func (s *Service) CreateUser(req model.CreateUserRequest, actor string) (model.UserView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -709,7 +716,7 @@ func (s *Service) UpdateUser(id string, req model.UpdateUserRequest, actor strin
 		next.RoleIDs = uniqueSorted(req.RoleIDs)
 	}
 	if req.Status != nil {
-		if !validStatus(*req.Status) {
+		if *req.Status != UserStatusActive && *req.Status != UserStatusDisabled {
 			return model.UserView{}, fmt.Errorf("invalid user status %q", *req.Status)
 		}
 		next.Status = *req.Status
@@ -725,44 +732,9 @@ func (s *Service) UpdateUser(id string, req model.UpdateUserRequest, actor strin
 	}
 	s.users[id] = &next
 	if next.Status != UserStatusActive {
-		if err := s.revokeUserSessionsLocked(id); err != nil {
+		if err := s.revokeUserSessionsLocked(id, ""); err != nil {
 			return model.UserView{}, fmt.Errorf("revoke user sessions: %w", err)
 		}
-	}
-	return userView(&next), nil
-}
-func (s *Service) DeleteUser(id string, version int64, actor string) (model.UserView, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	user := s.users[id]
-	if user == nil {
-		return model.UserView{}, ErrNotFound
-	}
-	if user.Status == UserStatusDeleted {
-		return model.UserView{}, errors.New("user is already deleted")
-	}
-	if version != user.Version {
-		return model.UserView{}, ErrConflict
-	}
-	next := *user
-	next.Status = UserStatusDeleted
-	// A deleted identity remains for audit attribution and username reuse
-	// protection, but it no longer needs authorization assignments. Clearing
-	// them prevents a deleted account from permanently blocking deletion of a
-	// custom role that no active account references.
-	next.RoleIDs = nil
-	if !s.hasActiveAdminAfterLocked(&next) {
-		return model.UserView{}, errors.New("at least one active administrator is required")
-	}
-	next.Version++
-	next.UpdatedAt = time.Now().UTC()
-	next.UpdatedBy = actor
-	if err := s.repo.SaveUser(&next); err != nil {
-		return model.UserView{}, err
-	}
-	s.users[id] = &next
-	if err := s.revokeUserSessionsLocked(id); err != nil {
-		return model.UserView{}, fmt.Errorf("revoke user sessions: %w", err)
 	}
 	return userView(&next), nil
 }
@@ -789,6 +761,7 @@ func (s *Service) ResetPassword(id string, version int64, password, actor string
 	next := *user
 	next.PasswordHash = string(hash)
 	next.MustChangePassword = true
+	next.SessionGeneration++
 	next.Version++
 	next.UpdatedAt = time.Now().UTC()
 	next.UpdatedBy = actor
@@ -796,7 +769,7 @@ func (s *Service) ResetPassword(id string, version int64, password, actor string
 		return model.UserView{}, err
 	}
 	s.users[id] = &next
-	if err := s.revokeUserSessionsLocked(id); err != nil {
+	if err := s.revokeUserSessionsLocked(id, ""); err != nil {
 		return model.UserView{}, fmt.Errorf("revoke user sessions: %w", err)
 	}
 	return userView(&next), nil
@@ -807,6 +780,9 @@ func (s *Service) UpdateProfile(id, display, actor string) (model.UserView, erro
 	user := s.users[id]
 	if user == nil {
 		return model.UserView{}, ErrNotFound
+	}
+	if user.Status != UserStatusActive {
+		return model.UserView{}, ErrUserDisabled
 	}
 	next := *user
 	next.DisplayName = displayName(display, user.Username)
@@ -826,6 +802,9 @@ func (s *Service) ChangePassword(id, current, nextPassword string) (string, *mod
 	if user == nil {
 		return "", nil, ErrNotFound
 	}
+	if user.Status != UserStatusActive {
+		return "", nil, ErrUserDisabled
+	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(current)) != nil {
 		return "", nil, ErrInvalidCredentials
 	}
@@ -839,6 +818,7 @@ func (s *Service) ChangePassword(id, current, nextPassword string) (string, *mod
 	next := *user
 	next.PasswordHash = string(hash)
 	next.MustChangePassword = false
+	next.SessionGeneration++
 	next.Version++
 	next.UpdatedAt = time.Now().UTC()
 	next.UpdatedBy = id
@@ -846,7 +826,7 @@ func (s *Service) ChangePassword(id, current, nextPassword string) (string, *mod
 		return "", nil, err
 	}
 	s.users[id] = &next
-	if err := s.revokeUserSessionsLocked(id); err != nil {
+	if err := s.revokeUserSessionsLocked(id, ""); err != nil {
 		return "", nil, fmt.Errorf("revoke user sessions: %w", err)
 	}
 	return s.createSessionLocked(&next)
@@ -994,7 +974,7 @@ func (s *Service) validateLocked() error {
 		if u.Status != UserStatusDeleted && len(u.RoleIDs) == 0 {
 			return fmt.Errorf("user %s has no roles", u.ID)
 		}
-		if strings.TrimSpace(u.PasswordHash) == "" {
+		if u.Status != UserStatusDeleted && strings.TrimSpace(u.PasswordHash) == "" {
 			return fmt.Errorf("user %s has no password hash", u.ID)
 		}
 		if u.TOTP != nil && s.system.SchemaVersion != totpSchemaVersion {
@@ -1060,14 +1040,14 @@ func (s *Service) hasActiveAdminAfterLocked(updated *model.User) bool {
 	}
 	return false
 }
-func (s *Service) revokeUserSessionsLocked(userID string) error {
+func (s *Service) revokeUserSessionsLocked(userID, keepHash string) error {
 	sessions, err := s.repo.ListSessions()
 	if err != nil {
 		return err
 	}
 	var errs []string
 	for _, session := range sessions {
-		if session.UserID == userID {
+		if session.UserID == userID && session.TokenHash != keepHash {
 			if err := s.repo.DeleteSession(session.TokenHash); err != nil {
 				errs = append(errs, err.Error())
 			}

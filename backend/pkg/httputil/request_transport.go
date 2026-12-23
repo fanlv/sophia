@@ -26,6 +26,26 @@ func RequestIsHTTPS(c *app.RequestContext) bool {
 	return c.GetBool(requestHTTPSKey)
 }
 
+// RequestAllowsTOTP also permits local CLI and development connections.
+func RequestAllowsTOTP(c *app.RequestContext) bool {
+	if RequestIsHTTPS(c) {
+		return true
+	}
+	remote := c.RemoteAddr()
+	if remote == nil {
+		return false
+	}
+	clientHost, _, err := net.SplitHostPort(remote.String())
+	if err != nil || !net.ParseIP(clientHost).IsLoopback() || !net.ParseIP(c.ClientIP()).IsLoopback() {
+		return false
+	}
+	host := string(c.Host())
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.EqualFold(host, "localhost") || net.ParseIP(strings.Trim(host, "[]")).IsLoopback()
+}
+
 func isTrustedProxy(remote net.Addr, trustedProxies []*net.IPNet) bool {
 	host, _, err := net.SplitHostPort(remote.String())
 	if err != nil {

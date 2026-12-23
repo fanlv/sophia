@@ -225,7 +225,7 @@ export function FilePreviewComments({ id, path, userId, canWrite, open, anchored
   const copySummary = async () => {
     setActionError('');
     const summary = ordered.map(comment => [
-      `${commentLocation(comment, t)} · ${comment.authorName}`,
+      `${commentLocation(comment, t)} · ${comment.authorName || t('fileComments.deletedAuthor')}`,
       ...(comment.quote ? comment.quote.split('\n').map(line => `> ${line}`) : []),
       comment.content,
     ].join('\n')).join('\n\n');
@@ -274,7 +274,7 @@ export function FilePreviewComments({ id, path, userId, canWrite, open, anchored
                       <button type="button" className="reader-button" aria-current={active === comment.id ? 'location' : undefined}
                         onClick={() => onJump(comment)}>{commentLocation(comment, t)}</button>
                     ) : <span>{commentLocation(comment, t)}</span>}
-                    <span>{comment.authorName}</span>
+                    <span>{comment.authorName || t('fileComments.deletedAuthor')}</span>
                     <time dateTime={comment.createdAt}>{timeFormat.format(new Date(comment.createdAt))}</time>
                   </div>
                   {comment.quote && <blockquote>{comment.quote}</blockquote>}

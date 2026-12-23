@@ -63,6 +63,7 @@
 }
 
 .fb-path-field {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -103,6 +104,60 @@
 .fb-go-button {
   padding-inline: 7px;
   color: var(--accent-deep);
+}
+
+.fb-history-button[aria-expanded="true"] {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+}
+
+.fb-history-dropdown {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + var(--menu-gap));
+  inset-inline: -1px;
+  max-height: min(280px, 45dvh);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.fb-history-option {
+  display: block;
+  width: 100%;
+  min-height: var(--menu-row-height);
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--fg);
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--text-compact-input);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.fb-history-option[aria-current="location"] {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+}
+
+.fb-history-option:hover {
+  background: var(--surface-hover);
+}
+
+.fb-history-option:focus-visible {
+  outline-offset: -2px;
+}
+
+.fb-history-empty {
+  padding: 4px 8px;
+  font-size: var(--text-control);
 }
 
 .fb-list-toolbar {

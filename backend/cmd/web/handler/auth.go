@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -34,14 +35,22 @@ func (h *Handler) AuthInit(_ context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) AuthLogin(_ context.Context, c *app.RequestContext) {
+	c.Header("Cache-Control", "no-store")
 	var req model.LoginRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	token, principal, err := h.authService.Login(req.Username, req.Password, c.ClientIP())
+	token, principal, challenge, err := h.authService.Login(req, c.ClientIP(), httputil.RequestAllowsTOTP(c))
 	if err != nil {
 		writeAuthError(c, err)
+		return
+	}
+	if challenge != nil {
+		c.JSON(http.StatusPreconditionRequired, struct {
+			model.TOTPChallenge
+			Message string `json:"msg"`
+		}{TOTPChallenge: *challenge, Message: "enter the six-digit authenticator code"})
 		return
 	}
 	setSessionCookie(c, token, principal.SessionCreatedAt)
@@ -156,21 +165,55 @@ func (h *Handler) UserUpdate(_ context.Context, c *app.RequestContext) {
 	logger.Infof(context.Background(), "[auth.audit] actor=%s action=user.update target=%s result=success", currentUserID(c), user.ID)
 	c.JSON(http.StatusOK, map[string]any{"user": user})
 }
-func (h *Handler) UserDelete(_ context.Context, c *app.RequestContext) {
+func (h *Handler) UserDelete(ctx context.Context, c *app.RequestContext) {
 	var req model.DeleteAuthRecordRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	user, err := h.authService.DeleteUser(c.Param("userId"), req.Version, currentUserID(c))
+	h.userDataMu.Lock()
+	defer h.userDataMu.Unlock()
+	actor, id := currentUserID(c), c.Param("userId")
+	if !h.authService.IsUserActive(actor) {
+		writeAuthError(c, auth.ErrUnauthorized)
+		return
+	}
+	err := h.authService.DeleteUser(id, req.Version, func() error {
+		if err := h.taskPush.DeleteUserData(id); err != nil {
+			return err
+		}
+		if err := h.fileShareService.DeleteUserPushShares(id); err != nil {
+			return fmt.Errorf("delete user push message shares: %w", err)
+		}
+		if err := h.fileCommentsService.ClearAuthor(id); err != nil {
+			return fmt.Errorf("clear file comment attribution: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		logger.Warnf(context.Background(), "[auth.audit] actor=%s action=user.delete target=%s result=failure err=%v", currentUserID(c), c.Param("userId"), err)
+		logger.Warnf(ctx, "[auth.audit] actor=%s action=user.delete target=%s result=failure err=%v", actor, id, err)
 		writeAuthError(c, err)
 		return
 	}
-	logger.Infof(context.Background(), "[auth.audit] actor=%s action=user.delete target=%s result=success", currentUserID(c), user.ID)
-	c.JSON(http.StatusOK, map[string]any{"user": user})
+	if actor == id {
+		clearSessionCookie(c)
+	}
+	logger.Infof(ctx, "[auth.audit] actor=%s action=user.delete result=success", actor)
+	c.JSON(http.StatusOK, map[string]int{"code": 0})
 }
+
+// lockUserData rechecks the account while synchronized with deletion. A
+// request that authenticated before deletion may reach its writer afterwards.
+func (h *Handler) lockUserData(c *app.RequestContext, userID string) bool {
+	h.userDataMu.RLock()
+	if h.authService.IsUserActive(userID) {
+		return true
+	}
+	h.userDataMu.RUnlock()
+	writeAuthError(c, auth.ErrUnauthorized)
+	return false
+}
+
 func (h *Handler) UserResetPassword(_ context.Context, c *app.RequestContext) {
 	var req model.ResetPasswordRequest
 	if err := c.BindJSON(&req); err != nil {
@@ -277,6 +320,14 @@ func writeAuthError(c *app.RequestContext, err error) {
 		c.JSON(http.StatusUnauthorized, httputil.ErrResponse{Code: -1, Msg: err.Error()})
 	case errors.Is(err, auth.ErrForbidden), errors.Is(err, auth.ErrUserDisabled):
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+	case errors.Is(err, auth.ErrTOTPHTTPS):
+		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+	case errors.Is(err, auth.ErrTOTPClient):
+		c.JSON(http.StatusPreconditionRequired, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+	case errors.Is(err, auth.ErrTOTPExpired):
+		c.JSON(http.StatusGone, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+	case errors.Is(err, auth.ErrTOTPUnavailable):
+		c.JSON(http.StatusServiceUnavailable, httputil.ErrResponse{Code: -1, Msg: err.Error()})
 	case errors.Is(err, auth.ErrConflict):
 		httputil.Conflict(c, err.Error())
 	case errors.Is(err, auth.ErrRateLimited):

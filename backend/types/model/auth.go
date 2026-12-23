@@ -9,20 +9,20 @@ type AuthSystem struct {
 }
 
 type User struct {
-	ID                 string    `json:"id"`
-	Username           string    `json:"username"`
-	DisplayName        string    `json:"displayName"`
-	PasswordHash       string    `json:"passwordHash"`
-	RoleIDs            []string  `json:"roleIds"`
-	Status             string    `json:"status"`
-	MustChangePassword bool      `json:"mustChangePassword"`
+	ID                 string       `json:"id"`
+	Username           string       `json:"username"`
+	DisplayName        string       `json:"displayName"`
+	PasswordHash       string       `json:"passwordHash"`
+	RoleIDs            []string     `json:"roleIds"`
+	Status             string       `json:"status"`
+	MustChangePassword bool         `json:"mustChangePassword"`
 	TOTP               *TOTPBinding `json:"totp,omitempty"`
-	SessionGeneration  uint64    `json:"sessionGeneration,omitempty"`
-	Version            int64     `json:"version"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
-	CreatedBy          string    `json:"createdBy"`
-	UpdatedBy          string    `json:"updatedBy"`
+	SessionGeneration  uint64       `json:"sessionGeneration,omitempty"`
+	Version            int64        `json:"version"`
+	CreatedAt          time.Time    `json:"createdAt"`
+	UpdatedAt          time.Time    `json:"updatedAt"`
+	CreatedBy          string       `json:"createdBy"`
+	UpdatedBy          string       `json:"updatedBy"`
 }
 
 type Role struct {
@@ -39,11 +39,11 @@ type Role struct {
 }
 
 type AuthSession struct {
-	TokenHash string    `json:"tokenHash"`
-	UserID    string    `json:"userId"`
-	CSRFToken string    `json:"csrfToken"`
-	CreatedAt time.Time `json:"createdAt"`
-	Generation uint64   `json:"generation,omitempty"`
+	TokenHash  string    `json:"tokenHash"`
+	UserID     string    `json:"userId"`
+	CSRFToken  string    `json:"csrfToken"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Generation uint64    `json:"generation,omitempty"`
 }
 
 type TOTPBinding struct {
@@ -53,9 +53,9 @@ type TOTPBinding struct {
 }
 
 type TOTPRecoveryGrant struct {
-	UserID     string    `json:"userId"`
-	Version    int64     `json:"version"`
-	ExpiresAt  time.Time `json:"expiresAt"`
+	UserID    string    `json:"userId"`
+	Version   int64     `json:"version"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 // AuthAuditEvent contains server-observed authentication and session activity.
@@ -107,8 +107,8 @@ type InitAdminRequest struct {
 }
 
 type LoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
 	LoginNonce string `json:"loginNonce,omitempty"`
 }
 
@@ -118,25 +118,25 @@ type TOTPChallenge struct {
 }
 
 type TOTPVerification struct {
-	Challenge string `json:"challenge"`
+	Challenge  string `json:"challenge"`
 	LoginNonce string `json:"loginNonce,omitempty"`
-	Code string `json:"code"`
+	Code       string `json:"code"`
 }
 
 type TOTPEnrollment struct {
 	TOTPChallenge
 	Secret string `json:"secret"`
-	QRPNG []byte   `json:"qrPng"`
+	QRPNG  []byte `json:"qrPng"`
 }
 
 type TOTPManageRequest struct {
 	CurrentPassword string `json:"currentPassword"`
-	Code string `json:"code,omitempty"`
+	Code            string `json:"code,omitempty"`
 }
 
 type TOTPChangeResponse struct {
-	Principal *AuthPrincipal `json:"principal"`
-	RecoveryCodes []string   `json:"recoveryCodes,omitempty"`
+	Principal     *AuthPrincipal `json:"principal"`
+	RecoveryCodes []string       `json:"recoveryCodes,omitempty"`
 }
 
 type UpdateProfileRequest struct {

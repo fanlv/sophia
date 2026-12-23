@@ -71,7 +71,7 @@
   white-space: nowrap;
 }
 
-strong.provider-handoff-endpoint {
+.provider-handoff-endpoint:last-child {
   color: var(--fg);
 }
 

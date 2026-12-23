@@ -44,6 +44,12 @@ func (r *PushMessageRepo) accountDir(userID string) string {
 	return filepath.Join(r.dir, hex.EncodeToString(digest[:]))
 }
 
+func (r *PushMessageRepo) DeleteUserMessages(userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return os.RemoveAll(r.accountDir(userID))
+}
+
 func (r *PushMessageRepo) Record(userID, id string) (*PushMessageRecord, error) {
 	return readJSONFile[PushMessageRecord](filepath.Join(r.accountDir(userID), id, "message.json"))
 }

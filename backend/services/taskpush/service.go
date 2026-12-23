@@ -33,6 +33,7 @@ type Service struct {
 	messagesErr    error
 	messagesMu     sync.RWMutex
 	authorize      func(sessionHash, userID string) (bool, error)
+	userIsActive   func(userID string) bool
 	lookupJobTitle func(jobID string) (string, bool)
 
 	// Job callbacks use the atomic snapshot so credential writes and in-flight
@@ -49,13 +50,13 @@ type Service struct {
 	wake     chan struct{}
 }
 
-func NewService(authorize func(string, string) (bool, error), lookupJobTitle func(string) (string, bool)) *Service {
+func NewService(authorize func(string, string) (bool, error), userIsActive func(string) bool, lookupJobTitle func(string) (string, bool)) *Service {
 	repo, repoErr := repository.NewTaskPushRepo()
 	messages, messagesErr := repository.NewPushMessageRepo()
 	service := &Service{
 		repo: repo, repoErr: repoErr,
 		messages: messages, messagesErr: messagesErr,
-		authorize: authorize, lookupJobTitle: lookupJobTitle,
+		authorize: authorize, userIsActive: userIsActive, lookupJobTitle: lookupJobTitle,
 		observed: make(map[string]model.TaskPushEvent), wake: make(chan struct{}, 1),
 	}
 	service.initializeKeys()
@@ -236,6 +237,10 @@ func (s *Service) Observe(event model.TaskPushEvent) {
 		return
 	}
 	s.mu.Lock()
+	if !s.userIsActive(event.UserID) {
+		s.mu.Unlock()
+		return
+	}
 	s.observed[event.ID] = event
 	s.mu.Unlock()
 	s.notifyWorker()

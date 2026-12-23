@@ -64,10 +64,6 @@ export function HomeHeader({
   const terminalJobId = terminalTarget?.jobId;
   const isHome = !viewTitle;
   const showAvatar = showTitle && isHome && canReadConfig;
-  const fileBrowserStorageKey = homeFileBrowserRoot !== undefined && principal
-    ? `quartet:lastHomeFileDirectory:${principal.user.id}`
-    : undefined;
-
   useEffect(() => setOpenedTerminal(null), [terminalAgentId, terminalJobId]);
 
   useEffect(() => {
@@ -130,7 +126,7 @@ export function HomeHeader({
       {canReadFiles && fileBrowserOpen && homeFileBrowserRoot !== null && createPortal(
         <FileBrowser
           rootPath={homeFileBrowserRoot ?? workdir}
-          directoryStorageKey={fileBrowserStorageKey}
+          remembersHomeDirectory={homeFileBrowserRoot !== undefined}
           onClose={() => setFileBrowserOpen(false)}
         />,
         document.body,

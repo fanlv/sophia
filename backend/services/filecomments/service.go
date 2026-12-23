@@ -36,6 +36,10 @@ func (s *Service) List(path string) ([]model.FileComment, error) {
 	return s.repo.List(path)
 }
 
+func (s *Service) ClearAuthor(userID string) error {
+	return s.repo.ClearAuthor(userID)
+}
+
 func (s *Service) Create(path, id, content string, anchor model.FileCommentAnchor, user model.UserView) ([]model.FileComment, error) {
 	parsed, err := uuid.Parse(id)
 	if err != nil || parsed == uuid.Nil {

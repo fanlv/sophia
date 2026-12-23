@@ -2,13 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AuthPrincipal } from '../auth';
 import { AUTH_EXPIRED_EVENT, setAuthPrincipal } from '../auth';
+import { postTOTP, TOTPRequestError, type TOTPChallenge, type TOTPChange, type TOTPEnrollment } from '../api/totp';
 import { markBootStage } from '../utils/boot';
 import { setAuthForwarderEnabled } from '../utils/frontend-log';
 import { syncLanguageFromServer } from '../utils/languagePreference';
+import { TOTPCodeInput, TOTPEnrollmentDetails, TOTPRecoveryCodes } from './TOTPFields';
 import './AuthGate.css';
 
-type GateStage = 'probing' | 'ready' | 'initialize' | 'login' | 'changePassword' | 'recovery' | 'probeFailed';
+type GateStage = 'probing' | 'ready' | 'initialize' | 'login' | 'totp' | 'recoveryCodes' | 'changePassword' | 'recovery' | 'probeFailed';
 type HealthPayload = { authState?: 'uninitialized' | 'ready' | 'recovery'; authError?: string };
+type Verification = { nonce: string; challenge: string } & (
+  { mode: 'totp' | 'recovery' } | { mode: 'rebind'; enrollment: TOTPEnrollment }
+);
 
 class HTTPResponseError extends Error {
   constructor(readonly status: number, message: string) {
@@ -63,6 +68,9 @@ export function AuthGate({ children }: AuthGateProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
+  const [verification, setVerification] = useState<Verification>();
+  const [verificationCode, setVerificationCode] = useState('');
+  const [recoveryResult, setRecoveryResult] = useState<TOTPChange>();
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState('');
   const [canReportLogs, setCanReportLogs] = useState(false);
@@ -114,6 +122,9 @@ export function AuthGate({ children }: AuthGateProps) {
     const expired = () => {
       setCanReportLogs(false);
       setDetail('');
+      setVerification(undefined);
+      setVerificationCode('');
+      setRecoveryResult(undefined);
       setStage(guestFileShare && !hadSession.current ? 'ready' : 'login');
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, expired);
@@ -150,24 +161,84 @@ export function AuthGate({ children }: AuthGateProps) {
     };
   }, [stage]);
 
+  const completeLogin = useCallback(async (principal: AuthPrincipal) => {
+    setAuthPrincipal(principal);
+    hadSession.current = true;
+    setCanReportLogs(principal.permissions.includes('logs.report'));
+    await syncLanguageFromServer();
+    setPassword(''); setConfirmPassword(''); setCurrentPassword('');
+    setStage(principal.user.mustChangePassword ? 'changePassword' : 'ready');
+  }, []);
+
   const submit = useCallback(async (kind: 'init' | 'login' | 'password') => {
     setSubmitting(true); setDetail('');
     const endpoint = kind === 'init' ? '/api/v1/auth/init' : kind === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/password';
+    const loginNonce = kind === 'login' ? window.crypto?.randomUUID?.() : undefined;
     const body = kind === 'init'
       ? { username, displayName, password, confirmPassword }
-      : kind === 'login' ? { username, password } : { currentPassword, newPassword: password };
+      : kind === 'login' ? { username, password, loginNonce } : { currentPassword, newPassword: password };
     try {
-      const response = await fetch(endpoint, { method: kind === 'password' ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const response = await fetch(endpoint, {
+        method: kind === 'password' ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        redirect: 'error',
+        body: JSON.stringify(body),
+      });
+      if (kind === 'login' && loginNonce && response.status === 428) {
+        const challenge = await response.clone().json().catch(() => null) as Partial<TOTPChallenge> | null;
+        if (challenge?.challenge) {
+          setPassword('');
+          setVerification({ mode: 'totp', nonce: loginNonce, challenge: challenge.challenge });
+          setVerificationCode('');
+          setStage('totp');
+          return;
+        }
+      }
       if (!response.ok) throw new Error(await readResponseError(`${kind === 'password' ? 'PUT' : 'POST'} ${endpoint}`, response));
-      const principal = await response.json() as AuthPrincipal;
-      setAuthPrincipal(principal);
-      hadSession.current = true;
-      setCanReportLogs(principal.permissions.includes('logs.report'));
-      await syncLanguageFromServer();
-      setPassword(''); setConfirmPassword(''); setCurrentPassword('');
-      setStage(principal.user.mustChangePassword ? 'changePassword' : 'ready');
+      await completeLogin(await response.json() as AuthPrincipal);
     } catch (error) { setDetail(errorDetail(error)); } finally { setSubmitting(false); }
-  }, [confirmPassword, currentPassword, displayName, password, username]);
+  }, [completeLogin, confirmPassword, currentPassword, displayName, password, username]);
+
+  const restartVerification = () => {
+    setVerification(undefined);
+    setVerificationCode('');
+    setStage('login');
+  };
+
+  const submitVerification = async () => {
+    if (!verification || submitting) return;
+    setSubmitting(true);
+    setDetail('');
+    const body = { challenge: verification.challenge, loginNonce: verification.nonce, code: verificationCode };
+    try {
+      if (verification.mode === 'recovery') {
+        const enrollment = await postTOTP<TOTPEnrollment>('login/recover', body);
+        setVerification({ mode: 'rebind', nonce: verification.nonce, challenge: enrollment.challenge, enrollment });
+      } else if (verification.mode === 'rebind') {
+        setRecoveryResult(await postTOTP<TOTPChange>('login/recover/confirm', body));
+        setVerification(undefined);
+        setStage('recoveryCodes');
+      } else {
+        const principal = await postTOTP<AuthPrincipal>('login/totp', body);
+        setVerification(undefined);
+        await completeLogin(principal);
+      }
+    } catch (error) {
+      if (error instanceof TOTPRequestError && error.restartRequired) restartVerification();
+      setDetail(error instanceof Error ? error.message : String(error));
+    } finally {
+      setVerificationCode('');
+      setSubmitting(false);
+    }
+  };
+
+  const showVerificationMode = (mode: 'totp' | 'recovery') => {
+    if (!verification || verification.mode === 'rebind') return;
+    setVerification({ ...verification, mode });
+    setVerificationCode('');
+    setDetail('');
+  };
 
   const logout = useCallback(async () => {
     setSubmitting(true);
@@ -188,7 +259,12 @@ export function AuthGate({ children }: AuthGateProps) {
 
   if (stage === 'ready') return <>{children}</>;
 
-  const title = stage === 'initialize' ? t('auth.initializeTitle') : stage === 'changePassword' ? t('auth.changePasswordTitle') : stage === 'recovery' ? t('auth.recoveryTitle') : t('auth.loginTitle');
+  let title = t('auth.loginTitle');
+  if (stage === 'initialize') title = t('auth.initializeTitle');
+  if (stage === 'changePassword') title = t('auth.changePasswordTitle');
+  if (stage === 'recovery') title = t('auth.recoveryTitle');
+  if (stage === 'totp') title = t(verification?.mode === 'rebind' ? 'totp.replace' : 'totp.title');
+  if (stage === 'recoveryCodes') title = t('totp.recoveryCodes');
   return (
     <div ref={gateRef} className="auth-gate" data-testid="auth-gate" data-stage={stage}>
       <div className="auth-gate-card">
@@ -204,6 +280,51 @@ export function AuthGate({ children }: AuthGateProps) {
             <input className="auth-gate-input" data-testid="auth-gate-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('auth.password')} autoComplete={stage === 'initialize' ? 'new-password' : 'current-password'} />
             {stage === 'initialize' && <input className="auth-gate-input" type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder={t('auth.confirmPassword')} autoComplete="new-password" />}
             <button className="auth-gate-btn auth-gate-btn-primary" data-testid="auth-gate-submit-button" disabled={submitting || !username.trim() || !password || (stage === 'initialize' && password !== confirmPassword)} onClick={() => void submit(stage === 'initialize' ? 'init' : 'login')}>{submitting ? t('auth.submitting') : stage === 'initialize' ? t('auth.initialize') : t('auth.login')}</button>
+          </div>
+        )}
+        {stage === 'totp' && verification && (
+          <form className="auth-gate-form" onSubmit={event => { event.preventDefault(); void submitVerification(); }}>
+            {verification.mode === 'rebind' && <TOTPEnrollmentDetails enrollment={verification.enrollment} />}
+            {verification.mode === 'recovery' ? (
+              <input
+                className="auth-gate-input"
+                data-testid="auth-gate-recovery-code"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label={t('totp.recoveryCode')}
+                placeholder={t('totp.recoveryCode')}
+                value={verificationCode}
+                onChange={event => setVerificationCode(event.target.value)}
+                autoFocus
+              />
+            ) : (
+              <TOTPCodeInput
+                className="auth-gate-input"
+                data-testid="auth-gate-totp-code"
+                value={verificationCode}
+                onChange={setVerificationCode}
+                autoFocus
+              />
+            )}
+            <button className="auth-gate-btn auth-gate-btn-primary" type="submit"
+              disabled={submitting || (verification.mode === 'recovery' ? !verificationCode.trim() : verificationCode.length !== 6)}>
+              {submitting ? t('auth.submitting') : t('totp.verify')}
+            </button>
+            {verification.mode === 'totp' && (
+              <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting} onClick={() => showVerificationMode('recovery')}>{t('totp.useRecoveryCode')}</button>
+            )}
+            {verification.mode === 'recovery' && (
+              <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting} onClick={() => showVerificationMode('totp')}>{t('totp.useAuthenticator')}</button>
+            )}
+            <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting}
+              onClick={() => { setDetail(''); restartVerification(); }}>{t('totp.backToSignIn')}</button>
+          </form>
+        )}
+        {stage === 'recoveryCodes' && recoveryResult && (
+          <div className="auth-gate-form">
+            <TOTPRecoveryCodes codes={recoveryResult.recoveryCodes ?? []} />
+            <button className="auth-gate-btn auth-gate-btn-primary" type="button"
+              onClick={() => void completeLogin(recoveryResult.principal).then(() => setRecoveryResult(undefined))}>{t('totp.done')}</button>
           </div>
         )}
         {stage === 'changePassword' && (

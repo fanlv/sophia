@@ -12,7 +12,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/types/model"
+	"github.com/google/uuid"
 	"golang.org/x/term"
 )
 
@@ -22,6 +24,9 @@ Usage:
   sophia-cli auth login [--username NAME]
   sophia-cli auth me
   sophia-cli auth logout
+  sophia-cli auth recover --username NAME
+
+The recover command runs on the Sophia host and uses its LOCAL_MEMORY directory.
 `
 
 func runAuthGroup(args []string) error {
@@ -36,6 +41,8 @@ func runAuthGroup(args []string) error {
 		return cmdAuthMe(args[1:])
 	case "logout":
 		return cmdAuthLogout(args[1:])
+	case "recover":
+		return cmdAuthRecover(args[1:])
 	case "-h", "--help", "help":
 		fmt.Print(authUsage)
 		return nil
@@ -64,29 +71,42 @@ func cmdAuthLogin(args []string) error {
 			return err
 		}
 	}
-	fmt.Fprint(os.Stderr, "Password: ")
-	password, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
+	password, err := readAuthSecret("Password")
 	if err != nil {
 		return fmt.Errorf("read password: %w", err)
 	}
-	raw, err := json.Marshal(model.LoginRequest{Username: *username, Password: string(password)})
+	nonce, err := uuid.NewRandom()
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, client.baseURL+"/api/v1/auth/login", bytes.NewReader(raw))
+	loginNonce := nonce.String()
+	resp, body, err := submitAuthRequest(client, "/api/v1/auth/login", model.LoginRequest{
+		Username: *username, Password: password, LoginNonce: loginNonce,
+	})
+	password = ""
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
+	if resp.StatusCode == http.StatusPreconditionRequired {
+		var challenge model.TOTPChallenge
+		if err := json.Unmarshal(body, &challenge); err == nil && challenge.Challenge != "" {
+			for {
+				code, err := readAuthSecret("Six-digit authenticator code")
+				if err != nil {
+					return fmt.Errorf("read verification code: %w", err)
+				}
+				resp, body, err = submitAuthRequest(client, "/api/v1/auth/login/totp", model.TOTPVerification{
+					Challenge: challenge.Challenge, LoginNonce: loginNonce, Code: code,
+				})
+				if err != nil {
+					return err
+				}
+				if resp.StatusCode != http.StatusBadRequest {
+					break
+				}
+				fmt.Fprintln(os.Stderr, strings.TrimSpace(string(body)))
+			}
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("backend returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
@@ -97,7 +117,7 @@ func cmdAuthLogin(args []string) error {
 	}
 	var cookie string
 	for _, item := range resp.Cookies() {
-		if item.Name == "quartet_session" {
+		if item.Name == auth.CookieName {
 			cookie = item.Value
 			break
 		}
@@ -111,6 +131,68 @@ func cmdAuthLogin(args []string) error {
 	fmt.Printf("logged in as %s (%s)\n", principal.User.DisplayName, principal.User.Username)
 	return nil
 }
+
+func readAuthSecret(label string) (string, error) {
+	fmt.Fprintf(os.Stderr, "%s: ", label)
+	raw, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	defer clear(raw)
+	return string(raw), err
+}
+
+func submitAuthRequest(client *client, path string, body any) (*http.Response, []byte, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer clear(raw)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, client.baseURL+path, bytes.NewReader(raw))
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	httpClient := *client.http
+	httpClient.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		origin := via[0].URL
+		if next.URL.Scheme != origin.Scheme || next.URL.Host != origin.Host || len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		if client.http.CheckRedirect != nil {
+			return client.http.CheckRedirect(next, via)
+		}
+		return nil
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	return resp, payload, err
+}
+
+func cmdAuthRecover(args []string) error {
+	fs := flag.NewFlagSet("auth recover", flag.ContinueOnError)
+	username := fs.String("username", "", "login username")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || strings.TrimSpace(*username) == "" {
+		return errors.New("auth recover requires --username NAME")
+	}
+	service, err := auth.NewService()
+	if err != nil {
+		return err
+	}
+	code, err := service.IssueLocalTOTPRecovery(*username)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Use this one-time recovery code within 10 minutes to bind a new authenticator.")
+	fmt.Println(code)
+	return nil
+}
+
 func cmdAuthMe(args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("auth me takes no arguments")

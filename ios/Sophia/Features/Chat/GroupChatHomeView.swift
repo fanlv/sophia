@@ -19,7 +19,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var providerCatalog: [AIProviderSummary] = []
     @State private var jobEnabled = false
     @State private var draft = ""
-    @State private var targetID: String?
     @State private var reply: GroupChatMessage?
     @State private var configurationChoices: ConfigurationChoices?
     @State private var pendingAttachments: [PendingUpload] = []
@@ -28,7 +27,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var showsMessageLibrary = false
     @State private var sentMessageHistory: [SentMessageHistoryItem] = []
     @State private var configurationPicker: ChatLaunchConfigurationPicker?
-    @State private var showsAgents = false
     @State private var isSending = false
     @State private var isLoadingOlder = false
     @State private var isFollowing = true
@@ -174,7 +172,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var agents: [AgentSummary] { model.agents }
     private var mentionedIDs: [String] { reply == nil ? ChatComposerReferences(draft, includeAgents: true).agentIDs : [] }
-    private var primaryID: String? { mentionedIDs.first ?? targetID }
+    private var primaryID: String? { mentionedIDs.first }
     private var target: AgentSummary? {
         guard let primaryID else { return model.mainAgent }
         return agents.first { $0.id == primaryID }
@@ -508,14 +506,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .onChange(of: primaryID) { _, id in
             if configurationChoices?.primaryID != id { configurationChoices = nil }
-        }
-        .sheet(isPresented: $showsAgents) {
-            AgentLaunchPicker(agents: agents, selectedAgentID: reply == nil ? target?.id : nil,
-                                  accessibilityIdentifierPrefix: "group-chat-agent-picker-") { id in
-                showsAgents = false
-                if let id { selectAgent(id) }
-            }
-            .sophiaSheetStyle()
         }
         .sheet(isPresented: $showsRunningSessions) {
             runningSessionsSheet
@@ -897,13 +887,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     workdir: reply.workdir,
                     quote: ChatComposerReferences(reply.content).display
                 )
-            } else if targetID != nil, mentionedIDs.isEmpty, let target {
-                targetHeader(
-                    avatar: AgentAvatarView(name: target.displayName, url: target.avatarUrl,
-                                            tint: SophiaTheme.agentTint(target), size: 24),
-                    title: "@\(target.displayName)",
-                    workdir: target.workdir
-                )
             }
             ChatPendingAttachmentStrip(
                 uploads: draftAttachments.all,
@@ -927,7 +910,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func targetHeader(avatar: AgentAvatarView, title: String, workdir: String, quote: String? = nil) -> some View {
+    private func targetHeader(avatar: AgentAvatarView, title: String, workdir: String, quote: String) -> some View {
         HStack(spacing: 8) {
             avatar
                 .accessibilityHidden(true)
@@ -936,7 +919,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     .font(.chat(.detail, weight: .semibold))
                     .foregroundStyle(SophiaTheme.primaryText)
                     .lineLimit(1)
-                if let quote, !quote.isEmpty {
+                if !quote.isEmpty {
                     Text(quote).lineLimit(1)
                 }
                 if !workdir.isEmpty {
@@ -963,16 +946,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .compactMap(\.finishedAt).max()
         return ChatComposerToolbar {
             Group {
-                if reply == nil {
-                    let name = target?.displayName ?? "选择 Agent".localizedForApp
-                    Button(action: openAgentPicker) {
-                        ComposerMetadataChip(icon: "chevron.down", text: name, accessibilityLabel: name)
-                            .chatComposerTapTarget()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("点按选择其他 Agent")
-                    .accessibilityIdentifier("group-chat-agent-selector")
-                }
                 composerConfiguration
 
                 ChatComposerHistoryButton(identifier: "group-chat-message-history") {
@@ -1095,7 +1068,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func applyPresetConfiguration(_ preset: MessagePreset, to text: String) {
         let nextPrimaryID = reply == nil
-            ? ChatComposerReferences(text, includeAgents: true).agentIDs.first ?? targetID
+            ? ChatComposerReferences(text, includeAgents: true).agentIDs.first
             : primaryID
         guard preset.hasConfiguration || nextPrimaryID != primaryID else { return }
         let current = configuration
@@ -1169,18 +1142,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .accessibilityIdentifier("group-chat-clear-target")
     }
 
-    private func openAgentPicker() {
-        composerFocused = false
-        showsAgents = true
-    }
-
-    private func selectAgent(_ id: String) {
-        draft = ChatComposerReferences(draft, includeAgents: true).withoutAgents
-        resetTarget()
-        targetID = id
-        composerFocused = true
-    }
-
     private func startReply(_ row: GroupChatMessage) {
         draft = ChatComposerReferences(draft, includeAgents: true).withoutAgents
         resetTarget()
@@ -1190,7 +1151,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func resetTarget() {
         reply = nil
-        targetID = nil
         configurationChoices = nil
     }
 
@@ -1613,7 +1573,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let references = ChatComposerReferences(draft, includeAgents: currentReply == nil)
         let content = references.withoutAgents.trimmingCharacters(in: .whitespacesAndNewlines)
         let mentioned = references.agentIDs
-        let ids = mentioned.isEmpty ? [target?.id ?? primaryID ?? ""] : mentioned
+        let ids = mentioned.isEmpty ? [target?.id ?? ""] : mentioned
         let recipients: [(id: String, name: String, directory: String, configuration: LaunchConfiguration)]
         recipients = currentReply == nil ? ids.map { id in
             let agent = agents.first { $0.id == id }

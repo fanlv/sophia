@@ -7,8 +7,18 @@
     <title>Sophia</title>
     <script>
       try {
-        const theme = window.localStorage.getItem('quartet-theme');
-        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('view') === 'terminal' && params.get('embedded') === '1') {
+          const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+          const applyTheme = () => {
+            document.documentElement.dataset.theme = systemTheme.matches ? 'dark' : 'light';
+          };
+          applyTheme();
+          systemTheme.addEventListener('change', applyTheme);
+        } else {
+          const theme = window.localStorage.getItem('quartet-theme');
+          if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+        }
       } catch {
         // The initial appearance is light if browser storage is unavailable.
       }

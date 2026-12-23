@@ -447,6 +447,13 @@ with cookies; there is no shared API token. See the
 [permissions and access-control documentation](docs/arch/permissions/README.md)
 for the complete boundary.
 
+Turn on two-step verification under **Settings → Account security** in Web or iOS.
+Use HTTPS for remote connections. Each new sign-in requires your password and a
+six-digit code. Enabling it signs out your other sessions. Store the recovery codes
+offline. If you lose both the authenticator and your recovery codes, run
+`sophia-cli auth recover --username <username>` on the backend host with the same
+`LOCAL_MEMORY`, then use the resulting code to set up a new authenticator in Web or iOS.
+
 ## Data and Privacy
 
 Sophia's own state is file-based and local:

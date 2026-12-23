@@ -51,6 +51,10 @@ func (h *Handler) PushMessageSend(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	principal, _ := CurrentPrincipal(c)
+	if !h.lockUserData(c, principal.User.ID) {
+		return
+	}
+	defer h.userDataMu.RUnlock()
 	result, err := h.taskPush.SendMessage(principal.User.ID, req)
 	if err != nil {
 		writePushMessageError(ctx, c, err)
@@ -105,6 +109,10 @@ func (h *Handler) PushMessageShare(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	principal, _ := CurrentPrincipal(c)
+	if !h.lockUserData(c, principal.User.ID) {
+		return
+	}
+	defer h.userDataMu.RUnlock()
 	message := model.PushMessageShareTarget{UserID: principal.User.ID, ID: id.String(), CreatedAt: createdAt}
 	body, _, err := h.taskPush.OpenSharedMessage(message)
 	if err != nil {

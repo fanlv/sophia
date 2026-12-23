@@ -1,6 +1,126 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "账号安全" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Account security" } }
+      }
+    },
+    "两步验证" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Two-step verification" } }
+      }
+    },
+    "更换验证器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace authenticator" } }
+      }
+    },
+    "恢复码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Recovery code" } }
+      }
+    },
+    "使用验证器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use authenticator" } }
+      }
+    },
+    "使用恢复码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use a recovery code" } }
+      }
+    },
+    "返回登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Back to sign in" } }
+      }
+    },
+    "开启两步验证" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Turn on two-step verification" } }
+      }
+    },
+    "重新生成恢复码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Generate new recovery codes" } }
+      }
+    },
+    "关闭两步验证" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Turn off two-step verification" } }
+      }
+    },
+    "已开启" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "On" } }
+      }
+    },
+    "未开启" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Off" } }
+      }
+    },
+    "生成后，此前保存的恢复码会失效。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Generating a new set makes your previous recovery codes invalid." } }
+      }
+    },
+    "完成后，其他设备和 CLI 需要重新登录。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You will need to sign in again on other devices and in the CLI." } }
+      }
+    },
+    "当前密码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Current password" } }
+      }
+    },
+    "验证" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Verify" } }
+      }
+    },
+    "6 位动态码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "6-digit code" } }
+      }
+    },
+    "用验证器扫描二维码，或手动输入设置密钥。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Scan the QR code with your authenticator or enter the setup key manually." } }
+      }
+    },
+    "验证器设置二维码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Authenticator setup QR code" } }
+      }
+    },
+    "设置密钥" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Setup key" } }
+      }
+    },
+    "复制设置密钥" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy setup key" } }
+      }
+    },
+    "请离线保存这些恢复码。丢失验证器后，可使用一枚恢复码重新绑定。每枚只能使用一次。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Store these codes offline. If you lose your authenticator, use a code to set up a new one. Each code can be used once." } }
+      }
+    },
+    "复制恢复码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy recovery codes" } }
+      }
+    },
+    "无法解析认证响应" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Could not read the authentication response" } }
+      }
+    },
     "AI 提供商账户" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "AI provider accounts" } }
@@ -13554,6 +13674,23 @@
         }
       }
     },
+    "暂无跳转记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent directory jumps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无跳转记录"
+          }
+        }
+      }
+    },
     "暂无配置消息" : {
       "localizations" : {
         "en" : {
@@ -19212,6 +19349,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目录读取失败"
+          }
+        }
+      }
+    },
+    "目录跳转历史" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Directory jump history"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目录跳转历史"
           }
         }
       }

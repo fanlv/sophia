@@ -151,6 +151,7 @@ type Handler struct {
 	wechatOutbox             *wechatoutbox.Service
 	taskPush                 *taskpush.Service
 	authService              *auth.Service
+	userDataMu               sync.RWMutex // Serializes account deletion with writes of account data.
 	terminalService          terminal.Service
 
 	// imGateway is shared across all IM platforms. It is initialized lazily
@@ -443,7 +444,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if !startupCheck {
 		h.taskPush = taskpush.NewService(func(sessionHash, userID string) (bool, error) {
 			return authSvc.SessionHasPermission(sessionHash, userID, auth.PermissionJobRead)
-		}, func(jobID string) (string, bool) {
+		}, authSvc.IsUserActive, func(jobID string) (string, bool) {
 			j, exists := js.Get(jobID)
 			if !exists || j.Deleted {
 				return "", false

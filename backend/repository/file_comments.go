@@ -30,6 +30,29 @@ func (r *FileCommentsRepo) List(filePath string) ([]model.FileComment, error) {
 	return files[filePath], err
 }
 
+func (r *FileCommentsRepo) ClearAuthor(userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	files, err := r.read()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, comments := range files {
+		for i := range comments {
+			if comments[i].AuthorID == userID {
+				comments[i].AuthorID = ""
+				comments[i].AuthorName = ""
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return writeJSONFile(r.filePath, files, 0600)
+}
+
 func (r *FileCommentsRepo) Update(filePath string, change func([]model.FileComment) ([]model.FileComment, bool, error)) ([]model.FileComment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

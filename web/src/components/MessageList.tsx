@@ -628,10 +628,10 @@ export function MessageList({
                       <span>{from.displayName}</span>
                     </span>
                     <span aria-hidden="true">→</span>
-                    <strong className="provider-handoff-endpoint" aria-hidden="true">
+                    <span className="provider-handoff-endpoint" aria-hidden="true">
                       <AIProviderIdentityIcon {...to} shareInfo={shareInfo} className="provider-handoff-icon" />
                       <span>{to.displayName}</span>
-                    </strong>
+                    </span>
                   </div>
                 )}
                 <MessageItem message={message} showThinking={row.showThinking} jobId={jobId} workdir={workdir} shareToken={shareToken}

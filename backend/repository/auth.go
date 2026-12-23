@@ -97,6 +97,16 @@ func (r *AuthRepo) ListUsers() ([]*model.User, error) { return listJSONFiles[mod
 func (r *AuthRepo) SaveUser(value *model.User) error {
 	return writeJSONFile(filepath.Join(r.usersDir, value.ID+".json"), value, 0o600)
 }
+func (r *AuthRepo) DeleteUser(id string) error {
+	if strings.ContainsAny(id, "/\\") || id == "" {
+		return fmt.Errorf("invalid user id %q", id)
+	}
+	err := os.Remove(filepath.Join(r.usersDir, id+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
 func (r *AuthRepo) ListRoles() ([]*model.Role, error) { return listJSONFiles[model.Role](r.rolesDir) }
 func (r *AuthRepo) SaveRole(value *model.Role) error {
 	return writeJSONFile(filepath.Join(r.rolesDir, value.ID+".json"), value, 0o600)
@@ -149,7 +159,11 @@ func (r *AuthRepo) DeleteTOTPRecoveryGrant(hash string) error {
 }
 
 func (r *AuthRepo) totpRecoveryGrantPath(hash string) string {
-	return filepath.Join(filepath.Dir(r.sessionsDir), "totp-recovery", hash+".json")
+	return filepath.Join(r.totpRecoveryDir(), hash+".json")
+}
+
+func (r *AuthRepo) totpRecoveryDir() string {
+	return filepath.Join(filepath.Dir(r.sessionsDir), "totp-recovery")
 }
 
 // AppendAudit writes one complete JSON Lines record to the UTC day's audit file.

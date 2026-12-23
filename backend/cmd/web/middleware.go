@@ -123,9 +123,18 @@ func authAuditEvent(c *app.RequestContext, action string) model.AuthAuditEvent {
 
 func authAuditMiddleware(authSvc *auth.Service, action string) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
+		eventAction := action
+		if action == auth.AuditTOTPBinding {
+			if principal, ok := handler.CurrentPrincipal(c); ok && principal.User.TOTPEnabled {
+				eventAction = auth.AuditTOTPRotate
+			}
+		}
 		c.Next(ctx)
 		principal, _ := handler.CurrentPrincipal(c)
-		authSvc.RecordAudit(ctx, authAuditEvent(c, action), principal)
+		if action == auth.AuditLogin && c.Response.StatusCode() == http.StatusPreconditionRequired {
+			eventAction = auth.AuditTOTPChallenge
+		}
+		authSvc.RecordAudit(ctx, authAuditEvent(c, eventAction), principal)
 	}
 }
 
@@ -139,6 +148,12 @@ func sessionAuthMiddleware(authSvc *auth.Service) app.HandlerFunc {
 				status = http.StatusServiceUnavailable
 			}
 			c.JSON(status, map[string]string{"error": err.Error()})
+			c.Abort()
+			return
+		}
+		if principal.User.TOTPEnabled && !httputil.RequestAllowsTOTP(c) {
+			c.Header("Cache-Control", "no-store")
+			c.JSON(http.StatusForbidden, map[string]string{"error": auth.ErrTOTPHTTPS.Error()})
 			c.Abort()
 			return
 		}

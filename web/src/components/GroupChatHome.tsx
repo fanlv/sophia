@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
@@ -120,13 +120,11 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   const [jobEnabled, setJobEnabled] = useState(false);
   const [draft, setDraft] = useState('');
   const [restoredAttachments, setRestoredAttachments] = useState<Pick<SentMessageHistoryItem, 'imageUrls' | 'fileAttachments'>>({});
-  const [targetId, setTargetId] = useState('');
   const [reply, setReply] = useState<GroupMessage>();
   const [configurationChoices, setConfigurationChoices] = useState<ConfigurationChoices>();
   const [replyConfigurationChoices, setReplyConfigurationChoices] = useState<{
     replyId: string; aiProviderId?: string; modelId?: string; thoughtLevel?: string;
   }>();
-  const [agentPicker, setAgentPicker] = useState(false);
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -135,8 +133,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
-  const agentPickerElement = useRef<HTMLDivElement>(null);
-  const agentPickerId = useId();
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow,
@@ -151,7 +147,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   const mainAgent = findMainAgent(agents);
   const projection = useMemo(() => projectComposerMentions(draft, !reply), [draft, reply]);
   const mentionedIds = reply ? [] : [...new Set(projection.mentions.flatMap(item => item.kind === 'agent' ? [item.agentId] : []))];
-  const primaryId = mentionedIds[0] ?? targetId;
+  const primaryId = mentionedIds[0] ?? '';
   const target = primaryId ? agents.find(agent => agent.id === primaryId) : mainAgent;
   const messageContent = removeAgentMentions(draft, projection).trim();
   const workdir = reply?.workdir ?? target?.workdir ?? '';
@@ -238,7 +234,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   const resetTarget = useCallback(() => {
     setReply(undefined);
     setReplyConfigurationChoices(undefined);
-    setTargetId('');
     setConfigurationChoices(undefined);
   }, []);
 
@@ -246,38 +241,12 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
     resetTarget();
     setDraft(source => removeAgentMentions(source, projectComposerMentions(source, true)));
     setReply(row);
-    setAgentPicker(false);
     textarea.current?.focus();
   }, [resetTarget]);
-
-  function chooseAgent(agent: AgentSummary) {
-    setDraft(source => removeAgentMentions(source, projectComposerMentions(source, true)));
-    resetTarget();
-    setTargetId(agent.id);
-    setAgentPicker(false);
-    textarea.current?.focus();
-  }
-
-  function focusAgentPicker() {
-    agentPickerElement.current?.querySelector('button')?.focus({ preventScroll: true });
-  }
-
-  function openAgentPicker() {
-    if (reply) return;
-    composer.close();
-    setAgentPicker(true);
-    requestAnimationFrame(focusAgentPicker);
-  }
-
-  function closeAgentPicker() {
-    setAgentPicker(false);
-    textarea.current?.focus({ preventScroll: true });
-  }
 
   function applyComposerText(text: string) {
     setDraft(text);
     composer.close();
-    setAgentPicker(false);
     requestAnimationFrame(() => {
       const input = textarea.current;
       if (!input) return;
@@ -299,7 +268,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
     applyComposerText(text);
 
     const firstMention = reply ? undefined : projectComposerMentions(text, true).mentions.find(item => item.kind === 'agent');
-    const nextPrimaryId = firstMention?.agentId ?? targetId;
+    const nextPrimaryId = firstMention?.agentId ?? '';
     const hasConfiguration = hasMessagePresetConfiguration(preset);
     if (!hasConfiguration && nextPrimaryId === primaryId) return;
     const currentProvider = reply ? quotaProvider : provider;
@@ -357,7 +326,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
         id: reply.agentId, name: reply.agent.name, workdir, jobId: reply.jobId,
         sessionId: replyProviderOverride ? undefined : reply.sessionId,
       }]
-      : (mentionedIds.length ? mentionedIds : [primaryId || target?.id || '']).map(id => {
+      : (mentionedIds.length ? mentionedIds : [target?.id ?? '']).map(id => {
         const agent = agents.find(item => item.id === id);
         const config = agent === target ? { provider, modelId, thoughtLevel } : agentConfiguration(agent, providers);
         const create = agent?.workdir && config.provider && jobEnabled ? {
@@ -392,7 +361,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
     submitting.current = true;
     setSending(true);
     composer.close();
-    setAgentPicker(false);
     setError('');
     try {
       const results = await Promise.allSettled(destinations.map(async destination => {
@@ -541,7 +509,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
     !mentionedIds.includes(agent.id) && agent.title.toLocaleLowerCase().includes(mentionKeyword));
-  const targetName = reply?.agent.name ?? target?.title ?? '';
   const sendDisabled = sending || (!messageContent && !hasAttachments) ||
     attachments.pendingAttachments.some(item => item.uploading || item.error);
   if (!active) return null;
@@ -628,37 +595,17 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
                 {t('chat.dropAttachment')}
               </div>
             )}
-            {(reply || (targetId && !mentionedIds.length && target)) && <div className="group-chat-target">
-              <AgentAvatar name={targetName} avatarUrl={reply ? reply.agent.avatarUrl : target?.avatarUrl}
-                color={reply ? reply.agent.color : target?.color} size={24} />
+            {reply && <div className="group-chat-target">
+              <AgentAvatar name={reply.agent.name} avatarUrl={reply.agent.avatarUrl} color={reply.agent.color} size={24} />
               <div className="group-chat-target-info">
                 <div className="group-chat-target-line">
-                  <strong>{reply ? t('groupChat.replyingTo', { name: targetName, title: reply.title }) : `@${targetName}`}</strong>
+                  <strong>{t('groupChat.replyingTo', { name: reply.agent.name, title: reply.title })}</strong>
                   {workdir && <span className="group-chat-workdir" title={workdir}>{workdir}</span>}
                 </div>
-                {reply && <div className="group-chat-quote-preview">{projectFileMentions(reply.content).text || t('groupChat.quoted')}</div>}
+                <div className="group-chat-quote-preview">{projectFileMentions(reply.content).text || t('groupChat.quoted')}</div>
               </div>
               <button className="chat-btn upload-btn group-chat-dismiss" type="button" disabled={sending} aria-label={t('common.close')}
                 onClick={resetTarget}>×</button>
-            </div>}
-            {agentPicker && <div className="group-chat-picker" role="group" aria-label={t('groupChat.selectAgent')}
-              id={agentPickerId} ref={agentPickerElement}
-              onKeyDown={event => {
-                if (event.key === 'Escape' && !isImeComposing(event)) {
-                  event.preventDefault();
-                  closeAgentPicker();
-                }
-              }}>
-              <div className="group-chat-picker-options">
-                {agents.map(agent => (
-                  <button className="group-chat-member" type="button" key={agent.id} onClick={() => chooseAgent(agent)}>
-                    <AgentAvatar name={agent.title} size={22} avatarUrl={agent.avatarUrl} color={agent.color} />
-                    <span>{agent.title}</span>
-                  </button>
-                ))}
-                {!agents.length && <span className="group-chat-hint" role="status">{t('settings.agent.noAgents')}</span>}
-              </div>
-              <button type="button" className="chat-btn upload-btn group-chat-dismiss" aria-label={t('common.close')} onClick={closeAgentPicker}>×</button>
             </div>}
             {composer.open?.kind === 'file' && <FileMention listId={composer.listId} keyword={composer.open.keyword} workdir={composer.open.workdir}
               activeIndex={composer.activeIndex} onActiveIndexChange={composer.setActiveIndex} onClose={composer.close} onSelect={composer.select} />}
@@ -691,7 +638,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
                 onChange={event => {
                   const { value, selectionStart } = event.currentTarget;
                   composer.update(value, selectionStart, (event.nativeEvent as InputEvent).inputType);
-                  setAgentPicker(false);
                 }}
                 onCompositionStart={() => setComposing(true)}
                 onCompositionEnd={() => setComposing(false)}
@@ -699,12 +645,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
                 onPaste={event => { void addAttachments(event.clipboardData.files); }}
                 onKeyDown={event => {
                   if (isImeComposing(event) || composer.keyDown(event)) return;
-                  if (agentPicker && event.key === 'Escape') {
-                    event.preventDefault();
-                    closeAgentPicker();
-                    return;
-                  }
-                  if (!agentPicker && !composer.open && historyKeyDown(event)) return;
+                  if (!composer.open && historyKeyDown(event)) return;
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
                     void send();
@@ -713,21 +654,13 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
               />
             </div>
             <div className="chat-input-footer" data-testid="chat-input-footer">
-              {!reply && <div className="chat-input-options">
-                <button type="button" className="model-tag" data-testid="group-chat-agent-selector"
-                  title={t('groupChat.selectAgent')} disabled={sending} aria-expanded={agentPicker}
-                  aria-controls={agentPicker ? agentPickerId : undefined} onClick={agentPicker ? closeAgentPicker : openAgentPicker}>
-                  <span className="group-chat-agent-name">{targetName || t('groupChat.selectAgent')}</span>
-                  <span className="dropdown-chevron" aria-hidden="true" />
-                </button>
-                {target && provider && <>
-                  <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={providerID(provider)} disabled={sending}
-                    onChange={id => setConfigurationChoices({ primaryId, aiProviderId: id })} />
-                  {!!models.length && <ModelPicker label={t('groupChat.model')} models={models} value={modelId} disabled={sending}
-                    onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
-                  {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
-                    disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
-                </>}
+              {!reply && target && provider && <div className="chat-input-options">
+                <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={providerID(provider)} disabled={sending}
+                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: id })} />
+                {!!models.length && <ModelPicker label={t('groupChat.model')} models={models} value={modelId} disabled={sending}
+                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
+                {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
+                  disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
               </div>}
               {reply && <div className="chat-input-options">
                 <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={replyProviderId ?? ''}

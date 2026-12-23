@@ -110,7 +110,7 @@ test('Terminal runs in the Job directory, resizes, interrupts and releases its p
   await expect.poll(() => pids.filter(processRunning)).toEqual([])
 })
 
-test('Terminal follows the selected Agent on home and workflow pages', async ({ page, request }) => {
+test('Terminal follows the mentioned Agent on home and the selected Agent on workflow pages', async ({ page, request }) => {
   const owner = await agent(request)
   const response = await request.get('/api/v1/agent/list')
   expect(response.ok(), await response.text()).toBe(true)
@@ -120,17 +120,18 @@ test('Terminal follows the selected Agent on home and workflow pages', async ({ 
 
   await page.goto('/')
   const home = page.getByTestId('group-chat-home')
-  const agentSelector = home.getByTestId('group-chat-agent-selector')
   const terminalButton = page.getByTestId('app-sidebar').getByRole('button', { name: openTerminal })
   await terminalButton.click()
   const dialog = await readyTerminal(page)
   await expect(dialog.locator('.terminal-location code')).toHaveText(await fs.realpath(main.workdir))
   await dialog.getByRole('button', { name: closeTerminal }).click()
 
-  await expect(agentSelector).toHaveText(main.title)
-  await agentSelector.click()
-  const picker = home.getByRole('group', { name: /^(Select an agent|选择 Agent)$/ })
-  await picker.getByRole('button', { name: path.basename(owner.workdir), exact: true }).click()
+  const composer = home.getByRole('textbox', { name: /^(Message|消息)$/ })
+  const agentName = path.basename(owner.workdir)
+  await composer.fill(`@${agentName}`)
+  await home.getByRole('listbox', { name: /^(Mention an agent|提及 Agent)$/ })
+    .getByRole('option', { name: agentName }).click()
+  await expect(composer).toHaveValue(`@${agentName} `)
   await terminalButton.click()
   await readyTerminal(page)
   await expect(dialog.locator('.terminal-location code')).toHaveText(owner.workdir)

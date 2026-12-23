@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ type FileShareRepo interface {
 	Get(token string) (*model.FileShare, bool)
 	GetByTarget(target model.FileShareTarget) (*model.FileShare, bool)
 	Delete(token string) error
+	DeleteUserPushShares(userID string) error
 }
 
 type fileShareRepo struct {
@@ -104,6 +106,26 @@ func (r *fileShareRepo) Delete(token string) error {
 	delete(r.shares, token)
 	if err := r.save(); err != nil {
 		r.shares[token] = share
+		return err
+	}
+	return nil
+}
+
+func (r *fileShareRepo) DeleteUserPushShares(userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	removed := make(map[string]*model.FileShare)
+	for token, share := range r.shares {
+		if share.PushMessage.UserID == userID {
+			removed[token] = share
+			delete(r.shares, token)
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	if err := r.save(); err != nil {
+		maps.Copy(r.shares, removed)
 		return err
 	}
 	return nil

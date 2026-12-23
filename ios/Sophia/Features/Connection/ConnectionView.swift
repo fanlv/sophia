@@ -22,9 +22,15 @@ struct ConnectionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Spacer(minLength: 24)
-                    brand
-                    connectionForm
-                    boundaryNote
+                    if !model.loginRecoveryCodes.isEmpty {
+                        LoginRecoveryCodesView()
+                    } else if model.loginVerification != nil {
+                        TwoStepVerificationView()
+                    } else {
+                        brand
+                        connectionForm
+                        boundaryNote
+                    }
                     Spacer(minLength: 24)
                 }
                 .padding(.horizontal, 24)

@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import './FileBrowser.css';
+import { useAuthPrincipal } from '../auth';
 import { useFileViewer } from '../hooks/useFileViewer';
 import { copyToClipboard } from '../utils/clipboard';
 import { downloadAgentFile, formatFileSize } from '../utils/file';
@@ -87,18 +88,30 @@ function updateNode(root: DirNode, targetPath: string, updater: (n: DirNode) => 
 
 interface FileBrowserProps {
   rootPath: string;
-  directoryStorageKey?: string;
+  remembersHomeDirectory?: boolean;
   jobId?: string;
   onClose: () => void;
   onFileSelect?: (path: string) => void;
   selectedPath?: string;
 }
 
+const DIRECTORY_HISTORY_LIMIT = 20;
+
 function storedDirectory(key: string | undefined): string | undefined {
   if (!key) return;
   try {
     const path = localStorage.getItem(key);
     if (path?.startsWith('/')) return path;
+  } catch { /* Storage can be unavailable. */ }
+}
+
+function storedDirectoryHistory(key: string | undefined): string[] | undefined {
+  if (!key) return;
+  try {
+    const paths: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    if (!Array.isArray(paths)) return;
+    const directories = paths.filter((path): path is string => typeof path === 'string' && path.startsWith('/'));
+    return [...new Set(directories)].slice(0, DIRECTORY_HISTORY_LIMIT);
   } catch { /* Storage can be unavailable. */ }
 }
 
@@ -122,7 +135,10 @@ async function fetchDirContents(path: string, signal: AbortSignal): Promise<DirC
 }
 
 function errorDetail(reason: unknown): string {
-  return reason instanceof Error ? reason.stack || reason.message : String(reason);
+  if (!(reason instanceof Error)) return String(reason);
+  const { message, stack } = reason;
+  if (!stack) return message;
+  return stack.includes(message) ? stack : `${message}\n${stack}`;
 }
 
 async function loadDirectoryTree(
@@ -149,15 +165,24 @@ async function loadDirectoryTree(
   return node;
 }
 
-export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onFileSelect, selectedPath }: FileBrowserProps) {
+export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, onFileSelect, selectedPath }: FileBrowserProps) {
   const { t } = useTranslation();
+  const userId = useAuthPrincipal()?.user.id;
+  const homeDirectoryKey = userId ? `quartet:lastHomeFileDirectory:${userId}` : undefined;
+  const historyKey = userId ? `quartet:fileDirectoryJumpHistory:${userId}` : undefined;
+  const historyId = useId();
   const [root, setRoot] = useState<DirNode | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [error, setError] = useState('');
   const [locatingPath, setLocatingPath] = useState(selectedPath);
   const [pathDraft, setPathDraft] = useState<string | null>(null);
+  const [pathHistory, setPathHistory] = useState<string[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [showHiddenOverride, setShowHiddenOverride] = useState<boolean>();
   const directoryRequests = useRef<AbortController | null>(null);
+  const historyStorageFailed = useRef(false);
+  const pathFieldRef = useRef<HTMLDivElement>(null);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const selectedFileRef = useRef<HTMLLIElement>(null);
   const previewTriggerRef = useRef<HTMLButtonElement>(null);
@@ -204,10 +229,23 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
   useEffect(() => {
     setRoot(null);
     setPathDraft(null);
-    const remembered = storedDirectory(directoryStorageKey);
+    setHistoryOpen(false);
+    const lastHomeDirectory = storedDirectory(homeDirectoryKey);
+    historyStorageFailed.current = false;
+    setPathHistory(storedDirectoryHistory(historyKey) ?? (lastHomeDirectory ? [lastHomeDirectory] : []));
+    const remembered = remembersHomeDirectory ? lastHomeDirectory : undefined;
     void loadTree(remembered ?? rootPath, null, remembered && remembered !== rootPath ? rootPath : undefined);
     return () => directoryRequests.current?.abort();
-  }, [rootPath, directoryStorageKey, loadTree]);
+  }, [rootPath, remembersHomeDirectory, homeDirectoryKey, historyKey, loadTree]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const dismissOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !pathFieldRef.current?.contains(event.target)) setHistoryOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', dismissOnOutsideClick);
+  }, [historyOpen]);
 
   // Locate once per selection or root load, so manually collapsing a folder
   // after locating the file does not immediately reopen it.
@@ -312,16 +350,31 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
     });
   };
 
-  const navigate = async (path: string, focusList = false) => {
+  const navigate = async (path: string, { focusList = false, recordJump = false } = {}) => {
+    setHistoryOpen(false);
     if (focusList) treeRef.current?.focus({ preventScroll: true });
     setLocatingPath(undefined);
     const tree = await loadTree(path, null);
     if (!tree) return;
     setPathDraft((current) => current === pathDraft ? null : current);
     if (treeRef.current) treeRef.current.scrollTop = 0;
-    if (directoryStorageKey) {
+    if (recordJump) {
+      const persistedHistory = historyStorageFailed.current ? undefined : storedDirectoryHistory(historyKey);
+      const history = persistedHistory ?? pathHistory;
+      const nextHistory = [tree.path, ...history.filter((item) => item !== tree.path)].slice(0, DIRECTORY_HISTORY_LIMIT);
+      setPathHistory(nextHistory);
+      if (historyKey) {
+        try {
+          localStorage.setItem(historyKey, JSON.stringify(nextHistory));
+          historyStorageFailed.current = false;
+        } catch {
+          historyStorageFailed.current = true;
+        }
+      }
+    }
+    if (remembersHomeDirectory && homeDirectoryKey) {
       try {
-        localStorage.setItem(directoryStorageKey, tree.path);
+        localStorage.setItem(homeDirectoryKey, tree.path);
       } catch { /* Keep browsing if storage is unavailable. */ }
     }
   };
@@ -350,7 +403,7 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
         {dirs.map((dir) => (
           <li key={dir.path}>
             <div className="fb-tree-item" style={rowInset}>
-              {directoryStorageKey && (
+              {remembersHomeDirectory && (
                 <button
                   type="button"
                   className="fb-icon-button fb-disclosure"
@@ -365,11 +418,11 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
               <button
                 type="button"
                 className="fb-row-label"
-                aria-expanded={directoryStorageKey ? undefined : dir.expanded}
+                aria-expanded={remembersHomeDirectory ? undefined : dir.expanded}
                 disabled={loadingTree}
-                onClick={() => directoryStorageKey ? void navigate(dir.path, true) : void toggleDir(dir)}
+                onClick={() => remembersHomeDirectory ? void navigate(dir.path, { focusList: true }) : void toggleDir(dir)}
               >
-                {!directoryStorageKey && <span className="fb-disclosure"><DirectoryChevron expanded={dir.expanded} /></span>}
+                {!remembersHomeDirectory && <span className="fb-disclosure"><DirectoryChevron expanded={dir.expanded} /></span>}
                 <span className="fb-folder-icon"><FolderIcon /></span>
                 <span className="fb-name" title={dir.path}>{dir.name}</span>
               </button>
@@ -427,7 +480,16 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
       title={t('chat.headerActions.files')}
       insetOnMobile
       onClose={onClose}
-      onEscape={viewingFile ? closeViewer : onClose}
+      onEscape={() => {
+        if (previewing) {
+          closeViewer();
+        } else if (historyOpen) {
+          setHistoryOpen(false);
+          historyButtonRef.current?.focus({ preventScroll: true });
+        } else {
+          onClose();
+        }
+      }}
       headerActions={!previewing && (
         <RefreshButton
           className="panel-dialog-action"
@@ -449,7 +511,7 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
             const path = pathInput.startsWith('/') || !directoryPath
               ? pathInput
               : `${directoryPath === '/' ? '' : directoryPath}/${pathInput}`;
-            void navigate(path);
+            void navigate(path, { recordJump: true });
           }}
         >
           <button
@@ -458,13 +520,15 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
             aria-label={t('fileBrowser.goToParent')}
             title={t('fileBrowser.goToParent')}
             disabled={loadingTree || !parentPath || parentPath === directoryPath}
-            onClick={() => { if (parentPath) void navigate(parentPath, true); }}
+            onClick={() => { if (parentPath) void navigate(parentPath, { focusList: true }); }}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 19V5m-6 6 6-6 6 6" />
             </svg>
           </button>
-          <div className="fb-path-field">
+          <div className="fb-path-field" ref={pathFieldRef} onBlur={(event) => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
+          }}>
             <FolderIcon />
             <input
               aria-label={t('fileBrowser.directoryPath')}
@@ -475,11 +539,59 @@ export function FileBrowser({ rootPath, directoryStorageKey, jobId, onClose, onF
               enterKeyHint="go"
               value={pathInput}
               title={pathInput}
-              onChange={(event) => setPathDraft(event.target.value)}
+              onChange={(event) => {
+                setPathDraft(event.target.value);
+                setHistoryOpen(false);
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && isImeComposing(event)) event.preventDefault();
               }}
             />
+            <button
+              ref={historyButtonRef}
+              className="fb-icon-button fb-history-button"
+              type="button"
+              aria-label={t('fileBrowser.directoryHistory')}
+              title={t('fileBrowser.directoryHistory')}
+              aria-expanded={historyOpen}
+              aria-controls={historyOpen ? historyId : undefined}
+              onClick={() => {
+                if (!historyOpen && !historyStorageFailed.current) {
+                  const persistedHistory = storedDirectoryHistory(historyKey);
+                  if (persistedHistory) setPathHistory(persistedHistory);
+                }
+                setHistoryOpen(!historyOpen);
+              }}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m4 6 4 4 4-4" />
+              </svg>
+            </button>
+            {historyOpen && (
+              <div className="fb-history-dropdown" id={historyId}>
+                {pathHistory.length === 0 ? (
+                  <p className="fb-history-empty" role="status">{t('fileBrowser.noDirectoryHistory')}</p>
+                ) : (
+                  <ul className="fb-entries" role="list" aria-label={t('fileBrowser.directoryHistory')}>
+                    {pathHistory.map((path) => (
+                      <li key={path}>
+                        <button
+                          type="button"
+                          className="fb-history-option"
+                          aria-current={path === directoryPath ? 'location' : undefined}
+                          onClick={() => {
+                            historyButtonRef.current?.focus({ preventScroll: true });
+                            void navigate(path, { recordJump: true });
+                          }}
+                        >
+                          {path}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             <button className="fb-go-button" type="submit" disabled={!pathInput.trim()}>{t('fileBrowser.goToPath')}</button>
           </div>
         </form>

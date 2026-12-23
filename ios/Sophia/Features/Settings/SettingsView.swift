@@ -96,6 +96,12 @@ struct SettingsView: View {
     private var accountPreferencesSection: some View {
         settingsSection("账号与偏好") {
             settingsLink(
+                title: "账号安全",
+                icon: "lock.shield",
+                identifier: "settings-account-security"
+            ) { AccountSecurityView() }
+            settingsDivider
+            settingsLink(
                 title: "用户配置",
                 icon: "person.crop.circle",
                 identifier: "settings-user-config"

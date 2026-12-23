@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { setAuthPrincipal, useAuthPrincipal } from '../../auth';
+import { AccountTOTPSettings } from './AccountTOTPSettings';
 
 async function responseError(response: Response): Promise<string> {
   const raw = await response.text();
@@ -94,6 +95,14 @@ export function AccountSettings({ busy, onBusyChange }: AccountSettingsProps) {
         </div>
         {message && <pre className="auth-admin-message">{message}</pre>}
       </section>
+      {principal && (
+        <AccountTOTPSettings
+          key={principal.user.id}
+          enabled={principal.user.totpEnabled === true}
+          busy={busy}
+          onBusyChange={onBusyChange}
+        />
+      )}
     </div>
   );
 }

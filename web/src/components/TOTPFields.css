@@ -1,0 +1,45 @@
+.totp-enrollment,
+.totp-recovery {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.totp-enrollment p,
+.totp-recovery p {
+  margin: 0;
+  color: var(--fg-muted);
+}
+
+.totp-qr {
+  justify-self: center;
+  border-radius: var(--radius-control);
+}
+
+.totp-secret {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.totp-recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  user-select: text;
+}
+
+.totp-recovery-codes li {
+  padding: 6px;
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  text-align: center;
+}

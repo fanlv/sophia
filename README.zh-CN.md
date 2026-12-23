@@ -365,6 +365,8 @@ CLI 默认探测 `https://127.0.0.1:443` 上的 Sophia 后端，不可用时尝�
 
 Sophia 始终使用用户登录会话保护私有 API。首次启动时，在 Web 初始化页创建首个管理员。后续由管理员在设置中创建用户和分配角色。Web、iOS 和 `sophia-cli` 均通过 Cookie 登录，不再使用共享 Token。完整边界请查看[权限与访问控制文档](docs/arch/permissions/README.md)。
 
+在 Web 或 iOS 的「设置 → 账号安全」可为当前账号开启两步验证。远程连接使用 HTTPS。开启后，每次登录都需验证密码和 6 位动态码，其他已有会话会退出。请离线保存首次展示的恢复码。若验证器和恢复码都丢失，在部署机上使用后端的同一 `LOCAL_MEMORY` 运行 `sophia-cli auth recover --username <账号>`，然后在 Web 或 iOS 登录时用生成的恢复码重新绑定。
+
 ## 数据与隐私
 
 Sophia 自身状态使用本地文件保存：

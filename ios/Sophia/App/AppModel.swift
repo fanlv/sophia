@@ -28,6 +28,12 @@ struct PushArchivePresentation: Identifiable {
 
 @MainActor
 final class AppModel: ObservableObject {
+    struct LoginVerification {
+        let required: TOTPLoginRequired
+        let username: String
+        var enrollment: TOTPEnrollment?
+    }
+
     enum ConnectionPhase: Equatable, Sendable {
         case booting
         case disconnected
@@ -106,6 +112,9 @@ final class AppModel: ObservableObject {
             csrfToken = ""
             permissions = []
             signedInUserID = nil
+            totpEnabled = false
+            loginVerification = nil
+            loginRecoveryCodes = []
             lastSyncFailureMessage = nil
             if taskPushDestination?.serverAddress != StorageKey.connectionIdentity(for: serverAddress) {
                 taskPushDestination = nil
@@ -118,6 +127,9 @@ final class AppModel: ObservableObject {
     }
     @Published var username: String = ""
     @Published var password: String = ""
+    @Published private(set) var loginVerification: LoginVerification?
+    @Published private(set) var loginRecoveryCodes: [String] = []
+    @Published private(set) var totpEnabled = false
     @Published private(set) var health: HealthResponse?
     @Published private(set) var agents: [AgentSummary] = []
     @Published private(set) var jobs: [JobSummary] = []
@@ -311,7 +323,8 @@ final class AppModel: ObservableObject {
     }
 
     var canPresentDashboard: Bool {
-        phase == .connected || (phase != .booting && hasValidatedConnection)
+        guard loginVerification == nil, loginRecoveryCodes.isEmpty else { return false }
+        return phase == .connected || (phase != .booting && hasValidatedConnection)
             || hasDashboardContent || hasPushArchiveAccess || taskPushDestination != nil
     }
 
@@ -406,8 +419,20 @@ final class AppModel: ObservableObject {
         await connect(refreshEntryAddress: true)
     }
 
-    func connect(refreshEntryAddress: Bool = false, resolvedEntryAddress: URL? = nil) async {
+    func connect(
+        refreshEntryAddress: Bool = false,
+        resolvedEntryAddress: URL? = nil,
+        verificationCode: String? = nil,
+        useRecoveryCode: Bool = false
+    ) async {
         guard phase != .connecting, !isLeavingConnection else { return }
+        let requestedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let verification = loginVerification
+        if verificationCode != nil {
+            guard verification?.username == requestedUsername else { return }
+        } else {
+            guard verification == nil, loginRecoveryCodes.isEmpty else { return }
+        }
         cancelScheduledReconnect()
         connectionGeneration &+= 1
         cancelMessagePresetRequest()
@@ -419,12 +444,12 @@ final class AppModel: ObservableObject {
         }
         _ = invalidateDashboardRequests()
         let requestedServerAddress = serverAddress
-        let requestedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let hadRequestedCredentials = !requestedUsername.isEmpty && !password.isEmpty
+        let isSigningIn = hadRequestedCredentials || verification != nil
         let previousUserID = signedInUserID ?? messagePresetCacheAccount?.userID ?? pushArchive.account?.userID
-        let requiresHealthCheck = !hasValidatedConnection || hadRequestedCredentials
-        if hadRequestedCredentials { setMessagePresetCacheAccount(nil) }
-        configurePushArchive(hadRequestedCredentials ? nil : pushArchive.account)
+        let requiresHealthCheck = !hasValidatedConnection || isSigningIn
+        if isSigningIn { setMessagePresetCacheAccount(nil) }
+        configurePushArchive(isSigningIn ? nil : pushArchive.account)
         phase = .connecting
         hasPendingSync = true
         if pendingTaskPush != nil { Task { await openPendingTaskPush() } }
@@ -439,7 +464,9 @@ final class AppModel: ObservableObject {
             }
             let cachedAddressIsRedirectTarget = cachedResolvedBaseURL != nil
                 && cachedResolvedBaseURL != entryClient.baseURL
-            if let resolvedEntryAddress {
+            if let verification {
+                resolvedBaseURL = verification.required.server
+            } else if let resolvedEntryAddress {
                 resolvedBaseURL = resolvedEntryAddress
             } else if let cachedResolvedBaseURL, !(refreshEntryAddress && cachedAddressIsRedirectTarget) {
                 resolvedBaseURL = cachedResolvedBaseURL
@@ -468,16 +495,17 @@ final class AppModel: ObservableObject {
                 try validateHealth(validatedHealth)
             }
             let principal: AuthPrincipal
-            do {
-                principal = try await client.currentUser()
-            } catch {
-                guard hadRequestedCredentials else {
-                    if (error as? APIError)?.httpStatusCode == 503,
-                       let response = try? await healthRequest {
-                        try validateHealth(response)
-                    }
-                    throw error
+            if let verification, let verificationCode {
+                if verification.enrollment != nil || useRecoveryCode {
+                    try await handleLoginRecovery(verification, code: verificationCode, client: client, generation: generation)
+                    return
                 }
+                principal = try await client.finishTOTPLogin(TOTPVerification(
+                    challenge: verification.required.challenge.challenge,
+                    loginNonce: verification.required.nonce,
+                    code: verificationCode
+                ))
+            } else if hadRequestedCredentials {
                 guard isCurrentConnectionRequest(
                     generation: generation,
                     requestedServerAddress: requestedServerAddress,
@@ -487,6 +515,16 @@ final class AppModel: ObservableObject {
                     return
                 }
                 principal = try await client.login(username: requestedUsername, password: password)
+            } else {
+                do {
+                    principal = try await client.currentUser()
+                } catch {
+                    if (error as? APIError)?.httpStatusCode == 503,
+                       let response = try? await healthRequest {
+                        try validateHealth(response)
+                    }
+                    throw error
+                }
             }
             guard isCurrentConnectionRequest(
                 generation: generation,
@@ -496,11 +534,13 @@ final class AppModel: ObservableObject {
                 finishSupersededConnectionIfNeeded(generation: generation)
                 return
             }
+            loginVerification = nil
+            password = ""
             if principal.user.mustChangePassword {
                 throw APIError(summary: "需要修改密码", detail: "该账号使用临时密码，请先在 Web 页面修改密码后再连接 iOS。")
             }
             let changedUser = previousUserID != nil && previousUserID != principal.user.id
-            if hadRequestedCredentials || changedUser {
+            if isSigningIn || changedUser {
                 lastSyncFailureMessage = nil
             }
             if changedUser {
@@ -519,6 +559,7 @@ final class AppModel: ObservableObject {
             csrfToken = principal.csrfToken
             permissions = Set(principal.permissions)
             signedInUserID = principal.user.id
+            totpEnabled = principal.user.totpEnabled == true
             setMessagePresetCacheAccount(canReadMessagePresets
                 ? .init(serverAddress: client.baseURL.absoluteString, userID: principal.user.id)
                 : nil)
@@ -534,20 +575,7 @@ final class AppModel: ObservableObject {
             defaults.set(true, forKey: StorageKey.connectionValidated)
             recordCurrentServerBookmark()
             if let validatedHealth { health = validatedHealth }
-            if !isRunningUITests {
-                if permissions.contains("job.read") {
-                    let account = PushArchiveAccount(serverAddress: serverAddress, userID: principal.user.id)
-                    defaults.set(try JSONEncoder().encode(account), forKey: StorageKey.pushArchiveAccount)
-                    configurePushArchive(account, client: try makeClient())
-                } else {
-                    defaults.removeObject(forKey: StorageKey.pushArchiveAccount)
-                    configurePushArchive(nil)
-                }
-                taskPush.connect(
-                    serverAddress: serverAddress, userID: principal.user.id,
-                    client: try makeClient(notifyUnauthorized: false), language: AppLanguage.currentLocale.identifier
-                )
-            }
+            try configureAuthenticatedClients(userID: principal.user.id)
             phase = .connected
             connectionRevision &+= 1
             async let dashboardSync: Void = refreshDashboard(
@@ -570,10 +598,27 @@ final class AppModel: ObservableObject {
                 }
             }
             await dashboardSync
+        } catch let required as TOTPLoginRequired {
+            guard isCurrentConnectionRequest(
+                generation: generation, requestedServerAddress: requestedServerAddress, requestedUsername: requestedUsername
+            ) else {
+                finishSupersededConnectionIfNeeded(generation: generation)
+                return
+            }
+            loginVerification = LoginVerification(required: required, username: requestedUsername)
+            password = ""
+            finishSupersededConnectionIfNeeded(generation: generation)
         } catch {
             guard generation == connectionGeneration else { return }
             if Task.isCancelled {
                 finishSupersededConnectionIfNeeded(generation: generation)
+                return
+            }
+            if verification != nil {
+                let status = (error as? APIError)?.httpStatusCode
+                if status == 410 || status == 429 { loginVerification = nil }
+                finishSupersededConnectionIfNeeded(generation: generation)
+                present(error)
                 return
             }
             if let apiError = error as? APIError,
@@ -592,6 +637,77 @@ final class AppModel: ObservableObject {
                 disconnect: true
             )
         }
+    }
+
+    private func handleLoginRecovery(_ verification: LoginVerification, code: String, client: APIClient, generation: UInt64) async throws {
+        let request = TOTPVerification(
+            challenge: verification.enrollment?.challenge ?? verification.required.challenge.challenge,
+            loginNonce: verification.required.nonce,
+            code: code
+        )
+        if verification.enrollment != nil {
+            let result = try await client.finishTOTPRecovery(request)
+            finishSupersededConnectionIfNeeded(generation: generation)
+            guard generation == connectionGeneration, !Task.isCancelled else { return }
+            loginVerification = nil
+            loginRecoveryCodes = result.recoveryCodes ?? []
+        } else {
+            let enrollment = try await client.beginTOTPRecovery(request)
+            finishSupersededConnectionIfNeeded(generation: generation)
+            guard generation == connectionGeneration, !Task.isCancelled else { return }
+            loginVerification?.enrollment = enrollment
+        }
+    }
+
+    func cancelLoginVerification() {
+        guard phase != .connecting else { return }
+        loginVerification = nil
+    }
+
+    func finishDisplayingLoginRecoveryCodes() async {
+        loginRecoveryCodes = []
+        await connect()
+    }
+
+    func beginTOTPEnrollment(_ credentials: TOTPManageRequest) async throws -> TOTPEnrollment {
+        let generation = connectionGeneration
+        let enrollment = try await makeClient().beginTOTPEnrollment(credentials)
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
+        return enrollment
+    }
+
+    func confirmTOTPEnrollment(_ enrollment: TOTPEnrollment, code: String) async throws -> [String] {
+        try await updateTOTPSettings { client in
+            try await client.confirmTOTPEnrollment(TOTPVerification(challenge: enrollment.challenge, loginNonce: nil, code: code))
+        }
+    }
+
+    func disableTOTP(_ credentials: TOTPManageRequest) async throws {
+        _ = try await updateTOTPSettings { try await $0.disableTOTP(credentials) }
+    }
+
+    func regenerateTOTPRecoveryCodes(_ credentials: TOTPManageRequest) async throws -> [String] {
+        try await updateTOTPSettings { try await $0.regenerateTOTPRecoveryCodes(credentials) }
+    }
+
+    private func updateTOTPSettings(_ update: (APIClient) async throws -> TOTPChangeResponse) async throws -> [String] {
+        let generation = connectionGeneration
+        let result = try await update(makeClient())
+        guard generation == connectionGeneration, signedInUserID == result.principal.user.id, !Task.isCancelled else {
+            throw CancellationError()
+        }
+        if csrfToken != result.principal.csrfToken {
+            csrfToken = result.principal.csrfToken
+            connectionGeneration &+= 1
+            connectionRevision &+= 1
+            do {
+                try configureAuthenticatedClients(userID: result.principal.user.id)
+            } catch {
+                present(error)
+            }
+        }
+        totpEnabled = result.principal.user.totpEnabled == true
+        return result.recoveryCodes ?? []
     }
 
     private func validateHealth(_ health: HealthResponse) throws {
@@ -1582,6 +1698,18 @@ final class AppModel: ObservableObject {
         defaults.set(path, forKey: StorageKey.homeFileDirectory(for: account))
     }
 
+    var directoryJumpHistory: [String] {
+        guard let account = conversationHomeAccount else { return [] }
+        return defaults.stringArray(forKey: StorageKey.directoryJumpHistory(for: account))
+            ?? lastHomeFileDirectory.map { [$0] } ?? []
+    }
+
+    func rememberDirectoryJump(_ path: String) {
+        guard let account = conversationHomeAccount else { return }
+        let history = [path] + directoryJumpHistory.filter { $0 != path }
+        defaults.set(Array(history.prefix(20)), forKey: StorageKey.directoryJumpHistory(for: account))
+    }
+
     var importedChatAttachments: [PendingUpload] {
         guard let account = conversationHomeAccount else { return [] }
         return importedChatDrafts.compactMap { $0.account == account ? $0.upload : nil }
@@ -1952,6 +2080,22 @@ final class AppModel: ObservableObject {
         pushArchive.useAccount(account, client: client)
     }
 
+    private func configureAuthenticatedClients(userID: String) throws {
+        guard !isRunningUITests else { return }
+        if permissions.contains("job.read") {
+            let account = PushArchiveAccount(serverAddress: serverAddress, userID: userID)
+            defaults.set(try JSONEncoder().encode(account), forKey: StorageKey.pushArchiveAccount)
+            configurePushArchive(account, client: try makeClient())
+        } else {
+            defaults.removeObject(forKey: StorageKey.pushArchiveAccount)
+            configurePushArchive(nil)
+        }
+        taskPush.connect(
+            serverAddress: serverAddress, userID: userID,
+            client: try makeClient(notifyUnauthorized: false), language: AppLanguage.currentLocale.identifier
+        )
+    }
+
     private func restorePushArchiveAccount() {
         guard let data = defaults.data(forKey: StorageKey.pushArchiveAccount) else { return }
         do {
@@ -1995,6 +2139,7 @@ final class AppModel: ObservableObject {
 
     private var shouldRestoreConnection: Bool {
         !isRunningUITests && !isLeavingConnection && password.isEmpty
+            && loginVerification == nil && loginRecoveryCodes.isEmpty
             && (hasValidatedConnection || hasTaskPushForCurrentServer)
     }
 
@@ -2376,6 +2521,9 @@ final class AppModel: ObservableObject {
         password = ""
         csrfToken = ""
         signedInUserID = nil
+        totpEnabled = false
+        loginVerification = nil
+        loginRecoveryCodes = []
         if !keepingTaskPushDestination { taskPushDestination = nil }
         presentedPushArchive = nil
         permissions = []
@@ -3596,6 +3744,10 @@ final class AppModel: ObservableObject {
         static func homeFileDirectory(for account: ConversationHomeAccount) -> String {
             let scope = "\(account.serverAddress)|\(account.userID)"
             return "quartet.lastHomeFileDirectory.\(Data(scope.utf8).base64EncodedString())"
+        }
+
+        static func directoryJumpHistory(for account: ConversationHomeAccount) -> String {
+            "\(conversationHome(for: account)).directoryJumpHistory"
         }
 
         static func lastSentMessageAgentID(for serverAddress: String) -> String {

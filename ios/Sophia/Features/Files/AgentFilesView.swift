@@ -120,9 +120,12 @@ struct AgentDirectoryBrowserView: View {
             showsHiddenItems: $showsHiddenItems,
             onOpenFile: openFile,
             onOpenParent: { openParent($0, from: route) },
-            onJump: { listing in
+            onJump: { listing, currentPath in
                 guard routes.last == route else { return }
-                routes.append(AgentDirectoryRoute(path: listing.current, listing: listing))
+                model.rememberDirectoryJump(listing.current)
+                if listing.current != currentPath {
+                    routes.append(AgentDirectoryRoute(path: listing.current, listing: listing))
+                }
             },
             onVisit: { path, remember in
                 if route == nil { listedRoot = path }
@@ -196,7 +199,7 @@ private struct AgentDirectoryView: View {
     @Binding var showsHiddenItems: Bool
     let onOpenFile: (String) -> Void
     let onOpenParent: (String) -> Void
-    let onJump: (DirectoryListingResponse) -> Void
+    let onJump: (DirectoryListingResponse, String) -> Void
     let onVisit: (String, Bool) -> Void
 
     @State private var listedPath: String?
@@ -311,6 +314,7 @@ private struct AgentDirectoryView: View {
             detail: failure == nil && !isLoading ? entryCountSummary : nil,
             pathInput: Binding(get: { pathDraft ?? currentPath }, set: { pathDraft = $0 }),
             onSubmitPath: submitPath,
+            pathHistory: (read: { model.directoryJumpHistory }, onSelect: jumpToPath),
             showsHiddenItems: $showsHiddenItems
         )
         .accessibilityIdentifier("files-location-card")
@@ -401,8 +405,12 @@ private struct AgentDirectoryView: View {
     private func submitPath() {
         let input = pathDraft ?? currentPath
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        sophiaDismissKeyboard()
         let path = input.hasPrefix("/") || currentPath.isEmpty ? input : Self.join(currentPath, input)
+        jumpToPath(path)
+    }
+
+    private func jumpToPath(_ path: String) {
+        sophiaDismissKeyboard()
         Task { await load(jump: path) }
     }
 
@@ -439,13 +447,13 @@ private struct AgentDirectoryView: View {
             guard generation == requestGeneration,
                   connectionGeneration == model.currentConnectionGeneration,
                   !Task.isCancelled else { return }
-            if jump != nil && pathDraft == submittedDraft { pathDraft = nil }
-            if jump != nil && listing.current != currentPath {
-                onJump(listing)
-            } else {
-                apply(listing)
-                onVisit(listing.current, jump != nil || !restoresHomeDirectory)
+            if jump != nil {
+                if pathDraft == submittedDraft { pathDraft = nil }
+                onJump(listing, currentPath)
+                if listing.current != currentPath { return }
             }
+            apply(listing)
+            onVisit(listing.current, jump != nil || !restoresHomeDirectory)
         } catch is CancellationError {
             return
         } catch let caught {
@@ -498,6 +506,7 @@ private struct AgentDirectoryView: View {
 /// 文件页与路径选择器共用的固定表头，提供路径、条目数和当前页面可用的路径操作。
 struct AgentBrowserLocationHeader: View {
     @FocusState private var isPathFocused: Bool
+    @State private var showsPathHistory = false
 
     let path: String
     var title = "当前目录"
@@ -508,6 +517,7 @@ struct AgentBrowserLocationHeader: View {
     var detail: String? = nil
     var pathInput: Binding<String>? = nil
     var onSubmitPath: (() -> Void)? = nil
+    var pathHistory: (read: () -> [String], onSelect: (String) -> Void)? = nil
     var showsHiddenItems: Binding<Bool>? = nil
 
     var body: some View {
@@ -545,6 +555,8 @@ struct AgentBrowserLocationHeader: View {
                         .frame(minHeight: 44)
                         .sophiaFieldSurface(cornerRadius: 8, focused: isPathFocused)
                         .accessibilityIdentifier("files-directory-path")
+
+                    pathHistoryButton
 
                     Button(action: onSubmitPath) {
                         Image(systemName: "arrow.right")
@@ -616,6 +628,64 @@ struct AgentBrowserLocationHeader: View {
         }
         .zIndex(1)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var pathHistoryButton: some View {
+        if let pathHistory {
+            Button {
+                isPathFocused = false
+                showsPathHistory = true
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("目录跳转历史".localizedForApp)
+            .accessibilityIdentifier("files-directory-history")
+            .popover(isPresented: $showsPathHistory, arrowEdge: .top) {
+                let directories = pathHistory.read()
+                Group {
+                    if directories.isEmpty {
+                        Text("暂无跳转记录".localizedForApp)
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .padding(8)
+                    } else {
+                        let rows = VStack(alignment: .leading, spacing: 0) {
+                            ForEach(directories, id: \.self) { directory in
+                                Button {
+                                    showsPathHistory = false
+                                    pathHistory.onSelect(directory)
+                                } label: {
+                                    Text(verbatim: directory)
+                                        .font(.sophia(.detail, design: .monospaced))
+                                        .foregroundStyle(SophiaTheme.primaryText)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("files-directory-history-\(directory)")
+                            }
+                        }
+                        ViewThatFits(in: .vertical) {
+                            rows
+                            ScrollView { rows }
+                        }
+                        .frame(idealWidth: 280, maxWidth: 300, maxHeight: 280)
+                    }
+                }
+                .padding(8)
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(SophiaTheme.surface)
+            }
+        }
     }
 
     @ViewBuilder

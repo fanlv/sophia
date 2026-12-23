@@ -155,7 +155,44 @@ struct APIClient: @unchecked Sendable {
     }
 
     func login(username: String, password: String) async throws -> AuthPrincipal {
-        try await request(path: "api/v1/auth/login", method: "POST", body: LoginRequest(username: username, password: password), authenticated: false)
+        let nonce = UUID().uuidString
+        do {
+            return try await request(
+                path: "api/v1/auth/login", method: "POST",
+                body: LoginRequest(username: username, password: password, loginNonce: nonce),
+                authenticated: false
+            )
+        } catch let challenge as TOTPChallenge {
+            throw TOTPLoginRequired(challenge: challenge, nonce: nonce, server: baseURL)
+        }
+    }
+
+    func finishTOTPLogin(_ verification: TOTPVerification) async throws -> AuthPrincipal {
+        try await request(path: "api/v1/auth/login/totp", method: "POST", body: verification, authenticated: false)
+    }
+
+    func beginTOTPRecovery(_ verification: TOTPVerification) async throws -> TOTPEnrollment {
+        try await request(path: "api/v1/auth/login/recover", method: "POST", body: verification, authenticated: false)
+    }
+
+    func finishTOTPRecovery(_ verification: TOTPVerification) async throws -> TOTPChangeResponse {
+        try await request(path: "api/v1/auth/login/recover/confirm", method: "POST", body: verification, authenticated: false)
+    }
+
+    func beginTOTPEnrollment(_ credentials: TOTPManageRequest) async throws -> TOTPEnrollment {
+        try await request(path: "api/v1/auth/totp/enroll", method: "POST", body: credentials)
+    }
+
+    func confirmTOTPEnrollment(_ verification: TOTPVerification) async throws -> TOTPChangeResponse {
+        try await request(path: "api/v1/auth/totp/confirm", method: "POST", body: verification)
+    }
+
+    func disableTOTP(_ credentials: TOTPManageRequest) async throws -> TOTPChangeResponse {
+        try await request(path: "api/v1/auth/totp/disable", method: "POST", body: credentials)
+    }
+
+    func regenerateTOTPRecoveryCodes(_ credentials: TOTPManageRequest) async throws -> TOTPChangeResponse {
+        try await request(path: "api/v1/auth/totp/recovery-codes", method: "POST", body: credentials)
     }
 
     func logout() async throws {
@@ -1693,7 +1730,8 @@ struct APIClient: @unchecked Sendable {
         validate: ((Response) -> String?)?
     ) async throws -> Response {
         let endpoint = endpointURL(path: path, query: query)
-        var request = URLRequest(url: endpoint, cachePolicy: cachePolicy)
+        let writesAuth = method != "GET" && path.hasPrefix("api/v1/auth/")
+        var request = URLRequest(url: endpoint, cachePolicy: writesAuth ? .reloadIgnoringLocalCacheData : cachePolicy)
         request.httpMethod = method
         // 默认沿用 URLSession 的 60s；只有明确会跑很久的操作（例如技能安装要
         // 拉取 npm 包）才放宽，否则客户端会在服务端还在干活时就先超时。
@@ -1714,7 +1752,7 @@ struct APIClient: @unchecked Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request, delegate: writesAuth ? AuthRequestDelegate() : nil)
         } catch {
             try Task.checkCancellation()
             throw APIError(
@@ -1731,6 +1769,10 @@ struct APIClient: @unchecked Sendable {
             )
         }
         guard (200..<300).contains(http.statusCode) else {
+            if path == "api/v1/auth/login", http.statusCode == 428,
+               let challenge = try? Self.decode(TOTPChallenge.self, from: data), !challenge.challenge.isEmpty {
+                throw challenge
+            }
             let body = String(data: data, encoding: .utf8) ?? "<\(data.count) bytes of non-UTF-8 data>"
             let error = APIError(
                 summary: http.statusCode == 401 ? "登录状态已失效" : http.statusCode == 403 ? "权限不足" : "Sophia 请求失败",
@@ -1758,6 +1800,13 @@ struct APIClient: @unchecked Sendable {
         } catch let error as APIError {
             throw error
         } catch {
+            if writesAuth {
+                throw APIError(
+                    summary: "无法解析认证响应",
+                    detail: "\(method) \(endpoint.absoluteString)\nHTTP \(http.statusCode)\n\n\(String(describing: error))",
+                    httpStatusCode: http.statusCode
+                )
+            }
             let body = String(data: data, encoding: .utf8) ?? "<\(data.count) bytes of non-UTF-8 data>"
             throw APIError(
                 summary: "无法解析 Sophia 响应",
@@ -1796,6 +1845,18 @@ struct APIClient: @unchecked Sendable {
             && urlComponents.path.contains("/api/v1/")
     }
 
+}
+
+private final class AuthRequestDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
 }
 
 private struct SSEFrame {

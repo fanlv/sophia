@@ -35,11 +35,8 @@ final class SophiaUITests: XCTestCase {
 
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         let homeBar = app.navigationBars.firstMatch
-        let agentSelector = app.buttons["group-chat-agent-selector"]
         let connectionStatus = homeBar.buttons["connection-status-button"]
         let settings = homeBar.buttons["home-settings-button"]
-        XCTAssertTrue(agentSelector.waitForExistence(timeout: 3))
-        XCTAssertEqual(agentSelector.label, "Sophia Studio")
         XCTAssertFalse(homeBar.buttons["home-agent-title"].exists)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)
@@ -108,6 +105,7 @@ final class SophiaUITests: XCTestCase {
         let composer = app.textViews["group-chat-composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
 
+        XCTAssertFalse(app.buttons["group-chat-agent-selector"].exists)
         XCTAssertFalse(app.buttons["group-chat-mention-button"].exists)
         composer.tap()
         composer.typeText("@")
@@ -120,15 +118,6 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(mentionStudio.waitForExistence(timeout: 3))
         mentionStudio.tap()
         XCTAssertEqual(composer.value as? String, "@实验室 @Sophia Studio ")
-        let lab = app.buttons["group-chat-agent-picker-agent-lab"]
-        XCTAssertEqual(agentSelector.label, "实验室")
-        agentSelector.tap()
-        XCTAssertTrue(lab.waitForExistence(timeout: 3))
-        XCTAssertEqual(lab.value as? String, "已选择")
-        app.buttons["group-chat-agent-picker-agent-studio"].tap()
-        XCTAssertTrue(agentSelector.waitForExistence(timeout: 3))
-        XCTAssertEqual(agentSelector.label, "Sophia Studio")
-        app.buttons["group-chat-clear-target"].tap()
 
         connectionStatus.tap()
         XCTAssertTrue(app.navigationBars["连接状态"].waitForExistence(timeout: 2))

@@ -32,12 +32,14 @@ const (
 )
 
 const (
-	AuditTOTPEnrollment     = "totp_enrollment"
-	AuditTOTPBinding        = "totp_binding"
-	AuditTOTPDisable        = "totp_disable"
-	AuditTOTPRecoveryCodes  = "totp_recovery_codes"
-	AuditTOTPRecovery       = "totp_recovery"
-	AuditTOTPRecoveryGrant  = "totp_local_recovery_grant"
+	AuditTOTPEnrollment    = "totp_enrollment"
+	AuditTOTPBinding       = "totp_binding"
+	AuditTOTPRotate        = "totp_rotate"
+	AuditTOTPChallenge     = "totp_challenge"
+	AuditTOTPDisable       = "totp_disable"
+	AuditTOTPRecoveryCodes = "totp_recovery_codes"
+	AuditTOTPRecovery      = "totp_recovery"
+	AuditTOTPRecoveryGrant = "totp_local_recovery_grant"
 )
 
 var (
@@ -312,7 +314,7 @@ func (s *Service) ConfirmTOTPEnrollment(sessionHash string, req model.TOTPVerifi
 	}
 	binding := &model.TOTPBinding{
 		EncryptedSecret: aead.Seal(nil, nil, []byte(pending.secret), []byte(user.ID)),
-		LastUsedStep: step, RecoveryHashes: hashes,
+		LastUsedStep:    step, RecoveryHashes: hashes,
 	}
 	token, principal, err := s.replaceTOTPBindingLocked(user, binding, now)
 	if err != nil {
@@ -508,7 +510,7 @@ func (s *Service) IssueLocalTOTPRecovery(username string) (string, error) {
 		if err := s.repo.SaveTOTPRecoveryGrant(hashes[0], grant); err != nil {
 			return "", err
 		}
-		s.RecordAudit(context.Background(), model.AuthAuditEvent{
+		s.recordAuditLocked(context.Background(), model.AuthAuditEvent{
 			Action: AuditTOTPRecoveryGrant, UserID: user.ID, Status: http.StatusCreated,
 		}, nil)
 		return codes[0], nil

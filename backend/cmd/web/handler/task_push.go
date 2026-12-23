@@ -78,6 +78,10 @@ func (h *Handler) TaskPushRegister(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	principal, _ := CurrentPrincipal(c)
+	if !h.lockUserData(c, principal.User.ID) {
+		return
+	}
+	defer h.userDataMu.RUnlock()
 	status, err := h.taskPush.Register(id, principal, req)
 	switch {
 	case errors.Is(err, taskpush.ErrInvalid):

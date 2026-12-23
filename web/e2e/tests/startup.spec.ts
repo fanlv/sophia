@@ -146,7 +146,6 @@ test('boots isolated backend and frontend with a user session', async ({ page, r
   await expectAgentReady(page)
   const groupChat = page.getByTestId('group-chat-home')
   await expect(groupChat.getByTestId('home-header')).toHaveCount(0)
-  const agentSelector = groupChat.getByTestId('chat-input-footer').getByTestId('group-chat-agent-selector')
   const sidebar = page.getByTestId('app-sidebar')
   await expect(sidebar.getByRole('button', { name: 'Group chat', exact: true })).toHaveAttribute('aria-current', 'page')
   const settings = sidebar.getByTestId('settings-open-button')
@@ -167,13 +166,13 @@ test('boots isolated backend and frontend with a user session', async ({ page, r
   await connectionDetails.getByRole('button', { name: 'Close' }).click()
   await sidebar.getByRole('button', { name: 'Expand sidebar' }).click()
   await expect(sidebar).not.toHaveAttribute('data-collapsed')
-  await expect(agentSelector).toHaveText('Main Agent')
+  await expect(groupChat.getByTestId('group-chat-agent-selector')).toHaveCount(0)
   await expect(groupChat.getByRole('button', { name: 'All agents', exact: true })).toHaveCount(0)
   await expect(groupChat.getByRole('button', { name: 'New conversation', exact: true })).toHaveCount(0)
-  const picker = groupChat.getByRole('group', { name: 'Select an agent' })
   const mentions = groupChat.getByRole('listbox', { name: 'Mention an agent' })
   const mainAgent = mentions.getByRole('option', { name: /^Main Agent/ })
   const composer = groupChat.getByRole('textbox', { name: 'Message' })
+  await expect(composer).toHaveAttribute('placeholder', 'Send to the main agent, or use @ to mention agents')
   await expect(groupChat.getByRole('button', { name: 'Mention an agent' })).toHaveCount(0)
   await composer.pressSequentially('@')
   await expect(mainAgent).toBeVisible()
@@ -191,12 +190,9 @@ test('boots isolated backend and frontend with a user session', async ({ page, r
   await expect(composer).toHaveValue('Draft @Main Agent ')
   await expect(groupChat.locator('.composer-agent-mention')).toHaveText('@Main Agent')
 
-  await agentSelector.click()
-  await picker.getByRole('button', { name: agentName, exact: true }).click()
-  await expect(agentSelector).toHaveText(agentName)
-  await expect(composer).toHaveValue('Draft ')
-  await groupChat.locator('.group-chat-target').getByRole('button', { name: 'Close' }).click()
-  await expect(agentSelector).toHaveText('Main Agent')
+  await composer.fill('Draft @Home')
+  await mentions.getByRole('option', { name: new RegExp(`^${agentName}`) }).click()
+  await expect(composer).toHaveValue(`Draft @${agentName} `)
 })
 
 test('group chat sends mentions in parallel and retries the failed Agent', async ({ page, request }, testInfo) => {
@@ -237,7 +233,6 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
 
   await openAppWithAuth(page)
   const groupChat = page.getByTestId('group-chat-home')
-  await expect(groupChat.getByTestId('group-chat-agent-selector')).toHaveText('Main Agent')
   const composer = groupChat.getByRole('textbox', { name: 'Message' })
   await composer.fill('Review @Alpha')
   const mentionList = groupChat.getByRole('listbox', { name: 'Mention an agent' })
@@ -282,9 +277,6 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
 
   await composer.press('ArrowUp')
   await expect(composer).toHaveValue('Review #guide.md')
-  await groupChat.getByTestId('group-chat-agent-selector').click()
-  await groupChat.getByRole('group', { name: 'Select an agent' })
-    .getByRole('button', { name: 'Dispatch Beta', exact: true }).click()
   await composer.press('ArrowUp')
   await expect(composer).toHaveValue('Previous Agent message')
   await composer.press('ArrowUp')
@@ -302,7 +294,6 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await groupChat.getByRole('listbox', { name: 'Presets and history' })
     .getByRole('option', { name: 'Previous workspace message' }).click()
   await expect(composer).toHaveValue('Previous workspace message')
-  await groupChat.locator('.group-chat-target').getByRole('button', { name: 'Close' }).click()
 
   await composer.fill('Draft @Beta')
   await expect(mentionList.getByRole('option', { name: /Dispatch Beta/ })).toBeVisible()
@@ -315,6 +306,16 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await expect(mentionList).toHaveCount(0)
   await expect(groupChat.getByRole('button', { name: 'Mention an agent' })).toHaveCount(0)
   await expect(composer).toHaveValue('Quoted @Alpha')
+
+  await groupChat.locator('.group-chat-target').getByRole('button', { name: 'Close' }).click()
+  await composer.fill('Send to the main Agent')
+  await composer.press('Enter')
+  await expect.poll(() => outgoing.length).toBe(4)
+  expect(creates.at(-1)).toBe('agent-1')
+  const mainMessage = outgoing[3].request().postDataJSON()
+  expect(mainMessage.messages[0].content).toBe('Send to the main Agent')
+  await outgoing[3].fulfill({ json: { clientMessageId: mainMessage.clientMessageId } })
+  await expect(composer).toHaveValue('')
 })
 
 for (const switchProvider of [false, true]) {
@@ -695,6 +696,7 @@ test('RBAC applies immediately through forced password change and logout', async
   expect(disabledUser.ok(), await disabledUser.text()).toBeTruthy()
   const disabledVersion = (await disabledUser.json()).user.version as number
   expect((await request.delete(`/api/v1/users/${userID}`, { data: { version: disabledVersion } })).ok()).toBe(true)
+  expect((await request.get(`/api/v1/users/${userID}`)).status()).toBe(404)
   const updatedRoleVersion = (await updateRole.json()).role.version as number
   expect((await request.delete(`/api/v1/roles/${roleID}`, { data: { version: updatedRoleVersion } })).ok()).toBe(true)
 })

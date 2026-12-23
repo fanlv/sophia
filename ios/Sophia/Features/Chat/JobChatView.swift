@@ -1129,7 +1129,6 @@ struct JobChatView<HomeActions: View>: View {
                 AIProviderIdentityIcon(iconUrl: to.icon)
                 Text(to.name).lineLimit(1)
             }
-            .font(.chat(.detail, weight: .semibold))
             .foregroundStyle(SophiaTheme.primaryText)
             Rectangle().fill(SophiaTheme.divider).frame(height: 1)
         }

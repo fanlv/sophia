@@ -20,7 +20,7 @@ struct SophiaWebView: UIViewRepresentable {
         if terminalSession {
             webView = TerminalInputWebView(frame: .zero, configuration: configuration)
             webView.isOpaque = false
-            webView.underPageBackgroundColor = UIColor(SophiaTheme.terminalBackground)
+            webView.underPageBackgroundColor = UIColor(SophiaTheme.canvas)
             webView.scrollView.contentInsetAdjustmentBehavior = .never
             webView.accessibilityIdentifier = "terminal-web-view"
         } else {
