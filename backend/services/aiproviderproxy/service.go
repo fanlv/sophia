@@ -30,8 +30,9 @@ type Action struct {
 }
 
 type Service struct {
-	ctx  context.Context
-	repo repository.AIProviderProxyRepo
+	ctx             context.Context
+	repo            repository.AIProviderProxyRepo
+	restoreRequests chan struct{}
 
 	mu              sync.Mutex
 	state           repository.AIProviderProxyState
@@ -55,6 +56,7 @@ func New(ctx context.Context, serve bool) *Service {
 	if s.initError != nil || !serve {
 		return s
 	}
+	s.restoreRequests = make(chan struct{}, 1)
 	if s.state.Port > 0 {
 		s.mu.Lock()
 		_, err := s.listenLocked()
@@ -63,9 +65,10 @@ func New(ctx context.Context, serve bool) *Service {
 		}
 		s.mu.Unlock()
 	}
-	if s.state.Enabled && s.listener != nil {
-		_ = s.start(Action{Kind: "start"}, true)
+	if s.state.Enabled {
+		s.requestRestore()
 	}
+	go s.restoreLoop()
 	context.AfterFunc(ctx, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -157,10 +160,6 @@ func (s *Service) Status() model.AIProviderProxyStatus {
 }
 
 func (s *Service) Start(action Action) error {
-	return s.start(action, false)
-}
-
-func (s *Service) start(action Action, restoring bool) error {
 	switch action.Kind {
 	case "add":
 		action.Name = displayName(action.Name)
@@ -191,25 +190,37 @@ func (s *Service) start(action Action, restoring bool) error {
 	if s.operationRunningLocked() {
 		return ErrBusy
 	}
-	if restoring && (!s.state.Enabled || s.core != nil) {
-		return nil
-	}
-	s.operation = &model.AIProviderProxyOperation{ID: uuid.NewString(), Kind: action.Kind, Phase: "working"}
-	go func() {
-		ctx, cancel := context.WithTimeout(s.ctx, proxyOperationTimeout)
-		defer cancel()
-		err := s.run(ctx, action)
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.operation.Phase = "done"
-		if err != nil {
-			s.operation.Phase, s.operation.Error = "failed", err.Error()
-			if restoring && s.state.Enabled && s.core == nil {
-				s.runtimeError = err.Error()
-			}
-		}
-	}()
+	s.beginOperationLocked(action.Kind)
+	go s.runOperation(action, false)
 	return nil
+}
+
+func (s *Service) beginOperationLocked(kind string) {
+	s.operation = &model.AIProviderProxyOperation{ID: uuid.NewString(), Kind: kind, Phase: "working"}
+}
+
+func (s *Service) runOperation(action Action, restoring bool) error {
+	ctx, cancel := context.WithTimeout(s.ctx, proxyOperationTimeout)
+	defer cancel()
+	var err error
+	if restoring {
+		s.mu.Lock()
+		_, err = s.listenLocked()
+		s.mu.Unlock()
+	}
+	if err == nil {
+		err = s.run(ctx, action)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.operation.Phase = "done"
+	if err != nil {
+		s.operation.Phase, s.operation.Error = "failed", err.Error()
+		if restoring && s.state.Enabled && s.core == nil {
+			s.runtimeError = err.Error()
+		}
+	}
+	return err
 }
 
 func (s *Service) operationRunningLocked() bool {
@@ -380,22 +391,62 @@ func (s *Service) watchCore(core *coreProcess) {
 	s.core = nil
 	s.runtimeError = fmt.Sprintf("Mihomo stopped unexpectedly: %v", core.exitError)
 	s.mu.Unlock()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	s.requestRestore()
+}
+
+func (s *Service) requestRestore() {
+	select {
+	case s.restoreRequests <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) restoreLoop() {
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
-		case <-ticker.C:
-			s.mu.Lock()
-			shouldRecover := s.state.Enabled && s.core == nil
+		case <-s.restoreRequests:
+			s.restore()
+		}
+	}
+}
+
+func (s *Service) restore() {
+	action := Action{Kind: "start"}
+	retryDelay := time.Second
+	lastError := ""
+	for {
+		s.mu.Lock()
+		if s.ctx.Err() != nil || !s.state.Enabled || s.core != nil {
 			s.mu.Unlock()
-			if !shouldRecover {
+			return
+		}
+		busy := s.operationRunningLocked()
+		if !busy {
+			s.beginOperationLocked(action.Kind)
+		}
+		s.mu.Unlock()
+
+		wait := time.Second
+		if !busy {
+			err := s.runOperation(action, true)
+			if err == nil || s.ctx.Err() != nil {
 				return
 			}
-			if err := s.start(Action{Kind: "start"}, true); !errors.Is(err, ErrBusy) {
-				return
+			if detail := err.Error(); detail != lastError {
+				logger.Warnf(s.ctx, "[AI Provider.proxy] restore Mihomo failed: %v", err)
+				lastError = detail
 			}
+			wait = retryDelay
+			retryDelay = min(retryDelay*2, 30*time.Second)
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-s.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
 		}
 	}
 }
