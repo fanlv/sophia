@@ -410,7 +410,7 @@ Sophia requires both `claude` and `claude-agent-acp` for Claude Code, and both
 | `SOPHIA_LOG_LEVEL` | No | Initial log level: `debug`, `info`, `warn`, or `error` |
 | `SOPHIA_LOG_HTTP_BODY` | No | Log HTTP request and response bodies; disabled by default and may expose secrets |
 | `SOPHIA_STATIC_DIR` | No | Built frontend directory; defaults to `static` |
-| `SOPHIA_CERTS_DIR` | No | Directory containing `cert.pem` and `key.pem`. Defaults to `$LOCAL_MEMORY/apps/fanlv.fun/` |
+| `SOPHIA_CERTS_DIR` | No | Directory containing `cert.pem` and `key.pem`. Defaults to `$LOCAL_MEMORY/sophia/certs/` |
 | `SOPHIA_ENABLE_HTTPS` | No | Set to `1`, `true`, or `yes` to enable HTTPS when both TLS files exist |
 | `SOPHIA_MAX_ACP_AI_PROVIDERS` | No | Maximum number of cached ACP AI Provider instances |
 | `SOPHIA_ACP_PROBE_CONCURRENCY` | No | Maximum concurrent ACP capability probes |

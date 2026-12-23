@@ -83,7 +83,6 @@ final class AppModel: ObservableObject {
     static let messagePresetsRefreshInterval: Duration = .seconds(60)
     static let dashboardPollInterval: TimeInterval = 5
     private static let agentsRefreshInterval: Duration = .seconds(60)
-    static let defaultServerAddress = "https://devbox.fanlv.fun/"
 
     @Published var phase: ConnectionPhase = .booting
     @Published var serverAddress: String {
@@ -254,7 +253,7 @@ final class AppModel: ObservableObject {
                 ? .english
                 : (detectedUITestScenario == nil ? .system : .simplifiedChinese)
         }
-        let storedServerAddress = effectiveDefaults.string(forKey: StorageKey.serverAddress) ?? Self.defaultServerAddress
+        let storedServerAddress = effectiveDefaults.string(forKey: StorageKey.serverAddress) ?? ""
         let storedServerIdentity = StorageKey.connectionIdentity(for: storedServerAddress)
         let storedResolvedServerAddress = effectiveDefaults.string(forKey: StorageKey.resolvedServerAddress)
         let storedResolvedEntryIdentity = effectiveDefaults.string(forKey: StorageKey.resolvedServerAddressEntryIdentity)
@@ -365,7 +364,7 @@ final class AppModel: ObservableObject {
     func bootstrap() async {
         guard phase == .booting else { return }
         if uiTestScenario == "--ui-testing-onboarding" || uiTestScenario == "--ui-testing-live-onboarding" {
-            serverAddress = Self.defaultServerAddress
+            serverAddress = ""
             username = ""
             password = ""
             phase = .disconnected

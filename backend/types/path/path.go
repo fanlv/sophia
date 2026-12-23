@@ -100,7 +100,7 @@ func WebCertsDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "apps", "fanlv.fun"), nil
+	return filepath.Join(root, sophiaDir, "certs"), nil
 }
 
 // existingOrNewSophiaDir keeps existing installations on their original data

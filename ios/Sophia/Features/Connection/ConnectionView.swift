@@ -72,7 +72,7 @@ struct ConnectionView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 fieldLabel("服务地址", index: "01")
-                TextField("https://devbox.fanlv.fun/", text: $model.serverAddress)
+                TextField("https://sophia.example.com/", text: $model.serverAddress)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()

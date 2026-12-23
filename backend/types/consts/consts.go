@@ -34,7 +34,7 @@ const (
 	EnvKeyTrustedProxies          = "SOPHIA_TRUSTED_PROXIES"      // comma-separated trusted reverse-proxy IPs/CIDRs; defaults to loopback only
 	EnvKeyStaticDir               = "SOPHIA_STATIC_DIR"           // dir served as the web UI static root; default "static" (relative to cwd)
 	EnvKeyMaxACPAIProviders       = "SOPHIA_MAX_ACP_AI_PROVIDERS" // maximum number of cached ACP provider instances
-	EnvKeyCertsDir                = "SOPHIA_CERTS_DIR"            // dir holding cert.pem/key.pem; defaults to LOCAL_MEMORY/apps/fanlv.fun
+	EnvKeyCertsDir                = "SOPHIA_CERTS_DIR"            // dir holding cert.pem/key.pem; defaults to LOCAL_MEMORY/sophia/certs
 	EnvKeyEnableHTTPS             = "SOPHIA_ENABLE_HTTPS"         // truthy (1/true/yes) enables HTTPS when TLS certificates are available
 	EnvKeyCodexPath               = "CODEX_PATH"                  // Codex executable selected by the adapter and one-shot CLI
 	EnvKeyCodexHome               = "CODEX_HOME"                  // Codex credential, configuration and session directory

@@ -16,7 +16,7 @@ esac
 certs_dir=$(trim "${SOPHIA_CERTS_DIR-${QUARTET_CERTS_DIR:-}}")
 local_memory=$(trim "${LOCAL_MEMORY:-}")
 if [ -z "$certs_dir" ] && [ -n "$local_memory" ]; then
-    certs_dir="$local_memory/apps/fanlv.fun"
+    certs_dir="$local_memory/sophia/certs"
 fi
 
 if [ -n "$certs_dir" ] && [ -f "$certs_dir/cert.pem" ] && [ -f "$certs_dir/key.pem" ]; then

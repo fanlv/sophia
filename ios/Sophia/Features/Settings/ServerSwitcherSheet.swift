@@ -313,7 +313,7 @@ struct ServerSwitcherSheet: View {
             if editingBookmarkID == nil {
                 field(
                     title: "服务地址",
-                    placeholder: "https://devbox.fanlv.fun/",
+                    placeholder: "https://sophia.example.com/",
                     text: $addressDraft,
                     focus: .address,
                     isURL: true,

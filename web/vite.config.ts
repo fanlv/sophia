@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const localMemory = process.env.LOCAL_MEMORY?.trim()
 const certsDir = (process.env.SOPHIA_CERTS_DIR ?? process.env.QUARTET_CERTS_DIR)?.trim()
-  || (localMemory ? path.join(localMemory, 'apps', 'fanlv.fun') : '')
+  || (localMemory ? path.join(localMemory, 'sophia', 'certs') : '')
 const certPath = path.resolve(__dirname, '..', certsDir, 'cert.pem')
 const keyPath = path.resolve(__dirname, '..', certsDir, 'key.pem')
 const enableHTTPS = ['1', 'true', 'yes'].includes((process.env.SOPHIA_ENABLE_HTTPS ?? process.env.QUARTET_ENABLE_HTTPS ?? '').trim().toLowerCase())
@@ -54,7 +54,6 @@ export default defineConfig(({ command }) => ({
         cert: fs.readFileSync(certPath),
       },
     }),
-    allowedHosts: ['.fanlv.fun'],
     fs: {
       deny: ['.env', '.env.*', '*.{crt,pem}', '*.key', '**/.git/**', '/etc/**'],
     },

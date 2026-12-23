@@ -339,7 +339,7 @@ Claude Code 要求后端的 `PATH` 中同时能找到 `claude` 和 `claude-agent
 | `SOPHIA_LOG_LEVEL` | 否 | 初始日志级别：`debug`、`info`、`warn` 或 `error` |
 | `SOPHIA_LOG_HTTP_BODY` | 否 | 记录 HTTP 请求和响应正文；默认关闭，可能暴露密钥 |
 | `SOPHIA_STATIC_DIR` | 否 | 构建后的前端目录，默认为 `static` |
-| `SOPHIA_CERTS_DIR` | 否 | 存放 `cert.pem` 和 `key.pem` 的目录，默认为 `$LOCAL_MEMORY/apps/fanlv.fun/` |
+| `SOPHIA_CERTS_DIR` | 否 | 存放 `cert.pem` 和 `key.pem` 的目录，默认为 `$LOCAL_MEMORY/sophia/certs/` |
 | `SOPHIA_ENABLE_HTTPS` | 否 | 设为 `1`、`true` 或 `yes`，且证书和私钥齐备时启用 HTTPS |
 | `SOPHIA_MAX_ACP_AI_PROVIDERS` | 否 | ACP AI 提供商实例缓存上限 |
 | `SOPHIA_ACP_PROBE_CONCURRENCY` | 否 | ACP 能力探测最大并发数 |
