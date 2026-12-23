@@ -768,13 +768,16 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
                 </button>
               </div>
               {canReadStats && <SystemStatsRings />}
-              {canReadAIProviders && quotaProviderType && (
-                <AIProviderUsageCard aiProviderType={quotaProviderType} displayName={quotaProvider?.display_name}
-                  refreshKey={usageRefreshKey} canSwitchCodexAccount={active && principal?.permissions.includes('ai-provider.manage')} />
-              )}
-              <button className="chat-btn send-btn" type="submit" disabled={sendDisabled} aria-label={t('groupChat.send')} title={t('groupChat.send')}>
-                <SendIcon />
-              </button>
+              <AIProviderUsageCard
+                aiProviderType={canReadAIProviders ? quotaProviderType : undefined}
+                displayName={quotaProvider?.display_name}
+                refreshKey={usageRefreshKey}
+                canSwitchCodexAccount={active && principal?.permissions.includes('ai-provider.manage')}
+              >
+                <button className="chat-btn send-btn" type="submit" disabled={sendDisabled} aria-label={t('groupChat.send')} title={t('groupChat.send')}>
+                  <SendIcon />
+                </button>
+              </AIProviderUsageCard>
             </div>
           </form>}
         </div>

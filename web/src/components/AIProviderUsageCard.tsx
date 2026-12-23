@@ -34,6 +34,7 @@ interface AIProviderUsageCardProps {
   refreshKey?: number;
   showPercentages?: boolean;
   canSwitchCodexAccount?: boolean;
+  children: ReactNode;
 }
 
 function pctClass(pct: number): string {
@@ -187,12 +188,14 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
 
 /** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
-  aiProviderType, displayName, refreshKey, showPercentages = false, canSwitchCodexAccount = false,
+  aiProviderType, displayName, refreshKey, showPercentages = false, canSwitchCodexAccount = false, children,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
-  if (!provider) return null;
+  if (!provider) return children;
   return <AIProviderQuotaCard provider={provider}
-    refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} />;
+    refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount}>
+    {children}
+  </AIProviderQuotaCard>;
 }
 
 /** Full quota view for supported AI Providers with rate-limit rings and plan details.
@@ -202,8 +205,12 @@ export function AIProviderUsageCard({
  *  asynchronously — the new data swaps in only once its request returns, so
  *  there is no loading flash. A failed refresh keeps the last cached data and
  *  exposes the full error through a compact warning control. */
-function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchCodexAccount }: {
-  provider: AIProviderUsageProvider; refreshKey?: number; showPercentages: boolean; canSwitchCodexAccount: boolean;
+function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchCodexAccount, children }: {
+  provider: AIProviderUsageProvider;
+  refreshKey?: number;
+  showPercentages: boolean;
+  canSwitchCodexAccount: boolean;
+  children: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -344,39 +351,37 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
           )}
         </>
       ) : provider === 'antigravity' && antigravity ? (
-        <span className="usage-antigravity">
-          <span className="usage-antigravity-groups">
-            {/* A single quota group belongs to Gemini, even in the Claude fields. */}
-            {(antigravity.claude_5h || antigravity.claude_weekly) && (
-              <AntigravityQuotaGroup
-                name={antigravity.gemini_5h || antigravity.gemini_weekly ? 'Claude' : 'Gemini'}
-                windows={[
-                  ...(antigravity.claude_5h
-                    ? [{ label: '5h', value: antigravity.claude_5h }]
-                    : []),
-                  ...(antigravity.claude_weekly
-                    ? [{ label: '7d', value: antigravity.claude_weekly, withDate: true }]
-                    : []),
-                ]}
-                ringTitle={ringTitle}
-              />
-            )}
-            {(antigravity.gemini_5h || antigravity.gemini_weekly) && (
-              <AntigravityQuotaGroup
-                name="Gemini"
-                windows={[
-                  ...(antigravity.gemini_5h
-                    ? [{ label: '5h', value: antigravity.gemini_5h }]
-                    : []),
-                  ...(antigravity.gemini_weekly
-                    ? [{ label: '7d', value: antigravity.gemini_weekly, withDate: true }]
-                    : []),
-                ]}
-                ringTitle={ringTitle}
-              />
-            )}
-          </span>
-        </span>
+        <>
+          {/* A single quota group belongs to Gemini, even in the Claude fields. */}
+          {(antigravity.claude_5h || antigravity.claude_weekly) && (
+            <AntigravityQuotaGroup
+              name={antigravity.gemini_5h || antigravity.gemini_weekly ? 'Claude' : 'Gemini'}
+              windows={[
+                ...(antigravity.claude_5h
+                  ? [{ label: '5h', value: antigravity.claude_5h }]
+                  : []),
+                ...(antigravity.claude_weekly
+                  ? [{ label: '7d', value: antigravity.claude_weekly, withDate: true }]
+                  : []),
+              ]}
+              ringTitle={ringTitle}
+            />
+          )}
+          {(antigravity.gemini_5h || antigravity.gemini_weekly) && (
+            <AntigravityQuotaGroup
+              name="Gemini"
+              windows={[
+                ...(antigravity.gemini_5h
+                  ? [{ label: '5h', value: antigravity.gemini_5h }]
+                  : []),
+                ...(antigravity.gemini_weekly
+                  ? [{ label: '7d', value: antigravity.gemini_weekly, withDate: true }]
+                  : []),
+              ]}
+              ringTitle={ringTitle}
+            />
+          )}
+        </>
       ) : provider === 'qoder' && qoder ? (
         <>
           <HoverTip
@@ -497,34 +502,35 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
           {prettifyPlan(cursor.membership_type) && (
             <span className="usage-inline-plan">{prettifyPlan(cursor.membership_type)}</span>
           )}
-          <span className="usage-lane-group">
-            {[
-              // The plan total leads the row and carries the emphasis; Auto and
-              // API are the lanes that add up to it.
-              { label: t('aiProviderUsage.cursorTotal'), value: cursor.primary_window, withDate: true, emphasis: true },
-              { label: 'Auto', value: cursor.secondary_window, withDate: true },
-              { label: 'API', value: cursor.tertiary_window, withDate: true },
-              // Grok Bot periods are not monthly; let the date prefix follow the
-              // window length like the other providers.
-              { label: 'Grok', value: cursor.grok_bot_window },
-            ].map(({ label, value, withDate, emphasis }) => {
-              if (!value) return null;
-              return (
-                <UsageLanePill
-                  key={label}
-                  label={label}
-                  usedPercent={value.used_percent}
-                  emphasis={emphasis}
-                  tip={ringTitle(label, value, withDate)}
-                />
-              );
-            })}
-          </span>
+          {[
+            // The plan total leads the row and carries the emphasis; Auto and
+            // API are the lanes that add up to it.
+            { label: t('aiProviderUsage.cursorTotal'), value: cursor.primary_window, withDate: true, emphasis: true },
+            { label: 'Auto', value: cursor.secondary_window, withDate: true },
+            { label: 'API', value: cursor.tertiary_window, withDate: true },
+            // Grok Bot periods are not monthly; let the date prefix follow the
+            // window length like the other providers.
+            { label: 'Grok', value: cursor.grok_bot_window },
+          ].map(({ label, value, withDate, emphasis }) => {
+            if (!value) return null;
+            return (
+              <UsageLanePill
+                key={label}
+                label={label}
+                usedPercent={value.used_percent}
+                emphasis={emphasis}
+                tip={ringTitle(label, value, withDate)}
+              />
+            );
+          })}
         </>
       ) : null}
 
-      <UsageRefreshButton loading={loading} onClick={() => load(provider)} />
       {error && <UsageErrorIndicator message={error} />}
+      <div className="chat-input-send-actions">
+        <UsageRefreshButton loading={loading} onClick={() => load(provider)} />
+        {children}
+      </div>
     </div>
   );
 }

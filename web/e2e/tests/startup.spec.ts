@@ -6,6 +6,7 @@ import { expect, showNewConversation, test, type APIRequestContext, type Page } 
 import {
   e2eAIProviderType,
   e2eAuthHeaders,
+  e2eHandoffJobID,
   e2eInterruptedRunningJobID,
   e2eLegacyFirstModelID,
   e2eLegacyFirstModelJobID,
@@ -387,6 +388,84 @@ for (const switchProvider of [false, true]) {
     expect(payload.messages[0].replyToSessionId).toBe(switchProvider ? quote.sessionId : undefined)
   })
 }
+
+test('single-session composer switches Codex accounts and sends with preset configuration', async ({ page }) => {
+  const models = [
+    { modelId: e2eModelID, name: 'Original Model' },
+    { modelId: 'preset-model', name: 'Preset Model' },
+  ]
+  const providers = [
+    { ai_provider_id: 'codex', type: 'codex', display_name: 'Codex' },
+    { ai_provider_id: 'codebuddy', type: 'codebuddy', display_name: 'CodeBuddy' },
+  ].map(provider => ({
+    ...provider, available: true, model_id: e2eModelID,
+    models: { currentModelId: e2eModelID, availableModels: models },
+  }))
+  const preset = {
+    id: 'review', name: 'Review findings', content: 'Review the findings.',
+    aiProviderId: 'codebuddy', modelId: 'preset-model', thoughtLevel: 'high',
+  }
+  const textOnly = { id: 'examples', name: 'Add examples', content: 'Include examples.' }
+  await page.route('**/api/v1/ai-provider/list', route =>
+    route.fulfill({ json: { code: 0, job_enable: true, ai_provider_list: providers } }))
+  await page.route('**/api/v1/ai-provider/config', route => {
+    const selection = route.request().postDataJSON()
+    return route.fulfill({ json: {
+      code: 0,
+      models: { currentModelId: selection.model, availableModels: models },
+      thoughtLevels: { currentThoughtLevelId: selection.thoughtLevel ?? 'high', availableThoughtLevels: [{ id: 'high', name: 'High' }] },
+    } })
+  })
+  const account = { id: 'alternate-codex', name: 'Alternate Codex account', auth_type: 'api_key' }
+  await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => route.fulfill({ json: { code: 0 } }))
+  await page.route('**/api/v1/ai-provider/codex/accounts', route =>
+    route.fulfill({ json: { code: 0, revision: 'stored', live_revision: 'active', accounts: [account], current: {} } }))
+  const activatePath = `/api/v1/ai-provider/codex/accounts/${account.id}/activate`
+  await page.route(`**${activatePath}`, route => route.fulfill({ json: { code: 0 } }))
+  await page.route('**/api/v1/config/message-presets/global', route =>
+    route.fulfill({ json: { code: 0, revision: 'test-presets', config: { messages: [preset, textOnly] } } }))
+  const messagePath = `/api/v1/job/${e2eHandoffJobID}/message`
+  await page.route(`**${messagePath}`, route => route.fulfill({
+    json: { code: 0, status: 'started', clientMessageId: route.request().postDataJSON().clientMessageId },
+  }))
+
+  await openAppWithAuth(page, `/?jobId=${e2eHandoffJobID}`)
+  const chat = page.getByTestId('job-chat')
+  const footer = chat.getByTestId('chat-input-footer')
+  const providerPicker = footer.getByRole('button', { name: 'Select AI Provider' })
+  await expect(providerPicker).toHaveText('Codex')
+  const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
+  await footer.getByRole('button', { name: 'Switch Codex account' }).click()
+  const activated = page.waitForRequest(request => new URL(request.url()).pathname === activatePath && request.method() === 'POST')
+  await codexDialog.getByRole('button', { name: account.name }).click()
+  expect((await activated).postDataJSON()).toMatchObject({ revision: 'stored', live_revision: 'active' })
+  await expect(codexDialog).toBeHidden()
+
+  const composer = chat.getByTestId('chat-input')
+  await composer.fill('Existing draft')
+  const library = footer.getByRole('button', { name: 'Presets and history' })
+  const presets = chat.getByRole('listbox', { name: 'Presets and history' })
+  await library.click()
+  const preview = page.waitForRequest(request => request.url().endsWith('/ai-provider/config') &&
+    request.postDataJSON()?.target === 'thoughtLevel')
+  await presets.getByRole('option', { name: preset.name }).click()
+  const configuration = (await preview).postDataJSON()
+  expect(configuration).toMatchObject({ aiProviderType: 'codebuddy', model: 'preset-model', thoughtLevel: 'high' })
+  expect(configuration.sessionId).toBeUndefined()
+  await expect(providerPicker).toHaveText('CodeBuddy')
+  await expect(footer.getByRole('button', { name: 'Select model' })).toHaveText('Preset Model')
+  await expect(footer.getByRole('button', { name: 'Thinking level' })).toHaveText('High')
+  await library.click()
+  await presets.getByRole('option', { name: textOnly.name }).click()
+  const content = ['Existing draft', preset.content, textOnly.content].join('\n\n')
+  await expect(composer).toHaveValue(content)
+
+  const sent = page.waitForRequest(request => new URL(request.url()).pathname === messagePath && request.method() === 'POST')
+  await footer.getByTestId('chat-send-button').click()
+  expect((await sent).postDataJSON()).toMatchObject({
+    aiProviderType: 'codebuddy', modelId: 'preset-model', acpThoughtLevel: 'high', messages: [{ content }],
+  })
+})
 
 test('running sessions reveal home replies and conversation links open the Job', async ({ page }) => {
   const session = {

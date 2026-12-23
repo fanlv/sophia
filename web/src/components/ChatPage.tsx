@@ -25,7 +25,7 @@ import { TaskListDialog } from './TaskListDialog';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { copyToClipboard } from '../utils/clipboard';
-import { findMessagePresetAIProvider, hasMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
+import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useGitBranch } from '../hooks/useGitBranch';
 import { uploadChatAttachment, usePendingAttachments, type UploadedAttachment } from '../hooks/usePendingAttachments';
@@ -468,22 +468,9 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     setAcpConfigError(null);
     setApplyingPresetConfiguration(true);
     try {
-      let selected = withSelectedModel(provider, nextModel);
-      if (preset.thoughtLevel) {
-        const state = await setACPConfig({
-          target: 'thoughtLevel', aiProviderType: provider.type, model: nextModel, thoughtLevel: preset.thoughtLevel,
-        });
-        selected = { ...selected, models: state.models ?? selected.models, thoughtLevels: state.thoughtLevels };
-      } else if (provider.models && nextModel) {
-        const levels = await relinkACPThoughtLevels(provider.type, nextModel);
-        const previousLevel = levels.availableThoughtLevels.find(level => level.id === previousThought);
-        const thoughtLevels = previousLevel
-          ? { ...levels, currentThoughtLevelId: previousLevel.id }
-          : levels;
-        selected = { ...selected, thoughtLevels };
-      }
+      const configuration = await previewMessagePresetConfiguration(provider, nextModel, preset.thoughtLevel, previousThought);
       if (request !== configurationRequest.current) return;
-      setAIProviders(current => current.map((item, idx) => idx === index ? selected : item));
+      setAIProviders(current => current.map((item, idx) => idx === index ? { ...item, ...configuration } : item));
       setSelectedIndex(index);
     } catch (error) {
       if (request === configurationRequest.current) setAcpConfigError(error instanceof Error ? error.message : String(error));
@@ -879,22 +866,21 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               </button>}
             </div>
             {canReadStats && <SystemStatsRings />}
-            {selectedAIProvider && (
-              <AIProviderUsageCard
-                aiProviderType={selectedAIProvider.type}
-                displayName={selectedAIProvider.display_name}
-                canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
-              />
-            )}
-            <button
-              className="chat-btn send-btn"
-              onClick={handleSubmit}
-              disabled={(!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || isInitializing || applyingPresetConfiguration || !selectedAIProvider || !jobEnable || !connected || missingAgentDir || pendingAttachments.some((attachment) => attachment.uploading)}
-              aria-label={t('chat.sendMessage')}
-              data-testid="home-send-button"
+            <AIProviderUsageCard
+              aiProviderType={selectedAIProvider?.type}
+              displayName={selectedAIProvider?.display_name}
+              canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
             >
-              <SendIcon />
-            </button>
+              <button
+                className="chat-btn send-btn"
+                onClick={handleSubmit}
+                disabled={(!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || isInitializing || applyingPresetConfiguration || !selectedAIProvider || !jobEnable || !connected || missingAgentDir || pendingAttachments.some((attachment) => attachment.uploading)}
+                aria-label={t('chat.sendMessage')}
+                data-testid="home-send-button"
+              >
+                <SendIcon />
+              </button>
+            </AIProviderUsageCard>
           </div>
           {selectedAIProvider && (
             <div

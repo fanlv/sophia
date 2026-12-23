@@ -68,7 +68,6 @@
 #root .group-chat-dock {
   position: relative;
   bottom: auto;
-  padding-block: 10px max(16px, env(safe-area-inset-bottom, 0px));
 }
 
 .group-chat-dock:empty {
@@ -435,10 +434,6 @@
 }
 
 @media (max-width: 768px) {
-  #root .group-chat-dock {
-    padding-block: 6px max(8px, env(safe-area-inset-bottom));
-  }
-
   .chat-input.group-chat-input {
     min-height: var(--touch-target-size);
   }

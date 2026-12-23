@@ -23,6 +23,7 @@ import { ServerClockProvider } from '../contexts/ServerClock';
 import { registerAgentColors } from '../utils/agent';
 import { aiProviderConfigurationLabels, ensureAIProviderDisplays, invalidateAIProviderDisplays, peekAIProviderDisplay, useAIProviderDisplayVersion } from '../utils/aiProviderDisplay';
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
+import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
 import './JobChat.css';
@@ -191,6 +192,7 @@ export function JobChat(props: JobChatProps) {
   const [hasUserSelected, setHasUserSelected] = useState(false);
   const [hasUserSelectedThoughtLevel, setHasUserSelectedThoughtLevel] = useState(false);
   const [acpConfigError, setAcpConfigError] = useState<string | null>(null);
+  const [changingACPConfiguration, setChangingACPConfiguration] = useState(false);
   const [initialAIProviderRefreshPending, setInitialAIProviderRefreshPending] = useState(false);
   const [jobEnable, setJobEnable] = useState(false);
 
@@ -204,6 +206,7 @@ export function JobChat(props: JobChatProps) {
     ? activeGraphSessionMeta?.type
     : sessionType || jobInitialAIProviderId || initialAIProviderType;
   const canChooseAIProvider = canExecuteJobs && !isGraph;
+  const configurationPending = changingACPConfiguration || (canChooseAIProvider && isLoadingHistory);
   const draftMatchesSession = !!draftAIProviderId && !!sessionType
     && (draftAIProviderId === sessionType || aiProviders.some((provider) =>
       provider.ai_provider_id === draftAIProviderId && matchesAIProviderReference(provider, sessionType)));
@@ -231,6 +234,9 @@ export function JobChat(props: JobChatProps) {
     ? aiProviderEffectiveModelId
     : sessionModelId ?? aiProviderEffectiveModelId;
   const selectedThoughtLevelId = selectedAIProvider?.thoughtLevels?.currentThoughtLevelId;
+  const effectiveThoughtLevelId = hasUserSelectedThoughtLevel || !usesSessionConfiguration
+    ? selectedThoughtLevelId
+    : sessionACPThoughtLevel ?? selectedThoughtLevelId;
 
   const [graphSessionSidebarOpen, setGraphSessionSidebarOpen] = useState(false);
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
@@ -469,7 +475,7 @@ export function JobChat(props: JobChatProps) {
   // it becomes selected so ChatInput never combines a restored model with the
   // probe cache's thought-level list from another model.
   useEffect(() => {
-    if (!canExecuteJobs || !selectedAIProvider || selectedAIProvider.available === false || (isLoadingHistory && !initialMessage)) return;
+    if (!canExecuteJobs || changingACPConfiguration || !selectedAIProvider || selectedAIProvider.available === false || (isLoadingHistory && !initialMessage)) return;
 
     const modelId = effectiveModelId;
     if (!modelId || !selectedAIProvider.models?.availableModels.some((model) => model.modelId === modelId)) return;
@@ -478,7 +484,6 @@ export function JobChat(props: JobChatProps) {
     if (refreshedAIProviderModelsRef.current.has(refreshKey)) return;
 
     let cancelled = false;
-    setAcpConfigError(null);
     void relinkACPThoughtLevels(selectedAIProvider.type, modelId).then((state) => {
       if (cancelled) return;
       refreshedAIProviderModelsRef.current.add(refreshKey);
@@ -500,7 +505,7 @@ export function JobChat(props: JobChatProps) {
     }).catch((err) => {
       if (cancelled) return;
       const msg = err instanceof Error ? err.message : String(err);
-      setAcpConfigError(msg);
+      setAcpConfigError(current => current ?? msg);
       console.error('[JobChat] refresh restored ACP thought levels failed:', err);
     });
     return () => {
@@ -513,6 +518,7 @@ export function JobChat(props: JobChatProps) {
     initialMessage,
     isLoadingHistory,
     canExecuteJobs,
+    changingACPConfiguration,
     selectedAIProvider,
     sessionACPThoughtLevel,
     usesSessionConfiguration,
@@ -654,6 +660,47 @@ export function JobChat(props: JobChatProps) {
     setAcpConfigError(null);
   };
 
+  const handleApplyPreset = async (preset: MessagePreset) => {
+    if (!hasMessagePresetConfiguration(preset) || changingACPConfiguration) return;
+    const provider = preset.aiProviderId
+      ? findMessagePresetAIProvider(availableAIProviders, preset.aiProviderId)
+      : selectedAIProvider;
+    if (!provider || provider.available === false) {
+      setAcpConfigError(t('chat.presetProviderUnavailable', { id: preset.aiProviderId || t('groupChat.provider') }));
+      return;
+    }
+    if (preset.modelId && !supportsMessagePresetModel(provider, preset.modelId)) {
+      setAcpConfigError(t('chat.presetModelUnavailable', { id: preset.modelId, provider: provider.display_name || provider.type }));
+      return;
+    }
+    const previousModel = effectiveModelId || '';
+    const modelId = preset.modelId || (supportsMessagePresetModel(provider, previousModel) ? previousModel : '') ||
+      provider.models?.currentModelId || provider.model_id || provider.models?.availableModels[0]?.modelId || '';
+    if (preset.thoughtLevel && !modelId) {
+      setAcpConfigError(t('chat.presetThoughtLevelNeedsModel', { id: preset.thoughtLevel }));
+      return;
+    }
+    setAcpConfigError(null);
+    if (provider === selectedAIProvider && modelId === previousModel && !preset.thoughtLevel) return;
+
+    setChangingACPConfiguration(true);
+    try {
+      const configuration = await previewMessagePresetConfiguration(provider, modelId, preset.thoughtLevel, effectiveThoughtLevelId);
+      const providerId = provider.ai_provider_id || provider.type;
+      if (modelId) refreshedAIProviderModelsRef.current.add(`${provider.type}::${modelId}`);
+      setAIProviders((prev) => prev.map(item =>
+        (item.ai_provider_id || item.type) === providerId ? { ...item, ...configuration } : item
+      ));
+      setDraftAIProviderId(providerId);
+      setHasUserSelected(true);
+      setHasUserSelectedThoughtLevel(true);
+    } catch (error) {
+      setAcpConfigError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setChangingACPConfiguration(false);
+    }
+  };
+
   const configurationSessionId = !draftAIProvider && !isLoading ? timelineSessionId : undefined;
 
   // applyACPConfig pushes a live-config switch to the backend and merges the
@@ -670,6 +717,7 @@ export function JobChat(props: JobChatProps) {
     ) => {
       const aiProvider = aiProviders[selectedAIProviderIndex];
       if (!aiProvider || aiProvider.available === false) return;
+      setChangingACPConfiguration(true);
       setAcpConfigError(null);
       try {
         const state: ACPConfigState = await setACPConfig({
@@ -693,6 +741,8 @@ export function JobChat(props: JobChatProps) {
         const msg = err instanceof Error ? err.message : String(err);
         setAcpConfigError(msg);
         console.error(`[JobChat] set ACP ${target} failed:`, err);
+      } finally {
+        setChangingACPConfiguration(false);
       }
     },
     [aiProviders, selectedAIProviderIndex, configurationSessionId],
@@ -778,7 +828,7 @@ export function JobChat(props: JobChatProps) {
 
   const handleSendMessage = useCallback(
     (content: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => {
-      if (!canExecuteJobs || !jobEnable || !selectedAIProvider || selectedAIProvider.available === false) return;
+      if (!canExecuteJobs || !jobEnable || configurationPending || !selectedAIProvider || selectedAIProvider.available === false) return;
       const aiProviderType = canChooseAIProvider ? selectedAIProvider.ai_provider_id || selectedAIProvider.type : selectedAIProvider.type;
       // Sending is an explicit "take me to the newest content" gesture: even
       // mid-stream queueing must snap the timeline back to the bottom and
@@ -792,13 +842,13 @@ export function JobChat(props: JobChatProps) {
           fileAttachments,
           modelId: effectiveModelId,
           aiProviderType,
-          acpThoughtLevel: selectedAIProvider.thoughtLevels?.currentThoughtLevelId,
+          acpThoughtLevel: effectiveThoughtLevelId,
         });
         return;
       }
-      sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, selectedAIProvider.thoughtLevels?.currentThoughtLevelId);
+      sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId);
     },
-    [canChooseAIProvider, canExecuteJobs, jobEnable, sendMessage, queueMessage, isLoading, effectiveModelId, isGraph, activeSessionId, selectedAIProvider]
+    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, sendMessage, queueMessage, isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider]
   );
 
   // Send initial message — only after SSE connection is ready
@@ -1400,12 +1450,14 @@ export function JobChat(props: JobChatProps) {
             // stream (ensureEventStreamReady, 15s timeout) and surfaces errors,
             // so the composer stays editable and only the run is gated.
             disabled={initialDispatchPending || !!activeAIProviderBlockHint || (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)))}
-            sendDisabled={aiProviderSendDisabled}
+            sendDisabled={aiProviderSendDisabled || configurationPending}
+            configurationPending={configurationPending}
             readOnly={!canExecuteJobs}
             placeholder={activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
             localDraftKey={principal ? `user:${encodeURIComponent(principal.user.id)}:job:${encodeURIComponent(jobId || existingJobId)}` : undefined}
             usageAIProviderType={usageAIProviderType}
             usageRefreshKey={lastJobFinishedAt}
+            canSwitchCodexAccount={canChooseAIProvider && principal?.permissions.includes('ai-provider.manage')}
             canReadStats={canReadStats}
             totalDurationBaseMs={graphAggregateDuration?.baseMs}
             totalDurationRunningStartedAts={graphAggregateDuration?.runningStartedAts}
@@ -1435,8 +1487,9 @@ export function JobChat(props: JobChatProps) {
             canQueueWhileRunning={!isGraph && canExecuteJobs}
             onSelectModel={!aiProviderSendDisabled && selectedAIProvider?.models ? handleSelectModel : undefined}
             onSelectThoughtLevel={!aiProviderSendDisabled && selectedAIProvider?.thoughtLevels ? handleSelectThoughtLevel : undefined}
-            overrideModelId={hasUserSelected || !usesSessionConfiguration ? undefined : sessionModelId}
-            overrideThoughtLevelId={hasUserSelectedThoughtLevel || !usesSessionConfiguration ? undefined : sessionACPThoughtLevel}
+            onApplyPreset={canChooseAIProvider ? handleApplyPreset : undefined}
+            overrideModelId={effectiveModelId}
+            overrideThoughtLevelId={effectiveThoughtLevelId}
           />}
         </div>
 

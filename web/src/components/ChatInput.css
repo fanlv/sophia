@@ -1,10 +1,16 @@
+.chat-input-container,
+.home-input-container {
+  padding-block-end: 24px;
+}
+
 /*
  * NOTE: .chat-input-container 的左右 padding 必须与 MessageList 的对应断点成套匹配，
  * 右侧还要叠加 MessageList 实测的滚动条槽位，让输入框外沿与消息内容外沿对齐。
  * 修改时请同步检查 MessageList.css。
  */
 .chat-input-container {
-  padding: 8px var(--message-list-scrollbar-gutter, 6px) 24px 24px;
+  padding-block-start: 8px;
+  padding-inline: 24px var(--message-list-scrollbar-gutter, 6px);
   background: transparent;
   flex-shrink: 0;
   min-width: 0;
@@ -148,18 +154,30 @@
 }
 
 .chat-input-footer {
+  --composer-button-gap: 3px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   padding: 5px 8px;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: var(--composer-button-gap);
   overflow: visible;
 }
 
 .chat-input-options,
 .chat-input-actions {
   display: contents;
+}
+
+.chat-input-footer .system-stats-rings {
+  column-gap: var(--composer-button-gap);
+}
+
+.chat-input-send-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--composer-button-gap);
 }
 
 .workdir-row {
@@ -603,12 +621,14 @@
 }
 
 @media (max-width: 1180px) {
-  .chat-input-container {
-    padding: 4px calc(18px + var(--message-list-scrollbar-gutter, 6px)) 12px 24px;
+  .chat-input-container,
+  .home-input-container {
+    padding-block-end: 12px;
   }
 
-  .chat-input-footer {
-    padding: 5px 8px;
+  .chat-input-container {
+    padding-block-start: 4px;
+    padding-inline: 24px calc(18px + var(--message-list-scrollbar-gutter, 6px));
   }
 
   .workdir-row {
@@ -633,9 +653,13 @@
 }
 
 @media (max-width: 1024px) {
+  .chat-input-container,
+  .home-input-container {
+    padding-block-end: calc(var(--tablet-bottom-gap, 0px) + max(env(safe-area-inset-bottom, 0px), 6px));
+  }
+
   .chat-input-container {
-    padding: 4px calc(10px + var(--message-list-scrollbar-gutter, 6px)) calc(var(--tablet-bottom-gap, 0px) + max(env(safe-area-inset-bottom, 0px), 6px)) 16px;
-    background: transparent;
+    padding-inline: 16px calc(10px + var(--message-list-scrollbar-gutter, 6px));
   }
 
   .chat-input {
@@ -657,8 +681,14 @@
 }
 
 @media (max-width: 768px) {
+  .chat-input-container,
+  .home-input-container {
+    padding-block-end: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+
   .chat-input-container {
-    padding: 4px calc(6px + var(--message-list-scrollbar-gutter, 6px)) max(env(safe-area-inset-bottom, 0px), 6px) 12px;
+    padding-block-start: 6px;
+    padding-inline: 12px calc(6px + var(--message-list-scrollbar-gutter, 6px));
   }
 
   .chat-input,
@@ -667,14 +697,9 @@
   }
 
   .chat-input-footer {
-    gap: 0 2px;
+    --composer-button-gap: 2px;
+    row-gap: 0;
     padding: 2px 6px;
-  }
-
-  .chat-input-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
   }
 
   .model-dropdown {
@@ -721,12 +746,15 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  /* Keep the compact visible button inside the touch target. */
-  .chat-input-footer .chat-btn {
+  .chat-input-footer {
     --chat-action-inset: calc((var(--inline-control-height) - 28px) / 2);
+  }
+
+  /* Match the selector pills' painted height inside the full touch target. */
+  .chat-input-footer .chat-btn {
     flex: none;
-    padding: var(--chat-action-inset);
-    border-radius: calc(var(--radius-control) + var(--chat-action-inset));
+    padding-block: var(--chat-action-inset);
+    border-radius: var(--radius-control) / calc(var(--radius-control) + var(--chat-action-inset));
     background-clip: content-box;
   }
 }

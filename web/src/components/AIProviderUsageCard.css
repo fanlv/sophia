@@ -1,29 +1,19 @@
 .ai-provider-usage-inline {
-  display: inline-flex;
-  align-items: center;
-  /* Wrap internally on narrow (mobile) widths so the trailing refresh button
-   * moves to the next line instead of being clipped. `overflow: hidden` used to
-   * cut off the refresh button (and part of the sum) when this strip could not
-   * fit on one line; the ring tooltip is portaled to <body>, so it is not
-   * affected by dropping the clip. */
-  flex-wrap: wrap;
-  gap: 4px 5px;
+  display: contents;
   font-size: var(--text-caption);
   color: var(--muted);
-  min-width: 0;
 }
 
-.ai-provider-usage-inline > .refresh-button {
-  --button-background: transparent;
-  justify-content: flex-start;
-  padding-inline-start: 2px;
-  color: var(--muted);
-  transition: color var(--motion-fast);
+.chat-input-send-actions > .refresh-button {
+  min-width: var(--inline-control-height);
+  min-height: var(--inline-control-height);
+  border-radius: var(--radius-control);
 }
 
-.ai-provider-usage-inline > .refresh-button:hover:not(:disabled, [aria-disabled='true']) {
-  --button-background: transparent;
-  color: var(--accent-deep);
+@media (max-width: 768px), (pointer: coarse) {
+  .chat-input-send-actions > .refresh-button::before {
+    inset: calc(var(--chat-action-inset) - 1px) -1px;
+  }
 }
 
 .ai-provider-usage-inline .usage-inline-metric {
@@ -60,21 +50,6 @@
   color: #dc2626;
 }
 
-.ai-provider-usage-inline .usage-antigravity {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.ai-provider-usage-inline .usage-antigravity-groups {
-  display: inline-flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 .ai-provider-usage-inline .usage-provider-quota {
   display: grid;
   grid-template-columns: 1fr;
@@ -85,6 +60,7 @@
   border-radius: 7px;
   background: color-mix(in srgb, var(--elevated) 58%, var(--surface));
   transition: border-color var(--motion-fast), background var(--motion-fast);
+  white-space: nowrap;
 }
 
 .ai-provider-usage-inline .usage-tip-anchor:hover .usage-provider-quota,
@@ -161,15 +137,7 @@
 /* Cursor's word-labelled quota lanes (plan total / Auto / API / Grok Bot). Each
  * lane is a pill instead of a ring: the label and percentage read without
  * hovering, and the used share tints the pill from the left. */
-.ai-provider-usage-inline .usage-lane-group {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
-.ai-provider-usage-inline .usage-lane-group .usage-tip-anchor {
+.ai-provider-usage-inline .usage-tip-anchor:has(.usage-lane) {
   border-radius: 999px;
 }
 

@@ -21,6 +21,7 @@ import { agentColor } from '../utils/agent';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
+import type { MessagePreset } from '../utils/messagePresets';
 import { DurationBadge } from './DurationBadge';
 import { ClockIcon, SendIcon } from './ComposerIcons';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
@@ -50,21 +51,21 @@ interface ChatInputProps {
   sendDisabled?: boolean;
   readOnly?: boolean;
   placeholder?: string;
+  configurationPending?: boolean;
   aiProviders?: AIProviderInfo[];
   selectedAIProviderIndex?: number;
   aiProviderLabel?: string;
   onSelectAIProvider?: (index: number) => void;
   onSelectModel?: (modelId: string) => void;
   onSelectThoughtLevel?: (thoughtLevelId: string) => void;
-  /** Favorite model ids for the currently selected AI Provider. When non-empty the
-   *  model dropdown renders a pinned "favorites" group on top, then the rest.
-   *  Undefined/empty → flat list (preserves shared/readonly behaviour). */
+  onApplyPreset?: (preset: MessagePreset) => void;
   /** Override model ID display (per-session, takes priority over AI Provider.models.currentModelId) */
   overrideModelId?: string | null;
   /** Override thought-level ID display (per-session, takes priority over AI Provider.thoughtLevels.currentThoughtLevelId) */
   overrideThoughtLevelId?: string | null;
   usageAIProviderType?: string;
   usageRefreshKey?: number;
+  canSwitchCodexAccount?: boolean;
   canReadStats?: boolean;
   /** Graph mode: accumulated duration in ms from all completed sessions.
    *  When provided (together with {@link totalDurationRunningStartedAts}),
@@ -111,16 +112,19 @@ export function ChatInput({
   sendDisabled = false,
   readOnly = false,
   placeholder = 'What can I help you?',
+  configurationPending = false,
   aiProviders,
   selectedAIProviderIndex,
   aiProviderLabel,
   onSelectAIProvider,
   onSelectModel,
   onSelectThoughtLevel,
+  onApplyPreset,
   overrideModelId,
   overrideThoughtLevelId,
   usageAIProviderType,
   usageRefreshKey,
+  canSwitchCodexAccount = false,
   canReadStats = false,
   totalDurationBaseMs,
   totalDurationRunningStartedAts,
@@ -348,7 +352,7 @@ export function ChatInput({
     resetHistoryNavigation();
   };
 
-  const handleImageSelect = useCallback(async (files: FileList | null) => {
+  const handleAttachmentSelect = useCallback(async (files: FileList | null) => {
     if (interactionDisabled) return;
     await addAttachments(files);
   }, [addAttachments, interactionDisabled]);
@@ -364,22 +368,8 @@ export function ChatInput({
   }, [interactionDisabled, setPickedImageUrls]);
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
-    if (interactionDisabled) return;
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const imageFiles: File[] = [];
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.startsWith('image/')) {
-        const file = items[i].getAsFile();
-        if (file) imageFiles.push(file);
-      }
-    }
-    if (imageFiles.length > 0) {
-      const dt = new DataTransfer();
-      imageFiles.forEach((f) => dt.items.add(f));
-      handleImageSelect(dt.files);
-    }
-  }, [handleImageSelect, interactionDisabled]);
+    void handleAttachmentSelect(e.clipboardData?.files ?? null);
+  }, [handleAttachmentSelect]);
 
   function applyHistoryItem(item: SentMessageHistoryItem) {
     setComposerDraft(composerDraftFromHistory(item));
@@ -587,7 +577,7 @@ export function ChatInput({
           type="file"
           multiple
           style={{ display: 'none' }}
-          onChange={(e) => { handleImageSelect(e.target.files); e.target.value = ''; }}
+          onChange={(e) => { void handleAttachmentSelect(e.target.files); e.target.value = ''; }}
         />
         <div className="chat-input-footer" data-testid="chat-input-footer">
           <div className="chat-input-options">
@@ -597,7 +587,7 @@ export function ChatInput({
                 value={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
                 valueLabel={aiProviderLabel}
                 aiProviders={onSelectAIProvider ? aiProviders.filter((provider) => provider.available !== false) : aiProviders}
-                disabled={!onSelectAIProvider || interactionDisabled}
+                disabled={!onSelectAIProvider || interactionDisabled || configurationPending}
                 onChange={id => {
                   const index = aiProviders.findIndex(aiProvider => (aiProvider.ai_provider_id || aiProvider.type) === id);
                   if (index >= 0) onSelectAIProvider?.(index);
@@ -609,17 +599,17 @@ export function ChatInput({
                 label={t('chat.selectModel')}
                 value={effectiveModelId ?? ''}
                 models={selectedAIProvider.models.availableModels}
-                disabled={controlsDisabled}
+                disabled={controlsDisabled || configurationPending}
                 onChange={onSelectModel}
               />
             ) : null}
-            {selectedAIProvider?.thoughtLevels && (selectedAIProvider.thoughtLevels.availableThoughtLevels?.length ?? 0) > 1 && onSelectThoughtLevel && (
+            {!!selectedAIProvider?.thoughtLevels?.availableThoughtLevels?.length && onSelectThoughtLevel && (
               <ThoughtLevelPicker
                 label={t('groupChat.thoughtLevel')}
                 value={effectiveThoughtLevelId ?? ''}
                 levels={selectedAIProvider.thoughtLevels.availableThoughtLevels}
                 includeDefault={false}
-                disabled={controlsDisabled || interactionDisabled}
+                disabled={interactionDisabled || configurationPending}
                 onChange={onSelectThoughtLevel}
               />
             )}
@@ -629,17 +619,18 @@ export function ChatInput({
           </div>
           <div className="chat-input-actions">
             <MessagePresetHistoryMenu
-              disabled={interactionDisabled}
+              disabled={interactionDisabled || configurationPending}
               isMobile={isMobile}
               historyItems={historyItems}
-              onApplyPreset={({ content }) => {
+              onApplyPreset={(preset) => {
                 setComposerDraft((current) => ({
                   ...current,
-                  text: current.text ? `${current.text}\n\n${content}` : content,
+                  text: current.text ? `${current.text}\n\n${preset.content}` : preset.content,
                 }));
                 fileMention.close();
                 closeSlash();
                 resetHistoryNavigation();
+                onApplyPreset?.(preset);
                 requestAnimationFrame(() => {
                   textareaRef.current?.focus();
                   if (textareaRef.current) textareaRef.current.selectionStart = textareaRef.current.selectionEnd = textareaRef.current.value.length;
@@ -669,23 +660,24 @@ export function ChatInput({
             )}
           </div>
           {canReadStats && <SystemStatsRings />}
-          {usageAIProviderType && (
-            <AIProviderUsageCard
-              aiProviderType={usageAIProviderType}
-              refreshKey={usageRefreshKey}
-            />
-          )}
-          {(!isLoading || canQueue) && (
-            <button
-              className="chat-btn send-btn"
-              onClick={handleSend}
-              disabled={composerLocked || sendDisabled || (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || pendingAttachments.some((attachment) => attachment.uploading)}
-              title={isLoading && canQueue ? t('chat.queueSend') : t('chat.sendMessage')}
-              data-testid="chat-send-button"
-            >
-              <SendIcon />
-            </button>
-          )}
+          <AIProviderUsageCard
+            aiProviderType={usageAIProviderType}
+            displayName={selectedAIProvider?.display_name}
+            refreshKey={usageRefreshKey}
+            canSwitchCodexAccount={canSwitchCodexAccount}
+          >
+            {(!isLoading || canQueue) && (
+              <button
+                className="chat-btn send-btn"
+                onClick={handleSend}
+                disabled={composerLocked || sendDisabled || (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || pendingAttachments.some((attachment) => attachment.uploading)}
+                title={isLoading && canQueue ? t('chat.queueSend') : t('chat.sendMessage')}
+                data-testid="chat-send-button"
+              >
+                <SendIcon />
+              </button>
+            )}
+          </AIProviderUsageCard>
           {(agent || workdir || displayWorkdir || agentId) && (
             <div
               ref={wsSwitchRef}

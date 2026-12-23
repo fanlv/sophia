@@ -103,7 +103,7 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     const page = await context.newPage()
     await installE2EAuthCookie(page)
     const provider = {
-      ai_provider_id: 'mobile-fixture', type: 'mobile-fixture', display_name: 'Test provider',
+      ai_provider_id: 'mobile-fixture', type: 'codex', display_name: 'Test provider',
       model_id: 'quick', available: true,
       models: { availableModels: [{ modelId: 'quick', name: 'Quick model' }], currentModelId: 'quick' },
       thoughtLevels: { availableThoughtLevels: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], currentThoughtLevelId: 'high' },
@@ -111,12 +111,25 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     await page.route('**/api/v1/ai-provider/list', route => route.fulfill({
       json: { code: 0, job_enable: true, ai_provider_list: [provider] },
     }))
+    await page.route('**/api/v1/ai-provider/usage?type=codex', route => route.fulfill({
+      json: {
+        code: 0,
+        codex: {
+          plan_type: 'pro', reset_credits: 0,
+          primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: 0, reset_after_seconds: 0 },
+          secondary_window: { used_percent: 45, limit_window_seconds: 604_800, reset_at: 0, reset_after_seconds: 0 },
+        },
+      },
+    }))
     await page.route(isGroupChat, route => route.fulfill({ json: { messages: messages(1, 2), nextCursor: '', revision: 'mobile' } }))
     const timeline = await openGroupChat(page)
 
     const footer = page.getByTestId('chat-input-footer')
     const thinking = footer.getByRole('button', { name: 'Thinking level', exact: true })
+    const refresh = footer.getByRole('button', { name: 'Refresh', exact: true })
+    const send = footer.getByRole('button', { name: 'Send', exact: true })
     const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
+    await expect(footer.getByRole('button', { name: '5h · 20% used', exact: true })).toBeVisible()
     for (const width of [viewport.width, 320]) {
       if (page.viewportSize()?.width !== width) await page.setViewportSize({ ...viewport, width })
       await expect(timeline).toHaveCSS('width', `${width}px`)
@@ -134,6 +147,17 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
         await page.keyboard.press('Escape')
         await expect(trigger).toBeFocused()
       }
+      for (const button of [refresh, send]) {
+        await expect(button).toHaveCSS('width', '44px')
+        await expect(button).toHaveCSS('height', '44px')
+      }
+      const [refreshBox, sendBox, providerBox, modelBox] = await Promise.all([
+        refresh.boundingBox(), send.boundingBox(),
+        footer.getByRole('button', { name: 'AI provider', exact: true }).boundingBox(),
+        footer.getByRole('button', { name: 'Model', exact: true }).boundingBox(),
+      ])
+      expect(sendBox!.y).toBeCloseTo(refreshBox!.y)
+      expect(sendBox!.x - refreshBox!.x - refreshBox!.width).toBeCloseTo(modelBox!.x - providerBox!.x - providerBox!.width)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
 

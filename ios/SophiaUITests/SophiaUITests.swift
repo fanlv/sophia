@@ -666,6 +666,13 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["深入"].waitForExistence(timeout: 2))
         app.buttons["深入"].tap()
         XCTAssertTrue(app.staticTexts["深入"].waitForExistence(timeout: 2))
+
+        app.buttons["chat-message-history"].tap()
+        let preset = app.buttons["message-preset-ios-ui-test-review"]
+        XCTAssertTrue(preset.waitForExistence(timeout: 2))
+        preset.tap()
+        XCTAssertTrue(app.staticTexts["GPT-5.6"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["深入"].exists)
     }
 
     func testChatAttachmentMenuAnchorsAboveComposerButton() {

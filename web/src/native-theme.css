@@ -269,10 +269,6 @@
     padding-inline: 12px 6px;
   }
 
-  #root .chat-input-container {
-    padding: 6px calc(6px + var(--message-list-scrollbar-gutter, 6px)) max(8px, env(safe-area-inset-bottom)) 12px;
-  }
-
   #root .graph-page-main {
     padding: 8px;
   }

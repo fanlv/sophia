@@ -267,7 +267,10 @@ struct JobChatView<HomeActions: View>: View {
             MessagePresetHistorySheet(
                 currentMessage: $draft,
                 history: sentMessageHistory,
-                onApplyHistory: applyHistory
+                onApplyHistory: applyHistory,
+                onApplyPreset: { preset, _ in
+                    Task { await applyPresetConfiguration(preset) }
+                }
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
@@ -937,6 +940,7 @@ struct JobChatView<HomeActions: View>: View {
                         loadSentMessageHistory()
                         showsMessageLibrary = true
                     }
+                    .disabled(chat.loading || changingACPConfiguration)
 
                     ChatComposerAttachmentButton(
                         hasAttachments: hasPendingAttachment,
@@ -1085,7 +1089,8 @@ struct JobChatView<HomeActions: View>: View {
             if !aiProviderSendDisabled, let aiProviderType = aiProviderRuntimeType {
                 AIProviderUsageStrip(
                     command: aiProviderType,
-                    displayName: composerAIProviderLabel
+                    displayName: composerAIProviderLabel,
+                    allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute")
                 )
             }
         }
@@ -1094,6 +1099,7 @@ struct JobChatView<HomeActions: View>: View {
     private var sendDisabled: Bool {
         chat.loading
             || aiProviderSendDisabled
+            || changingACPConfiguration
             || isImportingAttachments
             || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
@@ -1381,12 +1387,76 @@ struct JobChatView<HomeActions: View>: View {
         let defaultModel = provider.models?.currentModelId ?? provider.modelId
         let useCurrentConfiguration = activeAIProvider?.id == id
         chat.draftAIProvider = useCurrentConfiguration ? nil : DraftAIProviderConfiguration(
-            id: id, modelID: defaultModel, thoughtLevelID: provider.thoughtLevels?.currentThoughtLevelId
+            id: id, modelID: defaultModel.isEmpty ? nil : defaultModel, thoughtLevelID: provider.thoughtLevels?.currentThoughtLevelId
         )
         configuredModels = nil
         configuredThoughtLevels = nil
         configuredThoughtLevelSelection = nil
         thoughtLevelRequestID = nil
+    }
+
+    private func applyPresetConfiguration(_ preset: MessagePreset) async {
+        guard preset.hasConfiguration, chat.canSwitchAIProvider,
+              appModel.can("job.execute"), !changingACPConfiguration else { return }
+        let provider = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: appModel.aiProviderCatalogSnapshot, matching: $0) }
+            ?? (preset.aiProviderId == nil ? selectedAIProvider : nil)
+        guard let provider, provider.available else {
+            reportPresetConfigurationError(AppLanguage.localizedFormat(
+                "预置消息的 AI 提供商不可用（%@）。", preset.aiProviderId ?? "AI 提供商".localizedForApp
+            ))
+            return
+        }
+        if let id = preset.modelId, !MessagePreset.supportsModel(id, in: provider) {
+            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", provider.displayName, id))
+            return
+        }
+        let currentModelID = composerModelID ?? ""
+        let defaultModelID = [provider.models?.currentModelId, provider.modelId, provider.models?.availableModels.first?.modelId]
+            .compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        let modelID = preset.modelId ?? (MessagePreset.supportsModel(currentModelID, in: provider) ? currentModelID : defaultModelID)
+        if let id = preset.thoughtLevel, modelID.isEmpty {
+            reportPresetConfigurationError(AppLanguage.localizedFormat("请选择模型，以应用预置消息的思考等级 %@。", id))
+            return
+        }
+        if provider.id == selectedAIProvider?.id, modelID == currentModelID, preset.thoughtLevel == nil { return }
+
+        let previousThoughtLevelID = composerThoughtLevelID
+        let connectionRevision = appModel.connectionRevision
+        changingACPConfiguration = true
+        defer { changingACPConfiguration = false }
+        do {
+            var models = provider.models
+            var levels = provider.thoughtLevels
+            if !modelID.isEmpty, models != nil || preset.thoughtLevel != nil {
+                let response = try await appModel.setACPConfig(SetACPConfigRequest(
+                    target: preset.thoughtLevel == nil ? .model : .thoughtLevel,
+                    aiProviderType: provider.type,
+                    model: modelID,
+                    thoughtLevel: preset.thoughtLevel
+                ))
+                models = response.models ?? models
+                levels = response.thoughtLevels
+            }
+            guard !Task.isCancelled, appModel.connectionRevision == connectionRevision else { return }
+            let previousLevel = levels?.availableThoughtLevels.first { $0.id == previousThoughtLevelID }
+            let thoughtLevelID = preset.thoughtLevel ?? previousLevel?.id ?? levels?.currentThoughtLevelId
+            chat.draftAIProvider = DraftAIProviderConfiguration(
+                id: provider.id, modelID: modelID.isEmpty ? nil : modelID, thoughtLevelID: thoughtLevelID
+            )
+            configuredModels = models
+            configuredThoughtLevels = levels
+            configuredThoughtLevelSelection = thoughtLevelSelection
+            thoughtLevelRequestID = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            guard appModel.connectionRevision == connectionRevision else { return }
+            appModel.present(error)
+        }
+    }
+
+    private func reportPresetConfigurationError(_ detail: String) {
+        appModel.present(APIError(summary: "无法应用预置消息的模型配置", detail: detail))
     }
 
     private func selectModel(_ modelID: String) async {

@@ -78,7 +78,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   }))
 
   const usageAfterResources = '.chat-input-actions + .system-stats-rings + [data-testid="ai-provider-usage-card"]'
-  const sendAfterUsage = `${usageAfterResources} + .send-btn`
+  const sendAfterUsage = `${usageAfterResources} .refresh-button + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
   const groupComposer = page.locator('.group-chat-composer')

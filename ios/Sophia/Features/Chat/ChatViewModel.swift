@@ -18,6 +18,12 @@ struct DraftAIProviderConfiguration {
     let id: String
     var modelID: String?
     var thoughtLevelID: String?
+
+    func matches(providerID: String, modelID: String?, thoughtLevelID: String?) -> Bool {
+        id == providerID
+            && (self.modelID?.isEmpty != false || self.modelID == modelID)
+            && (self.thoughtLevelID?.isEmpty != false || self.thoughtLevelID == thoughtLevelID)
+    }
 }
 
 struct LocalOutboxItem: Identifiable, Hashable, Sendable {
@@ -1914,7 +1920,11 @@ final class ChatViewModel: ObservableObject {
                     aiProviderIconUrl = displayValue(displayInfo?.iconUrl)
                     modelID = event.modelId ?? (changedSession ? nil : modelID)
                     thoughtLevelID = event.acpThoughtLevel ?? (changedSession ? nil : thoughtLevelID)
-                    if draftAIProvider?.id == provider { draftAIProvider = nil }
+                    if draftAIProvider?.matches(
+                        providerID: displayInfo?.aiProviderId ?? provider, modelID: modelID, thoughtLevelID: thoughtLevelID
+                    ) == true {
+                        draftAIProvider = nil
+                    }
                 }
             }
             isTurnRunning = true
@@ -2458,14 +2468,18 @@ final class ChatViewModel: ObservableObject {
 
     private func applySessionMetadata(_ response: SessionMessagesResponse, aiProviderInfo: AIProviderDisplayInfo?) {
         modelID = response.modelId
+        thoughtLevelID = response.acpThoughtLevel
         sessionWorkdir = response.workdir
         if let reference = displayValue(response.type) {
             aiProviderType = reference
-            if draftAIProvider?.id == (aiProviderInfo?.aiProviderId ?? reference) { draftAIProvider = nil }
+            if draftAIProvider?.matches(
+                providerID: aiProviderInfo?.aiProviderId ?? reference, modelID: modelID, thoughtLevelID: thoughtLevelID
+            ) == true {
+                draftAIProvider = nil
+            }
         } else if isGraph {
             aiProviderType = nil
         }
-        thoughtLevelID = response.acpThoughtLevel
         let displayInfo = aiProviderInfo ?? aiProviderDisplayInfo
         aiProviderDisplayName = resolvedAIProviderName(displayInfo)
         aiProviderIconUrl = displayValue(displayInfo?.iconUrl)

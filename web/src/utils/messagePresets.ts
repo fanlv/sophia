@@ -1,4 +1,5 @@
 import type { AIProviderInfo } from '../types';
+import { relinkACPThoughtLevels, setACPConfig } from './acpConfig';
 import { readCachedMessagePresets, writeCachedMessagePresets } from './messagePresetCache';
 
 export interface MessagePreset {
@@ -22,6 +23,29 @@ export function supportsMessagePresetModel(provider: AIProviderInfo, modelId: st
   if (!modelId) return false;
   return provider.models?.availableModels?.some(model => model.modelId === modelId) === true ||
     provider.models?.currentModelId === modelId || provider.model_id === modelId;
+}
+
+export async function previewMessagePresetConfiguration(
+  provider: AIProviderInfo,
+  modelId: string,
+  thoughtLevel?: string,
+  previousThoughtLevel?: string,
+): Promise<Pick<AIProviderInfo, 'models' | 'thoughtLevels'>> {
+  const models = provider.models && modelId ? { ...provider.models, currentModelId: modelId } : provider.models;
+  if (modelId && thoughtLevel) {
+    const state = await setACPConfig({
+      target: 'thoughtLevel', aiProviderType: provider.type, model: modelId, thoughtLevel,
+    });
+    return { models: state.models ?? models, thoughtLevels: state.thoughtLevels };
+  }
+  if (!modelId || !models) return { models, thoughtLevels: provider.thoughtLevels };
+
+  const levels = await relinkACPThoughtLevels(provider.type, modelId);
+  const previousLevel = levels.availableThoughtLevels.find(level => level.id === previousThoughtLevel);
+  return {
+    models,
+    thoughtLevels: previousLevel ? { ...levels, currentThoughtLevelId: previousLevel.id } : levels,
+  };
 }
 
 export interface MessagePresetsResponse {

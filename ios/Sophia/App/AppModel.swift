@@ -189,7 +189,8 @@ final class AppModel: ObservableObject {
         code: 0,
         revision: "ui-test-presets-1",
         config: MessagePresetConfig(schemaVersion: 1, messages: [
-            MessagePreset(id: "ios-ui-test-review", name: "检查当前改动", content: "请检查当前 Agent 的改动并给出风险清单。"),
+            MessagePreset(id: "ios-ui-test-review", name: "检查当前改动", content: "请检查当前 Agent 的改动并给出风险清单。",
+                          aiProviderId: "trae", modelId: "gpt-5.6"),
             MessagePreset(id: "ios-ui-test-summary", name: "总结进展", content: "请总结当前进展、遗留问题和下一步建议。"),
         ])
     )
