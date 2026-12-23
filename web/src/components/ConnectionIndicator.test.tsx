@@ -2,13 +2,16 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectionStatusProvider } from '../contexts/ConnectionStatus';
 import { copyToClipboard } from '../utils/clipboard';
-import { ConnectionIndicator } from './ConnectionIndicator';
+import { ConnectionIndicator, SidebarBuildTime } from './ConnectionIndicator';
 
 vi.mock('../utils/clipboard', () => ({ copyToClipboard: vi.fn(async () => {}) }));
 
 function renderIndicator() {
   const { container } = render(
-    <ConnectionStatusProvider><ConnectionIndicator /></ConnectionStatusProvider>,
+    <ConnectionStatusProvider>
+      <SidebarBuildTime />
+      <ConnectionIndicator />
+    </ConnectionStatusProvider>,
   );
   const dialog = container.querySelector('dialog')!;
   dialog.showModal = () => { dialog.open = true; };

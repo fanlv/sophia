@@ -5,9 +5,34 @@ import type { JobListCache } from '../hooks/useJobList';
 import { copyToClipboard } from '../utils/clipboard';
 import './ConnectionIndicator.css';
 
+function useBuildTimeDisplay() {
+  const { i18n } = useTranslation();
+  const { buildTime } = useConnectionStatus();
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const localizedBuildTime = useMemo(() => {
+    if (!buildTime || buildTime === 'unknown') return '';
+    const parsed = new Date(buildTime);
+    if (Number.isNaN(parsed.getTime())) return buildTime;
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(parsed);
+  }, [buildTime, locale]);
+  return { buildTime, localizedBuildTime };
+}
+
+export function SidebarBuildTime() {
+  const { t } = useTranslation();
+  const { buildTime, localizedBuildTime } = useBuildTimeDisplay();
+  if (!localizedBuildTime) return null;
+  return (
+    <p className="app-sidebar-build-time" title={buildTime}>
+      {t('home.buildTimeValue', { time: localizedBuildTime })}
+    </p>
+  );
+}
+
 export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
-  const { t, i18n } = useTranslation();
-  const { status, lastError, buildTime } = useConnectionStatus();
+  const { t } = useTranslation();
+  const { status, lastError } = useConnectionStatus();
+  const { buildTime, localizedBuildTime } = useBuildTimeDisplay();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [copiedError, setCopiedError] = useState<string | null>(null);
@@ -20,13 +45,6 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
   const cacheStatus = cache ? t(`connection.cache.${cache.status}`) : null;
   const description = usesCache ? `${statusLabel} · ${cacheStatus}` : statusLabel;
   const errorDetails = [lastError, cache?.lastError].filter(Boolean).join('\n\n');
-  const locale = i18n.resolvedLanguage || i18n.language;
-  const localizedBuildTime = useMemo(() => {
-    if (!buildTime || buildTime === 'unknown') return '';
-    const parsed = new Date(buildTime);
-    if (Number.isNaN(parsed.getTime())) return buildTime;
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(parsed);
-  }, [buildTime, locale]);
 
   async function copyErrorDetails() {
     if (!errorDetails || !dialog.current) return;
@@ -96,11 +114,6 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
         </svg>
         <span className="app-sidebar-label">{title}</span>
       </button>
-      {localizedBuildTime && (
-        <p className="app-sidebar-build-time" title={buildTime}>
-          {t('home.buildTimeValue', { time: localizedBuildTime })}
-        </p>
-      )}
       <dialog
         ref={dialog}
         className="connection-dialog"

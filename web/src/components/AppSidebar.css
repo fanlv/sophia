@@ -100,7 +100,8 @@
 }
 
 .app-sidebar-build-time {
-  padding: 0 10px 4px;
+  flex: none;
+  padding: 0 20px 8px;
   color: var(--muted);
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;

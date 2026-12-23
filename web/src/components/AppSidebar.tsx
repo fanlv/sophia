@@ -6,7 +6,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import type { JobListCache } from '../hooks/useJobList';
 import type { AgentView } from '../utils/appRoute';
 import { ConfirmDialog } from './ConfirmDialog';
-import { ConnectionIndicator } from './ConnectionIndicator';
+import { ConnectionIndicator, SidebarBuildTime } from './ConnectionIndicator';
 import { SidebarButton, SidebarIcon, SidebarTools } from './SidebarControls';
 import './AppSidebar.css';
 
@@ -243,6 +243,7 @@ export function AppSidebar({
           </div>
         )}
       </div>
+      <SidebarBuildTime />
       <div className="app-sidebar-footer">
         <ConnectionIndicator cache={jobListCache} />
         {canManageSystem && (

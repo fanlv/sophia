@@ -2214,7 +2214,7 @@
     }
   },
   "groupChat": {
-      "title": "群聊",
+      "title": "首页",
       "runningSessions": {
         "title": "运行中的会话",
         "staleCount": "上次运行中 {{count}}",
