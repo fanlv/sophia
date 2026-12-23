@@ -931,12 +931,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .accessibilityIdentifier("group-chat-reply-\(row.id)")
         }
         if !row.sessionId.isEmpty {
+            let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
             Button {
                 Task { await openConversation(jobID: row.jobId, sessionID: row.sessionId) }
             } label: {
                 ChatFooterIcon(systemName: "arrow.up.right.square")
             }
             .buttonStyle(.plain)
+            .help(title.isEmpty ? "未命名会话".localizedForApp : title)
             .accessibilityLabel("查看会话")
             .accessibilityIdentifier("group-chat-open-\(row.id)")
         }

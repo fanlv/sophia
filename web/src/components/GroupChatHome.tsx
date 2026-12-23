@@ -502,7 +502,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl 
       </button>}
       {!local && row.sessionId && <a className="message-action-btn"
         href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
-        title={t('groupChat.open')} aria-label={t('groupChat.open')}>
+        title={row.title?.trim() || t('groupChat.runningSessions.untitled')} aria-label={t('groupChat.open')}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M13 4h7v7m0-7-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
         </svg>

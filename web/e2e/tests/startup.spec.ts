@@ -534,11 +534,13 @@ test('running sessions reveal home replies and conversation links open the Job',
   await expect(page).toHaveURL(homeUrl)
   await expect(replyRow).toBeInViewport()
   await expect(replyRow).toBeFocused()
-  await expect(replyRow.getByRole('link', { name: 'Open conversation' })).toHaveAttribute('href', url)
+  const conversationLink = replyRow.getByRole('link', { name: 'Open conversation' })
+  await expect(conversationLink).toHaveAttribute('title', session.title)
+  await expect(conversationLink).toHaveAttribute('href', url)
 
   const [conversation] = await Promise.all([
     page.waitForEvent('popup'),
-    replyRow.getByRole('link', { name: 'Open conversation' }).click(),
+    conversationLink.click(),
   ])
   await expect(conversation).toHaveURL(url)
   await expect(conversation.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
