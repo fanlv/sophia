@@ -6,6 +6,7 @@ import { postTOTP, TOTPRequestError, type TOTPChallenge, type TOTPChange, type T
 import { markBootStage } from '../utils/boot';
 import { setAuthForwarderEnabled } from '../utils/frontend-log';
 import { syncLanguageFromServer } from '../utils/languagePreference';
+import { SophiaLogo } from './SophiaLogo';
 import { TOTPCodeInput, TOTPEnrollmentDetails, TOTPRecoveryCodes } from './TOTPFields';
 import './AuthGate.css';
 
@@ -268,7 +269,7 @@ export function AuthGate({ children }: AuthGateProps) {
   return (
     <div ref={gateRef} className="auth-gate" data-testid="auth-gate" data-stage={stage}>
       <div className="auth-gate-card">
-        <div className="auth-gate-icon" aria-hidden="true">Q</div>
+        <SophiaLogo key={stage === 'probing' ? 'probe' : 'auth'} className="auth-gate-icon" />
         <h1 className="auth-gate-title">{title}</h1>
         {stage === 'probing' && <p className="auth-gate-desc">{t('auth.probing')}</p>}
         {stage === 'probeFailed' && <p className="auth-gate-desc">{t('auth.probeFailed')}</p>}

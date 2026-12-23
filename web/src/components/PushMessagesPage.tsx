@@ -30,7 +30,7 @@ export default function PushMessagesPage({ refreshKey }: { refreshKey: number })
   const [page, setPage] = useState<PushMessagePage>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(true);
   const [selectedId, setSelectedId] = useState<string>();
   const [readReceipts, setReadReceipts] = useState<Record<string, number>>({});
   const { preferences, appearance, style, setPreferences } = useReaderPreferences('quartet-push-reader');

@@ -34,6 +34,7 @@ import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { RunningChatSessions, type RunningChatSession } from './RunningChatSessions';
 import { ComposerBackdrop } from './SlashCompletion';
+import { SophiaLogo } from './SophiaLogo';
 import { SystemStatsRings } from './stats/SystemStatsRings';
 import { TaskListDialog } from './TaskListDialog';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
@@ -97,10 +98,11 @@ interface SendIntent {
   accepted: boolean;
 }
 
-export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
+export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl }: {
   active: boolean;
   onOpenConversation: (jobId: string, agentId?: string, sessionId?: string) => void;
   refreshKey?: number;
+  logoUrl?: string;
 }) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
@@ -547,12 +549,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey }: {
           ) : (
             <div className="group-chat-placeholder">
               <div className="group-chat-placeholder-card">
-                <span className="group-chat-placeholder-mark" aria-hidden="true">
-                  <span className="group-chat-placeholder-bubble group-chat-placeholder-bubble-back" />
-                  <span className="group-chat-placeholder-bubble group-chat-placeholder-bubble-front">
-                    <span className="group-chat-placeholder-lines" />
-                  </span>
-                </span>
+                <SophiaLogo className="group-chat-placeholder-mark" src={logoUrl} />
                 <div className="group-chat-placeholder-copy">
                   <h2>{t(canExecute ? 'groupChat.empty' : 'groupChat.noMessages')}</h2>
                   {canRead && !canExecute && <p>{t('groupChat.autoUpdate')}</p>}

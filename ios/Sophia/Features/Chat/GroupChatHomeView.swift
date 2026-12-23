@@ -688,7 +688,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return HStack(spacing: 14) {
             if !compact && !dynamicTypeSize.isAccessibilitySize {
-                timelineStatusMark(status)
+                if status == .empty, let agent = model.mainAgent, let avatarURL = agent.avatarUrl {
+                    AgentAvatarView(name: agent.displayName, url: avatarURL, tint: SophiaTheme.agentTint(agent), size: 46)
+                } else {
+                    timelineStatusMark(status)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -1829,26 +1833,31 @@ private struct GroupChatReplyContent<FooterActions: View>: View {
             messages, openProcesses: showsProcess ? Set(messages.map(\.id)) : [],
             hasUnloadedEarlier: false, isRunning: isRunning, activeRoundStartedAt: row.startedAt ?? row.timestamp
         )
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(timeline.rows) { entry in
-                switch entry {
-                case .message(let message, let showThinking, let showReplyFooter):
-                    if message.id != answer.id {
-                        ChatBubble(
-                            message: message, showThinking: showThinking,
-                            showReplyFooter: showReplyFooter, contentWidth: width
-                        )
-                        .equatable()
+        let activityRows = timeline.rows.filter(\.isExecutionActivity)
+        let sectionSpacing: CGFloat = 4
+        VStack(alignment: .leading, spacing: sectionSpacing) {
+            if !activityRows.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(activityRows) { entry in
+                        switch entry {
+                        case .message(let message, let showThinking, let showReplyFooter):
+                            ChatBubble(
+                                message: message, showThinking: showThinking,
+                                showReplyFooter: showReplyFooter, contentWidth: width
+                            )
+                            .equatable()
+                        case .tools(let messages):
+                            ToolActivityGroup(messages: messages, openGroups: $openToolGroups, openCalls: $openToolCalls)
+                        case .process(let process, let expanded):
+                            ReplyProcessDisclosure(process: process, expanded: expanded) {
+                                onBrowse()
+                                showsProcess.toggle()
+                            }
+                            .padding(.bottom, expanded ? sectionSpacing : 0)
+                        case .provider:
+                            EmptyView()
+                        }
                     }
-                case .tools(let messages):
-                    ToolActivityGroup(messages: messages, openGroups: $openToolGroups, openCalls: $openToolCalls)
-                case .process(let process, let expanded):
-                    ReplyProcessDisclosure(process: process, expanded: expanded) {
-                        onBrowse()
-                        showsProcess.toggle()
-                    }
-                case .provider:
-                    EmptyView()
                 }
             }
             if isRunning && !timeline.hasLiveProcess && (row.content.isEmpty || row.replying != true) {

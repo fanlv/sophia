@@ -328,7 +328,7 @@ private struct LaunchView: View {
         ZStack {
             SophiaTheme.canvas.ignoresSafeArea()
             VStack(spacing: 16) {
-                PulseMark()
+                MainAgentLogoView(size: 48)
                 Text("SOPHIA")
                     .font(.sophia(.control, weight: .semibold, design: .monospaced))
                     .tracking(4)

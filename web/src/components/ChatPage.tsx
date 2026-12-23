@@ -674,6 +674,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     <div className="home-page" data-testid="home-page">
       <HomeHeader
         agentTitle={agentTitle}
+        agentAvatarUrl={avatarUrl}
         workdir={workdir}
         instructionsWorkdir={agentWorkdir ?? ''}
         terminalTarget={agentId ? { agentId, workdir: workdir || undefined } : undefined}

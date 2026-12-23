@@ -332,6 +332,23 @@ func (s *Service) Instructions(id, asset string) (string, error) {
 	return string(data), err
 }
 
+func (s *Service) MainAvatar() ([]byte, string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	id, err := s.repo.MainAgentID()
+	if err != nil || id == "" {
+		return nil, "", err
+	}
+	config, err := s.repo.Load(id)
+	if err != nil {
+		return nil, "", err
+	}
+	if config.Deleted || config.AvatarAsset == "" {
+		return nil, "", nil
+	}
+	return s.Avatar(id, config.AvatarAsset)
+}
+
 func (s *Service) Avatar(id, asset string) ([]byte, string, error) {
 	if !strings.HasPrefix(id, "agent-") {
 		return nil, "", fmt.Errorf("%w: %q", ErrNotFound, id)

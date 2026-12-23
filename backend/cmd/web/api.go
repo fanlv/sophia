@@ -17,6 +17,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	// proxy path without needing a second proxy rule.
 	authService := h.GetAuthService()
 	s.GET("/api/v1/health", healthHandler(h))
+	s.GET("/api/v1/branding/logo", h.MainAgentLogo)
 	s.POST("/api/v1/auth/init", authAuditMiddleware(authService, auth.AuditInitialize), h.AuthInit)
 	s.POST("/api/v1/auth/login", authAuditMiddleware(authService, auth.AuditLogin), h.AuthLogin)
 	s.POST("/api/v1/auth/login/totp", authAuditMiddleware(authService, auth.AuditLogin), h.AuthLoginTOTP)

@@ -8,6 +8,7 @@ import type { AgentView } from '../utils/appRoute';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConnectionIndicator, SidebarBuildTime } from './ConnectionIndicator';
 import { SidebarButton, SidebarIcon, SidebarTools } from './SidebarControls';
+import { SophiaLogo } from './SophiaLogo';
 import './AppSidebar.css';
 
 const COLLAPSED_STORAGE_KEY = 'sophia:web-sidebar-collapsed';
@@ -97,6 +98,7 @@ function useWebRestart() {
 
 interface AppSidebarProps {
   children: ReactNode;
+  logoUrl: string;
   activeView?: AgentView;
   isGroupChat: boolean;
   onOpenGroupChat?: () => void;
@@ -182,7 +184,7 @@ function NavigationDrawer({ children, drawer, menuButton, onClose }: {
 }
 
 export function AppSidebar({
-  children, activeView, isGroupChat, onOpenGroupChat, availableViews, onOpenView, onReturnToConversation,
+  children, logoUrl, activeView, isGroupChat, onOpenGroupChat, availableViews, onOpenView, onReturnToConversation,
   onOpenSettings, settingsOpen,
 }: AppSidebarProps) {
   const { t } = useTranslation();
@@ -217,7 +219,7 @@ export function AppSidebar({
     <div className="app-sidebar-inner" data-collapsed={collapsed || undefined}>
       <div className="app-sidebar-header">
         <div className="app-sidebar-brand">
-          <span className="app-sidebar-mark"><SidebarIcon name="sophia" /></span>
+          <SophiaLogo className="app-sidebar-mark" src={logoUrl} />
           <span>Sophia</span>
         </div>
         <button type="button" className="app-sidebar-icon-button" aria-label={toggleLabel} title={toggleLabel}

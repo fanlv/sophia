@@ -45,6 +45,11 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/health", authenticated: false)
     }
 
+    func mainAgentLogo() async throws -> Data {
+        let url = endpointURL(path: "api/v1/branding/logo", query: [])
+        return try await fileData(path: url.absoluteString)
+    }
+
     func resolvedBaseURL() async throws -> URL {
         var request = URLRequest(
             url: baseURL,
@@ -1570,7 +1575,12 @@ struct APIClient: @unchecked Sendable {
                 query: query
             )
         }
-        let request = URLRequest(url: endpoint)
+        var request = URLRequest(url: endpoint)
+        let isSophiaAPI = isSophiaAPIURL(endpoint)
+        if isSophiaAPI {
+            request.setValue("ios", forHTTPHeaderField: "X-Sophia-Client")
+            request.setValue("ios", forHTTPHeaderField: "X-Quartet-Client")
+        }
         do {
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1581,7 +1591,7 @@ struct APIClient: @unchecked Sendable {
                     detail: "GET \(endpoint.absoluteString)\nHTTP \(status)\n\n\(body)",
                     httpStatusCode: status
                 )
-                if isSophiaAPIURL(endpoint) {
+                if isSophiaAPI {
                     await notifyUnauthorizedIfNeeded(status: status, error: error)
                 }
                 throw error

@@ -505,7 +505,35 @@ private extension UIColor {
     }
 }
 
-struct PulseMark: View {
+struct MainAgentLogoView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var loaded: (address: String, image: UIImage?)?
+    let size: CGFloat
+
+    var body: some View {
+        let address = model.mainAgentLogoAddress
+        Group {
+            if loaded?.address == address, let image = loaded?.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                PulseMark()
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size / 4))
+        .accessibilityHidden(true)
+        .task(id: address) {
+            guard let address else { return }
+            let image = await model.loadMainAgentLogo(from: address)
+            guard !Task.isCancelled, model.mainAgentLogoAddress == address else { return }
+            loaded = (address, image)
+        }
+    }
+}
+
+private struct PulseMark: View {
     var body: some View {
         HStack(spacing: 5) {
             ForEach(0..<4, id: \.self) { index in

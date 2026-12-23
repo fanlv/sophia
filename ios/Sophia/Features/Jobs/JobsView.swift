@@ -227,6 +227,10 @@ struct JobsView: View {
                 homeActions: { homeActions }
             )
             .id(model.conversationHomeAccount)
+            .sophiaNavigationTitle(
+                model.mainAgent.map { Text(verbatim: $0.displayName) } ?? Text("对话"),
+                accessibilityIdentifier: "home-agent-title"
+            )
         } else if let selection = activeHomeSelection, let chat = selection.chat {
             JobChatView(
                 route: chat.route,

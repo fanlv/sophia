@@ -53,8 +53,8 @@
     .brand { display: flex; align-items: center; gap: 13px; min-width: 260px; }
     .brand-mark {
       width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center;
-      color: white; font-weight: 900; letter-spacing: -.06em;
-      background: linear-gradient(135deg, #172033 0%, #1f6feb 52%, #00a7b5 100%);
+      background: url("/api/v1/branding/logo") center / cover no-repeat,
+        linear-gradient(135deg, #172033 0%, #1f6feb 52%, #00a7b5 100%);
       box-shadow: 0 16px 30px rgba(31, 111, 235, .22);
     }
     .brand-title { font-size: 19px; font-weight: 900; letter-spacing: -.04em; }
@@ -314,7 +314,7 @@
   <div class="demo-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">Q</div>
+        <div class="brand-mark" aria-hidden="true"></div>
         <div>
           <div class="brand-title">Sophia</div>
           <div class="brand-sub">AI 提供商工作台演示</div>
@@ -430,7 +430,7 @@
 
       <section class="page chat-page" id="chat">
         <aside class="sidebar card">
-          <div class="sidebar-logo"><div class="brand-mark" style="width:34px;height:34px;border-radius:12px">Q</div><b>Sophia</b></div>
+          <div class="sidebar-logo"><div class="brand-mark" style="width:34px;height:34px;border-radius:12px" aria-hidden="true"></div><b>Sophia</b></div>
           <div class="new-chat">+ 新对话</div>
           <div class="section-title" style="padding:6px 18px 8px">历史记录</div>
           <div class="session-list" id="sessionList"></div>

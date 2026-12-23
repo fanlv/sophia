@@ -549,6 +549,7 @@ export function MessageList({
       {!hasTimelineContent ? (
         <div className="empty-state" data-testid="message-list-empty">
           <WelcomeHero
+            agent={agent}
             onSuggestionClick={onSendMessage}
             disabled={isLoading}
           />

@@ -16,6 +16,7 @@ import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { BackButton } from './BackButton';
 import { SidebarToolRegistration } from './SidebarControls';
+import { SophiaLogo } from './SophiaLogo';
 import { TaskListDialog } from './TaskListDialog';
 import { TerminalDialog } from './TerminalDialog';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type UserMessage, type FileAttachment, type AgentSummary } from '../types';
@@ -1054,7 +1055,7 @@ export function JobChat(props: JobChatProps) {
             ) : userAvatarUrl ? (
               <img src={userAvatarUrl} alt="" className="header-user-avatar" referrerPolicy="no-referrer" />
             ) : (
-              '🤖'
+              <SophiaLogo className="header-user-avatar" />
             )}
             {' '}
             {isEditingTitle ? (

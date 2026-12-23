@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AppSidebar } from './components/AppSidebar';
 import { AgentViewHeader } from './components/AgentViewHeader';
 import { ChatLoadingSkeleton } from './components/LoadingSkeleton';
+import { MAIN_AGENT_LOGO_URL } from './components/SophiaLogo';
 import type { CommandAction, FileAttachment, AgentSummary } from './types';
 import { Settings, type SettingsTab } from './components/settings/Settings';
 import { ConnectionStatusProvider } from './contexts/ConnectionStatus';
@@ -125,6 +126,13 @@ function AgentApp() {
   const [missingJobNotice, setMissingJobNotice] = useState<{ id: string; detail: string } | null>(null);
 
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const mainAvatarQuery = findMainAgent(agents)?.avatarUrl?.split('?')[1];
+  const logoAsset = new URLSearchParams(mainAvatarQuery).get('asset');
+  const logoUrl = logoAsset ? `${MAIN_AGENT_LOGO_URL}?v=${encodeURIComponent(logoAsset)}` : MAIN_AGENT_LOGO_URL;
+  useEffect(() => {
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (favicon && favicon.getAttribute('href') !== logoUrl) favicon.href = logoUrl;
+  }, [logoUrl]);
   // An existing conversation gets its agent from the Job snapshot.
   const [currentAgent, setCurrentAgent] = useState<AgentSummary | undefined>(() => {
     if (isReadonly || getJobIdFromUrl()) return undefined;
@@ -1000,6 +1008,7 @@ function AgentApp() {
   return (
     <ConnectionStatusProvider>
     <AppSidebar
+      logoUrl={logoUrl}
       activeView={visibleView}
       isGroupChat={groupChatVisible}
       onOpenGroupChat={principal?.permissions.includes('agent.read') ? handleOpenGroupChat : undefined}
@@ -1012,7 +1021,7 @@ function AgentApp() {
     >
       <div className={groupChatVisible ? 'app-main' : undefined} hidden={!groupChatVisible}>
         <Suspense fallback={chatFallback}>
-          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey} />
+          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey} logoUrl={logoUrl} />
         </Suspense>
       </div>
       {(missingJobNotice || homeJobLookupError) && (

@@ -2,12 +2,14 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/agent"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -183,6 +185,30 @@ func (h *Handler) AgentRegenerateColors(_ context.Context, c *app.RequestContext
 		return
 	}
 	h.writeAgentList(c)
+}
+
+const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<rect width="32" height="32" rx="8" fill="#d4e9de"/>
+<g transform="translate(4 4)" fill="none" stroke="#155c41" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="4" y="8" width="16" height="12" rx="3"/>
+<path d="M12 4v4M9.5 13h.01M14.5 13h.01M10 16h4"/>
+<circle cx="12" cy="3" r="1"/>
+</g>
+</svg>`
+
+// MainAgentLogo serves the instance's branding before sign-in. The service
+// resolves the current selection and its current avatar from local settings.
+func (h *Handler) MainAgentLogo(ctx context.Context, c *app.RequestContext) {
+	data, contentType, err := h.agents.MainAvatar()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		logger.Warnf(ctx, "read main Agent logo: %v", err)
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	if err != nil || len(data) == 0 {
+		data, contentType = []byte(defaultLogo), "image/svg+xml"
+	}
+	c.Data(http.StatusOK, contentType, data)
 }
 
 func (h *Handler) AgentAvatar(_ context.Context, c *app.RequestContext) {

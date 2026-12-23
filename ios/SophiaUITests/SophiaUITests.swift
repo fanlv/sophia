@@ -34,9 +34,12 @@ final class SophiaUITests: XCTestCase {
         launchDashboard()
 
         XCTAssertFalse(app.tabBars.firstMatch.exists)
-        let homeBar = app.navigationBars.firstMatch
+        let homeBar = app.navigationBars["Sophia Studio"]
+        let title = homeBar.staticTexts["home-agent-title"]
         let connectionStatus = homeBar.buttons["connection-status-button"]
         let settings = homeBar.buttons["home-settings-button"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Sophia Studio")
         XCTAssertFalse(homeBar.buttons["home-agent-title"].exists)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)

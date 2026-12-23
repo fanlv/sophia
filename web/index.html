@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🤖</text></svg>">
+    <link rel="icon" href="/api/v1/branding/logo">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Sophia</title>
     <script>
@@ -67,12 +67,22 @@
       }
 
       .boot-brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
         margin: 0 0 14px;
         color: var(--boot-muted, #666b73);
         font-size: 12px;
         font-weight: 700;
         letter-spacing: .12em;
         text-transform: uppercase;
+      }
+
+      .boot-brand img {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        object-fit: cover;
       }
 
       .boot-title {
@@ -179,7 +189,7 @@
     <div id="root"></div>
     <div id="boot-screen" role="status" aria-live="polite">
       <div class="boot-card">
-        <p class="boot-brand">Sophia</p>
+        <p class="boot-brand"><img src="/api/v1/branding/logo" alt="" onerror="this.hidden = true">Sophia</p>
         <h1 class="boot-title" id="boot-title">Starting application…</h1>
         <p class="boot-message" id="boot-message">Loading the application and checking the server connection.</p>
         <div class="boot-progress" aria-hidden="true"></div>
@@ -272,7 +282,7 @@
           if (screen) return screen;
           screen = document.createElement('div');
           screen.id = 'boot-screen';
-          screen.innerHTML = '<div class="boot-card"><p class="boot-brand">Sophia</p><h1 class="boot-title" id="boot-title"></h1><p class="boot-message" id="boot-message"></p><div class="boot-actions"><button class="boot-button boot-button-primary" id="boot-reload" type="button">Reload</button><button class="boot-button" id="boot-clear-cache" type="button">Clear app cache &amp; reload</button></div><pre class="boot-details" id="boot-details"></pre></div>';
+          screen.innerHTML = '<div class="boot-card"><p class="boot-brand"><img src="/api/v1/branding/logo" alt="" onerror="this.hidden = true">Sophia</p><h1 class="boot-title" id="boot-title"></h1><p class="boot-message" id="boot-message"></p><div class="boot-actions"><button class="boot-button boot-button-primary" id="boot-reload" type="button">Reload</button><button class="boot-button" id="boot-clear-cache" type="button">Clear app cache &amp; reload</button></div><pre class="boot-details" id="boot-details"></pre></div>';
           document.body.appendChild(screen);
           bindActions();
           return screen;

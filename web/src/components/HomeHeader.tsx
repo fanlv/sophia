@@ -5,6 +5,7 @@ import { useAuthPrincipal } from '../auth';
 import { SidebarContext } from '../contexts/Sidebar';
 import type { JobListCache } from '../hooks/useJobList';
 import type { TerminalTarget } from '../types/terminal';
+import { AgentAvatar } from './AgentAvatar';
 import { AgentInstructionsEditor } from './AgentInstructionsEditor';
 import { FileBrowser } from './FileBrowser';
 import { SidebarToolRegistration } from './SidebarControls';
@@ -14,6 +15,7 @@ import './HomeHeader.css';
 
 interface HomeHeaderProps {
   agentTitle?: string;
+  agentAvatarUrl?: string;
   showTitle?: boolean;
   workdir?: string;
   homeFileBrowserRoot?: string | null;
@@ -38,6 +40,7 @@ async function fetchUserAvatar(): Promise<string> {
 
 export function HomeHeader({
   agentTitle,
+  agentAvatarUrl,
   showTitle = true,
   workdir = '',
   homeFileBrowserRoot,
@@ -63,7 +66,7 @@ export function HomeHeader({
   const terminalAgentId = terminalTarget?.agentId;
   const terminalJobId = terminalTarget?.jobId;
   const isHome = !viewTitle;
-  const showAvatar = showTitle && isHome && canReadConfig;
+  const showUserAvatar = showTitle && isHome && !agentAvatarUrl && canReadConfig;
   useEffect(() => setOpenedTerminal(null), [terminalAgentId, terminalJobId]);
 
   useEffect(() => {
@@ -73,7 +76,7 @@ export function HomeHeader({
   }, [setJobListCache, cacheStatus, cacheError]);
 
   useEffect(() => {
-    if (!showAvatar) {
+    if (!showUserAvatar) {
       setUserAvatarUrl('');
       return;
     }
@@ -82,7 +85,7 @@ export function HomeHeader({
       if (!cancelled) setUserAvatarUrl(avatarUrl);
     });
     return () => { cancelled = true; };
-  }, [showAvatar, refreshKey]);
+  }, [showUserAvatar, refreshKey]);
 
   return (
     <>
@@ -92,7 +95,9 @@ export function HomeHeader({
           data-testid={isHome ? 'home-header' : 'home-navigation'}
         >
           <div className="header-left">
-            {showAvatar && userAvatarUrl && (
+            {isHome && agentAvatarUrl ? (
+              <AgentAvatar name={agentTitle || ''} avatarUrl={agentAvatarUrl} size={26} />
+            ) : showUserAvatar && userAvatarUrl && (
               <img src={userAvatarUrl} alt="" className="header-user-avatar" referrerPolicy="no-referrer" />
             )}
             <h1 className={isHome ? 'home-header-title home-header-title--agent' : 'home-header-title'} title={agentTitle}>

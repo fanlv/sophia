@@ -2006,6 +2006,30 @@ final class AppModel: ObservableObject {
         try makeClient()
     }
 
+    var mainAgentLogoAddress: String? {
+        guard !isRunningUITests else { return nil }
+        return StorageKey.connectionIdentity(for: serverAddress)
+    }
+
+    func loadMainAgentLogo(from address: String) async -> UIImage? {
+        do {
+            try await Task.sleep(for: .milliseconds(350))
+            guard address == mainAgentLogoAddress else { return nil }
+            let client: APIClient
+            if hasResolvedServerAddress, let resolvedServerAddress {
+                client = try APIClient(serverAddress: resolvedServerAddress)
+            } else {
+                let entry = try APIClient(serverAddress: address)
+                let resolved = try await entry.resolvedBaseURL()
+                client = try APIClient(serverAddress: resolved.absoluteString)
+            }
+            let data = try await client.mainAgentLogo()
+            return UIImage(data: data)
+        } catch {
+            return nil
+        }
+    }
+
     var agentAvatarCacheNamespace: String {
         "\(resolvedServerAddress ?? serverAddress)|\(credentialCacheNamespace)"
     }

@@ -48,9 +48,6 @@
   border: 1px solid color-mix(in srgb, var(--accent-deep) 34%, transparent);
   color: var(--accent-fg);
   box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 22%, transparent);
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
 }
 
 .auth-gate-desc {

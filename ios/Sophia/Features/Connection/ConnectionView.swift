@@ -10,6 +10,10 @@ struct ConnectionView: View {
         URLComponents(string: model.serverAddress.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() == "http"
     }
 
+    private var showsSignIn: Bool {
+        model.loginVerification == nil && model.loginRecoveryCodes.isEmpty
+    }
+
     var body: some View {
         ZStack {
             SophiaTheme.canvas.ignoresSafeArea()
@@ -22,14 +26,27 @@ struct ConnectionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Spacer(minLength: 24)
-                    if !model.loginRecoveryCodes.isEmpty {
-                        LoginRecoveryCodesView()
-                    } else if model.loginVerification != nil {
-                        TwoStepVerificationView()
-                    } else {
-                        brand
-                        connectionForm
-                        boundaryNote
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 14) {
+                            MainAgentLogoView(size: 48)
+                            if showsSignIn {
+                                Text("SOPHIA / IOS")
+                                    .font(.sophia(.compact, weight: .bold, design: .monospaced))
+                                    .tracking(2.4)
+                                    .foregroundStyle(SophiaTheme.accent)
+                            }
+                        }
+                        if !model.loginRecoveryCodes.isEmpty {
+                            LoginRecoveryCodesView()
+                        } else if model.loginVerification != nil {
+                            TwoStepVerificationView()
+                        } else {
+                            VStack(alignment: .leading, spacing: 24) {
+                                introduction
+                                connectionForm
+                                boundaryNote
+                            }
+                        }
                     }
                     Spacer(minLength: 24)
                 }
@@ -54,15 +71,8 @@ struct ConnectionView: View {
         }
     }
 
-    private var brand: some View {
+    private var introduction: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                PulseMark()
-                Text("SOPHIA / IOS")
-                    .font(.sophia(.compact, weight: .bold, design: .monospaced))
-                    .tracking(2.4)
-                    .foregroundStyle(SophiaTheme.accent)
-            }
             Text("连接运行工作台")
                 .font(.sophia(.display, weight: .bold, design: .rounded))
                 .foregroundStyle(SophiaTheme.primaryText)
