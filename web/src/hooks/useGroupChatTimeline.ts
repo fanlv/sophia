@@ -88,7 +88,7 @@ function messagesChanged(previous: GroupChatPage | undefined, latest: GroupChatP
     const old = previous.messages[index];
     const activity = row.activity?.at(-1);
     const oldActivity = old.activity?.at(-1);
-    return groupChatRowID(row) !== groupChatRowID(old) || row.content !== old.content ||
+    return groupChatRowID(row) !== groupChatRowID(old) || row.title !== old.title || row.content !== old.content ||
       row.state !== old.state || row.finishedAt !== old.finishedAt || row.replying !== old.replying ||
       row.tokenUsage?.totalTokens !== old.tokenUsage?.totalTokens || row.tokenUsage?.estimated !== old.tokenUsage?.estimated ||
       row.activity?.length !== old.activity?.length || activity?.content !== oldActivity?.content ||

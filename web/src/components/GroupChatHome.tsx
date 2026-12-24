@@ -468,6 +468,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const messageRows = useMemo(() => timelineRows.map(row => {
     const assistant = row.role === MessageRoleEnum.ASSISTANT;
     const local = 'deliveryStatus' in row;
+    const jobTitle = row.title?.trim() || t('groupChat.runningSessions.untitled');
     const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
     const providerName = replyProvider?.display_name || row.aiProviderId;
     const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
@@ -483,7 +484,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       </button>}
       {!local && row.sessionId && <a className="message-action-btn"
         href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
-        title={row.title?.trim() || t('groupChat.runningSessions.untitled')} aria-label={t('groupChat.open')}>
+        title={jobTitle} aria-label={t('groupChat.open')}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M13 4h7v7m0-7-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
         </svg>
@@ -522,6 +523,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
             {t(`groupChat.state.${row.state}`, { defaultValue: row.state })}
           </span>}
         </div>
+        <div className="group-chat-job-title" title={jobTitle}>{jobTitle}</div>
         {!assistant && reference && <button type="button" className="group-chat-reference" onClick={() => reveal(row, reference)}>
           {projectFileMentions(row.quote || t('groupChat.quoted')).text}
         </button>}

@@ -540,11 +540,14 @@ test('running sessions reveal home replies and conversation links open the Job',
   const homeUrl = page.url()
   const url = new URL(`/?jobId=${session.jobId}`, homeUrl).href
   const runningSessions = page.getByTestId('running-chat-sessions')
+  const userRow = page.getByRole('article').filter({ hasText: 'Recent message 84' })
+  await expect(userRow.getByText(session.title, { exact: true })).toBeVisible()
   const replyRow = page.getByRole('article').filter({ hasText: reply.content })
   await expect(replyRow).toHaveCount(0)
   await runningSessions.getByRole('button', { name: /E2E Group Session/ }).click()
   await expect(page).toHaveURL(homeUrl)
   await expect(replyRow).toBeInViewport()
+  await expect(replyRow.getByText(session.title, { exact: true })).toBeVisible()
   await expect(replyRow).toBeFocused()
   const conversationLink = replyRow.getByRole('link', { name: 'Open conversation' })
   await expect(conversationLink).toHaveAttribute('title', session.title)
@@ -574,6 +577,7 @@ test('running sessions reveal home replies and conversation links open the Job',
   await expect(allSessions).toHaveCount(0)
   await expect(page).toHaveURL(homeUrl)
   await expect(otherReplyRow).toBeInViewport()
+  await expect(otherReplyRow.getByText(otherSession.title, { exact: true })).toBeVisible()
   await expect(otherReplyRow).toBeFocused()
 
   await page.getByTestId('task-list-button').click()

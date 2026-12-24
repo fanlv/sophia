@@ -151,6 +151,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private struct LocalMessage: Identifiable {
         let intent: GroupChatSendIntent
         let agent: JobAgentIdentity
+        let jobTitle: String
         var isSending = true
 
         var id: String { intent.id }
@@ -807,6 +808,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let payload = preview.intent.payload
         return VStack(alignment: .trailing, spacing: 5) {
             userRecipient(preview.agent)
+            jobTitleLabel(preview.jobTitle)
             if let quote = payload.quote { quoteLabel(quote) }
             UserMessageBubble(message: ChatMessage(
                 id: preview.id, kind: .user, content: payload.content, detail: nil,
@@ -837,6 +839,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .font(.chat(.detail))
         .foregroundStyle(SophiaTheme.secondaryText)
+    }
+
+    private func jobTitleLabel(_ title: String) -> some View {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Text(verbatim: title.isEmpty ? "未命名会话".localizedForApp : title)
+            .font(.chat(.detail, weight: .medium))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .lineLimit(1)
     }
 
     private func quoteLabel(_ quote: String) -> some View {
@@ -875,6 +885,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     labelWeight: .regular
                 )
             }
+            jobTitleLabel(row.title)
             if isUser, let reference = row.replyTo {
                 Button {
                     onReference(reference)
@@ -1739,7 +1750,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                                  timestamp: Int64(Date().timeIntervalSince1970 * 1000))
                     intents[delivery.address] = intent
                 }
-                return intent.accepted ? nil : (delivery.address, LocalMessage(intent: intent, agent: delivery.agent))
+                let preview = LocalMessage(intent: intent, agent: delivery.agent, jobTitle: currentReply?.title ?? "")
+                return intent.accepted ? nil : (delivery.address, preview)
             }
             followLatest()
             localMessages.append(contentsOf: pending.map { $0.preview })
