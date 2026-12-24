@@ -1,37 +1,28 @@
 import { useCallback, useEffect, useRef, useState, KeyboardEvent } from 'react';
 import type { CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import type { AIProviderInfo, JobAgentIdentity } from '../types';
-import { AgentAvatar } from './AgentAvatar';
-import { AIProviderUsageCard } from './AIProviderUsageCard';
-import { SystemStatsRings } from './stats/SystemStatsRings';
+import type { AIProviderInfo, FileAttachment } from '../types';
+import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
 import { FileMention } from './FileMention';
-import { ComposerBackdrop, SlashFloater } from './SlashCompletion';
+import { SlashFloater } from './SlashCompletion';
 import { fileMentionPrompt } from '../utils/fileMentions';
 import { slashCompletionKeyDown, useSlashCompletion } from '../utils/slashCompletion';
 import { isKnownCommand, isReadOnlyCommand } from '../utils/commands';
 import { copyToClipboard } from '../utils/clipboard';
 import { useIsMobile } from '../hooks/useIsMobile';
-import { useGitBranch } from '../hooks/useGitBranch';
 import { uploadChatAttachment, usePendingAttachments, type UploadedAttachment } from '../hooks/usePendingAttachments';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
-import type { FileAttachment } from '../types';
-import { agentColor } from '../utils/agent';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
 import type { MessagePreset } from '../utils/messagePresets';
 import { DurationBadge } from './DurationBadge';
-import { ClockIcon, SendIcon } from './ComposerIcons';
-import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
+import { ClockIcon } from './ComposerIcons';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { useLocalComposerDraft } from '../hooks/useLocalComposerDraft';
 import { useComposerMention } from '../hooks/useComposerMention';
-import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
-import './ChatInput.css';
 
 interface QueuedMessageView {
   id: string;
@@ -76,20 +67,8 @@ interface ChatInputProps {
    *  Each value contributes a live delta on top of {@link totalDurationBaseMs}. */
   totalDurationRunningStartedAts?: number[];
   workdir?: string;
-  agent?: JobAgentIdentity;
-  agentTitle?: string;
   agentId?: string;
   canReadFiles?: boolean;
-  /** Path to render in the footer tag. Lets callers show the agent
-   *  path even when `workdir` points at an internal runtime location.
-   *  Falls back to `workdir` when omitted. */
-  displayWorkdir?: string;
-  /** Available agents for the in-tag switcher. When provided along with
-   *  `onSwitchAgent`, the Agent tag becomes a clickable dropdown.
-   *  Leave empty to keep the tag purely informational (e.g. in shared-view
-   *  readonly mode). */
-  switchableAgents?: Array<{ id: string; title: string; description: string; workdir: string; color?: string }>;
-  onSwitchAgent?: (ws: { id: string; title: string; description: string; workdir: string; color?: string }) => void;
   jobEnable?: boolean;
   /** Pending messages waiting to be sent after the current run finishes (interactive mode). */
   queuedMessages?: QueuedMessageView[];
@@ -111,7 +90,7 @@ export function ChatInput({
   disabled = false,
   sendDisabled = false,
   readOnly = false,
-  placeholder = 'What can I help you?',
+  placeholder,
   configurationPending = false,
   aiProviders,
   selectedAIProviderIndex,
@@ -129,13 +108,8 @@ export function ChatInput({
   totalDurationBaseMs,
   totalDurationRunningStartedAts,
   workdir,
-  agent,
-  agentTitle,
   agentId,
   canReadFiles = true,
-  displayWorkdir,
-  switchableAgents,
-  onSwitchAgent,
   jobEnable = true,
   queuedMessages,
   onCancelQueuedMessage,
@@ -146,7 +120,6 @@ export function ChatInput({
   localDraftKey,
 }: ChatInputProps) {
   const { t } = useTranslation();
-  const agentName = agent?.name || agentTitle || agentId || '—';
   const localDraftStorageKey = localDraftKey ? `quartet:composer_draft:${localDraftKey}` : null;
   const [composerDraft, setComposerDraft, clearComposerDraft] = useLocalComposerDraft(localDraftStorageKey);
   const input = composerDraft.text;
@@ -170,7 +143,6 @@ export function ChatInput({
   const isMobile = useIsMobile();
   const isTabletLayout = useIsMobile(1024);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [tabletBottomGap, setTabletBottomGap] = useState(0);
 
   const handleAttachmentUploaded = useCallback((attachment: UploadedAttachment) => {
@@ -210,26 +182,6 @@ export function ChatInput({
     imeComposing,
     compositionHandlers,
   } = useSlashCompletion({ setInput, textareaRef, agentId });
-  const backdropRef = useRef<HTMLDivElement>(null);
-  // Agent switcher (chat page). Opens a dropdown anchored to the
-  // Agent tag in the footer. Only rendered when the parent supplies a
-  // switchableAgents list + onSwitchAgent callback.
-  const [wsSwitchOpen, setWsSwitchOpen] = useState(false);
-  const wsSwitchRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!wsSwitchOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!wsSwitchRef.current?.contains(e.target as Node)) setWsSwitchOpen(false);
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [wsSwitchOpen]);
-  const canSwitchAgent = !!(
-    switchableAgents && switchableAgents.length > 0 && onSwitchAgent
-  );
-  // Current git branch of the footer workdir (skipped in read-only/shared views
-  // where the private endpoint would reject the request).
-  const gitBranch = useGitBranch(displayWorkdir || workdir, !readOnly);
   const interactionDisabled = disabled || readOnly || !jobEnable;
   const controlsDisabled = readOnly || !jobEnable;
   // When the current run is in flight but we're in interactive mode, the user can still
@@ -242,7 +194,6 @@ export function ChatInput({
     textareaRef,
     workdir: canReadFiles && !composerLocked ? workdir : undefined,
   });
-  useAutosizeTextarea(textareaRef, fileMention.text);
   const queuedCount = queuedMessages?.length ?? 0;
   const hasQueued = queuedCount > 0 || messageQueuePaused;
   const queueBlocked = messageQueuePauseReason === 'blocked';
@@ -353,9 +304,10 @@ export function ChatInput({
   };
 
   const handleAttachmentSelect = useCallback(async (files: FileList | null) => {
-    if (interactionDisabled) return;
+    if (composerLocked || !files?.length) return;
+    resetHistoryNavigation();
     await addAttachments(files);
-  }, [addAttachments, interactionDisabled]);
+  }, [addAttachments, composerLocked, resetHistoryNavigation]);
 
   const handleRemovePickedFile = useCallback((path: string) => {
     if (interactionDisabled) return;
@@ -538,52 +490,38 @@ export function ChatInput({
         <UploadedFilePreviews attachments={pickedFileAttachments} onRemove={handleRemovePickedFile} />
         <PendingAttachmentPreviews attachments={pendingAttachments} onRemove={removeAttachment} />
         <SlashFloater items={slashItems} activeIdx={slashActiveIdx} onPick={applySlashItem} onActiveIdxChange={setSlashActiveIdx} />
-        <div className={`chat-input-editor${imeComposing ? ' composing' : ''}`}>
-          <ComposerBackdrop input={fileMention.text} mentions={fileMention.mentions} skillNameSet={skillNameSet} backdropRef={backdropRef} />
-          <textarea
-            ref={textareaRef}
-            className="chat-input"
-            data-testid="chat-input"
-            value={fileMention.text}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            {...fileMention.textareaProps}
-            {...compositionHandlers}
-            onScroll={(e) => {
-              if (backdropRef.current) {
-                backdropRef.current.scrollTop = e.currentTarget.scrollTop;
-              }
-            }}
-            onBlur={() => {
-              // On iOS Chrome, force scroll reset after keyboard dismiss
-              // to prevent residual viewport offset
-              const resetScroll = () => {
-                window.scrollTo(0, 0);
-                document.body.scrollTop = 0;
-                document.documentElement.scrollTop = 0;
-              };
-              resetScroll();
-              setTimeout(resetScroll, 50);
-              setTimeout(resetScroll, 150);
-            }}
-            placeholder={placeholder}
-            disabled={composerLocked}
-            rows={1}
-          />
-        </div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          style={{ display: 'none' }}
-          onChange={(e) => { void handleAttachmentSelect(e.target.files); e.target.value = ''; }}
+        <ChatComposerEditor
+          {...fileMention.textareaProps}
+          {...compositionHandlers}
+          textareaRef={textareaRef}
+          data-testid="chat-input"
+          value={fileMention.text}
+          mentions={fileMention.mentions}
+          skillNameSet={skillNameSet}
+          composing={imeComposing}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onBlur={() => {
+            // Reset the iOS browser's scroll position after the keyboard closes.
+            const resetScroll = () => {
+              window.scrollTo(0, 0);
+              document.body.scrollTop = 0;
+              document.documentElement.scrollTop = 0;
+            };
+            resetScroll();
+            setTimeout(resetScroll, 50);
+            setTimeout(resetScroll, 150);
+          }}
+          aria-label={t('groupChat.message')}
+          placeholder={placeholder ?? t(canReadFiles && workdir ? 'groupChat.messagePlaceholder' : 'groupChat.message')}
+          disabled={composerLocked}
         />
-        <div className="chat-input-footer" data-testid="chat-input-footer">
-          <div className="chat-input-options">
+        <ChatComposerToolbar
+          configuration={<>
             {aiProviders && (
               <AIProviderPicker
-                label={t('sidebar.selectAIProvider')}
+                label={t('groupChat.provider')}
                 value={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
                 valueLabel={aiProviderLabel}
                 aiProviders={onSelectAIProvider ? aiProviders.filter((provider) => provider.available !== false) : aiProviders}
@@ -596,7 +534,7 @@ export function ChatInput({
             )}
             {selectedAIProvider?.models?.availableModels?.length && onSelectModel ? (
               <ModelPicker
-                label={t('chat.selectModel')}
+                label={t('groupChat.model')}
                 value={effectiveModelId ?? ''}
                 models={selectedAIProvider.models.availableModels}
                 disabled={controlsDisabled || configurationPending}
@@ -616,177 +554,58 @@ export function ChatInput({
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (
               <DurationBadge startedAt={totalDurationRunningStartedAts} baseMs={totalDurationBaseMs ?? 0} variant="total" showIcon showZero />
             )}
-          </div>
-          <div className="chat-input-actions">
-            <MessagePresetHistoryMenu
-              disabled={interactionDisabled || configurationPending}
-              isMobile={isMobile}
-              historyItems={historyItems}
-              onApplyPreset={(preset) => {
-                setComposerDraft((current) => ({
-                  ...current,
-                  text: current.text ? `${current.text}\n\n${preset.content}` : preset.content,
-                }));
-                fileMention.close();
-                closeSlash();
-                resetHistoryNavigation();
-                onApplyPreset?.(preset);
-                requestAnimationFrame(() => {
-                  textareaRef.current?.focus();
-                  if (textareaRef.current) textareaRef.current.selectionStart = textareaRef.current.selectionEnd = textareaRef.current.value.length;
-                });
-              }}
-              onApplyHistory={(item) => {
-                resetHistoryNavigation();
-                applyHistoryItem(item);
-              }}
-            />
-            <button
-              className="chat-btn upload-btn"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={composerLocked}
-              title={t('chat.uploadAttachment')}
-            >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+          </>}
+          history={{
+            disabled: interactionDisabled || configurationPending,
+            isMobile,
+            historyItems,
+            onApplyPreset: (preset) => {
+              setComposerDraft((current) => ({
+                ...current,
+                text: current.text ? `${current.text}\n\n${preset.content}` : preset.content,
+              }));
+              fileMention.close();
+              closeSlash();
+              resetHistoryNavigation();
+              onApplyPreset?.(preset);
+              requestAnimationFrame(() => {
+                const textarea = textareaRef.current;
+                if (!textarea) return;
+                textarea.focus();
+                textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+              });
+            },
+            onApplyHistory: (item) => {
+              resetHistoryNavigation();
+              applyHistoryItem(item);
+            },
+          }}
+          attachmentsDisabled={composerLocked}
+          onSelectAttachments={handleAttachmentSelect}
+          actions={isLoading && (
+            <button type="button" className="chat-btn stop-btn" onClick={onStop} disabled={controlsDisabled || !onStop}
+              title={hasQueued ? t('chat.stopAndPauseQueue') : t('chat.stopGeneration')} data-testid="chat-stop-button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
               </svg>
             </button>
-            {isLoading && (
-              <button className="chat-btn stop-btn" onClick={onStop} disabled={controlsDisabled || !onStop} title={hasQueued ? t('chat.stopAndPauseQueue') : t('chat.stopGeneration')} data-testid="chat-stop-button">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-              </button>
-            )}
-          </div>
-          {canReadStats && <SystemStatsRings />}
-          <AIProviderUsageCard
-            aiProviderType={usageAIProviderType}
-            displayName={selectedAIProvider?.display_name}
-            refreshKey={usageRefreshKey}
-            canSwitchCodexAccount={canSwitchCodexAccount}
-          >
-            {(!isLoading || canQueue) && (
-              <button
-                className="chat-btn send-btn"
-                onClick={handleSend}
-                disabled={composerLocked || sendDisabled || (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || pendingAttachments.some((attachment) => attachment.uploading)}
-                title={isLoading && canQueue ? t('chat.queueSend') : t('chat.sendMessage')}
-                data-testid="chat-send-button"
-              >
-                <SendIcon />
-              </button>
-            )}
-          </AIProviderUsageCard>
-          {(agent || workdir || displayWorkdir || agentId) && (
-            <div
-              ref={wsSwitchRef}
-              className={`workdir-row footer-workdir ${interactionDisabled ? 'disabled' : ''} ${canSwitchAgent ? 'switchable' : ''}`}
-              data-testid="agent-footer"
-              data-agent-id={agentId || ''}
-              data-workdir={displayWorkdir || workdir || ''}
-              title={
-                canSwitchAgent
-                  ? t('chat.switchAgent')
-                  : [agentName, displayWorkdir || workdir].filter(Boolean).join(' · ')
-              }
-              onClick={
-                interactionDisabled
-                  ? undefined
-                  : canSwitchAgent
-                  ? () => setWsSwitchOpen((v) => !v)
-                  : (displayWorkdir || workdir)
-                  ? () => {
-                    const p = displayWorkdir || workdir;
-                    if (p) showToast(p);
-                  }
-                  : undefined
-              }
-            >
-              <AgentAvatar name={agentName} avatarUrl={agent?.avatarUrl} color={agent?.color || agentColor(agentId)} size={20} />
-              <span className="workdir-label">
-                {agentName}{agent?.deleted ? ` · ${t('settings.agent.deletedBadge')}` : ''}
-              </span>
-              <span className="workdir-path-branch">
-                <code className="workdir-path">
-                  {displayWorkdir || workdir || '—'}
-                </code>
-                {gitBranch && (
-                  <span className="workdir-branch" title={`git: ${gitBranch}`}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                      <circle cx="6" cy="6" r="2.5" />
-                      <circle cx="6" cy="18" r="2.5" />
-                      <circle cx="18" cy="7" r="2.5" />
-                      <path d="M6 8.5v7" />
-                      <path d="M18 9.5c0 3-3 3.5-6 4.5" />
-                    </svg>
-                    <span className="workdir-branch-name">{gitBranch}</span>
-                  </span>
-                )}
-              </span>
-              {canSwitchAgent && (
-                <span className="dropdown-chevron workdir-switch-caret" data-open={wsSwitchOpen} aria-hidden="true" />
-              )}
-              <button
-                className="workdir-copy"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const pathToCopy = displayWorkdir || workdir;
-                  if (!interactionDisabled && pathToCopy) copyToClipboard(pathToCopy);
-                }}
-                title={t('common.copyPath')}
-                disabled={interactionDisabled || !(displayWorkdir || workdir)}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                  <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-                </svg>
-              </button>
-              {canSwitchAgent && wsSwitchOpen && wsSwitchRef.current && createPortal(
-                (() => {
-                  const rect = wsSwitchRef.current.getBoundingClientRect();
-                  return (
-                    <div
-                      className="workdir-switch-dropdown"
-                      data-testid="agent-switch-dropdown"
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onClick={(e) => e.stopPropagation()}
-                      style={{
-                        position: 'fixed',
-                        left: rect.left,
-                        bottom: window.innerHeight - rect.top + 4,
-                        zIndex: 9999,
-                      }}
-                    >
-                      {switchableAgents!.map((ws) => (
-                        <div
-                          key={ws.id}
-                          className={`workdir-switch-item ${ws.id === agentId ? 'active' : ''}`}
-                          data-testid="agent-switch-item"
-                          data-agent-id={ws.id}
-                          data-workdir={ws.workdir}
-                          onClick={() => {
-                            setWsSwitchOpen(false);
-                            if (ws.id !== agentId) onSwitchAgent!(ws);
-                          }}
-                          title={ws.workdir}
-                        >
-                          <span
-                            className="workdir-switch-item-color"
-                            style={{ backgroundColor: agentColor(ws) }}
-                          />
-                          <span className="workdir-switch-item-title">{ws.title || ws.id}</span>
-                          <span className="workdir-switch-item-path">{ws.workdir}</span>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })(),
-                document.body
-              )}
-            </div>
           )}
-        </div>
+          canReadStats={canReadStats}
+          usage={{
+            aiProviderType: usageAIProviderType,
+            displayName: selectedAIProvider?.display_name,
+            refreshKey: usageRefreshKey,
+            canSwitchCodexAccount,
+          }}
+          send={isLoading && !canQueue ? undefined : {
+            label: t(isLoading ? 'chat.queueSend' : 'groupChat.send'),
+            onClick: handleSend,
+            testId: 'chat-send-button',
+            disabled: composerLocked || sendDisabled ||
+              (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) ||
+              pendingAttachments.some((attachment) => attachment.uploading),
+          }}
+        />
       </div>
     </div>
   );

@@ -558,6 +558,8 @@ struct ChatComposerAgentFooter: View {
     var color: String? = nil
     var isLoadingAgent = false
     var gitBranch = ""
+    var isInHeader = false
+    var isDeletedAgent = false
     let dismissKeyboard: () -> Void
 
     @State private var showsPath = false
@@ -571,10 +573,17 @@ struct ChatComposerAgentFooter: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
-                .overlay(SophiaTheme.divider.opacity(0.7))
+            if !isInHeader {
+                Divider()
+                    .overlay(SophiaTheme.divider.opacity(0.7))
+            }
             agentButton
         }
+    }
+
+    private var agentLabel: String {
+        let title = name ?? "—"
+        return isDeletedAgent ? "\(title) · \("已删除".localizedForApp)" : title
     }
 
     private var abbreviatedPath: String {
@@ -608,7 +617,7 @@ struct ChatComposerAgentFooter: View {
         }
         .buttonStyle(.plain)
         .disabled(agentPickerRequest == nil && path == nil)
-        .accessibilityLabel(AppLanguage.localizedFormat("Agent，当前为%@", name ?? "—"))
+        .accessibilityLabel(AppLanguage.localizedFormat("Agent，当前为%@", agentLabel))
         .accessibilityValue([path ?? "", gitBranch].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityHint(
             (agentPickerRequest == nil ? "轻点查看完整路径" : "点按选择其他 Agent").localizedForApp
@@ -617,7 +626,7 @@ struct ChatComposerAgentFooter: View {
         .popover(
             isPresented: $showsPath,
             attachmentAnchor: .rect(.bounds),
-            arrowEdge: .bottom
+            arrowEdge: isInHeader ? .top : .bottom
         ) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("完整路径".localizedForApp)
@@ -642,7 +651,7 @@ struct ChatComposerAgentFooter: View {
         HStack(spacing: 6) {
             AgentAvatarView(name: name ?? "", url: avatarUrl, tint: SophiaTheme.agentTint(agentID ?? "", color: color), size: 20)
                 .opacity(isLoadingAgent ? 0 : 1)
-            Text(name ?? "—")
+            Text(agentLabel)
                 .font(.chat(.detail, weight: .semibold))
                 .foregroundStyle(SophiaTheme.primaryText)
                 .lineLimit(1)
@@ -768,7 +777,7 @@ enum AIProviderUsageProvider: String {
             .joined(separator: " ")
             .lowercased()
         switch normalized {
-        case "antigravity", "agy", "antigravity-acp": return .antigravity
+        case "antigravity", "agy", "antigravity-acp", "agy_acp_server": return .antigravity
         case "codex", "codex-acp",
              "npx @agentclientprotocol/codex-acp",
              "npx @zed-industries/codex-acp": return .codex
@@ -784,6 +793,10 @@ enum AIProviderUsageProvider: String {
 }
 
 extension AIProviderUsageResponse {
+    var hasUsage: Bool {
+        codex != nil || claude != nil || antigravity != nil || kimi != nil || qoder != nil || cursor != nil || codebuddy != nil
+    }
+
     /// 快照里自带的 CLI 版本号。
     func version(for provider: AIProviderUsageProvider) -> String? {
         let raw: String?
@@ -1523,6 +1536,12 @@ struct AIProviderUsageStrip: View {
     var body: some View {
         if let provider {
             usageContent(for: provider)
+
+            if !loading, requestError == nil, usage?.hasUsage == false {
+                Text("暂未提供用量")
+                    .font(.chat(.compact))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
 
             if let requestError {
                 Button {

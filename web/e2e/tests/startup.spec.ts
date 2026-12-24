@@ -445,7 +445,14 @@ test('single-session composer switches Codex accounts and sends with preset conf
     } })
   })
   const account = { id: 'alternate-codex', name: 'Alternate Codex account', auth_type: 'api_key' }
-  await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => route.fulfill({ json: { code: 0 } }))
+  let codeBuddyUsageReady = false
+  await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => {
+    const type = new URL(route.request().url()).searchParams.get('type')
+    return route.fulfill({ json: {
+      code: 0,
+      codebuddy: type === 'codebuddy' && codeBuddyUsageReady ? { cost: 25, quota: 100 } : undefined,
+    } })
+  })
   await page.route('**/api/v1/ai-provider/codex/accounts', route =>
     route.fulfill({ json: { code: 0, revision: 'stored', live_revision: 'active', accounts: [account], current: {} } }))
   const activatePath = `/api/v1/ai-provider/codex/accounts/${account.id}/activate`
@@ -460,7 +467,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await openAppWithAuth(page, `/?jobId=${e2eHandoffJobID}`)
   const chat = page.getByTestId('job-chat')
   const footer = chat.getByTestId('chat-input-footer')
-  const providerPicker = footer.getByRole('button', { name: 'Select AI Provider' })
+  const providerPicker = footer.getByRole('button', { name: 'AI provider', exact: true })
   await expect(providerPicker).toHaveText('Codex')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
   await footer.getByRole('button', { name: 'Switch Codex account' }).click()
@@ -481,8 +488,13 @@ test('single-session composer switches Codex accounts and sends with preset conf
   expect(configuration).toMatchObject({ aiProviderType: 'codebuddy', model: 'preset-model', thoughtLevel: 'high' })
   expect(configuration.sessionId).toBeUndefined()
   await expect(providerPicker).toHaveText('CodeBuddy')
-  await expect(footer.getByRole('button', { name: 'Select model' })).toHaveText('Preset Model')
+  await expect(footer.getByRole('button', { name: 'Model', exact: true })).toHaveText('Preset Model')
   await expect(footer.getByRole('button', { name: 'Thinking level' })).toHaveText('High')
+  const codeBuddyQuota = footer.locator('[data-testid="ai-provider-usage-card"][data-provider="codebuddy"]')
+  await expect(codeBuddyQuota.getByText('No usage data', { exact: true })).toBeVisible()
+  codeBuddyUsageReady = true
+  await codeBuddyQuota.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(codeBuddyQuota.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await library.click()
   await presets.getByRole('option', { name: textOnly.name }).click()
   const content = ['Existing draft', preset.content, textOnly.content].join('\n\n')
@@ -544,7 +556,7 @@ test('running sessions reveal home replies and conversation links open the Job',
   ])
   await expect(conversation).toHaveURL(url)
   await expect(conversation.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
-  await expect(conversation.getByTestId('agent-footer').locator('.workdir-label')).toHaveText('Main Agent')
+  await expect(conversation.getByTestId('job-chat-header').getByTestId('job-agent-control')).toHaveAccessibleName('Main Agent')
 
   await conversation.reload()
   await expect(conversation).toHaveURL(url)
@@ -1080,10 +1092,9 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
   await expect(header).toContainText('E2E Studio Conversation')
 
   const switchAgent = async (agentId: string) => {
-    const footer = page.getByTestId('agent-footer')
-    await expect(footer).toHaveClass(/\bswitchable\b/)
-    await expect(footer).not.toHaveClass(/\bdisabled\b/)
-    await footer.click()
+    const trigger = page.getByTestId('job-agent-control').or(page.getByTestId('agent-footer'))
+    await expect(trigger).toBeEnabled()
+    await trigger.click()
     await page.locator(`[data-testid="agent-switch-item"][data-agent-id="${agentId}"]`).click()
   }
   await switchAgent(lab.agentId)
@@ -1093,7 +1104,7 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
 
   await page.goto(`/?agentId=${studio.agentId}&jobId=${labChat.jobId}`)
   await expect(header).toContainText('E2E Lab Conversation')
-  await expect(page.getByTestId('agent-footer')).toHaveAttribute('data-agent-id', lab.agentId)
+  await expect(header.getByTestId('job-agent-control')).toHaveAttribute('data-agent-id', lab.agentId)
   await expect(page).toHaveURL(url => url.searchParams.get('jobId') === labChat.jobId && !url.searchParams.has('agentId'))
   await switchAgent(studio.agentId)
   await expect(header).toContainText('E2E Studio Conversation')

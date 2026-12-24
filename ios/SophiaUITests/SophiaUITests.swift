@@ -160,7 +160,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.textViews["chat-composer"].exists)
         XCTAssertTrue(app.buttons["chat-send"].isHittable)
         let timeline = app.scrollViews["chat-timeline"]
-        let lastAction = app.buttons["home-job-details"]
+        let agentContext = app.buttons["agent-footer"]
         XCTAssertFalse(app.buttons["home-more-menu"].exists)
         XCTAssertFalse(app.buttons["new-task-agent-files"].exists)
         XCTAssertFalse(app.buttons["new-task-terminal"].exists)
@@ -174,8 +174,9 @@ final class SophiaUITests: XCTestCase {
         }
         let firstUserMessage = app.descendants(matching: .any)["chat-message-preview-user"]
         XCTAssertTrue(timeline.exists)
+        XCTAssertTrue(agentContext.exists)
         XCTAssertTrue(firstUserMessage.exists)
-        let firstMessageTopGap = firstUserMessage.frame.minY - lastAction.frame.maxY
+        let firstMessageTopGap = firstUserMessage.frame.minY - agentContext.frame.maxY
         if firstMessageTopGap >= 44 {
             let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             attachment.name = "聊天页首条消息顶部间距"
@@ -185,7 +186,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertLessThan(
             firstMessageTopGap,
             44,
-            "内容不足一屏时，第一条用户消息上方不应留出大片空白；actions=\(lastAction.frame)，message=\(firstUserMessage.frame)"
+            "内容不足一屏时，第一条用户消息应紧接 Agent 信息。Agent \(agentContext.frame)，消息 \(firstUserMessage.frame)"
         )
         XCTAssertTrue(app.staticTexts["已完成第一轮检查。运行状态和操作反馈都已同步。"].exists)
         XCTAssertTrue(app.staticTexts["TraeCode · GPT-5.6 · 标准"].waitForExistence(timeout: 5))
@@ -249,9 +250,11 @@ final class SophiaUITests: XCTestCase {
         openRunningChat()
 
         let navigationBar = app.navigationBars["优化 iOS 交互体验"]
+        let agentContext = app.buttons["agent-footer"]
         let timeline = app.scrollViews["chat-timeline"]
         let firstUserMessage = app.descendants(matching: .any)["chat-message-preview-user"]
         XCTAssertTrue(navigationBar.waitForExistence(timeout: 5))
+        XCTAssertTrue(agentContext.exists)
         XCTAssertTrue(timeline.exists)
         XCTAssertTrue(firstUserMessage.exists)
 
@@ -261,7 +264,7 @@ final class SophiaUITests: XCTestCase {
             timeline.swipeDown()
         }
 
-        let firstMessageTopGap = firstUserMessage.frame.minY - navigationBar.frame.maxY
+        let firstMessageTopGap = firstUserMessage.frame.minY - agentContext.frame.maxY
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "长对话首条消息顶部间距"
         attachment.lifetime = .keepAlways
@@ -270,7 +273,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertLessThan(
             firstMessageTopGap,
             44,
-            "长对话滚到顶部后，第一条用户消息应贴近导航栏；navigationBar=\(navigationBar.frame)，message=\(firstUserMessage.frame)"
+            "长对话滚到顶部后，第一条用户消息应贴近 Agent 信息。Agent \(agentContext.frame)，消息 \(firstUserMessage.frame)"
         )
     }
 
@@ -871,7 +874,8 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(recorder.waitForExistence(timeout: 3))
         app.buttons["voice-recording-cancel"].tap()
         XCTAssertTrue(recorder.waitForNonExistence(timeout: 3))
-        XCTAssertEqual(chatDraft.value as? String, "继续对话…")
+        XCTAssertEqual(chatDraft.label, "输入消息，用 # 引用文件")
+        XCTAssertEqual(chatDraft.value as? String, "")
 
         microphone.tap()
         XCTAssertTrue(app.buttons["voice-recording-stop"].waitForExistence(timeout: 3))
@@ -1436,7 +1440,12 @@ final class SophiaUITests: XCTestCase {
         }
         let agentFooter = app.buttons["agent-footer"]
         XCTAssertTrue(agentFooter.exists)
-        XCTAssertEqual(app.frame.maxY - agentFooter.frame.maxY, 20, accuracy: 1)
+        let chatEditor = app.textViews["chat-composer"]
+        if chatEditor.exists {
+            XCTAssertLessThan(agentFooter.frame.maxY, chatEditor.frame.minY)
+        } else {
+            XCTAssertEqual(app.frame.maxY - agentFooter.frame.maxY, 20, accuracy: 1)
+        }
 
         let screenshotAttachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshotAttachment.name = screenshot

@@ -86,6 +86,10 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await expect(groupUsage.getByTestId('codebuddy-usage')).toBeVisible()
   await expect(groupUsage).not.toContainText('v1.0.0')
   await expect(groupComposer.locator(sendAfterUsage)).toBeVisible()
+  const groupInputStyle = await groupComposer.getByRole('textbox', { name: 'Message', exact: true }).evaluate(input => {
+    const style = getComputedStyle(input)
+    return { height: style.height, padding: style.padding }
+  })
 
   await page.goto('/?agentId=agent-1')
   await showNewConversation(page)
@@ -123,8 +127,12 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await expect(page.getByText('检查这个文件')).toBeVisible()
 
   const chatComposer = page.getByTestId('chat-input-footer')
-  await expect(chatComposer.getByRole('button', { name: 'Select AI Provider', exact: true })).toHaveText('E2E AI Provider')
-  const chatModel = chatComposer.getByRole('button', { name: 'Select model' })
+  const chatInput = page.getByTestId('chat-input-container').getByRole('textbox', { name: 'Message', exact: true })
+  await expect(chatInput).toHaveCSS('height', groupInputStyle.height)
+  await expect(chatInput).toHaveCSS('padding', groupInputStyle.padding)
+  await expect(chatComposer.getByTestId('job-agent-control')).toHaveCount(0)
+  await expect(chatComposer.getByRole('button', { name: 'AI provider', exact: true })).toHaveText('E2E AI Provider')
+  const chatModel = chatComposer.getByRole('button', { name: 'Model', exact: true })
   await chatModel.click()
   await expect(chatComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model' })).toBeVisible()
   await page.keyboard.press('Escape')

@@ -306,6 +306,7 @@
     "cursorTotal": "总量",
     "used": "已用",
     "loading": "正在获取额度…",
+    "noUsage": "暂无用量数据",
     "error": "查看完整用量错误",
     "refresh": "刷新",
     "day": "天",

@@ -303,24 +303,8 @@
   padding-inline-start: 6px;
 }
 
-.chat-input.group-chat-input {
-  field-sizing: content;
-  min-height: 64px;
-  max-height: min(120px, 28dvh);
-}
-
-/* The picker wrapper is the flex item and needs the same width limit as its button. */
-#root .group-chat-composer :is(.chat-model-selector, .model-tag) {
-  max-width: min(11rem, 100%);
-}
-
 .group-chat-error .upload-btn {
   color: var(--muted);
-}
-
-#root .group-chat-home .upload-btn:hover:not(:disabled) {
-  color: var(--fg);
-  background-color: var(--elevated);
 }
 
 .group-chat-dismiss {
@@ -361,10 +345,6 @@
 }
 
 @media (max-width: 768px) {
-  .chat-input.group-chat-input {
-    min-height: var(--touch-target-size);
-  }
-
   .group-chat-rows {
     gap: 10px;
   }
@@ -381,9 +361,5 @@
 
   .group-chat-home:has(.group-chat-composer:focus-within) :is(.group-chat-placeholder, .group-chat-loading) {
     display: none;
-  }
-
-  .chat-input.group-chat-input {
-    min-height: 52px;
   }
 }

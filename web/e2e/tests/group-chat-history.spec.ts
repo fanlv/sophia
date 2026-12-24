@@ -35,7 +35,7 @@ test('group chat keeps the latest message aligned through a keyboard viewport re
 
   const timeline = await openGroupChat(page)
   const latest = timeline.getByText('Group timeline message 4', { exact: true })
-  const composer = page.locator('.group-chat-input')
+  const composer = page.getByTestId('group-chat-home').getByRole('textbox', { name: 'Message', exact: true })
   const gap = () => latest.evaluate(node =>
     node.closest('.group-chat-timeline')!.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom)
   await expect(latest).toBeInViewport()

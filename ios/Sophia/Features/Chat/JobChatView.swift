@@ -318,18 +318,19 @@ struct JobChatView<HomeActions: View>: View {
                     jobActions
                 }
             }
-            if let agent = jobAgent {
-                HStack(spacing: 6) {
-                    AgentAvatarView(name: agent.name, url: agent.avatarUrl, tint: SophiaTheme.agentTint(agent.id, color: agent.color), size: 24)
-                    Text(agent.name).lineLimit(1)
-                    if agent.deleted == true { Text("已删除") }
-                }
-                .font(.chat(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 5)
-                .accessibilityIdentifier("chat-agent-identity")
+            if jobAgent != nil || route.summary.agentId != nil || agentWorkdir != nil {
+                ChatComposerAgentFooter(
+                    agentID: jobAgent?.id ?? route.summary.agentId,
+                    name: agentName ?? route.summary.agentId,
+                    workdir: agentWorkdir,
+                    avatarUrl: jobAgent?.avatarUrl,
+                    color: jobAgent?.color,
+                    isLoadingAgent: chat.loading && jobAgent == nil,
+                    gitBranch: gitBranch,
+                    isInHeader: true,
+                    isDeletedAgent: jobAgent?.deleted == true,
+                    dismissKeyboard: { composerFocused = false }
+                )
             }
             messageList
             composer.tracksChatComposerVisibility()
@@ -928,7 +929,7 @@ struct JobChatView<HomeActions: View>: View {
                     ChatComposerAttachmentProgress()
                 }
 
-                ChatComposerInput(placeholder: "继续对话…", text: $draft, focus: $composerFocused, workdir: agentWorkdir)
+                ChatComposerInput(placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused, workdir: agentWorkdir)
 
                 ChatComposerToolbar {
                     composerContext
@@ -948,6 +949,9 @@ struct JobChatView<HomeActions: View>: View {
                         presentError: appModel.present
                     )
 
+                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                        .id(route.summary.id)
+
                     if chat.isRunning {
                         Button(role: .destructive) {
                             composerFocused = false
@@ -964,9 +968,6 @@ struct JobChatView<HomeActions: View>: View {
                         .accessibilityLabel("停止生成")
                         .accessibilityIdentifier("chat-stop")
                     }
-
-                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
-                        .id(route.summary.id)
 
                     if appModel.can("stats.read") {
                         SystemResourcesCard(placement: .composer)
@@ -992,19 +993,6 @@ struct JobChatView<HomeActions: View>: View {
                     .accessibilityIdentifier("chat-send")
                 }
                 .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
-
-                if jobAgent != nil || route.summary.agentId != nil || agentWorkdir != nil {
-                    ChatComposerAgentFooter(
-                        agentID: jobAgent?.id ?? route.summary.agentId,
-                        name: agentName ?? route.summary.agentId,
-                        workdir: agentWorkdir,
-                        avatarUrl: jobAgent?.avatarUrl,
-                        color: jobAgent?.color,
-                        isLoadingAgent: chat.loading && jobAgent == nil,
-                        gitBranch: gitBranch,
-                        dismissKeyboard: { composerFocused = false }
-                    )
-                }
             }
 
             if !chat.isRunning && (!chat.serverQueue.items.isEmpty || chat.hasQueuedMessages) {
@@ -1084,10 +1072,11 @@ struct JobChatView<HomeActions: View>: View {
 
     private var composerAIProviderUsage: some View {
         Group {
-            if !aiProviderSendDisabled, let aiProviderType = aiProviderRuntimeType {
+            if appModel.can("ai-provider.read"), let aiProviderType = aiProviderRuntimeType {
                 AIProviderUsageStrip(
                     command: aiProviderType,
                     displayName: composerAIProviderLabel,
+                    refreshKey: Int64(chat.terminalStateVersion),
                     allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute")
                 )
             }

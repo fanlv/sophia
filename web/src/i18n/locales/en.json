@@ -310,6 +310,7 @@
     "cursorTotal": "Total",
     "used": "Used",
     "loading": "Fetching usage…",
+    "noUsage": "No usage data",
     "error": "View complete usage error",
     "refresh": "Refresh",
     "day": "d",

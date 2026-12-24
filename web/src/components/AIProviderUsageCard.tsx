@@ -214,7 +214,7 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
 }) {
   const { t } = useTranslation();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const [codex, setCodex] = useState<CodexUsage | null>(
@@ -526,6 +526,7 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
         </>
       ) : null}
 
+      {!loading && !error && !current && <span className="usage-lane-label">{t('aiProviderUsage.noUsage')}</span>}
       {error && <UsageErrorIndicator message={error} />}
       <div className="chat-input-send-actions">
         <UsageRefreshButton loading={loading} onClick={() => load(provider)} />

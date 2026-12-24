@@ -230,10 +230,64 @@
   font-size: var(--text-caption);
 }
 
-.header-agent-identity > span:last-child {
+.header-agent-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.header-agent-button {
+  min-height: var(--inline-control-height);
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.header-agent-button:hover,
+.header-agent-button[aria-expanded="true"] {
+  background: var(--surface-hover);
+}
+
+.workdir-switch-dropdown.job-agent-panel {
+  position: fixed;
+  bottom: auto;
+  width: min(26rem, calc(100vw - 16px));
+  min-width: 0;
+  z-index: 1000;
+}
+
+.job-agent-workdir {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  color: var(--muted);
+}
+
+.job-agent-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: var(--text-caption)/1.4 var(--font-mono);
+}
+
+.job-agent-panel .workdir-switch-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
+.job-agent-panel .workdir-switch-item:hover {
+  background: var(--surface-hover);
+}
+
+.job-agent-panel .workdir-switch-item.active {
+  background: var(--accent-soft);
 }
 
 .chatbot-container .header-logo-text {

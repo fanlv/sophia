@@ -24,25 +24,21 @@ import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHisto
 import { findMainAgent } from '../utils/agent';
 import { AgentAvatar } from './AgentAvatar';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
-import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
-import { ConfigurationIcon, SendIcon } from './ComposerIcons';
+import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
+import { ConfigurationIcon } from './ComposerIcons';
 import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
 import { GroupChatReply, type GroupMessage } from './GroupChatReply';
 import { HomeHeader } from './HomeHeader';
 import { MessageItem } from './MessageItem';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
-import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { RunningChatSessions, type RunningChatSession } from './RunningChatSessions';
 import { SidebarIcon } from './SidebarControls';
-import { ComposerBackdrop } from './SlashCompletion';
 import { SophiaLogo } from './SophiaLogo';
-import { SystemStatsRings } from './stats/SystemStatsRings';
 import { TaskListDialog } from './TaskListDialog';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
 import { UserMessageNavigator } from './UserMessageNavigator';
-import './ChatInput.css';
 import './MessageList.css';
 import './GroupChatHome.css';
 
@@ -135,8 +131,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const intents = useRef(new Map<string, SendIntent>());
   const submitting = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const backdrop = useRef<HTMLDivElement>(null);
-  const attachmentInput = useRef<HTMLInputElement>(null);
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow,
@@ -670,40 +664,33 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
             }} />
             <PendingAttachmentPreviews attachments={attachments.pendingAttachments} onRemove={attachments.removeAttachment} />
             {attachments.pendingAttachments.filter(item => item.error).map(item => <pre className="group-chat-error-detail" role="alert" key={item.id}>{item.error}</pre>)}
-            <div className={composing ? 'chat-input-editor composing' : 'chat-input-editor'}>
-              <ComposerBackdrop input={composer.text} mentions={composer.mentions} backdropRef={backdrop} />
-              <textarea {...composer.textareaProps} className="chat-input group-chat-input" ref={textarea} rows={2}
-                disabled={sending} aria-label={t('groupChat.message')}
-                placeholder={t(reply ? 'groupChat.messagePlaceholder' : primaryId ? 'groupChat.mentionPlaceholder' : 'groupChat.placeholder')}
-                value={composer.text}
-                onChange={event => {
-                  const { value, selectionStart } = event.currentTarget;
-                  composer.update(value, selectionStart, (event.nativeEvent as InputEvent).inputType);
-                }}
-                onCompositionStart={() => setComposing(true)}
-                onCompositionEnd={() => setComposing(false)}
-                onScroll={event => { if (backdrop.current) backdrop.current.scrollTop = event.currentTarget.scrollTop; }}
-                onPaste={event => { void addAttachments(event.clipboardData.files); }}
-                onKeyDown={event => {
-                  if (isImeComposing(event) || composer.keyDown(event)) return;
-                  if (!composer.open && historyKeyDown(event)) return;
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    void send();
-                  }
-                }}
-              />
-            </div>
-            <div className="chat-input-footer" data-testid="chat-input-footer">
-              {!reply && target && provider && <div className="chat-input-options">
-                <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={providerID(provider)} disabled={sending}
-                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: id })} />
-                {!!models.length && <ModelPicker label={t('groupChat.model')} models={models} value={modelId} disabled={sending}
-                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
-                {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
-                  disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
-              </div>}
-              {reply && <div className="chat-input-options">
+            <ChatComposerEditor
+              {...composer.textareaProps}
+              textareaRef={textarea}
+              value={composer.text}
+              mentions={composer.mentions}
+              composing={composing}
+              disabled={sending}
+              aria-label={t('groupChat.message')}
+              placeholder={t(reply ? 'groupChat.messagePlaceholder' : primaryId ? 'groupChat.mentionPlaceholder' : 'groupChat.placeholder')}
+              onChange={event => {
+                const { value, selectionStart } = event.currentTarget;
+                composer.update(value, selectionStart, (event.nativeEvent as InputEvent).inputType);
+              }}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              onPaste={event => { void addAttachments(event.clipboardData.files); }}
+              onKeyDown={event => {
+                if (isImeComposing(event) || composer.keyDown(event)) return;
+                if (!composer.open && historyKeyDown(event)) return;
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <ChatComposerToolbar
+              configuration={reply ? <>
                 <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={replyProviderId ?? ''}
                   valueLabel={quotaProvider?.display_name || replyProviderId} disabled={sending}
                   onChange={id => {
@@ -721,40 +708,35 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
                     <ConfigurationIcon kind="thought" />
                     <span>{replyConfiguration.thoughtLevelName}</span>
                   </span>}
-              </div>}
-              <div className="chat-input-actions">
-                <MessagePresetHistoryMenu
-                  disabled={sending}
-                  isMobile={isMobile}
-                  historyItems={historyItems}
-                  onApplyPreset={applyPreset}
-                  onApplyHistory={(item) => {
-                    resetHistoryNavigation();
-                    applyHistoryItem(item);
-                  }}
-                />
-                <input ref={attachmentInput} type="file" hidden multiple disabled={sending} onChange={event => {
-                  void addAttachments(event.currentTarget.files); event.currentTarget.value = '';
-                }} />
-                <button className="chat-btn upload-btn" type="button" disabled={sending}
-                  aria-label={t('groupChat.attachment')} title={t('groupChat.attachment')} onClick={() => attachmentInput.current?.click()}>
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
-                  </svg>
-                </button>
-              </div>
-              {canReadStats && <SystemStatsRings />}
-              <AIProviderUsageCard
-                aiProviderType={canReadAIProviders ? quotaProviderType : undefined}
-                displayName={quotaProvider?.display_name}
-                refreshKey={usageRefreshKey}
-                canSwitchCodexAccount={active && principal?.permissions.includes('ai-provider.manage')}
-              >
-                <button className="chat-btn send-btn" type="submit" disabled={sendDisabled} aria-label={t('groupChat.send')} title={t('groupChat.send')}>
-                  <SendIcon />
-                </button>
-              </AIProviderUsageCard>
-            </div>
+              </> : target && provider && <>
+                <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={providerID(provider)} disabled={sending}
+                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: id })} />
+                {!!models.length && <ModelPicker label={t('groupChat.model')} models={models} value={modelId} disabled={sending}
+                  onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
+                {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
+                  disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
+              </>}
+              history={{
+                disabled: sending,
+                isMobile,
+                historyItems,
+                onApplyPreset: applyPreset,
+                onApplyHistory: (item) => {
+                  resetHistoryNavigation();
+                  applyHistoryItem(item);
+                },
+              }}
+              attachmentsDisabled={sending}
+              onSelectAttachments={addAttachments}
+              canReadStats={canReadStats}
+              usage={{
+                aiProviderType: canReadAIProviders ? quotaProviderType : undefined,
+                displayName: quotaProvider?.display_name,
+                refreshKey: usageRefreshKey,
+                canSwitchCodexAccount: principal?.permissions.includes('ai-provider.manage'),
+              }}
+              send={{ label: t('groupChat.send'), disabled: sendDisabled }}
+            />
           </form>}
         </div>
       </div>

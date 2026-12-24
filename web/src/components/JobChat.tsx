@@ -7,6 +7,7 @@ import { MessageList, type MessageListHandle, type TimelineViewState } from './M
 import { TimelineBackToBottom } from './TimelineBackToBottom';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { ChatInput } from './ChatInput';
+import { JobAgentControl } from './JobAgentControl';
 import { GraphSessionSidebar } from './GraphSessionSidebar';
 import { StepOutline } from './StepOutline';
 import { FileBrowser } from './FileBrowser';
@@ -81,7 +82,7 @@ interface JobChatProps {
   onSelectJob?: (jobId: string, agentId?: string) => void;
   onDeleteJob?: (jobId: string) => void;
   onStartNewChat?: () => void;
-  /** Open another agent's home from the footer agent picker. */
+  /** Open another agent's home from the agent picker. */
   onSwitchAgentChat?: (ws: AgentSummary) => void;
   /** Fired when the existing Job 404s on /job/:id (deleted or never
    *  existed). Lets the parent clear the stale jobId from URL + state and
@@ -229,7 +230,7 @@ export function JobChat(props: JobChatProps) {
   const usesSessionConfiguration = !draftAIProvider || (!!selectedAIProvider && !!activeAIProviderReference
     && matchesAIProviderReference(selectedAIProvider, activeAIProviderReference));
   const aiProviderSendDisabled = !selectedAIProvider || selectedAIProvider.available === false;
-  const usageAIProviderType = canReadAIProviders && !aiProviderSendDisabled ? selectedAIProvider?.type : undefined;
+  const usageAIProviderType = canReadAIProviders ? selectedAIProvider?.type ?? activeAIProviderReference ?? undefined : undefined;
   const aiProviderEffectiveModelId = selectedAIProvider ? (selectedAIProvider.models?.currentModelId || selectedAIProvider.model_id) : null;
   const effectiveModelId = hasUserSelected || !usesSessionConfiguration
     ? aiProviderEffectiveModelId
@@ -1047,10 +1048,20 @@ export function JobChat(props: JobChatProps) {
             <BackButton label={t('chat.headerActions.home')} onClick={handleNewChat} />
           )}
           <span className="header-logo">
-            {jobAgent ? (
+            {!isReadonly && (jobAgent || agentId || workdir) ? (
+              <JobAgentControl
+                agent={jobAgent}
+                agentId={jobAgent?.id || agentId}
+                name={jobAgent?.name || agentTitle || agentId || '—'}
+                workdir={workdir}
+                canReadFiles={canReadFiles}
+                agents={allAgents}
+                onSwitchAgent={canExecuteJobs && !initialDispatchPending ? onSwitchAgentChat : undefined}
+              />
+            ) : jobAgent ? (
               <span className="header-agent-identity" title={jobAgent.name}>
                 <AgentAvatar name={jobAgent.name} avatarUrl={jobAgent.avatarUrl} color={jobAgent.color} size={26} />
-                <span>{jobAgent.name}{jobAgent.deleted ? ` · ${t('settings.agent.deletedBadge')}` : ''}</span>
+                <span className="header-agent-name">{jobAgent.name}{jobAgent.deleted ? ` · ${t('settings.agent.deletedBadge')}` : ''}</span>
               </span>
             ) : userAvatarUrl ? (
               <img src={userAvatarUrl} alt="" className="header-user-avatar" referrerPolicy="no-referrer" />
@@ -1468,11 +1479,7 @@ export function JobChat(props: JobChatProps) {
             onSelectAIProvider={canSwitchAIProvider ? handleSelectAIProvider : undefined}
             workdir={workdir}
             canReadFiles={canReadFiles}
-            agent={jobAgent}
-            agentTitle={agentTitle}
             agentId={agentId}
-            switchableAgents={canExecuteJobs ? allAgents : undefined}
-            onSwitchAgent={canExecuteJobs ? onSwitchAgentChat : undefined}
             jobEnable={jobEnable}
             queuedMessages={canExecuteJobs ? queuedMessages : undefined}
             onCancelQueuedMessage={canExecuteJobs ? (id) => cancelQueuedMessage(id).catch((err) => {
