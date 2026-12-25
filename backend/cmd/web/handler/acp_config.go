@@ -7,7 +7,6 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
-	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -67,41 +66,27 @@ func (h *Handler) setACPConfigForSession(ctx context.Context, req *model.SetACPC
 	if err != nil {
 		return nil, err
 	}
-	runtimeKey := binding.RuntimeKey
-
+	modelID := s.ModelID
+	var value string
 	switch req.Target {
 	case model.ACPConfigTargetModel:
-		state, err := h.acpAIProviderService.SetModel(ctx, ss, s.AgentID, s.JobID, s.ID, runtimeKey, s.Workdir, req.Model)
-		if err != nil {
-			return nil, err
-		}
-		probe.CacheACPConfigState(runtimeKey, req.Target, req.Model, s.ACPMode, s.ACPThoughtLevel, state)
-		if err := ss.UpdateModelID(s.ID, req.Model); err != nil {
-			logger.Errorf(ctx, "[acp.config] persist model failed: sessionId=%s err=%v", s.ID, err)
-		}
-		return state, nil
+		modelID, value = req.Model, req.Model
 	case model.ACPConfigTargetMode:
-		state, err := h.acpAIProviderService.SetMode(ctx, ss, s.AgentID, s.JobID, s.ID, runtimeKey, s.Workdir, req.Mode)
-		if err != nil {
-			return nil, err
-		}
-		probe.CacheACPConfigState(runtimeKey, req.Target, s.ModelID, req.Mode, s.ACPThoughtLevel, state)
-		if err := ss.UpdateACPMode(s.ID, req.Mode); err != nil {
-			logger.Errorf(ctx, "[acp.config] persist mode failed: sessionId=%s err=%v", s.ID, err)
-		}
-		return state, nil
+		value = req.Mode
 	case model.ACPConfigTargetThoughtLevel:
-		state, err := h.acpAIProviderService.SetThoughtLevel(ctx, ss, s.AgentID, s.JobID, s.ID, runtimeKey, s.Workdir, req.ThoughtLevel)
-		if err != nil {
-			return nil, err
-		}
-		probe.CacheACPConfigState(runtimeKey, req.Target, s.ModelID, s.ACPMode, req.ThoughtLevel, state)
-		if err := ss.UpdateACPThoughtLevel(s.ID, req.ThoughtLevel); err != nil {
-			logger.Errorf(ctx, "[acp.config] persist thought_level failed: sessionId=%s err=%v", s.ID, err)
-		}
-		return state, nil
+		value = req.ThoughtLevel
+	default:
+		return nil, fmt.Errorf("invalid target %q", req.Target)
 	}
-	return nil, fmt.Errorf("invalid target %q", req.Target)
+	state, err := h.acpAIProviderService.SetConfig(ctx, ss, s.AgentID, s.JobID, s.ID, binding.RuntimeKey, s.Workdir, req.Target, value)
+	if err != nil {
+		return nil, err
+	}
+	if req.Target == model.ACPConfigTargetThoughtLevel && state.Models != nil {
+		modelID = state.Models.CurrentModelId
+	}
+	probe.CacheACPConfigState(binding.RuntimeKey, req.Target, modelID, req.Mode, req.ThoughtLevel, state)
+	return state, nil
 }
 
 // setACPConfigPreview runs a Home (session-less) cache selection. Cache hits

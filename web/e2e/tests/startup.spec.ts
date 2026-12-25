@@ -483,6 +483,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await library.click()
   const preview = page.waitForRequest(request => request.url().endsWith('/ai-provider/config') &&
     request.postDataJSON()?.target === 'thoughtLevel')
+  const emptyUsage = page.waitForResponse(response => response.url().endsWith('/ai-provider/usage?type=codebuddy'))
   await presets.getByRole('option', { name: preset.name }).click()
   const configuration = (await preview).postDataJSON()
   expect(configuration).toMatchObject({ aiProviderType: 'codebuddy', model: 'preset-model', thoughtLevel: 'high' })
@@ -491,9 +492,12 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(footer.getByRole('button', { name: 'Model', exact: true })).toHaveText('Preset Model')
   await expect(footer.getByRole('button', { name: 'Thinking level' })).toHaveText('High')
   const codeBuddyQuota = footer.locator('[data-testid="ai-provider-usage-card"][data-provider="codebuddy"]')
-  await expect(codeBuddyQuota.getByText('No usage data', { exact: true })).toBeVisible()
+  const refreshUsage = codeBuddyQuota.getByRole('button', { name: 'Refresh', exact: true })
+  await emptyUsage
+  await expect(refreshUsage).toBeEnabled()
+  await expect(codeBuddyQuota.getByText('No usage data', { exact: true })).toHaveCount(0)
   codeBuddyUsageReady = true
-  await codeBuddyQuota.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await refreshUsage.click()
   await expect(codeBuddyQuota.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await library.click()
   await presets.getByRole('option', { name: textOnly.name }).click()

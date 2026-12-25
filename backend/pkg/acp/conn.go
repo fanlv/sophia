@@ -118,15 +118,10 @@ func (c *Conn) Stderr() string {
 	return c.stderrBuf.String()
 }
 
-// IsAlive reports whether the connection is still usable. A connection that
-// has already been selected by the idle reaper is treated as not alive even if
-// its subprocess has not finished terminating yet, so callers won't race into
-// a Conn that is about to be closed outside the pool lock.
+// IsAlive checks both the subprocess and its RPC transport. The idle reaper
+// marks the connection unavailable before terminating the subprocess.
 func (c *Conn) IsAlive() bool {
-	if c.ClosedByIdleReap() {
-		return false
-	}
-	return c.isAlive()
+	return !c.ClosedByIdleReap() && c.isAlive() && c.conn != nil && c.conn.Err() == nil
 }
 
 // isAlive reports whether the subprocess Wait goroutine has observed process
@@ -223,7 +218,7 @@ func (c *Conn) TryAcquireUse() bool {
 	c.useMu.Lock()
 	defer c.useMu.Unlock()
 
-	if c.ClosedByIdleReap() || !c.isAlive() {
+	if !c.IsAlive() {
 		return false
 	}
 	c.activeUses++

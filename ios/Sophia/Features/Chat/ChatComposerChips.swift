@@ -793,10 +793,6 @@ enum AIProviderUsageProvider: String {
 }
 
 extension AIProviderUsageResponse {
-    var hasUsage: Bool {
-        codex != nil || claude != nil || antigravity != nil || kimi != nil || qoder != nil || cursor != nil || codebuddy != nil
-    }
-
     /// 快照里自带的 CLI 版本号。
     func version(for provider: AIProviderUsageProvider) -> String? {
         let raw: String?
@@ -1536,12 +1532,6 @@ struct AIProviderUsageStrip: View {
     var body: some View {
         if let provider {
             usageContent(for: provider)
-
-            if !loading, requestError == nil, usage?.hasUsage == false {
-                Text("暂未提供用量")
-                    .font(.chat(.compact))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-            }
 
             if let requestError {
                 Button {

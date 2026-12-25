@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -46,7 +47,7 @@ type SessionStore interface {
 // and transparent reconnect when the subprocess dies.
 //
 // Concurrency model: conn/acpSession/currentModelID/currentMode can mutate
-// mid-lifetime (reconnectIfNeeded, restoreACPSession, UpdateACP*), while
+// mid-lifetime (reconnect, restoreACPSession, UpdateACP*), while
 // Cancel/Close may fire from an external goroutine (user hits stop, session
 // cleanup). All reads and writes of those fields go through a.mu; long I/O
 // runs against a snapshot taken under the lock so we never block the
@@ -156,6 +157,12 @@ type ACPAIProvider struct {
 	// slow storage, the new Run can still observe its
 	// own ctx cancellation and return instead of blocking forever.
 	runSem chan struct{}
+
+	// sessionSetupSem serializes session restore and configuration until Run
+	// is ready to prompt. Live config can then use the running connection, and
+	// runUsingSession prevents it from replacing a failed transport mid-Run.
+	sessionSetupSem chan struct{}
+	runUsingSession atomic.Bool
 }
 
 // thoughtLevelConfigIDFromSession returns the thought_level config option id
@@ -323,6 +330,7 @@ func NewACPAIProvider(ctx context.Context, store SessionStore, sessionID, aiProv
 		sessionStore:         store,
 		sessionID:            sessionID,
 		runSem:               make(chan struct{}, 1),
+		sessionSetupSem:      make(chan struct{}, 1),
 	}
 	aiProvider.promptUsage = newPromptUsageCursor(acpSessionID, existingACPSession == "")
 	aiProvider.storeFingerprint(persistedFingerprint)
@@ -445,7 +453,7 @@ func (a *ACPAIProvider) updateSyncBaseline(ctx context.Context, persistErr error
 
 // snapshotTransport returns a consistent (conn, acpSession) view under the
 // lock. Callers release the lock before doing I/O on the snapshot, so a
-// concurrent reconnectIfNeeded / restoreACPSession swap does not invalidate
+// concurrent reconnect / restoreACPSession swap does not invalidate
 // the call in progress — it only affects the next snapshot.
 func (a *ACPAIProvider) snapshotTransport() (*pkgacp.Conn, pkgacp.SessionID) {
 	a.mu.RLock()
@@ -453,30 +461,45 @@ func (a *ACPAIProvider) snapshotTransport() (*pkgacp.Conn, pkgacp.SessionID) {
 	return a.conn, a.acpSession
 }
 
-// reconnectIfNeeded checks whether the underlying ACP subprocess is still
-// alive. If the process was killed (idle reaper, OOM, crash), it
-// transparently creates a new connection and restores the same ACP session so
-// the caller's Run() succeeds without returning "write |1: file already closed".
-//
-// Recovery prefers ACP's native session/resume and falls back to session/load
-// when the adapter does not advertise resume support. The persisted ACP
-// session remains the source of truth; reconnect never creates a replacement
-// session from messages.jsonl.
-func (a *ACPAIProvider) reconnectIfNeeded(ctx context.Context, report PhaseReporter) error {
-	if report == nil {
-		report = func(string, string) {}
+func (a *ACPAIProvider) acquireSessionSetup(ctx context.Context) (func(), error) {
+	select {
+	case a.sessionSetupSem <- struct{}{}:
+		return sync.OnceFunc(func() { <-a.sessionSetupSem }), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	oldConn, oldSession := a.snapshotTransport()
-	if oldConn != nil && oldConn.IsAlive() {
-		return nil
+}
+
+// acquireConnection borrows the live connection or restores the same ACP
+// session on a new connection. The caller holds sessionSetupSem and must
+// release the connection use when it finishes.
+func (a *ACPAIProvider) acquireConnection(ctx context.Context, report PhaseReporter) (*pkgacp.Conn, pkgacp.SessionID, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	conn, acpSession := a.snapshotTransport()
+	if conn != nil && conn.TryAcquireUse() {
+		return conn, acpSession, nil
+	}
+	if a.runUsingSession.Load() {
+		return nil, "", fmt.Errorf("acp connection unavailable while Run is using session %s", acpSession)
+	}
+	if conn != nil && conn.IsAlive() {
+		return nil, "", fmt.Errorf("acp connection unavailable for session %s", acpSession)
+	}
+	return a.reconnect(ctx, report, conn, acpSession)
+}
+
+// reconnect restores the persisted ACP session with session/resume, or with
+// session/load when the adapter does not advertise resume support. It returns
+// the new connection with a use reservation spanning the restore and caller RPCs.
+func (a *ACPAIProvider) reconnect(ctx context.Context, report PhaseReporter, oldConn *pkgacp.Conn, oldSession pkgacp.SessionID) (*pkgacp.Conn, pkgacp.SessionID, error) {
+	if oldSession == "" {
+		return nil, "", fmt.Errorf("reconnect: no ACP session id available for restore")
 	}
 
-	// Collect pre-reconnect context BEFORE we drop the dead Conn, so
-	// operators can distinguish an idle-reaper close (expected) from an
-	// OOM / crash (no reaper line; stderr tail usually holds the reason).
-	// ClosedByIdleReap is the canonical signal — it's set by the reaper
-	// immediately before Close, so the idle-recycle path takes the INFO
-	// branch and keeps the WARN stream reserved for genuine failures.
+	// The reaper marks the old Conn before closing it. For other closures,
+	// capture stderr and stop the old process if its RPC transport died first.
 	var (
 		deadPid        int
 		stderrTail     string
@@ -491,19 +514,23 @@ func (a *ACPAIProvider) reconnectIfNeeded(ctx context.Context, report PhaseRepor
 		logger.Infof(ctx, "[acp] reconnecting after idle reap: type=%s workdir=%s acpSession=%s deadPid=%d",
 			a.aiProviderType, a.workdir, oldSession, deadPid)
 	} else {
-		logger.Warnf(ctx, "[acp] subprocess dead, reconnecting: type=%s workdir=%s acpSession=%s deadPid=%d stderrTail=%q",
+		logger.Warnf(ctx, "[acp] connection lost, reconnecting: type=%s workdir=%s acpSession=%s oldPid=%d stderrTail=%q",
 			a.aiProviderType, a.workdir, oldSession, deadPid, stderrTail)
+		if oldConn != nil {
+			oldConn.Close()
+		}
 	}
 
-	report(model.AIProviderPhaseReconnecting, "")
+	if report != nil {
+		report(model.AIProviderPhaseReconnecting, "")
+	}
 	conn, err := pkgacp.NewTrackedConn(ctx, a.aiProviderType, a.workdir)
 	if err != nil {
-		return fmt.Errorf("reconnect: get connection failed: %w", err)
+		return nil, "", fmt.Errorf("reconnect: get connection failed: %w", err)
 	}
-
-	if oldSession == "" {
+	if !conn.TryAcquireUse() {
 		conn.Close()
-		return fmt.Errorf("reconnect: no ACP session id available for restore")
+		return nil, "", fmt.Errorf("reconnect: new ACP connection unavailable for session %s", oldSession)
 	}
 	var (
 		sessResp      *pkgacp.SessionResponse
@@ -522,8 +549,9 @@ func (a *ACPAIProvider) reconnectIfNeeded(ctx context.Context, report PhaseRepor
 		sessResp, restoreErr = conn.LoadSession(ctx, string(oldSession), a.workdir)
 	}
 	if restoreErr != nil {
+		conn.ReleaseUse()
 		conn.Close()
-		return fmt.Errorf("reconnect: %s ACP session %s failed: %w", restoreMethod, oldSession, restoreErr)
+		return nil, "", fmt.Errorf("reconnect: %s ACP session %s failed: %w", restoreMethod, oldSession, restoreErr)
 	}
 	newSessionID := pkgacp.SessionID(sessResp.SessionID)
 	thoughtLevelConfigID := thoughtLevelConfigIDFromSession(sessResp)
@@ -541,7 +569,7 @@ func (a *ACPAIProvider) reconnectIfNeeded(ctx context.Context, report PhaseRepor
 	a.modeConfigID = modeConfigID
 	a.mu.Unlock()
 
-	return nil
+	return conn, newSessionID, nil
 }
 
 // tailStderr returns the last n bytes of s with leading/trailing whitespace
@@ -612,9 +640,8 @@ func (a *ACPAIProvider) restoreACPSession(ctx context.Context) error {
 	}
 	if restoreErr != nil {
 		if pkgacp.IsSessionAlreadyLoaded(restoreErr) {
-			// restoreACPSession only ever runs against a LIVE connection (both
-			// call sites reach it after reconnectIfNeeded), so the subprocess
-			// still holds this session in memory. session/resume|load is a
+			// restoreACPSession runs against the borrowed connection, so the
+			// subprocess still holds this session in memory. session/resume|load is a
 			// cold-restore operation and some AI Providers reject it with "already
 			// loaded" when the target is still resident — that rejection means
 			// the session is present and ready to prompt, not that the restore
@@ -770,7 +797,7 @@ func (a *ACPAIProvider) Run(
 	}
 	defer func() { <-a.runSem }()
 
-	// Publish this Run's cancel BEFORE any external I/O — reconnectIfNeeded,
+	// Publish this Run's cancel BEFORE any external I/O — reconnect,
 	// UpdateACPModelID and UpdateACPMode all talk to the subprocess, and we
 	// want Stop / a subsequent Run's cancel-old-run dance to be able to
 	// interrupt them via a.cancel. Registering after the I/O used to leave
@@ -792,35 +819,31 @@ func (a *ACPAIProvider) Run(
 		a.mu.Unlock()
 	}()
 
-	if err := a.reconnectIfNeeded(runCtx, report); err != nil {
+	releaseSessionSetup, err := a.acquireSessionSetup(runCtx)
+	if err != nil {
 		return err
 	}
+	defer releaseSessionSetup()
+
+	conn, acpSession, err := a.acquireConnection(runCtx, report)
+	if err != nil {
+		return err
+	}
+	defer conn.ReleaseUse()
 
 	// If the previous Run was cancelled and may have tainted the subprocess
 	// session, re-restore it via session/resume|load before prompting. This
 	// avoids the scenario where the subprocess returns an immediate empty
-	// response on a post-cancel session. Must run after reconnectIfNeeded
-	// (needs a live conn) and before snapshotTransport (restoreACPSession
-	// updates a.acpSession).
+	// response on a post-cancel session. The connection use keeps the
+	// subprocess available through this restore and subsequent RPCs.
 	if a.needSessionReset.CompareAndSwap(true, false) {
 		logger.Infof(runCtx, "[acp] restoring session after prior cancel: sessionId=%s", a.sessionID)
 		if err := a.restoreACPSession(runCtx); err != nil {
 			a.needSessionReset.Store(true) // restore so next Run retries instead of hitting the dirty session
 			return fmt.Errorf("restore session after cancel: %w", err)
 		}
+		acpSession = a.SessionID()
 	}
-
-	conn, acpSession := a.snapshotTransport()
-	if conn == nil || !conn.TryAcquireUse() {
-		if err := a.reconnectIfNeeded(runCtx, report); err != nil {
-			return err
-		}
-		conn, acpSession = a.snapshotTransport()
-		if conn == nil || !conn.TryAcquireUse() {
-			return fmt.Errorf("acp connection unavailable")
-		}
-	}
-	defer conn.ReleaseUse()
 
 	prompt := extractTextFromMessages(userMessages)
 	if prompt == "" {
@@ -902,7 +925,7 @@ func (a *ACPAIProvider) Run(
 	// freshly-snapshotted transport. Held until after the cancel /
 	// BeginRun-truncate restores so a soon-to-be-replaced subprocess session
 	// does not pay for an up-front SetSessionModel / SetSessionMode RPC:
-	// reconnectIfNeeded and restoreACPSession both clear currentModelID /
+	// reconnect and restoreACPSession both clear currentModelID /
 	// currentMode, so the restored-session path lands here with empty cache
 	// and fires the RPC against the restored session; the no-restore path
 	// keeps the previous Run's values cached and short-circuits the RPC when
@@ -914,6 +937,9 @@ func (a *ACPAIProvider) Run(
 	if err := a.applyPersistedConfig(runCtx); err != nil {
 		return err
 	}
+	a.runUsingSession.Store(true)
+	defer a.runUsingSession.Store(false)
+	releaseSessionSetup()
 
 	// Resolve the handoff against the ACP session selected after reconnect and
 	// restore. BeginRun has already persisted the user's message at this point.
@@ -1594,7 +1620,7 @@ func (a *ACPAIProvider) waitForRunExit(timeout time.Duration) {
 // SessionID returns the subprocess-level ACP session id. Exposed for
 // observability (debug logging in external callers); callers MUST treat
 // it as read-only — it can change under the hood when restoreACPSession /
-// reconnectIfNeeded re-restores the subprocess session.
+// reconnect re-restores the subprocess session.
 func (a *ACPAIProvider) SessionID() pkgacp.SessionID {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -1605,6 +1631,56 @@ func (a *ACPAIProvider) SessionID() pkgacp.SessionID {
 // Used by the service layer to skip candidates during LRU eviction.
 func (a *ACPAIProvider) IsRunning() bool {
 	return a.running.Load() > 0
+}
+
+func (a *ACPAIProvider) setSessionConfig(ctx context.Context, store SessionConfigStore, target model.ACPConfigTarget, value string) (*model.ACPConfigState, error) {
+	var set func(context.Context, string) (*pkgacp.SessionResponse, error)
+	var persist func(string, string) error
+	switch target {
+	case model.ACPConfigTargetModel:
+		set, persist = a.setModel, store.UpdateModelID
+	case model.ACPConfigTargetMode:
+		set, persist = a.setMode, store.UpdateACPMode
+	case model.ACPConfigTargetThoughtLevel:
+		set, persist = a.setThoughtLevelForModel, store.UpdateACPThoughtLevel
+	default:
+		return nil, fmt.Errorf("invalid ACP config target %q", target)
+	}
+
+	releaseSessionSetup, err := a.acquireSessionSetup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSessionSetup()
+
+	resp, err := a.setLiveConfig(ctx, set, value)
+	if err != nil {
+		return nil, err
+	}
+	if err := persist(a.sessionID, value); err != nil {
+		logger.Errorf(ctx, "[acp.config] persist %s failed: sessionId=%s err=%v", target, a.sessionID, err)
+	}
+	return acpstate.ConfigState(resp), nil
+}
+
+// setLiveConfig reserves the connection through the config RPC. If the peer
+// closes it during that RPC, the absolute setting can be retried once.
+func (a *ACPAIProvider) setLiveConfig(ctx context.Context, set func(context.Context, string) (*pkgacp.SessionResponse, error), value string) (*pkgacp.SessionResponse, error) {
+	conn, _, err := a.acquireConnection(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := set(ctx, value)
+	conn.ReleaseUse()
+	if !pkgacp.IsBenignCloseErr(err) || ctx.Err() != nil || conn.IsAlive() || a.runUsingSession.Load() {
+		return resp, err
+	}
+	conn, _, reconnectErr := a.acquireConnection(ctx, nil)
+	if reconnectErr != nil {
+		return nil, errors.Join(err, fmt.Errorf("retry ACP config: %w", reconnectErr))
+	}
+	defer conn.ReleaseUse()
+	return set(ctx, value)
 }
 
 // UpdateACPModelID pushes a model selection to the subprocess session.
@@ -1624,19 +1700,6 @@ func (a *ACPAIProvider) UpdateACPModelID(ctx context.Context, modelID string) er
 	}
 	_, err := a.setModel(ctx, modelID)
 	return err
-}
-
-// SetModel switches the model on the live session and returns the refreshed
-// selector lists carried in the ACP response (model + thought_level may both
-// change as a linked side effect). Unlike UpdateACPModelID it does not
-// short-circuit on an unchanged value: the caller is an explicit user switch
-// that wants the freshly-linked ConfigOptions back.
-func (a *ACPAIProvider) SetModel(ctx context.Context, modelID string) (*model.ACPConfigState, error) {
-	resp, err := a.setModel(ctx, modelID)
-	if err != nil {
-		return nil, err
-	}
-	return acpstate.ConfigState(resp), nil
 }
 
 // setModel performs the model RPC and updates the current-model cache,
@@ -1704,17 +1767,6 @@ func (a *ACPAIProvider) UpdateACPMode(ctx context.Context, mode string) error {
 	return err
 }
 
-// SetMode switches the mode on the live session. The mode RPC carries no
-// ConfigOptions, so the returned state has all lists nil — the caller keeps
-// its current selector lists and just reflects the newly-active mode.
-func (a *ACPAIProvider) SetMode(ctx context.Context, mode string) (*model.ACPConfigState, error) {
-	resp, err := a.setMode(ctx, mode)
-	if err != nil {
-		return nil, err
-	}
-	return acpstate.ConfigState(resp), nil
-}
-
 func (a *ACPAIProvider) setMode(ctx context.Context, mode string) (*pkgacp.SessionResponse, error) {
 	a.mu.RLock()
 	conn := a.conn
@@ -1753,7 +1805,7 @@ func (a *ACPAIProvider) UpdateACPThoughtLevel(ctx context.Context, thoughtLevel 
 	// such a model clears thoughtLevelConfigID (see setModel). Replaying a
 	// persisted thought_level here would push an unknown config option and
 	// fail the whole Run, so treat "no config id" as "nothing to apply". A
-	// genuine live switch (SetThoughtLevel) still surfaces the error via
+	// genuine live switch still surfaces the error via
 	// setThoughtLevel; this skip only covers the persisted-replay path.
 	noConfigID := a.thoughtLevelConfigID == ""
 	acpSession := a.acpSession
@@ -1768,15 +1820,20 @@ func (a *ACPAIProvider) UpdateACPThoughtLevel(ctx context.Context, thoughtLevel 
 	return err
 }
 
-// SetThoughtLevel switches the thought_level on the live session and returns
-// the refreshed selector lists carried in the ACP response (model +
-// thought_level may both change as a linked side effect).
-func (a *ACPAIProvider) SetThoughtLevel(ctx context.Context, thoughtLevel string) (*model.ACPConfigState, error) {
-	resp, err := a.setThoughtLevel(ctx, thoughtLevel)
-	if err != nil {
-		return nil, err
+// A restored session may come back on the provider's default model. Apply the
+// saved model first so the thought_level RPC uses its linked config option ID.
+func (a *ACPAIProvider) setThoughtLevelForModel(ctx context.Context, thoughtLevel string) (*pkgacp.SessionResponse, error) {
+	a.mu.RLock()
+	modelApplied := a.currentModelID != ""
+	a.mu.RUnlock()
+	if !modelApplied {
+		if modelID, _, _ := a.persistedConfig(); modelID != "" {
+			if err := a.UpdateACPModelID(ctx, modelID); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return acpstate.ConfigState(resp), nil
+	return a.setThoughtLevel(ctx, thoughtLevel)
 }
 
 func (a *ACPAIProvider) setThoughtLevel(ctx context.Context, thoughtLevel string) (*pkgacp.SessionResponse, error) {
@@ -1808,7 +1865,7 @@ func (a *ACPAIProvider) setThoughtLevel(ctx context.Context, thoughtLevel string
 // session. Called from Run after drift / reconnect resets have settled, so a
 // fresh session picks up the user's last selection while a no-reset session
 // short-circuits via the Update* equality checks. Values come from the
-// persisted session rather than Run parameters: live switches (SetModel etc.)
+// persisted session rather than Run parameters: live config switches
 // persist to the session, and reconnect / reset clear the current* cache, so
 // the persisted session is the single source of truth for what the user
 // picked.

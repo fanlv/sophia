@@ -41,6 +41,13 @@ var ErrACPAIProviderBusyRebuildRequired = errors.New("acp AI Provider rebuild re
 // caller, even if eviction or Delete is triggered concurrently.
 type Lease = sessioncache.Lease[*ACPAIProvider]
 
+type SessionConfigStore interface {
+	SessionStore
+	UpdateModelID(sessionID, modelID string) error
+	UpdateACPMode(sessionID, mode string) error
+	UpdateACPThoughtLevel(sessionID, thoughtLevel string) error
+}
+
 // ACPService manages ACPAIProvider instances per session.
 type ACPService interface {
 	GetOrCreate(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir string) (*Lease, error)
@@ -53,12 +60,9 @@ type ACPService interface {
 	// Messages already tagged as pre-persisted are not appended twice.
 	PersistPendingMessages(ctx context.Context, store SessionStore, wsID, jobID, sessionID string, messages []*chatmessage.Message) error
 
-	// SetModel / SetMode / SetThoughtLevel apply a live config switch on the
-	// session's ACP AI Provider and return the refreshed selector lists. They
-	// get-or-create the AI Provider, apply the switch, and release the lease.
-	SetModel(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir, modelID string) (*model.ACPConfigState, error)
-	SetMode(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir, mode string) (*model.ACPConfigState, error)
-	SetThoughtLevel(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir, thoughtLevel string) (*model.ACPConfigState, error)
+	// SetConfig applies and persists a live config switch on the session and
+	// returns the refreshed selector lists.
+	SetConfig(ctx context.Context, store SessionConfigStore, wsID, jobID, sessionID, aiProviderType, workdir string, target model.ACPConfigTarget, value string) (*model.ACPConfigState, error)
 }
 
 // newAIProviderFunc matches NewACPAIProvider's signature. It is a field on acpService
@@ -81,7 +85,7 @@ func NewACPService() ACPService {
 	// Preserve the old Infof on reuse so ops can still correlate a
 	// follow-up Run with the specific acpSession it attached to. Uses
 	// the locked SessionID() getter — reading a.acpSession directly
-	// would race with the writers in reconnectIfNeeded / restoreACPSession.
+	// would race with the writers in reconnect / restoreACPSession.
 	cache = cache.WithReuseLog(func(key string, a *ACPAIProvider) {
 		logger.Infof(context.Background(),
 			"[ACPService] reuse ACP AI Provider, key=%s acpSession=%s",
@@ -230,29 +234,11 @@ func (s *acpService) PersistPendingMessages(ctx context.Context, store SessionSt
 	return nil
 }
 
-func (s *acpService) SetModel(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir, modelID string) (*model.ACPConfigState, error) {
+func (s *acpService) SetConfig(ctx context.Context, store SessionConfigStore, wsID, jobID, sessionID, aiProviderType, workdir string, target model.ACPConfigTarget, value string) (*model.ACPConfigState, error) {
 	lease, err := s.GetOrCreate(ctx, store, wsID, jobID, sessionID, aiProviderType, workdir)
 	if err != nil {
 		return nil, err
 	}
 	defer lease.Release()
-	return lease.Value.SetModel(ctx, modelID)
-}
-
-func (s *acpService) SetMode(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir, mode string) (*model.ACPConfigState, error) {
-	lease, err := s.GetOrCreate(ctx, store, wsID, jobID, sessionID, aiProviderType, workdir)
-	if err != nil {
-		return nil, err
-	}
-	defer lease.Release()
-	return lease.Value.SetMode(ctx, mode)
-}
-
-func (s *acpService) SetThoughtLevel(ctx context.Context, store SessionStore, wsID, jobID, sessionID, aiProviderType, workdir, thoughtLevel string) (*model.ACPConfigState, error) {
-	lease, err := s.GetOrCreate(ctx, store, wsID, jobID, sessionID, aiProviderType, workdir)
-	if err != nil {
-		return nil, err
-	}
-	defer lease.Release()
-	return lease.Value.SetThoughtLevel(ctx, thoughtLevel)
+	return lease.Value.setSessionConfig(ctx, store, target, value)
 }
