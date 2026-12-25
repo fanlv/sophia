@@ -359,7 +359,11 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  background: #1e1e2e;
+}
+
+.panel-dialog-overlay > .panel-dialog:has(> .filebrowser-viewer.file-viewer-compact) {
+  width: 528px;
+  height: auto;
 }
 
 .filebrowser-viewer .file-viewer-header {
@@ -391,11 +395,6 @@
   .fb-size {
     margin-inline: 4px 0;
     font-size: var(--text-caption);
-  }
-
-  .filebrowser-viewer .file-viewer-header-btn {
-    width: var(--inline-control-height);
-    height: var(--inline-control-height);
   }
 
   .filebrowser-viewer .file-viewer-header-right {

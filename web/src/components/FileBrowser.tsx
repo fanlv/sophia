@@ -615,7 +615,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
         </div>
       </div>
       {viewingFile && (
-        <FileViewer file={viewingFile} jobId={jobId} className="filebrowser-viewer" onBack={closeViewer} />
+        <FileViewer key={viewingFile.path} file={viewingFile} jobId={jobId} className="filebrowser-viewer" onBack={closeViewer} />
       )}
     </PanelDialog>
   );

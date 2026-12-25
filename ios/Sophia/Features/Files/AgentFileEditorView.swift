@@ -29,6 +29,7 @@ struct AgentFilePage: View {
     let onSaved: () -> Void
 
     @State private var mode: Mode = .preview
+    @State private var compactPreview = false
 
     private var webDestination: ChatWebDestination {
         ChatWebDestination(
@@ -39,13 +40,14 @@ struct AgentFilePage: View {
     }
 
     var body: some View {
-        Group {
+        NavigationStack {
             switch mode {
             case .preview:
                 ChatWebViewPage(
                     destination: webDestination,
                     onError: onError,
-                    onEdit: { mode = .edit }
+                    onEdit: { mode = .edit },
+                    onPreviewLayoutChange: { compactPreview = $0 }
                 )
             case .edit:
                 AgentFileEditorView(
@@ -55,6 +57,7 @@ struct AgentFilePage: View {
                 )
             }
         }
+        .sophiaFilePreviewDialog(compact: mode == .preview && compactPreview)
         .animation(.snappy(duration: 0.24), value: mode)
     }
 }

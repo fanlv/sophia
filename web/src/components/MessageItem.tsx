@@ -1288,7 +1288,7 @@ export const MessageItem = memo(function MessageItem({
       {viewingFile && createPortal(
         <>
           <div className="file-viewer-overlay" onClick={closeFile} />
-          <FileViewer file={viewingFile} jobId={jobId} className="file-viewer-modal" onClose={closeFile} />
+          <FileViewer key={viewingFile.path} file={viewingFile} jobId={jobId} className="file-viewer-modal" onClose={closeFile} />
         </>,
         document.body
       )}

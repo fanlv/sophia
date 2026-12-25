@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { copyToClipboard } from '../../utils/clipboard';
-import { buildFilePreviewUrl, formatFileSize, maxEmbeddedFileSize } from '../../utils/file';
+import { buildFilePreviewUrl, downloadAgentFile, formatFileSize, maxEmbeddedFileSize } from '../../utils/file';
 import { getLanguageLabel } from '../../utils/syntaxHighlight';
 import { showToast } from '../../utils/toast';
 import type { FileViewerFile } from '../../types';
+import { ReaderIcon } from '../ReaderControls';
 import { SourceCode } from './SourceCode';
 import './FileViewer.css';
 
@@ -25,11 +26,30 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
   const langLabel = getLanguageLabel(file.path);
   const [copiedPath, setCopiedPath] = useState(false);
   const [copiedContent, setCopiedContent] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const [imageFailed, setImageFailed] = useState(false);
 
   // Text actions are meaningless for images/PDFs/binaries/failed loads.
   const hasText = !file.loading && !file.error && !file.isImage && !file.isPdf && !file.binary;
   const hasSource = hasText && !file.truncated;
-  const canOpenStandalone = hasText || (!file.loading && !file.error && (file.isPdf || !!file.imageUrl));
+  const pdfUrl = file.size <= maxEmbeddedFileSize ? file.pdfUrl : null;
+  const imageUrl = imageFailed ? null : file.imageUrl;
+  const compact = !hasSource && !imageUrl && !pdfUrl;
+  const canOpenStandalone = hasText || (!file.loading && !file.error && (file.isPdf || !!imageUrl));
+  const downloadLabel = t(downloading ? 'fileBrowser.downloading' : 'fileBrowser.download');
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      await downloadAgentFile(file.path, file.name);
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const handleCopyPath = () => {
     copyToClipboard(file.path).then(() => {
@@ -53,39 +73,44 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
   };
 
   const renderBody = () => {
-    if (file.loading) {
+    if (file.loading || (file.isImage && !file.imageUrl)) {
       return (
-        <div className="file-viewer-loading">
+        <div className="file-viewer-state file-viewer-loading" role="status">
           <div className="file-viewer-loading-bar" />
-          <span>加载中...</span>
+          <span>{t('filePreview.loadingFile')}</span>
         </div>
       );
     }
     if (file.error) {
-      return <div className="file-viewer-error">{file.error}</div>;
-    }
-    if (file.isPdf) {
-      // The browser's native PDF viewer handles the inline iframe; serve-file
-      // streams application/pdf without Content-Disposition. Files above its
-      // size cap cannot be embedded.
-      if (file.pdfUrl && file.size <= maxEmbeddedFileSize) {
-        return <iframe className="file-viewer-pdf" title={file.name} src={file.pdfUrl} />;
-      }
-      return <div className="file-viewer-binary">{t('fileViewer.pdfTooLarge')}</div>;
-    }
-    if (file.isImage) {
       return (
-        <div className="file-viewer-image">
-          {file.imageUrl
-            ? <img src={file.imageUrl} alt={file.name} />
-            : <div className="file-viewer-loading"><span>加载图片中...</span></div>}
+        <div className="file-viewer-state" role="alert">
+          <strong>{t('filePreview.loadFailed')}</strong>
+          <pre className="file-viewer-error">{file.error}</pre>
         </div>
       );
     }
-    if (file.binary) {
-      return <div className="file-viewer-binary">二进制文件，无法预览</div>;
+    if (pdfUrl) {
+      return <iframe className="file-viewer-pdf" title={file.name} src={pdfUrl} />;
     }
-    if (file.truncated) return null;
+    if (imageUrl) {
+      return (
+        <div className="file-viewer-image">
+          <img src={imageUrl} alt={file.name} onError={() => setImageFailed(true)} />
+        </div>
+      );
+    }
+    if (compact) {
+      const reason = file.isPdf ? 'filePreview.pdfTooLarge'
+        : imageFailed ? 'filePreview.imageLoadFailed'
+        : file.truncated ? 'filePreview.tooLarge'
+        : 'filePreview.binaryFile';
+      return (
+        <div className="file-viewer-state" role="status">
+          <strong>{t(reason)}</strong>
+          <span>{t('filePreview.downloadToView')}</span>
+        </div>
+      );
+    }
     return (
       <SourceCode
         key={file.path}
@@ -100,7 +125,7 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
   };
 
   return (
-    <div className={className}>
+    <div className={`${className ?? ''}${compact ? ' file-viewer-compact' : ''}`}>
       <div className="file-viewer-header">
         <div className="file-viewer-header-left">
           {onBack && (
@@ -121,6 +146,18 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
           {file.size > 0 && <span className="file-viewer-size">{formatFileSize(file.size)}</span>}
         </div>
         <div className="file-viewer-header-right">
+          <button
+            type="button"
+            className="file-viewer-header-btn file-viewer-download"
+            title={downloadLabel}
+            aria-label={downloadLabel}
+            aria-busy={downloading}
+            disabled={downloading}
+            onClick={() => void handleDownload()}
+          >
+            <ReaderIcon name="download" />
+            <span>{downloadLabel}</span>
+          </button>
           {canOpenStandalone && (
             <button className="file-viewer-header-btn" title="在新页面预览" aria-label="在新页面预览" onClick={handleOpenStandalonePreview}>
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
@@ -151,8 +188,8 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
           )}
         </div>
       </div>
-      {file.truncated && !file.isPdf && (
-        <div className="file-viewer-notice" role="status">{file.content}</div>
+      {downloadError && (
+        <pre className="file-viewer-error file-viewer-download-error" role="alert">{downloadError}</pre>
       )}
       {renderBody()}
       <div className="file-viewer-footer">

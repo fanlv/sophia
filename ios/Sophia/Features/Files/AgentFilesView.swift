@@ -77,14 +77,11 @@ struct AgentDirectoryBrowserView: View {
         .sophiaCenteredDialog()
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .fullScreenCover(item: $fileDestination) { destination in
-            NavigationStack {
-                AgentFilePage(
-                    destination: destination,
-                    onError: { model.present($0) },
-                    onSaved: { directoryReloadToken += 1 }
-                )
-            }
-            .sophiaCenteredDialog()
+            AgentFilePage(
+                destination: destination,
+                onError: { model.present($0) },
+                onSaved: { directoryReloadToken += 1 }
+            )
         }
     }
 
@@ -267,11 +264,7 @@ private struct AgentDirectoryView: View {
         .onChange(of: reloadToken) { _, _ in
             Task { await load() }
         }
-        .sheet(item: $exportRequest) { request in
-            AgentFileExportPicker(url: request.url) {
-                finishExport()
-            }
-        }
+        .agentFileExportSheet($exportRequest)
     }
 
     @ViewBuilder
@@ -392,14 +385,6 @@ private struct AgentDirectoryView: View {
         } catch {
             model.present(error)
         }
-    }
-
-    /// 导出对话框关闭后清理下载到临时目录的文件。
-    private func finishExport() {
-        if let url = exportRequest?.url {
-            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-        }
-        exportRequest = nil
     }
 
     private func submitPath() {
@@ -866,10 +851,26 @@ enum AgentBrowserPathKind {
     }
 }
 
-/// 一次待导出的Agent文件下载：临时文件 URL + 用于驱动 `.sheet(item:)` 的身份。
-private struct AgentFileExport: Identifiable {
+/// 持有待导出的文件，直到保存弹窗结束。
+final class AgentFileExport: Identifiable {
     let id = UUID()
     let url: URL
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+}
+
+extension View {
+    func agentFileExportSheet(_ request: Binding<AgentFileExport?>) -> some View {
+        sheet(item: request) { file in
+            AgentFileExportPicker(file: file) { request.wrappedValue = nil }
+        }
+    }
 }
 
 /// 把已下载到临时目录的文件交给系统「存储到文件」对话框保存。
@@ -879,7 +880,7 @@ private struct AgentFileExport: Identifiable {
 /// `-[NSFileWrapper setPreferredFilename:]` 抛异常把 App 打崩。导出模式的
 /// `UIDocumentPickerViewController` 直接用文件自身的名字，不受这个约束。
 private struct AgentFileExportPicker: UIViewControllerRepresentable {
-    let url: URL
+    let file: AgentFileExport
     let onFinish: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -887,7 +888,7 @@ private struct AgentFileExportPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        let picker = UIDocumentPickerViewController(forExporting: [file.url], asCopy: true)
         picker.delegate = context.coordinator
         return picker
     }

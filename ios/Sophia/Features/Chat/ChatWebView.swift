@@ -321,9 +321,11 @@ struct ChatWebPreview: View {
     let onError: (APIError) -> Void
     var usesSheetStyleForLinks = false
 
+    @State private var compactPreview = false
+
     var body: some View {
         if destination.isFilePreview {
-            page.sophiaCenteredDialog()
+            page.sophiaFilePreviewDialog(compact: compactPreview)
         } else if usesSheetStyleForLinks {
             page.sophiaSheetStyle()
         } else {
@@ -332,66 +334,132 @@ struct ChatWebPreview: View {
     }
 
     private var page: some View {
-        NavigationStack { ChatWebViewPage(destination: destination, onError: onError) }
+        NavigationStack {
+            ChatWebViewPage(
+                destination: destination,
+                onError: onError,
+                onPreviewLayoutChange: { compactPreview = $0 }
+            )
+        }
+    }
+}
+
+extension View {
+    func sophiaFilePreviewDialog(compact: Bool) -> some View {
+        sophiaCenteredDialog(maxWidth: compact ? 528 : 780, maxHeight: compact ? 320 : 720)
     }
 }
 
 struct ChatWebViewPage: View {
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var resetCopyFeedbackTask: Task<Void, Never>?
+    @State private var downloadingPath: String?
+    @State private var exportRequest: AgentFileExport?
 
     let destination: ChatWebDestination
     let onError: (APIError) -> Void
     /// 文件浏览把这颗按钮接到 App 内的文本编辑器上。聊天正文里的文件链接不传，
     /// 保持纯预览。
     var onEdit: (() -> Void)? = nil
+    var onPreviewLayoutChange: ((Bool) -> Void)? = nil
+
+    private var filePreviewHandler: (@MainActor (SophiaWebView.FilePreviewMessage) -> Void)? {
+        guard destination.isFilePreview else { return nil }
+        return { message in handleFilePreviewMessage(message) }
+    }
 
     var body: some View {
-        SophiaWebView(url: destination.url, allowsElementFullscreen: destination.isFilePreview, onError: onError)
+        SophiaWebView(
+            url: destination.url,
+            allowsElementFullscreen: destination.isFilePreview,
+            onFilePreviewMessage: filePreviewHandler,
+            onError: onError
+        )
             .ignoresSafeArea(.container, edges: .bottom)
             .sophiaNavigationTitle(destination.title)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
-                }
-                .sharedBackgroundVisibility(.hidden)
-                // 文件预览页已经在正文工具栏里提供「复制内容」和「复制路径」，
-                // 原生导航栏只保留编辑入口。普通网页没有这套正文工具栏，继续在
-                // 导航栏提供复制 URL。
-                if !destination.isFilePreview {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { copyDestination() } label: {
-                            Label(
-                                copied ? "已复制" : destination.copyTarget.buttonTitle,
-                                systemImage: copied ? "checkmark" : "doc.on.doc"
-                            )
-                        }
-                        .accessibilityLabel(copied ? destination.copyTarget.copiedAnnouncement : destination.copyTarget.buttonTitle)
-                        .accessibilityHint(copyAccessibilityHint)
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-                if let onEdit {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { onEdit() } label: {
-                            Image(systemName: "square.and.pencil")
-                                .font(.sophia(.regular, weight: .semibold))
-                                .foregroundStyle(SophiaTheme.accent)
-                                .frame(width: 30, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("编辑")
-                        .accessibilityHint("在 App 内编辑这个文件的内容")
-                        .accessibilityIdentifier("file-preview-edit")
-                    }
-                    .sharedBackgroundVisibility(.hidden)
+            .toolbar { pageToolbar }
+            .task(id: downloadingPath) {
+                if let downloadingPath {
+                    await downloadFile(downloadingPath)
                 }
             }
+            .agentFileExportSheet($exportRequest)
             .onDisappear {
                 resetCopyFeedbackTask?.cancel()
             }
+    }
+
+    @ToolbarContentBuilder
+    private var pageToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("关闭") { dismiss() }
+        }
+        .sharedBackgroundVisibility(.hidden)
+        if !destination.isFilePreview {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { copyDestination() } label: {
+                    Label(
+                        copied ? "已复制" : destination.copyTarget.buttonTitle,
+                        systemImage: copied ? "checkmark" : "doc.on.doc"
+                    )
+                }
+                .accessibilityLabel(copied ? destination.copyTarget.copiedAnnouncement : destination.copyTarget.buttonTitle)
+                .accessibilityHint(copyAccessibilityHint)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
+        if let onEdit {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { onEdit() } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.sophia(.regular, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accent)
+                        .frame(width: 30, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("编辑")
+                .accessibilityHint("在 App 内编辑这个文件的内容")
+                .accessibilityIdentifier("file-preview-edit")
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
+        if downloadingPath != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("正在下载文件")
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
+    }
+
+    private func handleFilePreviewMessage(_ message: SophiaWebView.FilePreviewMessage) {
+        switch message {
+        case let .compact(compact):
+            onPreviewLayoutChange?(compact)
+        case let .download(path):
+            guard downloadingPath == nil, exportRequest == nil else { return }
+            downloadingPath = path
+        }
+    }
+
+    private func downloadFile(_ path: String) async {
+        defer { downloadingPath = nil }
+        do {
+            let fileName = URL(fileURLWithPath: path).lastPathComponent
+            let url = try await model.apiClient().downloadAgentFile(path: path, fileName: fileName)
+            let file = AgentFileExport(url: url)
+            if !Task.isCancelled {
+                exportRequest = file
+            }
+        } catch {
+            if !Task.isCancelled {
+                model.present(error)
+            }
+        }
     }
 
     private var copyAccessibilityHint: String {

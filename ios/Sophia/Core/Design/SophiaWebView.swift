@@ -3,19 +3,28 @@ import UIKit
 import WebKit
 
 struct SophiaWebView: UIViewRepresentable {
+    enum FilePreviewMessage {
+        case compact(Bool)
+        case download(String)
+    }
+
     let url: URL
     var terminalSession = false
     var allowsElementFullscreen = false
+    var onFilePreviewMessage: (@MainActor (FilePreviewMessage) -> Void)? = nil
     let onError: (APIError) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(terminalSession: terminalSession, onError: onError)
+        Coordinator(terminalSession: terminalSession, onFilePreviewMessage: onFilePreviewMessage, onError: onError)
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = terminalSession ? .nonPersistent() : .default()
         configuration.preferences.isElementFullscreenEnabled = allowsElementFullscreen
+        if onFilePreviewMessage != nil {
+            configuration.userContentController.add(context.coordinator, name: "sophiaFilePreview")
+        }
         let webView: WKWebView
         if terminalSession {
             webView = TerminalInputWebView(frame: .zero, configuration: configuration)
@@ -35,11 +44,13 @@ struct SophiaWebView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onError = onError
+        context.coordinator.onFilePreviewMessage = onFilePreviewMessage
         context.coordinator.loadIfNeeded(url, in: webView)
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.invalidate()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "sophiaFilePreview")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
@@ -49,18 +60,43 @@ struct SophiaWebView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let terminalSession: Bool
+        var onFilePreviewMessage: (@MainActor (FilePreviewMessage) -> Void)?
         var onError: (APIError) -> Void
         private var requestedURL: URL?
 
-        init(terminalSession: Bool, onError: @escaping (APIError) -> Void) {
+        init(
+            terminalSession: Bool,
+            onFilePreviewMessage: (@MainActor (FilePreviewMessage) -> Void)?,
+            onError: @escaping (APIError) -> Void
+        ) {
             self.terminalSession = terminalSession
+            self.onFilePreviewMessage = onFilePreviewMessage
             self.onError = onError
         }
 
         func invalidate() {
             requestedURL = nil
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, isFilePreview(message.frameInfo.request.url),
+                  let body = message.body as? [String: Any] else { return }
+            if let compact = body["compact"] as? Bool {
+                onFilePreviewMessage?(.compact(compact))
+            } else if let path = body["download"] as? String, path.hasPrefix("/") {
+                onFilePreviewMessage?(.download(path))
+            }
+        }
+
+        private func isFilePreview(_ url: URL?) -> Bool {
+            guard let url, let requestedURL, url.scheme == requestedURL.scheme,
+                  url.host?.lowercased() == requestedURL.host?.lowercased(),
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+            let defaultPort = url.scheme == "https" ? 443 : 80
+            return (url.port ?? defaultPort) == (requestedURL.port ?? defaultPort)
+                && components.queryItems?.contains { $0.name == "view" && $0.value == "file-preview" } == true
         }
 
         func loadIfNeeded(_ url: URL, in webView: WKWebView) {
@@ -139,6 +175,12 @@ struct SophiaWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             report(error, url: webView.url ?? requestedURL)
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            if !isFilePreview(webView.url) {
+                onFilePreviewMessage?(.compact(false))
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

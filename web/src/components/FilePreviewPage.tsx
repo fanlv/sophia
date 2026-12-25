@@ -26,6 +26,12 @@ import { assignMarkdownHeadingIds, observeMarkdownReadingPosition, type Markdown
 import { findCommentBlock, rehypeFileCommentLines } from '../utils/fileCommentAnchor';
 import './FilePreviewPage.css';
 
+type FilePreviewWindow = Window & {
+  webkit?: { messageHandlers?: { sophiaFilePreview?: {
+    postMessage: (message: { compact: boolean } | { download: string }) => void;
+  } } };
+};
+
 const markdownExtensions = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mkdn', '.mdx']);
 const htmlExtensions = new Set(['.html', '.htm']);
 const externalUrlPattern = /^(?:https?:|mailto:|tel:|data:)/i;
@@ -474,6 +480,16 @@ export function FilePreviewPage() {
   const dirty = editing && draft !== data?.content;
   const previewContent = editing ? draft : data?.content ?? '';
   const hasSource = !!data && !data.binary && !data.truncated && !pdf && (!image || svg);
+  let unavailableReason = '';
+  if (!loading && data) {
+    if ((pdf || image) && data.size > maxEmbeddedFileSize) {
+      unavailableReason = pdf ? 'filePreview.pdfTooLarge' : 'filePreview.imageTooLarge';
+    } else if (data.truncated && !pdf && (!image || showSource)) {
+      unavailableReason = 'filePreview.tooLarge';
+    } else if (data.binary && !pdf && !image) {
+      unavailableReason = 'filePreview.binaryFile';
+    }
+  }
   const canEdit = canWriteFiles && hasSource && !loading && !error && data.size <= maxEditableFileSize;
   const markdownReady = markdown && hasSource && !loading;
   const hasOutline = markdownReady && !showSource && markdownOutline.length > 0;
@@ -481,6 +497,17 @@ export function FilePreviewPage() {
   const compactToolbar = useIsMobile(960) && markdown;
   const defaults = useIsMobile(860) ? narrowFileReaderDefaults : fileReaderDefaults;
   const { preferences, appearance, style, setPreferences } = useReaderPreferences('quartet-file-reader', defaults);
+  const nativeFilePreview = (window as FilePreviewWindow).webkit?.messageHandlers?.sophiaFilePreview;
+  const compactPreview = !!(unavailableReason || error);
+  const stageMode = compactPreview ? '' : pdf ? 'pdf-mode' : showSource ? 'source-mode' : html ? 'html-mode' : 'reading-mode';
+
+  useEffect(() => {
+    if (!nativeFilePreview) return;
+    const reportLayout = () => nativeFilePreview.postMessage({ compact: compactPreview });
+    reportLayout();
+    window.addEventListener('pageshow', reportLayout);
+    return () => window.removeEventListener('pageshow', reportLayout);
+  }, [nativeFilePreview, compactPreview]);
 
   const rememberReadingPosition = useCallback(() => {
     const article = markdownArticleRef.current;
@@ -1112,7 +1139,17 @@ export function FilePreviewPage() {
         <button type="button" className={fileActionClass} onClick={handleCopyPath} {...fileActionLabel('copyPath', 'copyPath', pathCopied ? 'copied' : undefined)} />
       )}
       {data && displayPath && !isSharedLink && (
-        <a className={fileActionClass} href={`${serveUrl}&download=1`} download={name} {...fileActionLabel('download', 'download')} />
+        <a
+          className={fileActionClass}
+          href={`${serveUrl}&download=1`}
+          download={name}
+          onClick={(event) => {
+            if (!nativeFilePreview) return;
+            event.preventDefault();
+            nativeFilePreview.postMessage({ download: displayPath });
+          }}
+          {...fileActionLabel('download', 'download')}
+        />
       )}
       {data && displayPath && !isSharedLink && (
         <button type="button" className={fileActionClass} onClick={handleCopyLink} {...fileActionLabel('copyLink', 'clipboard', linkCopied ? 'copied' : undefined)} />
@@ -1288,12 +1325,6 @@ export function FilePreviewPage() {
         </div>
       )}
 
-      {data?.truncated && !pdf && (!image || showSource) && (
-        <div className="file-preview-notice" role="status">
-          {data.content}
-        </div>
-      )}
-
       <div className="file-preview-workspace reader-layout reader-layout-outline-start">
         {hasOutline && (
           <ReaderOutline
@@ -1308,7 +1339,7 @@ export function FilePreviewPage() {
         )}
         <main
           ref={stageRef}
-          className={`file-preview-stage reader-scroll ${pdf ? 'pdf-mode' : showSource ? 'source-mode' : html ? 'html-mode' : 'reading-mode'}`}
+          className={`file-preview-stage reader-scroll ${stageMode}`}
           tabIndex={markdownReady ? 0 : undefined}
           inert={openPanel === 'outline'}
         >
@@ -1330,36 +1361,24 @@ export function FilePreviewPage() {
             </div>
           )}
 
-          {!loading && data && pdf && (
-            data.size > maxEmbeddedFileSize ? (
-              <div className="file-preview-state" role="status">
-                <strong>{t('filePreview.pdfTooLarge')}</strong>
-                {!isSharedLink && <span>{t('filePreview.pdfTooLargeHint')}</span>}
-              </div>
-            ) : (
-              <iframe
-                className="file-preview-pdf-frame"
-                title={t('filePreview.pdfFrameTitle', { name })}
-                src={serveUrl}
-                referrerPolicy={isPublic ? 'no-referrer' : undefined}
-              />
-            )
-          )}
-
-          {!loading && data && image && !showSource && (
-            data.size > maxEmbeddedFileSize ? (
-              <div className="file-preview-state" role="status">
-                <strong>{t('filePreview.imageTooLarge')}</strong>
-                {!isSharedLink && <span>{t('filePreview.pdfTooLargeHint')}</span>}
-              </div>
-            ) : <FilePreviewImage key={serveUrl} name={name} src={serveUrl} />
-          )}
-
-          {!loading && data?.binary && !pdf && !image && (
-            <div className="file-preview-state" role="status">
-              <strong>{t('filePreview.binaryFile')}</strong>
-              <span>{t('filePreview.supportedFormats')}</span>
+          {unavailableReason && (
+            <div className="file-preview-state file-preview-unavailable" role="status">
+              <strong>{t(unavailableReason)}</strong>
+              {!isSharedLink && <span>{t('filePreview.downloadToView')}</span>}
             </div>
+          )}
+
+          {!loading && data && pdf && !unavailableReason && (
+            <iframe
+              className="file-preview-pdf-frame"
+              title={t('filePreview.pdfFrameTitle', { name })}
+              src={serveUrl}
+              referrerPolicy={isPublic ? 'no-referrer' : undefined}
+            />
+          )}
+
+          {!loading && data && image && !showSource && !unavailableReason && (
+            <FilePreviewImage key={serveUrl} name={name} src={serveUrl} />
           )}
 
           {markdownReady && !showSource && (

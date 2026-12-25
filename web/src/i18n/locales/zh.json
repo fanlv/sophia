@@ -169,7 +169,9 @@
     "returnToSophia": "返回 Sophia",
     "loadingFile": "正在读取文件",
     "loadFailed": "文件预览失败",
-    "binaryFile": "这是二进制文件",
+    "binaryFile": "此文件格式无法在线预览",
+    "tooLarge": "文件过大，无法在线预览",
+    "downloadToView": "下载后可在本地打开。",
     "browseDirectory": "浏览文件目录",
     "browseDisabledOnShare": "分享页面不支持浏览文件目录",
     "loadingDirectory": "正在读取工作目录…",
@@ -191,10 +193,8 @@
     "imageLoading": "正在加载图片…",
     "imageLoadFailed": "图片加载失败",
     "imageTooLarge": "图片超过 10 MB，无法内嵌预览",
-    "supportedFormats": "此页面支持图片、PDF、HTML、Markdown 和 UTF-8 文本文件。",
     "preview": "预览",
     "pdfTooLarge": "PDF 文件超过 10 MB，无法内嵌预览",
-    "pdfTooLargeHint": "请使用右上角的“下载”按钮下载后查看。",
     "pdfFrameTitle": "{{name}} PDF 预览"
   },
   "fileComments": {
@@ -1554,8 +1554,7 @@
   },
   "fileViewer": {
     "content": "文件源文",
-    "lines": "{{count}} 行",
-    "pdfTooLarge": "PDF 文件超过 10 MB，无法内嵌预览。可点击右上角“在新页面预览”打开独立预览页下载。"
+    "lines": "{{count}} 行"
   },
   "stats": {
     "title": "使用统计",

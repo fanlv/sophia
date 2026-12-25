@@ -172,7 +172,9 @@
     "returnToSophia": "Back to Sophia",
     "loadingFile": "Loading file…",
     "loadFailed": "Could not preview the file",
-    "binaryFile": "Binary file",
+    "binaryFile": "This file format has no online preview",
+    "tooLarge": "This file is too large to preview",
+    "downloadToView": "Download the file to open it locally.",
     "browseDirectory": "Browse file directory",
     "browseDisabledOnShare": "File browsing is unavailable on shared pages",
     "loadingDirectory": "Loading working directory…",
@@ -194,10 +196,8 @@
     "imageLoading": "Loading image…",
     "imageLoadFailed": "Could not load the image",
     "imageTooLarge": "This image is larger than 10 MB and cannot be embedded",
-    "supportedFormats": "This page supports images, PDF, HTML, Markdown, and UTF-8 text files.",
     "preview": "Preview",
     "pdfTooLarge": "This PDF is larger than 10 MB and cannot be embedded",
-    "pdfTooLargeHint": "Use the Download button in the top-right corner to view it locally.",
     "pdfFrameTitle": "{{name}} PDF preview"
   },
   "fileComments": {
@@ -1589,8 +1589,7 @@
   },
   "fileViewer": {
     "content": "File source",
-    "lines": "{{count}} lines",
-    "pdfTooLarge": "This PDF is larger than 10 MB and cannot be embedded. Use “Open in new page” to preview or download it."
+    "lines": "{{count}} lines"
   },
   "stats": {
     "title": "Usage Statistics",

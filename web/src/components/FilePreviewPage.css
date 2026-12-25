@@ -617,6 +617,16 @@
 .file-preview-state strong { color: var(--preview-ink); font-size: var(--text-heading); }
 .file-preview-state span:last-child { max-width: 100%; overflow-wrap: anywhere; }
 
+.file-preview-unavailable {
+  align-items: flex-start;
+  width: min(528px, calc(100% - 24px));
+  margin: 12px auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  text-align: start;
+}
+
 .file-preview-spinner {
   width: 22px;
   height: 22px;

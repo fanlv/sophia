@@ -1,4 +1,4 @@
-/* Shared file viewer chrome: header + notice + body + footer.
+/* Shared file viewer chrome: header + body + footer.
    Used by the chat message viewer (portal modal), the agent file
    browser's inline preview and any future surface. The outer
    container class is supplied by the caller so each surface keeps its own
@@ -42,6 +42,14 @@
   overflow: hidden;
   box-shadow: 0 32px 64px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
   animation: fv-slide-in 0.2s ease;
+}
+
+.file-viewer-modal.file-viewer-compact {
+  width: min(528px, calc(100% - 2 * max(12px, env(safe-area-inset-left), env(safe-area-inset-right))));
+  height: auto;
+  max-height: calc(100dvh - 2 * max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom)));
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
 }
 
 /* --- Header --- */
@@ -132,31 +140,58 @@
   color: var(--on-danger-soft);
 }
 
-.file-viewer-notice {
-  padding: 8px 16px;
-  background: rgba(249, 226, 175, 0.08);
-  color: #f9e2af;
-  font-size: var(--text-caption);
-  border-bottom: 1px solid rgba(249, 226, 175, 0.1);
-  flex-shrink: 0;
+.file-viewer-download {
+  gap: 6px;
+  width: auto;
+  min-width: var(--inline-control-height);
+  padding-inline: 10px;
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  font-size: var(--text-control);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-/* --- Loading/Error/Binary --- */
-.file-viewer-loading {
+.file-viewer-download:hover:not(:disabled) {
+  color: var(--accent-deep);
+  background: var(--accent-soft-strong);
+}
+
+.file-viewer-download:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* --- Preview status --- */
+.file-viewer-state {
   flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 0;
+  padding: 20px 16px;
+  overflow: auto;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: var(--text-control);
+  overflow-wrap: anywhere;
+}
+
+.file-viewer-state strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.file-viewer-loading {
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: #6c7086;
-  font-size: var(--text-small);
+  gap: 8px;
 }
 
 .file-viewer-loading-bar {
   width: 120px;
   height: 2px;
-  background: #313244;
+  background: var(--border);
   border-radius: 2px;
   overflow: hidden;
   position: relative;
@@ -169,7 +204,7 @@
   left: -40%;
   width: 40%;
   height: 100%;
-  background: #34d399;
+  background: var(--accent);
   border-radius: 2px;
   animation: file-viewer-loading-slide 1.2s ease-in-out infinite;
 }
@@ -179,28 +214,25 @@
   100% { left: 100%; }
 }
 
-.file-viewer-error,
-.file-viewer-binary {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #6c7086;
-  font-size: var(--text-control);
-}
-
 .file-viewer-error {
-  flex-direction: column;
-  gap: 8px;
-  padding: 20px;
-  overflow: auto;
-  color: #f38ba8;
+  align-self: stretch;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  color: var(--on-danger-soft);
+  background: var(--danger-soft);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
   font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: var(--text-caption);
   line-height: 1.6;
-  text-align: center;
+}
+
+.file-viewer-download-error {
+  flex-shrink: 0;
+  max-height: 24vh;
+  margin: 8px 12px;
+  overflow: auto;
 }
 
 /* --- Image body --- */
@@ -328,6 +360,15 @@
   min-width: 0;
 }
 
+.file-viewer-compact .file-viewer-footer {
+  background: var(--canvas);
+  border-color: var(--border);
+}
+
+.file-viewer-compact .file-viewer-path {
+  color: var(--muted);
+}
+
 .file-viewer-line-count {
   font-size: 11px;
   color: #585b70;
@@ -366,8 +407,12 @@
   }
 
   .file-viewer-header-btn {
-    width: 36px;
-    height: 36px;
+    width: var(--inline-control-height);
+    height: var(--inline-control-height);
+  }
+
+  .file-viewer-header-btn.file-viewer-download {
+    width: auto;
   }
 
   .file-viewer-close-btn {
@@ -402,6 +447,17 @@
 @media (max-width: 460px) {
   .file-viewer-modal :is(.file-viewer-file-icon, .file-viewer-lang-badge) {
     display: none;
+  }
+
+  .file-viewer-download span {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-viewer-loading-bar::after {
+    animation: none;
+    left: 30%;
   }
 }
 
