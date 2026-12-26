@@ -418,6 +418,9 @@ struct SystemStatsReport: Decodable, Sendable {
     let disk: SystemDiskStats?
     let dataDisk: SystemDiskStats?
     let errors: [String]
+    var platform: String? = nil
+    var platformVersion: String? = nil
+    var kernelVersion: String? = nil
 }
 
 struct SystemCPUStats: Decodable, Sendable {
@@ -439,6 +442,8 @@ struct SystemDiskStats: Decodable, Sendable {
     let usedBytes: UInt64
     let availableBytes: UInt64
     let usagePercent: Double
+    var filesystem: String? = nil
+    var solidState: Bool? = nil
 }
 
 struct UsageStatsReport: Decodable, Sendable {

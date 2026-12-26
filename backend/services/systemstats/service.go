@@ -22,13 +22,15 @@ const cacheLifetime = 3 * time.Second
 // It does no background work when there are no viewers.
 type Service struct {
 	rootCtx context.Context
+	dataDir string
 	mu      sync.Mutex
 	cached  *model.SystemStats
 	flight  singleflight.Group
 }
 
-func NewService(ctx context.Context) *Service {
-	return &Service{rootCtx: ctx}
+// An empty dataDir uses the backend's LOCAL_MEMORY directory.
+func NewService(ctx context.Context, dataDir string) *Service {
+	return &Service{rootCtx: ctx, dataDir: dataDir}
 }
 
 func (s *Service) Get(ctx context.Context) (*model.SystemStats, error) {
@@ -112,7 +114,7 @@ func (s *Service) collect(ctx context.Context) *model.SystemStats {
 		}
 	}
 
-	collectDisks(ctx, report)
+	collectDisks(ctx, report, s.dataDir)
 
 	pending.Wait()
 	if cpuErr != nil {

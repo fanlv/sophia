@@ -80,8 +80,9 @@ Sophia 是 Sophia 的原生 SwiftUI 客户端，面向个人内部分发和局�
 - `make pod-install`：安装或同步 CocoaPods 依赖并更新 workspace。
 - `make build-ios`：同步 CocoaPods 依赖后构建真机 Debug 版本。
 - `make test-ios`：同步 CocoaPods 依赖后，无签名构建 iOS Simulator 版本。
-- `make e2e-ios`：同步 CocoaPods 依赖后，在 iPhone 17 Pro 模拟器运行原生 UI 端到端测试。
-- 可通过 `IOS_TEST_DESTINATION` 指定其他模拟器，例如 iPad。
+- `make e2e-ios` 默认创建临时 iPhone 17 Pro 模拟器，串行运行 UI 测试，结束后关闭并删除这台临时设备。
+- 用 `IOS_TEST_DESTINATION` 指定已有设备时，脚本保留该设备。`IOS_ONLY_TEST` 可以指定 Xcode 的单个测试标识符。
+- 同一 macOS 用户通过 Make 发起的构建和测试共享构建锁，多个工作目录也会排队。
 
 ## 验证边界
 

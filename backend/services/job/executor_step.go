@@ -27,18 +27,21 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 	if messages == nil {
 		messages = []*chatmessage.Message{chatmessage.UserMessage(msg)}
 	}
-	if opts != nil && opts.IdempotencySessionID != "" && opts.IdempotencySessionID != sessionID {
-		// Preserve the source of legacy quoted replies when execution moves to a
-		// new session. The original messages are also used for idempotency hashes.
+	if opts != nil && (clientMessageID != "" || opts.IdempotencySessionID != "") {
+		// A redelivery may still be hashing the original messages while this
+		// turn updates the token cache or the source of a quoted reply.
 		messages = slices.Clone(messages)
 		for i, message := range messages {
-			if message == nil || message.Extra[msgextra.KeyReplyTo] == nil || message.Extra[msgextra.KeyReplyToSessionID] != nil {
+			if message == nil {
 				continue
 			}
-			quoted := *message
-			quoted.Extra = maps.Clone(message.Extra)
-			quoted.Extra[msgextra.KeyReplyToSessionID] = opts.IdempotencySessionID
-			messages[i] = &quoted
+			local := *message
+			local.Extra = maps.Clone(message.Extra)
+			if opts.IdempotencySessionID != "" && opts.IdempotencySessionID != sessionID &&
+				local.Extra[msgextra.KeyReplyTo] != nil && local.Extra[msgextra.KeyReplyToSessionID] == nil {
+				local.Extra[msgextra.KeyReplyToSessionID] = opts.IdempotencySessionID
+			}
+			messages[i] = &local
 		}
 	}
 	handler := newAIProviderEventHandler(ctx, job.ID, sessionID, clientMessageID, messages, s)

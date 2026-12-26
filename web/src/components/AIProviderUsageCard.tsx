@@ -38,7 +38,6 @@ interface AIProviderUsageCardProps {
   refreshKey?: number;
   showPercentages?: boolean;
   canSwitchCodexAccount?: boolean;
-  children: ReactNode;
 }
 
 function pctClass(pct: number): string {
@@ -192,14 +191,12 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
 
 /** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
-  aiProviderType, displayName, environmentId, refreshKey, showPercentages = false, canSwitchCodexAccount = false, children,
+  aiProviderType, displayName, environmentId, refreshKey, showPercentages = false, canSwitchCodexAccount = false,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
-  if (!provider) return children;
+  if (!provider) return null;
   return <AIProviderQuotaCard key={environmentId || 'local'} provider={provider} environmentId={environmentId}
-    refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount}>
-    {children}
-  </AIProviderQuotaCard>;
+    refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} />;
 }
 
 /** Full quota view for supported AI Providers with rate-limit rings and plan details.
@@ -209,13 +206,12 @@ export function AIProviderUsageCard({
  *  asynchronously — the new data swaps in only once its request returns, so
  *  there is no loading flash. A failed refresh keeps the last cached data and
  *  exposes the full error through a compact warning control. */
-function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount, children }: {
+function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount }: {
   provider: AIProviderUsageProvider;
   environmentId?: string;
   refreshKey?: number;
   showPercentages: boolean;
   canSwitchCodexAccount: boolean;
-  children: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -543,10 +539,7 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
       ) : null}
 
       {error && <UsageErrorIndicator message={error} />}
-      <div className="chat-input-send-actions">
-        <UsageRefreshButton loading={loading} onClick={() => load(provider)} />
-        {children}
-      </div>
+      <UsageRefreshButton loading={loading} onClick={() => load(provider)} />
     </div>
   );
 }

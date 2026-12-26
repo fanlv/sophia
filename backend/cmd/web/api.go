@@ -73,6 +73,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	environments.GET("/:id/metrics", permit(auth.PermissionStatsRead), h.ExecutionEnvironmentMetrics)
 	environments.PATCH("/:id", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentUpdate)
 	environments.DELETE("/:id", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentRevoke)
+	environments.DELETE("/:id/registration", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentDelete)
 	environments.GET("/:id/proxy", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentProxy)
 	environments.POST("/:id/proxy/operations", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentProxy)
 	environments.DELETE("/:id/proxy/subscriptions/:subscriptionId", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentProxy)
@@ -141,6 +142,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	fileComments := api.Group("/file-comments", permit(auth.PermissionFileRead))
 	fileComments.GET("", h.FileComments)
 	fileComments.POST("", permit(auth.PermissionFileWrite), h.FileComments)
+	fileComments.DELETE("", permit(auth.PermissionFileWrite), h.FileComments)
 	fileComments.PATCH("/:commentId", permit(auth.PermissionFileWrite), h.FileComments)
 	fileComments.DELETE("/:commentId", permit(auth.PermissionFileWrite), h.FileComments)
 	// Current git branch for a directory (composer agent tag).

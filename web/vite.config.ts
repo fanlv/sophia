@@ -47,6 +47,9 @@ export default defineConfig(({ command }) => ({
     strictPort: true,
     headers: {
       'Cache-Control': 'no-store',
+      ...(isE2EMode && process.env.QUARTET_E2E_RUN_TOKEN && {
+        'X-Sophia-E2E-Run': process.env.QUARTET_E2E_RUN_TOKEN,
+      }),
     },
     ...(command === 'serve' && useHTTPS && {
       https: {

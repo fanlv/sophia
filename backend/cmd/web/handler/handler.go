@@ -395,7 +395,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		projectConventions:   projectConventions,
 		scheduleDefinitions:  scheduleDefinitions,
 		usageStats:           usageStats,
-		systemStats:          systemstats.NewService(ctx),
+		systemStats:          systemstats.NewService(ctx, ""),
 		usageService:         usage.NewService(accountService.Environment, aiProviderCatalog),
 		aiProviderVersions:   aiProviderversion.NewService(aiProviderCatalog, accountService.Environment),
 		acpProbeCache:        acpProbeCache,
@@ -509,14 +509,13 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 			return nil, err
 		}
 
-		if err := h.acpProbeCache.Warmup(ctx); err != nil {
+		if _, err := h.acpProbeCache.LoadPersisted(ctx); err != nil {
 			return nil, err
 		}
 		h.reconcileDeletingAIProviders(ctx)
 		if err := h.pruneUnreferencedAIProviderRevisions(ctx); err != nil {
 			logger.Warnf(ctx, "[AI Provider.catalog] skip custom revision pruning: %v", err)
 		}
-		h.refreshCustomAIProviderValidations(ctx)
 	}
 	if queueService, ok := js.(job.MessageQueueService); ok {
 		queueService.SetMessageQueueDispatcher(h.prepareQueuedJobDispatch)
@@ -566,6 +565,12 @@ func reconcileInterruptedGraphRuns(ctx context.Context, gs graph.Service, js job
 		}
 	}
 	logger.Infof(ctx, "[graph] startup reconcile scan done: graphJobs=%d", scanned)
+}
+
+// StartProviderDiscovery runs only once the bound server answers health checks.
+func (h *Handler) StartProviderDiscovery(ctx context.Context) {
+	h.acpProbeCache.RefreshAsync(ctx)
+	h.refreshCustomAIProviderValidations(ctx)
 }
 
 // GetJobService returns the handler's job service for use during shutdown.

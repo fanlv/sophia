@@ -1,5 +1,8 @@
 export interface SystemStats {
   hostname: string;
+  platform?: string;
+  platformVersion?: string;
+  kernelVersion?: string;
   sampledAt: string;
   cpu: {
     model: string;
@@ -19,6 +22,8 @@ export interface SystemCapacityStats {
   usagePercent: number;
 }
 
-interface SystemDiskStats extends SystemCapacityStats {
+export interface SystemDiskStats extends SystemCapacityStats {
   path: string;
+  filesystem?: string;
+  solidState?: boolean;
 }

@@ -1,4 +1,5 @@
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ChildProcessByStdio } from 'node:child_process'
+import type { Readable } from 'node:stream'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
@@ -7,6 +8,7 @@ import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { backendEnvironment, detached, isBackendReady, startRunGuard, stopChild } from './processes'
 
 export const e2eUsername = 'quartet-e2e-admin'
 export const e2ePassword = 'quartet-e2e-password1'
@@ -85,7 +87,7 @@ const runRoot = path.join(e2eDir, 'test-results', 'runs')
 
 type ManagedProcess = {
   name: string
-  proc: ChildProcessWithoutNullStreams
+  proc: ChildProcessByStdio<null, Readable, Readable>
   stdoutPath: string
   stderrPath: string
   stdout: string[]
@@ -118,7 +120,7 @@ function startProcess(opts: {
   const proc = spawn(opts.command, opts.args, {
     cwd: opts.cwd,
     env: opts.env,
-    detached: process.platform !== 'win32',
+    detached,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const managed: ManagedProcess = { name: opts.name, proc, stdoutPath, stderrPath, stdout: [], stderr: [] }
@@ -151,43 +153,7 @@ function processTail(p: ManagedProcess) {
   ].join('\n')
 }
 async function stopProcess(p: ManagedProcess) {
-  if (p.proc.exitCode !== null || p.proc.signalCode !== null) return
-  const pid = p.proc.pid
-  if (!pid) return
-  const waitForExit = async (timeoutMs: number) => {
-    if (p.proc.exitCode !== null || p.proc.signalCode !== null) return true
-    return await new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
-        p.proc.off('exit', onExit)
-        resolve(false)
-      }, timeoutMs)
-      const onExit = () => {
-        clearTimeout(timer)
-        resolve(true)
-      }
-      p.proc.once('exit', onExit)
-    })
-  }
-  try {
-    if (process.platform === 'win32') {
-      p.proc.kill('SIGTERM')
-    } else {
-      process.kill(-pid, 'SIGTERM')
-    }
-  } catch {
-    // already exited
-  }
-  if (await waitForExit(1_000)) return
-  try {
-    if (process.platform === 'win32') {
-      p.proc.kill('SIGKILL')
-    } else {
-      process.kill(-pid, 'SIGKILL')
-    }
-  } catch {
-    // already exited
-  }
-  await waitForExit(1_000)
+  await stopChild(p.proc)
 }
 
 async function waitForHTTP(url: string, timeoutMs: number, processes: ManagedProcess[]) {
@@ -195,14 +161,20 @@ async function waitForHTTP(url: string, timeoutMs: number, processes: ManagedPro
   let lastError: unknown
   while (Date.now() < deadline) {
     for (const p of processes) {
-      if (p.proc.exitCode !== null) {
+      if (p.proc.exitCode !== null || p.proc.signalCode !== null) {
         throw new Error(`${p.name} exited before ${url} became ready, exitCode=${p.proc.exitCode}\n${processTail(p)}`)
       }
     }
     try {
-      const res = await fetch(url, { cache: 'no-store' })
-      if (res.ok) return
-      lastError = new Error(`HTTP ${res.status} ${await res.text()}`)
+      if (processes.length === 1) {
+        if (await isBackendReady(url, processes[0].proc)) return
+        lastError = new Error('Waiting for this run’s backend instance')
+      } else {
+        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(1000) })
+        await res.body?.cancel()
+        if (res.ok && res.headers.get('X-Sophia-E2E-Run') === process.env.QUARTET_E2E_RUN_TOKEN) return
+        lastError = new Error('Waiting for this run’s Vite server, HTTP ' + res.status)
+      }
     } catch (err) {
       lastError = err
     }
@@ -440,12 +412,11 @@ function lastRunPassed() {
   }
 }
 
-function cleanupPassedRunOnExit(runDir: string, extraDirs: string[] = []) {
+function cleanupPassedRunOnExit(runDir: string) {
   let cleaned = false
   const cleanup = () => {
     if (cleaned) return
     cleaned = true
-    for (const dir of extraDirs) fs.rmSync(dir, { recursive: true, force: true })
     if (lastRunPassed()) {
       fs.rmSync(runDir, { recursive: true, force: true })
     } else {
@@ -469,7 +440,7 @@ async function globalSetup() {
   const logDir = path.join(runDir, 'logs')
   const localMemory = path.join(runDir, 'local-memory')
   const goTmp = createExternalTempDir('quartet-e2e-go-tmp-')
-  const backendBinary = path.join(goTmp, process.platform === 'win32' ? 'sophia-web.exe' : 'sophia-web')
+  const backendBinary = path.join(goTmp, process.platform === 'win32' ? 'sophia-e2e.exe' : 'sophia-e2e')
   const viteCache = path.join(webDir, 'node_modules', '.vite-e2e')
   const certsDir = path.join(runDir, 'certs-empty')
   fs.mkdirSync(logDir, { recursive: true })
@@ -479,11 +450,16 @@ async function globalSetup() {
   // binary for the primary server and any replay server a spec needs. Keeping
   // GOCACHE out of the per-run artifact directory avoids a cold ~600 MiB cache
   // on every invocation and keeps retained failure artifacts small.
-  execFileSync('go', ['build', '-o', backendBinary, './backend/cmd/web'], {
-    cwd: repoRoot,
-    env: { ...process.env, GOTMPDIR: goTmp },
-    stdio: 'inherit',
-  })
+  try {
+    execFileSync('go', ['build', '-o', backendBinary, './backend/cmd/web'], {
+      cwd: repoRoot,
+      env: { ...process.env, GOTMPDIR: goTmp },
+      stdio: 'inherit',
+    })
+  } catch (err) {
+    fs.rmSync(goTmp, { recursive: true, force: true })
+    throw err
+  }
 
   prepareLocalMemory(localMemory)
   seedSettings(localMemory)
@@ -506,21 +482,30 @@ async function globalSetup() {
   }, null, 2)}\n`)
   console.log(`[e2e] run artifacts: ${runDir}`)
 
+  // Playwright creates a fresh Chromium profile in the worker's temp dir.
+  const profiles = path.join(goTmp, 'profiles')
+  fs.mkdirSync(profiles)
+  const previousTmp = process.env.TMPDIR
+  process.env.TMPDIR = profiles
+  const stopGuard = await startRunGuard(goTmp)
   const processes: ManagedProcess[] = []
+  const shutdown = async () => {
+    try {
+      await Promise.all(processes.map(stopProcess))
+    } finally {
+      if (previousTmp === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = previousTmp
+      await stopGuard()
+      fs.rmSync(goTmp, { recursive: true, force: true })
+    }
+  }
   try {
     const backend = startProcess({
       name: 'backend',
       command: backendBinary,
       args: [],
       cwd: repoRoot,
-      env: {
-        ...process.env,
-        LOCAL_MEMORY: localMemory,
-        GOTMPDIR: goTmp,
-        QUARTET_LISTEN_ADDR: `127.0.0.1:${backendPort}`,
-        // Use an empty certificate directory to keep the E2E backend on HTTP.
-        QUARTET_CERTS_DIR: certsDir,
-      },
+      env: { ...backendEnvironment(localMemory, backendPort, certsDir), GOTMPDIR: goTmp },
       logDir,
     })
     processes.push(backend)
@@ -532,8 +517,8 @@ async function globalSetup() {
 
     const frontend = startProcess({
       name: 'frontend',
-      command: 'npm',
-      args: ['run', 'dev', '--', '--host', '127.0.0.1', '--configLoader', 'runner'],
+      command: process.execPath,
+      args: ['--title=sophia-vite-' + process.env.QUARTET_E2E_RUN_TOKEN, 'node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--configLoader', 'runner'],
       cwd: webDir,
       env: {
         ...process.env,
@@ -546,16 +531,14 @@ async function globalSetup() {
     processes.push(frontend)
     await waitForHTTP(frontendURL, 30_000, processes)
   } catch (err) {
-    await Promise.all(processes.map(stopProcess))
-    fs.rmSync(goTmp, { recursive: true, force: true })
+    await shutdown()
     console.error(`[e2e] startup failed; artifacts retained at ${runDir}`)
     throw err
   }
 
   return async () => {
-    await Promise.all(processes.map(stopProcess))
+    await shutdown()
     const keepArtifacts = process.env.QUARTET_E2E_KEEP_ARTIFACTS === '1'
-    fs.rmSync(goTmp, { recursive: true, force: true })
     if (keepArtifacts) {
       console.log(`[e2e] artifacts retained at ${runDir}`)
     } else {
@@ -563,7 +546,7 @@ async function globalSetup() {
       // pass/fail cleanup decision until process exit so successful runs can
       // remove the isolated LOCAL_MEMORY/log directory while failed runs keep
       // it for debugging.
-      cleanupPassedRunOnExit(runDir, [goTmp])
+      cleanupPassedRunOnExit(runDir)
     }
   }
 }

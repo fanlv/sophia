@@ -823,6 +823,13 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               <DurationBadge variant="total" showIcon showZero />
               <TokenUsageBadge totalTokens={0} estimated />
             </div>
+            {canReadStats && <SystemStatsRings />}
+            <AIProviderUsageCard
+              environmentId={environmentId}
+              aiProviderType={selectedAIProvider?.type}
+              displayName={selectedAIProvider?.display_name}
+              canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
+            />
             <div className="chat-input-actions">
               <MessagePresetHistoryMenu
                 disabled={!jobEnable || isInitializing || !aiProvidersLoaded || applyingPresetConfiguration}
@@ -858,14 +865,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
                   <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
                 </svg>
               </button>}
-            </div>
-            {canReadStats && <SystemStatsRings />}
-            <AIProviderUsageCard
-              environmentId={environmentId}
-              aiProviderType={selectedAIProvider?.type}
-              displayName={selectedAIProvider?.display_name}
-              canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
-            >
               <button
                 className="chat-btn send-btn"
                 onClick={handleSubmit}
@@ -875,7 +874,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               >
                 <SendIcon />
               </button>
-            </AIProviderUsageCard>
+            </div>
           </div>
           {selectedAIProvider && (
             <div

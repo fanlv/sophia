@@ -118,7 +118,7 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 		return env
 	})
 	probe.SetEnvVersionProvider(state.GetACPEnvVersion)
-	return Runner{StateDir: stateDir, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx)}, nil
+	return Runner{StateDir: stateDir, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx, stateDir)}, nil
 }
 
 func (s *providerState) environment(id string) map[string]string {

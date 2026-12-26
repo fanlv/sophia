@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import tempfile
@@ -18,7 +19,7 @@ def available_port():
         return listener.getsockname()[1]
 
 
-def seed_timer(address):
+def seed_timer(address, backend):
     client = build_opener(HTTPCookieProcessor(CookieJar()))
     csrf = ""
 
@@ -34,7 +35,10 @@ def seed_timer(address):
     deadline = time.monotonic() + 30
     while True:
         try:
-            call("health")
+            if backend.poll() is not None:
+                raise RuntimeError(f"Test backend exited with status {backend.returncode}")
+            if not call("health")["instanceId"].startswith(f"{backend.pid}-"):
+                raise RuntimeError("Unexpected backend on timer test port")
             break
         except OSError:
             if time.monotonic() >= deadline:
@@ -77,32 +81,32 @@ def seed_timer(address):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--destination", default="platform=iOS Simulator,name=iPhone 17 Pro")
+    parser.add_argument("--destination", default="")
     parser.add_argument("--derived-data", default="/tmp/quartet-timer-ios")
     settings = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="quartet-timer-ios-") as directory:
         sandbox = Path(directory)
-        binary = sandbox / "sophia-web"
+        binary = sandbox / "sophia-timer-e2e"
         certs = sandbox / "certs"
         certs.mkdir()
-        subprocess.run(["go", "build", "-o", str(binary), "./backend/cmd/web"], cwd=repo, check=True)
+        subprocess.run(["python3", "scripts/serial-build.py", "go", "build", "-o", str(binary),
+                        "./backend/cmd/web"], cwd=repo, check=True)
         port = available_port()
         address = f"http://127.0.0.1:{port}"
         backend_env = {
-            **os.environ, "LOCAL_MEMORY": str(sandbox / "memory"),
-            "QUARTET_CERTS_DIR": str(certs), "QUARTET_LISTEN_ADDR": f"127.0.0.1:{port}",
+            "HOME": str(sandbox), "LOCAL_MEMORY": str(sandbox / "memory"),
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "SOPHIA_PATH_ONLY": "1",
+            "SOPHIA_CERTS_DIR": str(certs), "SOPHIA_LISTEN_ADDR": f"127.0.0.1:{port}",
         }
         with (sandbox / "backend.log").open("w+") as log:
             backend = subprocess.Popen([str(binary)], cwd=repo, env=backend_env, stdout=log, stderr=log)
             try:
-                seed_timer(address)
+                seed_timer(address, backend)
                 subprocess.run([
-                    "xcodebuild", "-workspace", "ios/Sophia.xcworkspace", "-scheme", "Sophia",
-                    "-configuration", "Debug", "-destination", settings.destination,
-                    "-derivedDataPath", settings.derived_data, "-parallel-testing-enabled", "NO",
-                    "-only-testing:SophiaUITests/SophiaUITests/testTimerExecutionsAndJobOnIsolatedBackend",
-                    "CODE_SIGNING_ALLOWED=NO", "test",
+                    "make", "e2e-ios", f"IOS_TEST_DESTINATION={settings.destination}",
+                    f"IOS_DERIVED_DATA={settings.derived_data}",
+                    "IOS_ONLY_TEST=SophiaUITests/SophiaUITests/testTimerExecutionsAndJobOnIsolatedBackend",
                 ], cwd=repo, env={**os.environ, "TEST_RUNNER_QUARTET_TIMER_E2E_URL": address}, check=True)
             except Exception:
                 log.seek(0)
@@ -111,11 +115,16 @@ def main():
             finally:
                 backend.terminate()
                 try:
-                    backend.wait(4)
+                    backend.wait(25)
                 except subprocess.TimeoutExpired:
                     backend.kill()
                     backend.wait()
 
 
 if __name__ == "__main__":
+    def interrupt(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
     main()

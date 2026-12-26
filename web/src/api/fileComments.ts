@@ -12,10 +12,10 @@ export interface FileComment extends FileCommentAnchor {
 export type FileCommentChange =
   | { method: 'POST'; id: string; anchor: FileCommentAnchor; content: string }
   | { method: 'PATCH'; id: string; content: string }
-  | { method: 'DELETE'; id: string };
+  | { method: 'DELETE'; id: string | null };
 
 export async function requestFileComments(path: string, signal: AbortSignal, change?: FileCommentChange, environmentId?: string, jobId?: string): Promise<FileComment[]> {
-  const id = change && change.method !== 'POST' ? `/${encodeURIComponent(change.id)}` : '';
+  const id = change && change.method !== 'POST' && change.id !== null ? `/${encodeURIComponent(change.id)}` : '';
   const params = new URLSearchParams({ path });
   if (environmentId) params.set('environmentId', environmentId);
   if (jobId) params.set('jobId', jobId);

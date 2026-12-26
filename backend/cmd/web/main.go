@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -195,34 +198,65 @@ func logStartupBuildInfo(ctx context.Context) {
 		os.Getpid(), exe, wd, buildTime, buildCommit, buildDirty, goVersion, vcsRevision, vcsTime, vcsModified)
 }
 
-// waitForListenReady polls the given TCP address until a dial succeeds, meaning
-// the HTTP listener is actually accepting connections. Returns early if the
-// server goroutine reports an error (listener bind failed) or if the root
-// context is cancelled. Callers should treat a non-nil error as "the server is
-// not ready and likely won't become ready" rather than a transient.
-func waitForListenReady(ctx context.Context, addr string, timeout time.Duration, serverErr <-chan error) error {
-	deadline := time.Now().Add(timeout)
-	dialer := net.Dialer{Timeout: 500 * time.Millisecond}
-	for {
-		select {
-		case err := <-serverErr:
-			if err != nil {
-				return fmt.Errorf("server goroutine exited before ready: %w", err)
+// A listening socket can accept TCP connects before the engine has started.
+// Only our own health response proves readiness, including on staged restarts.
+func waitForListenReady(ctx context.Context, lc listenConfig, addr net.Addr, serverErr <-chan error) error {
+	host, port, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		if ip.To4() != nil {
+			host = "127.0.0.1"
+		} else {
+			host = "::1"
+		}
+	}
+	target := lc.scheme() + "://" + net.JoinHostPort(host, port) + "/api/v1/health"
+	transport := &http.Transport{DisableKeepAlives: true}
+	if lc.tlsCfg != nil {
+		// The configured certificate may name a public hostname, not loopback.
+		// Pin the actual leaf for this local self-check only.
+		leaf, err := x509.ParseCertificate(lc.tlsCfg.Certificates[0].Certificate[0])
+		if err != nil {
+			return err
+		}
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 || !cs.PeerCertificates[0].Equal(leaf) {
+				return fmt.Errorf("unexpected listener certificate")
 			}
-			return fmt.Errorf("server goroutine exited before ready with nil error")
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		conn, err := dialer.DialContext(ctx, "tcp", addr)
-		if err == nil {
-			_ = conn.Close()
 			return nil
+		}}
+	}
+	client := &http.Client{Transport: transport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return err
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("listener not ready after %s: last dial error: %v", timeout, err)
+		response, err := client.Do(request)
+		if err == nil {
+			var health struct {
+				InstanceID string `json:"instanceId"`
+			}
+			err = json.NewDecoder(response.Body).Decode(&health)
+			response.Body.Close()
+			if err == nil && response.StatusCode == http.StatusOK && health.InstanceID == serverInstanceID {
+				return nil
+			}
+			if err == nil {
+				err = fmt.Errorf("unexpected health response: HTTP %d, instance %q", response.StatusCode, health.InstanceID)
+			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case exitErr := <-serverErr:
+			return fmt.Errorf("server exited before readiness: %v", exitErr)
+		case <-ctx.Done():
+			return fmt.Errorf("listener %s not ready: %w (last request: %v)", target, ctx.Err(), err)
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
@@ -246,20 +280,24 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	// Register the ACP command allowlist before handler initialization
-	// can start any AI Provider probes.
+	// Acquire the actual server socket before any discovery, recovery or jobs.
+	// It stays bound across initialization, including during parallel E2E runs.
+	lc := resolveListen(ctx)
+	trustedProxies, err := resolveTrustedProxies()
+	if err != nil {
+		logger.Fatalf(ctx, "Invalid %s: %v", consts.EnvKeyTrustedProxies, err)
+	}
+	listener, err := net.Listen("tcp", lc.addr)
+	if err != nil {
+		logger.Fatalf(ctx, "bind %s failed: %v", lc.addr, err)
+	}
+	defer listener.Close()
 	acpprobe.InitAllowedAIProviderCommands()
-
-	// Clean up orphaned ACP subprocesses left by a previous crash before
-	// creating any new connections. Must run BEFORE handler.NewHandler,
-	// which initializes the ACP probe cache and may spawn fresh ACP
-	// subprocesses — racing the cleanup window otherwise.
 	if !startupCheck {
 		acpaiProvider.CleanupOrphanedConns()
 	}
 
 	var h *handler.Handler
-	var err error
 	if startupCheck {
 		h, err = handler.NewHandlerForStartupCheck(ctx)
 	} else {
@@ -269,33 +307,11 @@ func main() {
 		logger.Fatalf(ctx, "Failed to initialize handler: %v", err)
 	}
 
-	// Resolve the bind address and TLS decision ONCE. Everything below —
-	// server construction, the pre-bind probe, and the readiness self-check —
-	// shares this single result so address/protocol is a single-point change.
-	lc := resolveListen(ctx)
 	if lc.tlsCfg != nil {
 		h.SetStorageTLSFiles(lc.certPath, lc.keyPath)
 	}
-	trustedProxies, err := resolveTrustedProxies()
-	if err != nil {
-		logger.Fatalf(ctx, "Invalid %s: %v", consts.EnvKeyTrustedProxies, err)
-	}
-
-	s := newServer(lc, trustedProxies)
+	s := newServer(lc, listener, trustedProxies)
 	registerRoutes(s, h)
-
-	// Pre-bind probe: reserve the TCP port BEFORE starting any background
-	// worker (scheduler, ACP reaper, IM listeners) so a duplicate-process
-	// launch fails fast with a clear error instead of silently running its
-	// schedulers / IM connections alongside the real instance. We hold the
-	// probe listener until just before Hertz binds so another process can't
-	// steal the port between probe close and Hertz listen. A plain TCP probe is
-	// fine even in TLS mode — it only reserves the port, no handshake.
-	addr := lc.addr
-	probe, err := net.Listen("tcp", addr)
-	if err != nil {
-		logger.Fatalf(ctx, "bind probe failed on %s: %v (is another Sophia instance already running?)", addr, err)
-	}
 
 	if !startupCheck {
 		if err := h.StartTimers(ctx); err != nil {
@@ -317,12 +333,6 @@ func main() {
 	// listeners keep running. Handle the panic inline and forward it as an
 	// error so the select below can cancel the root context.
 	serverErr := make(chan error, 1)
-	// Release the probe listener the instant before Hertz binds. A zero-RTT
-	// race window remains, but a duplicate process that arrives in this gap
-	// would have failed the probe above and exited.
-	if err := probe.Close(); err != nil {
-		logger.Warnf(ctx, "bind probe close failed: %v", err)
-	}
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -331,21 +341,17 @@ func main() {
 		}()
 		serverErr <- s.Engine.Run()
 	}()
-	// Self-check: dial the port until the Hertz listener is actually accepting
-	// connections. Without this, "Server is running on ..." fires ~0ms after the
-	// goroutine starts but BEFORE Hertz finishes binding — misleading any
-	// operator or start-up watcher (e.g. `make web`) that treats this log line
-	// as the ready signal. The probe above already proved the port is grabbable,
-	// so a failure here is unusual and points at a real problem (listener goroutine
-	// panicked between probe.Close and Hertz's Listen) rather than a transient.
-	if err := waitForListenReady(ctx, addr, 5*time.Second, serverErr); err != nil {
+	if err := waitForListenReady(ctx, lc, listener.Addr(), serverErr); err != nil {
 		if startupCheck {
-			logger.Fatalf(ctx, "startup check failed: HTTP server is not ready on %s: %v", addr, err)
+			logger.Fatalf(ctx, "startup check failed: HTTP server is not ready on %s: %v", lc.addr, err)
 		}
-		logger.Errorf(ctx, "HTTP server readiness self-check failed on %s: %v", addr, err)
+		logger.Errorf(ctx, "HTTP server readiness self-check failed on %s: %v", lc.addr, err)
 		cancel()
 	} else {
-		logger.Infof(ctx, "Server is running on %s://%s", lc.scheme(), addr)
+		logger.Infof(ctx, "Server is running on %s://%s", lc.scheme(), lc.addr)
+		if !startupCheck && ctx.Err() == nil {
+			h.StartProviderDiscovery(ctx)
+		}
 	}
 	if startupCheck {
 		logger.Infof(ctx, "startup check passed")
@@ -376,7 +382,9 @@ func main() {
 	stopReaper := acpaiProvider.StartIdleReaper()
 	media.StartCacheCleanup(ctx)
 
-	h.StartIMListeners(ctx)
+	if ctx.Err() == nil {
+		h.StartIMListeners(ctx)
+	}
 
 	select {
 	case <-ctx.Done():
@@ -388,6 +396,7 @@ func main() {
 	}
 	logger.Info("Shutting down server...")
 
+	acpaiProvider.BeginShutdown()
 	stopReaper()
 
 	// Stop IM listeners (Lark WebSocket / WeChat iLink) BEFORE HTTP shutdown
@@ -424,7 +433,7 @@ func main() {
 	logger.Info("Server stopped")
 }
 
-func newServer(lc listenConfig, trustedProxies []*net.IPNet) *server.Hertz {
+func newServer(lc listenConfig, listener net.Listener, trustedProxies []*net.IPNet) *server.Hertz {
 	// Route Hertz's own logs through backend/pkg/logger so timestamps and levels match
 	// the rest of the backend log. Default hlog emits `2026/05/07 17:19:17.873 ...
 	// [Info] HERTZ: ...` which would interleave with our own
@@ -439,6 +448,7 @@ func newServer(lc listenConfig, trustedProxies []*net.IPNet) *server.Hertz {
 
 	opts := []config.Option{
 		server.WithHostPorts(lc.addr),
+		server.WithListener(listener),
 		server.WithExitWaitTime(httpShutdownTimeout),
 		server.WithIdleTimeout(30 * time.Minute),
 		server.WithStreamBody(true),

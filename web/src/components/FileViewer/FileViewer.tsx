@@ -39,6 +39,7 @@ export function FileViewer({ file, jobId, environmentId, className, onClose, onB
   const compact = !hasSource && !imageUrl && !pdfUrl;
   const canOpenStandalone = hasText || (!file.loading && !file.error && (file.isPdf || !!imageUrl));
   const downloadLabel = t(downloading ? 'fileBrowser.downloading' : 'fileBrowser.download');
+  const copyPathLabel = t('filePreview.copyLocalPath');
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -55,9 +56,9 @@ export function FileViewer({ file, jobId, environmentId, className, onClose, onB
   const handleCopyPath = () => {
     copyToClipboard(file.path).then(() => {
       setCopiedPath(true);
-      showToast('已复制路径');
+      showToast(t('filePreview.copied'));
       setTimeout(() => setCopiedPath(false), 2000);
-    }).catch(() => showToast('复制失败'));
+    }).catch(() => showToast(t('common.copyFailed')));
   };
 
   const handleCopyContent = () => {
@@ -173,8 +174,8 @@ export function FileViewer({ file, jobId, environmentId, className, onClose, onB
               )}
             </button>
           )}
-          <button className="file-viewer-header-btn" title="复制路径" aria-label="复制路径" onClick={handleCopyPath}>
-            <ReaderIcon name={copiedPath ? 'check' : 'copyPath'} />
+          <button type="button" className="file-viewer-header-btn" title={copyPathLabel} aria-label={copyPathLabel} onClick={handleCopyPath}>
+            <ReaderIcon name={copiedPath ? 'check' : 'folderCopy'} />
           </button>
           {onClose && (
             <button className="file-viewer-header-btn file-viewer-close-btn" title={t('common.close')} aria-label={t('common.close')} onClick={onClose}>

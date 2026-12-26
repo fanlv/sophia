@@ -59,10 +59,10 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   }))
   await page.route(`**/api/v1/job/${jobID}`, route => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ id: jobID, title: 'Attachment E2E', status: 'completed', mode: 'interactive', agentId: 'agent-1', workdir: '/tmp', sessionIds: historyVisible ? [sessionID] : [], sessionCount: historyVisible ? 1 : 0, firstModelId: 'e2e-model', initialAIProviderId: 'e2e-ai-provider', createdAt: Date.now(), updatedAt: Date.now(), lastEventSeq: 0 }),
+    body: JSON.stringify({ id: jobID, title: 'Attachment E2E', status: historyVisible ? 'running' : 'completed', mode: 'interactive', agentId: 'agent-1', workdir: '/tmp', sessionIds: historyVisible ? [sessionID] : [], sessionCount: historyVisible ? 1 : 0, firstModelId: 'e2e-model', initialAIProviderId: 'e2e-ai-provider', createdAt: Date.now(), updatedAt: Date.now(), lastEventSeq: 0 }),
   }))
   await page.route(`**/api/v1/job/${jobID}/message-queue`, route => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ code: 0, queue: { jobId: jobID, version: 0, paused: false, willContinue: false, items: [] } }),
+    status: 200, contentType: 'application/json', body: JSON.stringify({ code: 0, queue: { jobId: jobID, version: 0, paused: false, willContinue: historyVisible, items: [] } }),
   }))
   await page.route(url => url.pathname === `/api/v1/job/${jobID}/events`, route => route.fulfill({
     status: 200, contentType: 'text/event-stream', body: ': ready\n\n',
@@ -77,15 +77,17 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     body: JSON.stringify({ sessionId: sessionID, modelId: 'e2e-model', type: aiProviderType, workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
   }))
 
-  const usageAfterResources = '.chat-input-actions + .system-stats-rings + [data-testid="ai-provider-usage-card"]'
-  const sendAfterUsage = `${usageAfterResources} .refresh-button + .send-btn`
+  const usageAfterResources = '.system-stats-rings + [data-testid="ai-provider-usage-card"]'
+  const actionsAfterRefresh = `${usageAfterResources}:has(> .refresh-button) + .chat-input-actions`
+  const attachmentAfterHistory = `${actionsAfterRefresh} > :has(> .history-btn) ~ .upload-btn`
+  const sendAfterActions = `${attachmentAfterHistory} + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
   const groupComposer = page.locator('.group-chat-composer')
   const groupUsage = groupComposer.getByTestId('ai-provider-usage-card')
   await expect(groupUsage.getByTestId('codebuddy-usage')).toBeVisible()
   await expect(groupUsage).not.toContainText('v1.0.0')
-  await expect(groupComposer.locator(sendAfterUsage)).toBeVisible()
+  await expect(groupComposer.locator(sendAfterActions)).toBeVisible()
   const groupInputStyle = await groupComposer.getByRole('textbox', { name: 'Message', exact: true }).evaluate(input => {
     const style = getComputedStyle(input)
     return { height: style.height, padding: style.padding }
@@ -103,7 +105,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   const homeUsage = homeComposer.locator(usageAfterResources)
   await expect(homeUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(homeUsage).not.toContainText('v1.0.0')
-  await expect(homeComposer.locator(sendAfterUsage)).toHaveAttribute('data-testid', 'home-send-button')
+  await expect(homeComposer.locator(sendAfterActions)).toHaveAttribute('data-testid', 'home-send-button')
 
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: /upload image or file/i }).click()
@@ -139,7 +141,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   const chatUsage = chatComposer.locator(usageAfterResources)
   await expect(chatUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(chatUsage).not.toContainText('v1.0.0')
-  await expect(chatComposer.locator(sendAfterUsage)).toHaveAttribute('data-testid', 'chat-send-button')
+  await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')
 
   const fileLink = page.getByRole('link', { name: /quartet-e2e-notes.txt/i })
   await expect(fileLink).toHaveAttribute('download', 'quartet-e2e-notes.txt')
@@ -167,8 +169,7 @@ test('persists ordinary file metadata through the real message pipeline', async 
     }
     if (!selectedAIProvider) await new Promise(resolve => setTimeout(resolve, 500))
   }
-  test.skip(!selectedAIProvider, 'No real ACP AI Provider is available in the isolated E2E environment')
-  if (!selectedAIProvider) return
+  if (!selectedAIProvider) throw new Error('No ACP provider available in the E2E backend')
 
   const sourceContents = 'Sophia persisted attachment E2E\n'
   const upload = await request.post('/api/v1/upload-file', {

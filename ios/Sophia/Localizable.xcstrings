@@ -221,6 +221,51 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Revoke pairing" } }
       }
     },
+    "活动连接会关闭，来源文件将无法访问。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Active connections and access to files on the device will end." } }
+      }
+    },
+    "删除环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Delete environment" } }
+      }
+    },
+    "删除执行环境？" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Delete execution environment?" } }
+      }
+    },
+    "删除会断开设备连接并移除配对记录。再次连接需要重新配对。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Deleting disconnects the device and removes its pairing. Pair it again to reconnect." } }
+      }
+    },
+    "这些 Agent 需要改绑才能继续执行（%@）。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Reassign the linked Agents to resume execution (%@)." } }
+      }
+    },
+    "Daemon 版本" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Daemon version" } }
+      }
+    },
+    "操作系统" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Operating system" } }
+      }
+    },
+    "内核 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Kernel %@" } }
+      }
+    },
+    "系统盘" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "System disk" } }
+      }
+    },
     "已撤销" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Revoked" } }

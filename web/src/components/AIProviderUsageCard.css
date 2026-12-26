@@ -4,14 +4,14 @@
   color: var(--muted);
 }
 
-.chat-input-send-actions > .refresh-button {
+.ai-provider-usage-inline > .refresh-button {
   min-width: var(--inline-control-height);
   min-height: var(--inline-control-height);
   border-radius: var(--radius-control);
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .chat-input-send-actions > .refresh-button::before {
+  .ai-provider-usage-inline > .refresh-button::before {
     inset: calc(var(--chat-action-inset) - 1px) -1px;
   }
 }

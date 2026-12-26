@@ -1,6 +1,6 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { once } from 'node:events'
+import { backendEnvironment, detached, isBackendReady, stopChild } from '../fixtures/processes'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -298,17 +298,15 @@ async function isolatedTimerBackend(info: TestInfo, label = 'isolated') {
   const logPath = info.outputPath(label, 'backend.log')
   const log = await fs.open(logPath, 'a')
   let backend: ChildProcess | undefined
+  // Explicit stop simulates a crash. Routine teardown uses graceful shutdown.
   const stop = async () => {
-    if (!backend || backend.exitCode !== null || backend.signalCode !== null) return
-    const exited = once(backend, 'exit')
-    backend.kill('SIGKILL')
-    await exited
+    if (backend) await stopChild(backend, true)
   }
   const start = async () => {
     const logStart = (await log.stat()).size
     const proc = spawn(backendBinary, [], {
       cwd: repoRoot, stdio: ['ignore', log.fd, log.fd],
-      env: { ...process.env, LOCAL_MEMORY: localMemory, QUARTET_CERTS_DIR: certs, QUARTET_LISTEN_ADDR: `127.0.0.1:${port}` },
+      detached, env: backendEnvironment(localMemory, port, certs),
     })
     backend = proc
     await expect.poll(async () => {
@@ -318,14 +316,14 @@ async function isolatedTimerBackend(info: TestInfo, label = 'isolated') {
       }
       if (!recentLog.includes(`Server is running on ${address}`)) return false
       try {
-        return (await fetch(`${address}/api/v1/health`, { signal: AbortSignal.timeout(1_000) })).ok
+        return await isBackendReady(address + '/api/v1/health', proc)
       } catch {
         return false
       }
     }, { timeout: 15_000 }).toBe(true)
   }
   const close = async () => {
-    await stop()
+    if (backend) await stopChild(backend)
     await log.close()
   }
   try {

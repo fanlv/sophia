@@ -1,14 +1,17 @@
 import SwiftUI
 
 extension ExecutionEnvironmentInfo {
-    var deviceSummary: String {
-        let platform: String? = switch os {
+    var operatingSystemName: String? {
+        switch os {
         case "darwin": "macOS"
         case "linux": "Linux"
         case "windows": "Windows"
         default: os
         }
-        let system = [platform, arch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var deviceSummary: String {
+        let system = [operatingSystemName, arch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         return [hostname ?? "", system].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

@@ -11,12 +11,8 @@
 # This script must be invoked via double-fork + setsid so it is reparented to
 # init and detached from the old backend's process tree before it runs.
 #
-# It kills ONLY the single old backend process that holds the port — never the
-# whole process tree. The backend's descendants (AI Provider/job shells, ACP
-# subprocesses, and any in-program caller that triggered this restart) must
-# survive; tree-killing here would SIGTERM the very AI Provider/shell that asked for
-# the restart. Orphaned descendants are reparented to init and reclaimed by the
-# new instance's startup cleanup (CleanupOrphanedConns + ACP orphan scan).
+# Signal only the port owner. The backend drains requests, jobs and dedicated
+# provider groups. Its detached restart process must survive the old backend.
 
 set -u
 
@@ -43,7 +39,7 @@ _kill_backend() {
     local _pid="$1"
     echo "kill_backend: target=$_pid self=$_self (single pid, tree preserved)"
     $SUDO kill "$_pid" 2>/dev/null || true
-    for _i in 1 2 3 4 5; do
+    for _i in $(seq 1 25); do
         $SUDO kill -0 "$_pid" 2>/dev/null || return 0
         sleep 1
     done
@@ -61,9 +57,8 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 if $SUDO lsof -tiTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "WARN: port $PORT still bound after kill_backend; SIGKILL old_pid=$OLD_PID"
-    $SUDO kill -9 "$OLD_PID" 2>/dev/null || true
-    sleep 1
+    echo "ERROR: another process is listening on port $PORT after shutdown"
+    exit 1
 fi
 
 cd "$REPO" || { echo "FATAL: cd $REPO failed"; exit 1; }

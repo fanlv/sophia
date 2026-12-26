@@ -200,6 +200,16 @@ func (h *Handler) ExecutionEnvironmentRevoke(_ context.Context, c *app.RequestCo
 	c.JSON(http.StatusOK, value)
 }
 
+func (h *Handler) ExecutionEnvironmentDelete(_ context.Context, c *app.RequestContext) {
+	id := c.Param("id")
+	if err := h.environments.Delete(id); err != nil {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	h.cancelEnvironmentQueue(id)
+	c.JSON(http.StatusOK, map[string]any{"code": 0})
+}
+
 func (h *Handler) cancelEnvironmentQueue(id string) {
 	if queue, ok := h.jobService.(job.MessageQueueService); ok {
 		for _, current := range h.jobService.List() {
@@ -219,8 +229,9 @@ func (h *Handler) cancelEnvironmentQueue(id string) {
 
 func (h *Handler) ExecutionEnvironmentMetrics(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
+	c.Header("Cache-Control", "no-store")
 	if id == model.LocalEnvironmentID {
-		value, err := h.systemStats.Get(ctx)
+		value, err := h.systemStats.GetDeviceStats(ctx)
 		if err != nil {
 			httputil.MapError(c, err, environmentErrors)
 			return
@@ -236,7 +247,6 @@ func (h *Handler) ExecutionEnvironmentMetrics(ctx context.Context, c *app.Reques
 		httputil.MapError(c, err, environmentErrors)
 		return
 	}
-	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, stats)
 }
 

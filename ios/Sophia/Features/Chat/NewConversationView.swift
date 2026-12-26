@@ -222,6 +222,15 @@ struct NewConversationView: View {
                 configurationControls
                 ChatComposerDurationChip(label: "0ms")
                 ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
+                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
+
+                if model.can("stats.read") {
+                    SystemResourcesCard(placement: .composer)
+                }
+                if let aiProvider {
+                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: agent?.environmentId)
+                        .id(aiProvider.type)
+                }
 
                 ChatComposerHistoryButton(identifier: "new-task-message-history") {
                     composerFocused = false
@@ -237,16 +246,6 @@ struct NewConversationView: View {
                     presentError: present,
                     identifier: "new-task-attachment-menu"
                 )
-
-                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
-
-                if model.can("stats.read") {
-                    SystemResourcesCard(placement: .composer)
-                }
-                if let aiProvider {
-                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: agent?.environmentId)
-                        .id(aiProvider.type)
-                }
 
                 Button {
                     composerFocused = false

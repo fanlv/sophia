@@ -609,7 +609,10 @@ private struct ExecutionEnvironmentSettingsView: View {
                 Section {
                     ForEach(environments) { environment in
                         NavigationLink {
-                            ExecutionEnvironmentDetailView(environment: environment, onChanged: load)
+                            ExecutionEnvironmentDetailView(environment: environment, onChanged: load, onDeleted: {
+                                self.environments?.removeAll { $0.id == environment.id }
+                                await load()
+                            })
                         } label: {
                             environmentRow(environment)
                         }
@@ -832,8 +835,10 @@ private struct ExecutionEnvironmentPairingView: View {
 private struct ExecutionEnvironmentDetailView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     let environment: ExecutionEnvironmentInfo
     let onChanged: () async -> Void
+    let onDeleted: () async -> Void
     @State private var detail: ExecutionEnvironmentDetail?
     @State private var metrics: SystemStatsReport?
     @State private var metricsError: String?
@@ -841,6 +846,8 @@ private struct ExecutionEnvironmentDetailView: View {
     @State private var roots = ""
     @State private var grants = ""
     @State private var confirmsRevoke = false
+    @State private var confirmsDelete = false
+    @State private var loadRevision = 0
     @State private var busy = false
 
     var body: some View {
@@ -852,11 +859,14 @@ private struct ExecutionEnvironmentDetailView: View {
                     if let hostname = device.hostname { LabeledContent("主机名".localizedForApp, value: hostname) }
                     if let ip = device.peerIp { LabeledContent("对端 IP".localizedForApp, value: ip) }
                     if let user = device.user { LabeledContent("执行用户".localizedForApp, value: user) }
-                    if let version = device.version { LabeledContent("版本".localizedForApp, value: version) }
+                    if device.id != "local", let version = device.version {
+                        LabeledContent("Daemon 版本".localizedForApp, value: version)
+                    }
                     if !detail.agentIds.isEmpty {
                         LabeledContent("关联 Agent".localizedForApp, value: detail.agentIds.joined(separator: ", "))
                     }
                 }
+                hardwareSection(device)
                 Section {
                     if let count = detail.runningJobs { LabeledContent("运行中任务", value: String(count)) }
                     if let count = detail.queuedMessages { LabeledContent("排队消息", value: String(count)) }
@@ -864,12 +874,6 @@ private struct ExecutionEnvironmentDetailView: View {
                     if let count = detail.operations?["terminal"] { LabeledContent("终端", value: String(count)) }
                     if let count = detail.fileShares { LabeledContent("文件分享", value: String(count)) }
                     if let count = detail.conventionFiles?["waiting"] { LabeledContent("待同步", value: String(count)) }
-                    if let metrics {
-                        if let cpu = metrics.cpu { LabeledContent("CPU", value: "\(Int(cpu.usagePercent.rounded()))%") }
-                        if let memory = metrics.memory { LabeledContent("内存", value: "\(Int(memory.usagePercent.rounded()))%") }
-                        if let disk = metrics.disk { LabeledContent("磁盘", value: "\(Int(disk.usagePercent.rounded()))%") }
-                    }
-                    if let metricsError { Text(metricsError).font(.footnote).textSelection(.enabled) }
                     if let entries = device.capabilities, !entries.isEmpty {
                         Text(entries.joined(separator: " · ")).font(.footnote)
                     }
@@ -897,25 +901,32 @@ private struct ExecutionEnvironmentDetailView: View {
                         }
                     }
                 }
-                if model.can("system.manage"), environment.id != "local", device.status != "revoked" {
-                    Section {
-                        TextField("环境名称".localizedForApp, text: $name)
-                        TextField("授权目录，每行一个".localizedForApp, text: $roots, axis: .vertical)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        TextField("授权 JSON".localizedForApp, text: $grants, axis: .vertical)
-                            .font(.body.monospaced())
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("保存".localizedForApp) {
-                            Task { await save() }
+                if model.can("system.manage"), environment.id != "local" {
+                    if device.status != "revoked" {
+                        Section {
+                            TextField("环境名称".localizedForApp, text: $name)
+                            TextField("授权目录，每行一个".localizedForApp, text: $roots, axis: .vertical)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            TextField("授权 JSON".localizedForApp, text: $grants, axis: .vertical)
+                                .font(.body.monospaced())
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button("保存".localizedForApp) {
+                                Task { await save() }
+                            }
                         }
                     }
                     Section {
-                        Button((device.status == "disabled" ? "启用" : "停用").localizedForApp) {
-                            Task { await update(.init(disabled: device.status != "disabled")) }
+                        if device.status != "revoked" {
+                            Button((device.status == "disabled" ? "启用" : "停用").localizedForApp) {
+                                Task { await update(.init(disabled: device.status != "disabled")) }
+                            }
+                            Button("撤销配对".localizedForApp, role: .destructive) { confirmsRevoke = true }
+                                .accessibilityIdentifier("execution-environment-revoke")
                         }
-                        Button("撤销配对".localizedForApp, role: .destructive) { confirmsRevoke = true }
+                        Button("删除环境".localizedForApp, role: .destructive) { confirmsDelete = true }
+                            .accessibilityIdentifier("execution-environment-delete")
                     }
                 }
             } else {
@@ -925,32 +936,123 @@ private struct ExecutionEnvironmentDetailView: View {
         .disabled(busy)
         .sophiaNavigationTitle(environment.displayName)
         .sophiaPlainNavigationBackButton()
-        .task { await load() }
+        .task(id: model.connectionRevision) { await load() }
         .refreshable { await load() }
-        .confirmationDialog("撤销配对".localizedForApp, isPresented: $confirmsRevoke, titleVisibility: .visible) {
-            Button("撤销配对".localizedForApp, role: .destructive) {
-                Task { await revoke() }
+        .sophiaConfirmation("撤销配对", isPresented: $confirmsRevoke, confirmTitle: "撤销配对",
+                            tone: .destructive, identifier: "execution-environment-revoke") {
+            Task { await remove(deleteRegistration: false) }
+        } message: {
+            Text("活动连接会关闭，来源文件将无法访问。")
+        }
+        .sophiaConfirmation("删除执行环境？", isPresented: $confirmsDelete, confirmTitle: "删除环境",
+                            tone: .destructive, identifier: "execution-environment-delete") {
+            Task { await remove(deleteRegistration: true) }
+        } message: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(detail?.environment.displayName ?? environment.displayName)
+                    .font(.sophia(.detail, weight: .semibold))
+                Text("删除会断开设备连接并移除配对记录。再次连接需要重新配对。")
+                if let agents = detail?.agentIds, !agents.isEmpty {
+                    Text(AppLanguage.localizedFormat("这些 Agent 需要改绑才能继续执行（%@）。", agents.joined(separator: ", ")))
+                }
             }
         }
     }
 
+    private func hardwareSection(_ device: ExecutionEnvironmentInfo) -> some View {
+        let system = [metrics?.platform ?? device.operatingSystemName, metrics?.platformVersion, device.arch]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        return Section {
+            if !system.isEmpty || metrics?.kernelVersion != nil {
+                hardwareRow("操作系统", [system, metrics?.kernelVersion.map { AppLanguage.localizedFormat("内核 %@", $0) } ?? ""])
+            }
+            if let cpu = metrics?.cpu {
+                let cores = AppLanguage.localizedFormat("%d 个逻辑核心", cpu.logicalCores)
+                hardwareRow("CPU", [cpu.model, "\(cores) · \(percent(cpu.usagePercent))"])
+            }
+            if let memory = metrics?.memory {
+                hardwareRow("内存", capacityLines(used: memory.usedBytes, total: memory.totalBytes,
+                                                   available: memory.availableBytes, usage: memory.usagePercent))
+            }
+            if let disk = metrics?.disk { hardwareRow("系统盘", diskLines(disk)) }
+            if let disk = metrics?.dataDisk { hardwareRow("Sophia 数据盘", diskLines(disk)) }
+            if let metricsError {
+                Text(metricsError).font(.sophia(.detail)).textSelection(.enabled)
+            } else if let metrics, !metrics.errors.isEmpty {
+                Text(metrics.errors.joined(separator: "\n")).font(.sophia(.detail)).textSelection(.enabled)
+            } else if metrics == nil, device.status == "online", model.can("stats.read") {
+                ProgressView("正在采集…")
+            }
+        } header: {
+            Text("机器资源")
+        }
+    }
+
+    private func hardwareRow(_ label: LocalizedStringKey, _ lines: [String]) -> some View {
+        let values = lines.filter { !$0.isEmpty }
+        return LabeledContent {
+            VStack(alignment: .trailing, spacing: 3) {
+                ForEach(values.indices, id: \.self) { index in
+                    Text(values[index])
+                        .font(.sophia(index == 0 ? .regular : .detail))
+                        .foregroundStyle(index == 0 ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
+                }
+            }
+            .multilineTextAlignment(.trailing)
+        } label: {
+            Text(label)
+        }
+    }
+
+    private func capacityLines(used: UInt64, total: UInt64, available: UInt64, usage: Double) -> [String] {
+        let size = ByteCountFormatStyle(style: .binary, spellsOutZero: false).locale(locale)
+        return [
+            AppLanguage.localizedFormat("已用 %@ / 共 %@", Int64(clamping: used).formatted(size), Int64(clamping: total).formatted(size)),
+            "\(AppLanguage.localizedFormat("可用 %@", Int64(clamping: available).formatted(size))) · \(percent(usage))",
+        ]
+    }
+
+    private func diskLines(_ disk: SystemDiskStats) -> [String] {
+        let kind = disk.solidState.map { $0 ? "SSD" : "HDD" }
+        let description = [kind, disk.filesystem].compactMap { $0 }.joined(separator: " · ")
+        return capacityLines(used: disk.usedBytes, total: disk.totalBytes, available: disk.availableBytes,
+                             usage: disk.usagePercent) + [description]
+    }
+
+    private func percent(_ usage: Double) -> String {
+        (usage / 100).formatted(.percent.precision(.fractionLength(0...1)).locale(locale))
+    }
+
     private func load() async {
+        loadRevision += 1
+        let revision = loadRevision
+        let connection = model.currentConnectionGeneration
+        func isCurrent() -> Bool {
+            !Task.isCancelled && revision == loadRevision && connection == model.currentConnectionGeneration
+        }
         do {
-            let result = try await model.apiClient().executionEnvironmentDetail(id: environment.id)
+            let client = try model.apiClient()
+            let result = try await client.executionEnvironmentDetail(id: environment.id)
+            guard isCurrent() else { return }
             detail = result
             metrics = nil
             metricsError = nil
-            if model.can("stats.read"), result.environment.status == "online" {
-                do { metrics = try await model.apiClient().executionEnvironmentMetrics(id: environment.id) }
-                catch { metricsError = (error as? APIError)?.detail ?? String(describing: error) }
-            }
             name = result.environment.name
             roots = (result.environment.roots ?? []).joined(separator: "\n")
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             grants = String(decoding: try encoder.encode(result.grants ?? [:]), as: UTF8.self)
-        } catch is CancellationError { return }
-        catch { model.present(error) }
+            if model.can("stats.read"), result.environment.status == "online" {
+                do {
+                    let report = try await client.executionEnvironmentMetrics(id: environment.id)
+                    if isCurrent() { metrics = report }
+                } catch {
+                    if isCurrent() { metricsError = (error as? APIError)?.detail ?? String(describing: error) }
+                }
+            }
+        } catch {
+            if isCurrent() { model.present(error) }
+        }
     }
 
     private func environmentEventLabel(_ kind: String) -> String {
@@ -989,15 +1091,24 @@ private struct ExecutionEnvironmentDetailView: View {
         catch { model.present(error) }
     }
 
-    private func revoke() async {
+    private func remove(deleteRegistration: Bool) async {
+        guard !busy else { return }
+        let connection = model.currentConnectionGeneration
         busy = true
         defer { busy = false }
         do {
-            try await model.apiClient().revokeExecutionEnvironment(id: environment.id)
-            await onChanged()
+            let client = try model.apiClient()
+            if deleteRegistration {
+                try await client.deleteExecutionEnvironment(id: environment.id)
+            } else {
+                try await client.revokeExecutionEnvironment(id: environment.id)
+            }
+            guard connection == model.currentConnectionGeneration else { return }
             dismiss()
+            if deleteRegistration { await onDeleted() }
+            else { await onChanged() }
         } catch is CancellationError { return }
-        catch { model.present(error) }
+        catch { if connection == model.currentConnectionGeneration { model.present(error) } }
     }
 }
 

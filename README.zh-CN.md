@@ -342,7 +342,8 @@ Claude Code 要求后端的 `PATH` 中同时能找到 `claude` 和 `claude-agent
 | `SOPHIA_CERTS_DIR` | 否 | 存放 `cert.pem` 和 `key.pem` 的目录，默认为 `$LOCAL_MEMORY/sophia/certs/` |
 | `SOPHIA_ENABLE_HTTPS` | 否 | 设为 `1`、`true` 或 `yes`，且证书和私钥齐备时启用 HTTPS |
 | `SOPHIA_MAX_ACP_AI_PROVIDERS` | 否 | ACP AI 提供商实例缓存上限 |
-| `SOPHIA_ACP_PROBE_CONCURRENCY` | 否 | ACP 能力探测最大并发数 |
+| `SOPHIA_ACP_PROBE_CONCURRENCY` | 否 | 每个后端同时运行的 ACP 临时探测数，默认 1。启动、列表刷新、验证和预览共用额度，正常聊天不占用 |
+| `SOPHIA_PATH_ONLY` | 否 | 设为 `1` 时仅从 `PATH` 查找 CLI，跳过用户安装目录的兜底查找 |
 | `SOPHIA_MESSAGES_CACHE_BYTES` | 否 | 消息历史内存缓存预算；设为 `0` 可关闭 |
 | `SOPHIA_BASE_URL` | 否 | `sophia-cli` 使用的后端地址，默认先探测本机 HTTPS 443，再尝试 HTTP 8090 |
 
@@ -467,7 +468,11 @@ make test            # 运行 Go 测试、前端测试和端到端测试
 go test ./...        # 运行 Go 测试
 ```
 
-也可以在 `web/` 目录中使用前端命令：
+在 macOS 上，同一用户的 Sophia 工作目录共用一把构建锁。通过 Make 启动的 Go 构建与测试、前端构建、Vitest、Playwright 和 Xcode 任务排队执行。直接调用底层工具会绕过这把锁。Vitest 默认最多运行 2 个 worker。
+
+Playwright 默认使用隔离的临时目录和模拟 ACP，单 worker 运行。可用 `QUARTET_E2E_WORKERS` 调整并发。`QUARTET_E2E_REAL_PROVIDERS=1 make e2e` 会使用本机 CLI 和凭据并强制单 worker，可能产生真实模型请求和费用。
+
+可以在 `web/` 目录中使用前端命令
 
 ```bash
 npm run dev

@@ -10,7 +10,7 @@ import (
 	quartetpath "github.com/fanlv/sophia/backend/types/path"
 )
 
-func collectDisks(ctx context.Context, report *model.SystemStats) {
+func collectDisks(ctx context.Context, report *model.SystemStats, dataPath string) {
 	systemPath, err := systemDiskPath()
 	if err == nil {
 		report.Disk, err = readDisk(ctx, systemPath)
@@ -19,10 +19,12 @@ func collectDisks(ctx context.Context, report *model.SystemStats) {
 		report.Errors = append(report.Errors, fmt.Sprintf("collect system disk: %v", err))
 	}
 
-	dataPath, err := quartetpath.LocalMemoryDir()
-	if err != nil {
-		report.Errors = append(report.Errors, fmt.Sprintf("resolve data disk: %v", err))
-		return
+	if dataPath == "" {
+		dataPath, err = quartetpath.LocalMemoryDir()
+		if err != nil {
+			report.Errors = append(report.Errors, fmt.Sprintf("resolve data disk: %v", err))
+			return
+		}
 	}
 	if report.Disk != nil {
 		same, err := sameVolume(systemPath, dataPath)
@@ -52,7 +54,7 @@ func readDisk(ctx context.Context, path string) (*model.SystemDiskStats, error) 
 	available := min(usage.Free, usage.Total)
 	used := usage.Total - available
 	return &model.SystemDiskStats{
-		Path: path, TotalBytes: usage.Total, UsedBytes: used, AvailableBytes: available,
+		Path: path, Filesystem: usage.Fstype, TotalBytes: usage.Total, UsedBytes: used, AvailableBytes: available,
 		UsagePercent: 100 * float64(used) / float64(usage.Total),
 	}, nil
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { backendEnvironment, detached, isBackendReady, stopChild } from '../fixtures/processes'
 
 import { expect, test, type APIRequestContext, type Page } from '../fixtures/test'
 import { graphFixtureProvider, withGraphPrompt } from '../fixtures/graph'
@@ -116,14 +117,14 @@ async function fileExists(filePath: string) {
   }
 }
 
-async function waitForHTTP(url: string, timeoutMs: number) {
+async function waitForHTTP(proc: ChildProcess, url: string, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs
   let lastError = ''
   while (Date.now() < deadline) {
+    if (proc.exitCode !== null || proc.signalCode !== null) throw new Error('Replay backend exited before readiness')
     try {
-      const res = await fetch(url, { cache: 'no-store' })
-      if (res.ok) return
-      lastError = `HTTP ${res.status} ${await res.text()}`
+      if (await isBackendReady(url, proc)) return
+      lastError = 'Waiting for the replay backend instance'
     } catch (err) {
       lastError = String(err)
     }
@@ -186,7 +187,7 @@ function parseSSEMessageEvents(text: string): Array<Record<string, unknown>> {
   return events
 }
 
-async function startReplayBackend(runInfo: E2ERunInfo, port: number): Promise<{ proc: ChildProcessWithoutNullStreams; authHeaders: Record<string, string> }> {
+async function startReplayBackend(runInfo: E2ERunInfo, port: number): Promise<{ proc: ChildProcess; authHeaders: Record<string, string> }> {
   if (!runInfo.repoRoot) throw new Error('repoRoot missing from E2E env.json')
   if (!runInfo.backendBinary) throw new Error('backendBinary missing from E2E env.json')
   const logDir = path.join(process.env.QUARTET_E2E_RUN_DIR || '.', 'logs')
@@ -195,21 +196,14 @@ async function startReplayBackend(runInfo: E2ERunInfo, port: number): Promise<{ 
   const stderr = await fs.open(path.join(logDir, `replay-backend-${port}.stderr.log`), 'a')
   const proc = spawn(runInfo.backendBinary, [], {
     cwd: runInfo.repoRoot,
-    env: {
-      ...process.env,
-      LOCAL_MEMORY: runInfo.localMemory,
-      GOTMPDIR: runInfo.goTmp,
-      QUARTET_LISTEN_ADDR: `127.0.0.1:${port}`,
-      // The repository may contain production certs. This replay subprocess is
-      // always contacted over loopback HTTP, just like the primary E2E backend.
-      QUARTET_CERTS_DIR: path.join(process.env.QUARTET_E2E_RUN_DIR || '.', 'certs-empty'),
-    },
+    detached,
+    env: { ...backendEnvironment(runInfo.localMemory, port, path.join(logDir, '..', 'certs-empty')), GOTMPDIR: runInfo.goTmp },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   proc.stdout.pipe(stdout.createWriteStream())
   proc.stderr.pipe(stderr.createWriteStream())
   try {
-    await waitForHTTP(`http://127.0.0.1:${port}/api/v1/health`, 30_000)
+    await waitForHTTP(proc, `http://127.0.0.1:${port}/api/v1/health`, 30_000)
     const login = await fetch(`http://127.0.0.1:${port}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -222,24 +216,9 @@ async function startReplayBackend(runInfo: E2ERunInfo, port: number): Promise<{ 
     if (!cookie || !principal.csrfToken) throw new Error('Replay backend login returned incomplete credentials')
     return { proc, authHeaders: { Cookie: `quartet_session=${cookie}`, 'X-CSRF-Token': principal.csrfToken } }
   } catch (err) {
-    await stopProcess(proc)
+    await stopChild(proc)
     throw err
   }
-}
-
-async function stopProcess(proc: ChildProcessWithoutNullStreams) {
-  if (proc.exitCode !== null || proc.signalCode !== null) return
-  proc.kill('SIGTERM')
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
-      resolve()
-    }, 1_500)
-    proc.once('exit', () => {
-      clearTimeout(timer)
-      resolve()
-    })
-  })
 }
 
 async function createGraphAgent(request: APIRequestContext, name: string): Promise<GraphAgent> {
@@ -1931,7 +1910,7 @@ test('graph review #23b: corrupted event log surfaces through disk replay SSE er
     expect(errorEvent?.message).toContain('unmarshal graph event')
     expect((errorEvent?.error as { message?: string } | undefined)?.message).toContain('unmarshal graph event')
   } finally {
-    await stopProcess(replayBackend.proc)
+    await stopChild(replayBackend.proc)
   }
 })
 

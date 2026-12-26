@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { newFileCommentId, requestFileComments, type FileComment, type FileCommentChange } from '../api/fileComments';
+import { newFileCommentId, requestFileComments, type FileComment } from '../api/fileComments';
 import type { ReaderAppearance } from '../hooks/useReaderPreferences';
 import { copyToClipboard } from '../utils/clipboard';
 import { fileCommentBlock, fileCommentQuote, findCommentBlock, readCommentBlock, selectionCommentAnchor, type FileCommentAnchor } from '../utils/fileCommentAnchor';
@@ -8,12 +8,9 @@ import { FormDialog } from './FormDialog';
 import { ReaderIcon } from './ReaderControls';
 import './FilePreviewComments.css';
 
-type CommentEditor = {
-  method: FileCommentChange['method'];
-  id: string;
-  anchor: FileCommentAnchor;
-  content: string;
-};
+type CommentEditor =
+  | { method: 'POST' | 'PATCH'; id: string; anchor: FileCommentAnchor; content: string }
+  | { method: 'DELETE'; id: string | null };
 
 function commentLocation(anchor: FileCommentAnchor, t: ReturnType<typeof useTranslation>['t']): string {
   if (!anchor.startLine) return t('fileComments.wholeFile');
@@ -121,13 +118,14 @@ function CommentAnchorButton({ stageRef, lines, onAdd }: {
   );
 }
 
-export function FilePreviewComments({ id, path, environmentId, jobId, userId, canWrite, open, anchored, readingAppearance, stageRef, lines, active, onOpen, onClose, onCount, onJump }: {
+export function FilePreviewComments({ id, path, environmentId, jobId, userId, canWrite, canDeleteOthers, open, anchored, readingAppearance, stageRef, lines, active, onOpen, onClose, onCount, onJump, onClearActive }: {
   id: string;
   path: string;
   environmentId?: string;
   jobId?: string;
   userId: string;
   canWrite: boolean;
+  canDeleteOthers: boolean;
   open: boolean;
   anchored: boolean;
   readingAppearance?: ReaderAppearance;
@@ -138,6 +136,7 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
   onClose: () => void;
   onCount: (count: number) => void;
   onJump: (comment: FileComment) => void;
+  onClearActive: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [comments, setComments] = useState<FileComment[] | null>(null);
@@ -197,6 +196,8 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
     || a.createdAt.localeCompare(b.createdAt)), [comments]);
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: 'medium', timeStyle: 'short' }), [i18n.resolvedLanguage]);
   const canAdd = canWrite && comments !== null && !loadError;
+  const canDeleteAll = canAdd && ordered.length > 0
+    && (canDeleteOthers || ordered.every(comment => comment.authorId === userId));
 
   const begin = (next: CommentEditor) => {
     setActionError('');
@@ -215,6 +216,7 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
       const result = await requestFileComments(path, request.signal, editor, environmentId, jobId);
       if (!request.signal.aborted) {
         setComments(result);
+        if (active && !result.some(comment => comment.id === active)) onClearActive();
         setEditor(null);
       }
     } catch (error: unknown) {
@@ -241,6 +243,7 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
   };
 
   const deleting = editor?.method === 'DELETE';
+  const deletingAll = deleting && editor.id === null;
   return (
     <>
       {open && (
@@ -257,9 +260,18 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
               <ReaderIcon name="close" />
             </button>
           </header>
-          {canAdd && <button type="button" className="reader-button file-comments-add" onClick={() => add()}>
-            <ReaderIcon name="comment" />{t('fileComments.add')}
-          </button>}
+          {canAdd && (
+            <div className="file-comments-toolbar">
+              <button type="button" className="reader-button" onClick={() => add()}>
+                <ReaderIcon name="comment" />{t('fileComments.add')}
+              </button>
+              {canDeleteAll && (
+                <button type="button" className="reader-button file-comments-delete-all" onClick={() => begin({ method: 'DELETE', id: null })}>
+                  {t('fileComments.deleteAll')}
+                </button>
+              )}
+            </div>
+          )}
           {loadError ? (
             <div className="file-comments-state" role="alert">
               <pre>{loadError}</pre>
@@ -284,7 +296,7 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
                   {canWrite && comment.authorId === userId && (
                     <div className="file-comment-actions">
                       <button type="button" className="reader-button" onClick={() => begin({ method: 'PATCH', id: comment.id, anchor: comment, content: comment.content })}>{t('common.edit')}</button>
-                      <button type="button" className="reader-button" onClick={() => begin({ method: 'DELETE', id: comment.id, anchor: comment, content: '' })}>{t('common.delete')}</button>
+                      <button type="button" className="reader-button" onClick={() => begin({ method: 'DELETE', id: comment.id })}>{t('common.delete')}</button>
                     </div>
                   )}
                 </li>
@@ -296,7 +308,7 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
       )}
       {anchored && canAdd && !editor && <CommentAnchorButton stageRef={stageRef} lines={lines} onAdd={add} />}
       {editor && canWrite && (
-        <FormDialog title={t(deleting ? 'fileComments.delete' : editor.method === 'PATCH' ? 'fileComments.edit' : 'fileComments.add')}
+        <FormDialog title={t(deletingAll ? 'fileComments.deleteAll' : deleting ? 'fileComments.delete' : editor.method === 'PATCH' ? 'fileComments.edit' : 'fileComments.add')}
           initialFocus={deleting ? undefined : textarea} compact={!deleting}
           confirmation={deleting ? 'danger' : undefined} busy={saving}
           onClose={() => { setEditor(null); setActionError(''); }}
@@ -304,10 +316,10 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
           actions={<>
             <button type="button" className="timer-button" disabled={saving} onClick={() => { setEditor(null); setActionError(''); }}>{t('common.cancel')}</button>
             <button type="submit" className={`timer-button ${deleting ? 'timer-button-destructive' : 'timer-button-primary'}`}
-              disabled={saving || (!deleting && !editor.content.trim())}>{t(deleting ? 'common.delete' : 'common.save')}</button>
+              disabled={saving || (!deleting && !editor.content.trim())}>{t(deletingAll ? 'fileComments.deleteAll' : deleting ? 'common.delete' : 'common.save')}</button>
           </>}
         >
-          {deleting ? <p className="form-dialog-message">{t('fileComments.deletePrompt')}</p> : (
+          {deleting ? <p className="form-dialog-message">{t(deletingAll ? 'fileComments.deleteAllPrompt' : 'fileComments.deletePrompt')}</p> : (
             <div className="file-comment-form">
               <span>{commentLocation(editor.anchor, t)}</span>
               {editor.anchor.quote && <blockquote>{editor.anchor.quote}</blockquote>}

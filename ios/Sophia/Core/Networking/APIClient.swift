@@ -463,6 +463,10 @@ struct APIClient: @unchecked Sendable {
         let _: ExecutionEnvironmentInfo = try await request(path: "api/v1/execution-environments/\(id)", method: "DELETE")
     }
 
+    func deleteExecutionEnvironment(id: String) async throws {
+        let _: StatusResponse = try await request(path: "api/v1/execution-environments/\(id)/registration", method: "DELETE")
+    }
+
     private func environmentQuery(environmentID: String?, jobID: String? = nil) -> [URLQueryItem] {
         var query: [URLQueryItem] = []
         if let environmentID { query.append(URLQueryItem(name: "environmentId", value: environmentID)) }

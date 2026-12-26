@@ -413,7 +413,8 @@ Sophia requires both `claude` and `claude-agent-acp` for Claude Code, and both
 | `SOPHIA_CERTS_DIR` | No | Directory containing `cert.pem` and `key.pem`. Defaults to `$LOCAL_MEMORY/sophia/certs/` |
 | `SOPHIA_ENABLE_HTTPS` | No | Set to `1`, `true`, or `yes` to enable HTTPS when both TLS files exist |
 | `SOPHIA_MAX_ACP_AI_PROVIDERS` | No | Maximum number of cached ACP AI Provider instances |
-| `SOPHIA_ACP_PROBE_CONCURRENCY` | No | Maximum concurrent ACP capability probes |
+| `SOPHIA_ACP_PROBE_CONCURRENCY` | No | Concurrent disposable ACP probes per backend, default 1. Startup, refreshes, validation and previews share this limit. Chat sessions use a separate pool. |
+| `SOPHIA_PATH_ONLY` | No | Set to `1` to resolve CLIs using only `PATH` and skip fallback user installation directories. |
 | `SOPHIA_MESSAGES_CACHE_BYTES` | No | In-memory message-history cache budget; `0` disables it |
 | `SOPHIA_BASE_URL` | No | Backend URL for `sophia-cli`. Defaults to automatic loopback discovery on HTTPS 443, then HTTP 8090 |
 
@@ -562,7 +563,11 @@ make test            # Run Go tests, frontend tests, and E2E tests
 go test ./...        # Run Go tests
 ```
 
-Frontend-only commands are available from `web/`:
+On macOS, Sophia worktrees share a per-user lock for Go builds and tests, frontend builds, Vitest, Playwright and Xcode tasks launched through Make. Invoking the underlying tools directly bypasses the lock. Vitest uses at most two workers by default.
+
+Playwright uses an isolated home, a simulated ACP provider and one worker by default. Set `QUARTET_E2E_WORKERS` to adjust concurrency. `QUARTET_E2E_REAL_PROVIDERS=1 make e2e` uses local CLIs and credentials with a single worker and can incur model charges.
+
+You can run these frontend commands from `web/`.
 
 ```bash
 npm run dev

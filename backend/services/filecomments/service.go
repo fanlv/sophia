@@ -40,6 +40,17 @@ func (s *Service) ClearAuthor(userID string) error {
 	return s.repo.ClearAuthor(userID)
 }
 
+func (s *Service) DeleteAll(path, userID string, canDeleteOthers bool) ([]model.FileComment, error) {
+	return s.repo.Update(path, func(comments []model.FileComment) ([]model.FileComment, bool, error) {
+		if !canDeleteOthers && slices.ContainsFunc(comments, func(comment model.FileComment) bool {
+			return comment.AuthorID != userID
+		}) {
+			return nil, false, ErrForbidden
+		}
+		return nil, len(comments) > 0, nil
+	})
+}
+
 func (s *Service) Create(path, id, content string, anchor model.FileCommentAnchor, user model.UserView) ([]model.FileComment, error) {
 	parsed, err := uuid.Parse(id)
 	if err != nil || parsed == uuid.Nil {

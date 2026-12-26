@@ -10,41 +10,25 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
 )
 
-// terminate kills the subprocess and its entire process group.
+// Setpgid gives each local provider its own group. Never look up a
+// replacement group from a PID after the leader has exited.
 func (c *Conn) terminate() {
-	if c.cmd == nil || c.cmd.Process == nil {
+	if !c.isAlive() || c.Pid() <= 1 {
 		return
 	}
-	if !c.isAlive() {
-		return
-	}
-
-	pgid, err := syscall.Getpgid(c.cmd.Process.Pid)
-	if err != nil {
-		// Process already exited.
-		c.waitForProcessExit(gracefulShutdownTimeout)
-		return
-	}
-
-	// Try graceful shutdown first so the AI Provider can persist state.
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
-
-	select {
-	case <-c.processDone:
-		return
-	case <-time.After(gracefulShutdownTimeout):
-		// Force kill if graceful shutdown timed out.
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	group := -c.Pid()
+	_ = syscall.Kill(group, syscall.SIGTERM)
+	if !c.waitForProcessExit(gracefulShutdownTimeout) {
+		_ = syscall.Kill(group, syscall.SIGKILL)
 		c.waitForProcessExit(gracefulShutdownTimeout)
 	}
 }
 
-// CleanupOrphanedConns finds ACP AI Provider subprocesses orphaned by a previous
+// cleanupProcfsOrphans finds ACP AI Provider subprocesses orphaned by a previous
 // parent crash and kills their process groups. This should be called once
 // at server startup before any new connections are created.
 //
@@ -76,7 +60,7 @@ func (c *Conn) terminate() {
 // Earlier revisions only did stage 1 and then kill(-pgid) on the root,
 // which produced real system-level kills of sshd and sysop processes on
 // machines where unrelated processes happened to share a keyword.
-func CleanupOrphanedConns() {
+func cleanupProcfsOrphans() {
 	keywords := orphanCleanupKeywords()
 	if len(keywords) == 0 {
 		return
@@ -86,7 +70,6 @@ func CleanupOrphanedConns() {
 
 	procs, ok := readProcSnapshot()
 	if !ok {
-		// /proc does not exist on macOS — this is expected and not an error.
 		return
 	}
 
@@ -167,6 +150,9 @@ func CleanupOrphanedConns() {
 		if err != nil {
 			logger.Warnf(context.Background(),
 				"[ACP] orphan root pgid lookup failed: pid=%d err=%v", root, err)
+			continue
+		}
+		if pgid != root || pgid <= 1 || pgid == syscall.Getpgrp() {
 			continue
 		}
 		logger.Infof(context.Background(),
@@ -291,8 +277,7 @@ func hasACPChildMarkerCached(procs map[int]procInfo, pid int) bool {
 
 // readProcSnapshot returns pid → (ppid, cmdline) for every live process under
 // /proc except the caller itself. The environment marker is read lazily only
-// for keyword-matched orphan candidates. ok=false when /proc is not present
-// (macOS).
+// for keyword-matched orphan candidates.
 func readProcSnapshot() (map[int]procInfo, bool) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {

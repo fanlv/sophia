@@ -127,24 +127,6 @@ func (s *CacheService) LoadPersisted(ctx context.Context) (*model.ACPProbeCacheS
 	return snapshot, nil
 }
 
-// Warmup initializes the live cache from disk and always refreshes in the
-// background. An empty or schema-reset snapshot must not delay HTTP readiness;
-// callers see pending_validation until the first refresh finishes.
-func (s *CacheService) Warmup(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("initialize ACP probe cache failed: %w", err)
-	}
-	persisted, err := s.LoadPersisted(ctx)
-	if err != nil {
-		return fmt.Errorf("load persisted ACP cache before warmup failed: %w", err)
-	}
-	if len(persisted.Entries) == 0 {
-		logger.Infof(ctx, "[probe] persisted ACP cache is empty; AI Providers remain pending while the initial refresh runs asynchronously")
-	}
-	s.RefreshAsync(ctx)
-	return nil
-}
-
 // RefreshAsync attempts a live refresh on every request. Concurrent requests
 // coalesce behind acpRefreshing; once the current refresh finishes, the next
 // request starts another one.
@@ -152,11 +134,10 @@ func (s *CacheService) RefreshAsync(ctx context.Context) {
 	if !acpRefreshing.CompareAndSwap(false, true) {
 		return
 	}
-	bgCtx := context.WithoutCancel(ctx)
-	safe.Go(bgCtx, func() {
+	safe.Go(ctx, func() {
 		defer acpRefreshing.Store(false)
-		if err := s.refreshAndPersist(bgCtx, false); err != nil {
-			logger.Errorf(bgCtx, "[probe] refresh and persist ACP session cache failed: %v", err)
+		if err := s.refreshAndPersist(ctx, false); err != nil && ctx.Err() == nil {
+			logger.Errorf(ctx, "[probe] refresh and persist ACP session cache failed: %v", err)
 		}
 	})
 }
@@ -167,23 +148,25 @@ func (s *CacheService) ValidateBindingAsync(
 	envVersion int64,
 	done func(),
 ) {
-	bgCtx := context.WithoutCancel(ctx)
-	safe.Go(bgCtx, func() {
+	safe.Go(ctx, func() {
 		if done != nil {
 			defer done()
 		}
-		if _, err := ValidateBinding(bgCtx, binding, envVersion, nil); err != nil {
+		if _, err := ValidateBinding(ctx, binding, envVersion, nil); err != nil {
 			logger.Warnf(
-				bgCtx,
+				ctx,
 				"[probe] async AI Provider validation failed: aiProviderId=%s revision=%s err=%v",
 				binding.AIProviderID,
 				binding.Revision,
 				err,
 			)
 		}
-		if err := s.PersistNow(bgCtx); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.PersistNow(ctx); err != nil {
 			logger.Errorf(
-				bgCtx,
+				ctx,
 				"[probe] persist async AI Provider validation failed: aiProviderId=%s revision=%s err=%v",
 				binding.AIProviderID,
 				binding.Revision,
@@ -206,6 +189,9 @@ func (s *CacheService) PersistPending() bool {
 
 func (s *CacheService) refreshAndPersist(ctx context.Context, forcePersist bool) error {
 	refreshACPSessionCache(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return s.persistIfDue(ctx, forcePersist)
 }
 

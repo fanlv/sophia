@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/fanlv/sophia/backend/types/consts"
 )
 
 // LookPath first uses the process PATH, then checks user-scoped directories
@@ -20,7 +22,7 @@ func LookPath(name string) (string, error) {
 	if pathErr == nil {
 		return resolved, nil
 	}
-	if strings.ContainsAny(name, `/\`) {
+	if consts.GetEnv(consts.EnvKeyPathOnly) == "1" || strings.ContainsAny(name, `/\`) {
 		return "", pathErr
 	}
 

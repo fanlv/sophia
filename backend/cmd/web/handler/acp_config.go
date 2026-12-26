@@ -169,5 +169,5 @@ func (h *Handler) setACPConfigPreview(ctx context.Context, req *model.SetACPConf
 	case model.ACPConfigTargetThoughtLevel:
 		sel.Target = probe.PreviewTargetThoughtLevel
 	}
-	return probe.PreviewSetConfig(ctx, binding.RuntimeKey, sel, releaseExecution)
+	return probe.PreviewSetConfig(ctx, h.rootCtx, binding.RuntimeKey, sel, releaseExecution)
 }

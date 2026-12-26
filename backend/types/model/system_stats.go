@@ -2,17 +2,19 @@ package model
 
 import "time"
 
-// SystemStats describes the machine running the Sophia backend. Disk measures
-// the system volume. DataDisk measures the volume containing LOCAL_MEMORY
-// when it is separate from the system volume.
+// SystemStats describes the local or remote execution host. Disk measures the
+// system volume. DataDisk measures the separate Sophia data volume, if present.
 type SystemStats struct {
-	Hostname  string             `json:"hostname"`
-	SampledAt time.Time          `json:"sampledAt"`
-	CPU       *SystemCPUStats    `json:"cpu"`
-	Memory    *SystemMemoryStats `json:"memory"`
-	Disk      *SystemDiskStats   `json:"disk"`
-	DataDisk  *SystemDiskStats   `json:"dataDisk,omitempty"`
-	Errors    []string           `json:"errors"`
+	Hostname        string             `json:"hostname"`
+	Platform        string             `json:"platform,omitempty"`
+	PlatformVersion string             `json:"platformVersion,omitempty"`
+	KernelVersion   string             `json:"kernelVersion,omitempty"`
+	SampledAt       time.Time          `json:"sampledAt"`
+	CPU             *SystemCPUStats    `json:"cpu"`
+	Memory          *SystemMemoryStats `json:"memory"`
+	Disk            *SystemDiskStats   `json:"disk"`
+	DataDisk        *SystemDiskStats   `json:"dataDisk,omitempty"`
+	Errors          []string           `json:"errors"`
 }
 
 type SystemCPUStats struct {
@@ -30,6 +32,8 @@ type SystemMemoryStats struct {
 
 type SystemDiskStats struct {
 	Path           string  `json:"path"`
+	Filesystem     string  `json:"filesystem,omitempty"`
+	SolidState     *bool   `json:"solidState,omitempty"`
 	TotalBytes     uint64  `json:"totalBytes"`
 	UsedBytes      uint64  `json:"usedBytes"`
 	AvailableBytes uint64  `json:"availableBytes"`

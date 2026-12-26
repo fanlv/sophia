@@ -10,6 +10,13 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/logger"
 )
 
+func startProviderProcess(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return func() {}, cmd.Start()
+}
+
 // terminate kills the subprocess tree on Windows using taskkill /T (tree kill).
 func (c *Conn) terminate() {
 	if c.cmd == nil || c.cmd.Process == nil {

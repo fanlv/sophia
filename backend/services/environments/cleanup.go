@@ -42,7 +42,11 @@ func (s *Service) CleanPendingJobs(ctx context.Context) error {
 			return err
 		}
 		s.mu.Lock()
-		record := s.state.Records[task.environment]
+		record, found := s.state.Records[task.environment]
+		if !found || !slices.Contains(record.CleanupJobs, task.job) {
+			s.mu.Unlock()
+			continue
+		}
 		record.CleanupJobs = slices.DeleteFunc(slices.Clone(record.CleanupJobs), func(value string) bool { return value == task.job })
 		err := s.saveRecord(task.environment, record)
 		s.mu.Unlock()

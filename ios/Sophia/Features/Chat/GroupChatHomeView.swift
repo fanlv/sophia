@@ -1096,7 +1096,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return ChatComposerToolbar {
             Group {
                 composerConfiguration
+                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+            }
+            .disabled(isSending)
+            if model.can("stats.read") {
+                SystemResourcesCard(placement: .composer)
+            }
+            if model.can("ai-provider.read"), let quotaCommand {
+                AIProviderUsageStrip(
+                    command: quotaCommand, displayName: quotaProvider?.displayName ?? quotaCommand,
+                    refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID
+                )
+            }
 
+            Group {
                 ChatComposerHistoryButton(identifier: "group-chat-message-history") {
                     composerFocused = false
                     loadSentMessageHistory()
@@ -1112,19 +1125,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     presentError: model.present,
                     identifier: "group-chat-attachment"
                 )
-
-                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
             }
             .disabled(isSending)
-            if model.can("stats.read") {
-                SystemResourcesCard(placement: .composer)
-            }
-            if model.can("ai-provider.read"), let quotaCommand {
-                AIProviderUsageStrip(
-                    command: quotaCommand, displayName: quotaProvider?.displayName ?? quotaCommand,
-                    refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID
-                )
-            }
 
             Button {
                 composerFocused = false

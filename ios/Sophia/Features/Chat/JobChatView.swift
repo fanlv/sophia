@@ -944,6 +944,15 @@ struct JobChatView<HomeActions: View>: View {
                 ChatComposerToolbar {
                     composerContext
 
+                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                        .id(route.summary.id)
+
+                    if appModel.can("stats.read") {
+                        SystemResourcesCard(placement: .composer)
+                    }
+
+                    composerAIProviderUsage
+
                     ChatComposerHistoryButton {
                         composerFocused = false
                         loadSentMessageHistory()
@@ -958,9 +967,6 @@ struct JobChatView<HomeActions: View>: View {
                         importCount: $attachmentImportCount,
                         presentError: appModel.present
                     )
-
-                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
-                        .id(route.summary.id)
 
                     if chat.isRunning {
                         Button(role: .destructive) {
@@ -978,12 +984,6 @@ struct JobChatView<HomeActions: View>: View {
                         .accessibilityLabel("停止生成")
                         .accessibilityIdentifier("chat-stop")
                     }
-
-                    if appModel.can("stats.read") {
-                        SystemResourcesCard(placement: .composer)
-                    }
-
-                    composerAIProviderUsage
 
                     Button {
                         composerFocused = false

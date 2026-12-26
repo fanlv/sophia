@@ -220,9 +220,14 @@ func (s *Service) ready(id string) (repository.EnvironmentRecord, *peer, error) 
 }
 
 func (s *Service) saveRecord(id string, record repository.EnvironmentRecord) error {
+	records := maps.Clone(s.state.Records)
+	records[id] = record
+	return s.saveRecords(records)
+}
+
+func (s *Service) saveRecords(records map[string]repository.EnvironmentRecord) error {
 	next := *s.state
-	next.Records = maps.Clone(next.Records)
-	next.Records[id] = record
+	next.Records = records
 	if err := s.repo.Save(&next); err != nil {
 		return err
 	}
@@ -309,6 +314,24 @@ func (s *Service) Update(id string, options Options, revoke bool) (model.Executi
 	return s.updateLocked(id, options, revoke)
 }
 
+func (s *Service) Delete(id string) error {
+	if model.ExecutionEnvironmentID(id) == model.LocalEnvironmentID {
+		return fmt.Errorf("%w: the local execution environment cannot be deleted", ErrInvalid)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, found := s.state.Records[id]; !found {
+		return nil
+	}
+	records := maps.Clone(s.state.Records)
+	delete(records, id)
+	if err := s.saveRecords(records); err != nil {
+		return err
+	}
+	s.disconnectLocked(id)
+	return nil
+}
+
 // Unpair lets a device revoke only its own credentials.
 func (s *Service) Unpair(id, token string) (model.ExecutionEnvironment, error) {
 	s.mu.Lock()
@@ -385,28 +408,47 @@ func (s *Service) updateLocked(id string, options Options, revoke bool) (model.E
 	if err := s.saveRecord(id, record); err != nil {
 		return model.ExecutionEnvironment{}, err
 	}
+	switch {
+	case revoke:
+		s.disconnectLocked(id)
+	case rootsChanged:
+		s.closeStreamsLocked(id, false)
+	case record.Status == "disabled":
+		s.closeStreamsLocked(id, true)
+	}
+	return s.status(id, record.ExecutionEnvironment), nil
+}
+
+func (s *Service) closeStreamsLocked(id string, terminalsOnly bool) {
 	for conn, pending := range s.active {
-		if pending.environmentID == id && (revoke || rootsChanged ||
-			record.Status == "disabled" && pending.operation == daemon.OpTerminal) {
+		if pending.environmentID == id && (!terminalsOnly || pending.operation == daemon.OpTerminal) {
 			_ = conn.Close()
 			delete(s.active, conn)
 		}
 	}
-	if revoke || rootsChanged {
-		for key, resumed := range s.resumable {
-			if resumed.environmentID == id {
-				delete(s.resumable, key)
-				go resumed.stream.Close()
-			}
+	if terminalsOnly {
+		return
+	}
+	for key, resumed := range s.resumable {
+		if resumed.environmentID == id {
+			delete(s.resumable, key)
+			go resumed.stream.Close()
 		}
 	}
-	if revoke {
-		if peer := s.peers[id]; peer != nil {
-			_ = peer.conn.Close()
-			delete(s.peers, id)
+}
+
+func (s *Service) disconnectLocked(id string) {
+	s.closeStreamsLocked(id, false)
+	for requestID, call := range s.pending {
+		if call.environmentID == id {
+			delete(s.pending, requestID)
+			close(call.ready)
 		}
 	}
-	return s.status(id, record.ExecutionEnvironment), nil
+	if peer := s.peers[id]; peer != nil {
+		delete(s.peers, id)
+		_ = peer.conn.Close()
+	}
 }
 
 func environmentEvent(events []model.ExecutionEnvironmentEvent, kind string) []model.ExecutionEnvironmentEvent {
@@ -539,8 +581,10 @@ func (s *Service) Open(ctx context.Context, id string, request daemon.Request, v
 		delete(s.pending, request.ID)
 		select {
 		case conn := <-call.ready:
-			delete(s.active, conn)
-			_ = conn.Close()
+			if conn != nil {
+				delete(s.active, conn)
+				_ = conn.Close()
+			}
 		default:
 		}
 	}()
@@ -555,6 +599,9 @@ func (s *Service) Open(ctx context.Context, id string, request daemon.Request, v
 	var conn *websocket.Conn
 	select {
 	case conn = <-call.ready:
+		if conn == nil {
+			return nil, fmt.Errorf("%w: %q", ErrInactive, record.Name)
+		}
 	case <-ctx.Done():
 		return nil, fmt.Errorf("environment %q %s: %w", record.Name, request.Operation, ctx.Err())
 	}

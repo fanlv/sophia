@@ -445,8 +445,7 @@ export function FilePreviewPage() {
   const [wrapText, setWrapText] = useState(true);
   const [copied, setCopied] = useState(false);
   const [pathCopied, setPathCopied] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
-  const [linkError, setLinkError] = useState('');
+  const [shareError, setShareError] = useState('');
   const [shareToken, setShareToken] = useState('');
   const [shareLoading, setShareLoading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -661,8 +660,7 @@ export function FilePreviewPage() {
     setSaved(false);
     setCopied(false);
     setPathCopied(false);
-    setLinkCopied(false);
-    setLinkError('');
+    setShareError('');
     setShareToken('');
     setShareCopied(false);
     setOpenPanel(null);
@@ -913,26 +911,16 @@ export function FilePreviewPage() {
     });
   }, [displayPath]);
 
-  const copyLink = useCallback(async (link: Promise<string>, setCopied: (copied: boolean) => void) => {
-    setLinkError('');
+  const copyShareLink = useCallback(async (link: Promise<string>) => {
+    setShareError('');
     try {
       await copyToClipboard(link);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 2000);
     } catch (reason) {
-      setLinkError(reason instanceof Error ? reason.message : String(reason));
+      setShareError(reason instanceof Error ? reason.message : String(reason));
     }
   }, []);
-
-  const handleCopyLink = useCallback(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('fileShareToken')) {
-      url.searchParams.delete('fileShareToken');
-      url.searchParams.set('path', displayPath);
-      if (environmentId) url.searchParams.set('environmentId', environmentId);
-    }
-    void copyLink(buildConfiguredFileLink(url), setLinkCopied);
-  }, [copyLink, displayPath, environmentId]);
 
   const handleShare = useCallback(async () => {
     if (!path || !canShareFiles || shareLoading) return;
@@ -950,21 +938,21 @@ export function FilePreviewPage() {
       return buildConfiguredFileLink(buildFileShareUrl(data.token, url));
     };
     try {
-      await copyLink(createShareLink(), setShareCopied);
+      await copyShareLink(createShareLink());
     } finally {
       setShareLoading(false);
     }
-  }, [path, canShareFiles, shareLoading, copyLink, environmentId, jobId]);
+  }, [path, canShareFiles, shareLoading, copyShareLink, environmentId, jobId]);
 
   const handleCopyShareLink = useCallback(() => {
     if (!shareToken) return;
-    void copyLink(buildConfiguredFileLink(buildFileShareUrl(shareToken)), setShareCopied);
-  }, [shareToken, copyLink]);
+    void copyShareLink(buildConfiguredFileLink(buildFileShareUrl(shareToken)));
+  }, [shareToken, copyShareLink]);
 
   const handleUnshare = useCallback(async () => {
     if (!shareToken || shareLoading) return;
     setShareLoading(true);
-    setLinkError('');
+    setShareError('');
     try {
       await requestPreviewJSON('/api/v1/file-share/delete', {
         method: 'POST',
@@ -983,7 +971,7 @@ export function FilePreviewPage() {
         setResolvedPath('');
       }
     } catch (reason) {
-      setLinkError(reason instanceof Error ? reason.message : String(reason));
+      setShareError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setShareLoading(false);
     }
@@ -1133,10 +1121,11 @@ export function FilePreviewPage() {
     const title = status ? t(`filePreview.${status}`) : label;
     const glyph = <ReaderIcon name={status === 'copied' ? 'check' : icon} />;
     const iconOnly = markdownReady && !compactToolbar;
+    const showIcon = compactToolbar || icon === 'folderCopy' || icon === 'share' || icon === 'unlink';
     return {
       'aria-label': iconOnly ? label : undefined,
       title: iconOnly ? title : undefined,
-      children: iconOnly ? glyph : <>{(compactToolbar || icon === 'share' || icon === 'unlink') && glyph}{title}</>,
+      children: iconOnly ? glyph : <>{showIcon && glyph}{title}</>,
     };
   };
 
@@ -1153,7 +1142,7 @@ export function FilePreviewPage() {
         <button type="button" className={fileActionClass} onClick={handleCopy} {...fileActionLabel('copyContent', 'copy', copied ? 'copied' : undefined)} />
       )}
       {data && displayPath && !isSharedLink && (
-        <button type="button" className={fileActionClass} onClick={handleCopyPath} {...fileActionLabel('copyPath', 'copyPath', pathCopied ? 'copied' : undefined)} />
+        <button type="button" className={fileActionClass} onClick={handleCopyPath} {...fileActionLabel('copyLocalPath', 'folderCopy', pathCopied ? 'copied' : undefined)} />
       )}
       {data && displayPath && !isSharedLink && (
         <a
@@ -1167,9 +1156,6 @@ export function FilePreviewPage() {
           }}
           {...fileActionLabel('download', 'download')}
         />
-      )}
-      {data && displayPath && !isSharedLink && (
-        <button type="button" className={fileActionClass} onClick={handleCopyLink} {...fileActionLabel('copyLink', 'link', linkCopied ? 'copied' : undefined)} />
       )}
       {canShareFiles && data && !shareToken && (
         <button type="button" className={fileActionClass} onClick={handleShare} disabled={shareLoading} {...fileActionLabel('share', 'share', shareLoading ? 'sharing' : undefined)} />
@@ -1325,7 +1311,7 @@ export function FilePreviewPage() {
       )}
 
       {saveError && <pre className="file-preview-save-error" role="alert">{saveError}</pre>}
-      {linkError && <pre className="file-preview-save-error" role="alert">{linkError}</pre>}
+      {shareError && <pre className="file-preview-save-error" role="alert">{shareError}</pre>}
       {browserLoading && fileBrowserOpen && !browserRootPath && <div className="file-preview-notice" role="status">{t('filePreview.loadingDirectory')}</div>}
       {browserError && fileBrowserOpen && !browserRootPath && <pre className="file-preview-save-error" role="alert">{browserError}</pre>}
       {canBrowseFiles && fileBrowserOpen && browserRootPath && (
@@ -1446,11 +1432,11 @@ export function FilePreviewPage() {
         </main>
         {commentsAvailable && principal && (
           <FilePreviewComments key={`${principal.user.id}:${environmentId || jobId}:${path}`} id={commentsId} path={path} environmentId={environmentId} jobId={jobId}
-            userId={principal.user.id} canWrite={canWriteFiles} open={openPanel === 'comments'}
+            userId={principal.user.id} canWrite={canWriteFiles} canDeleteOthers={principal.permissions.includes('system.manage')} open={openPanel === 'comments'}
             anchored={(!openPanel || openPanel === 'comments') && (showSource || markdownReady)}
             readingAppearance={markdownReady && !showSource ? appearance : undefined} stageRef={stageRef} lines={sourceLines}
             active={commentTarget?.comment.id} onOpen={() => setOpenPanel('comments')}
-            onClose={closePanel} onCount={setCommentCount} onJump={handleCommentJump} />
+            onClose={closePanel} onCount={setCommentCount} onJump={handleCommentJump} onClearActive={() => setCommentTarget(undefined)} />
         )}
       </div>
     </div>

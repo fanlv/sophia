@@ -28,6 +28,11 @@ Sophia 是开源项目。不得提交任何用户的个人信息（如真实姓�
 
 当前后端由用户手动重启。 [后端运行](backend/AGENTS.md#后端运行)
 
+## `sophia-daemon-cli` 发布
+
+- 改动合入 `main` 后，在 `origin/main` 上创建并推送 `sophia-daemon-v<major>.<minor>.<patch>` tag，GitHub Actions 会自动发布。 [发布工作流](.github/workflows/release-daemon.yml)
+- 如需让一键安装默认使用新版，发布后更新 `daemonInstallerURL` 中的 tag。 [一键安装地址](backend/cmd/web/handler/environments.go)
+
 ## 目录与入口
 
 - `backend/` 是 Go 后端，`web/` 是 React/Vite SPA，`ios/` 是 SwiftUI 客户端。

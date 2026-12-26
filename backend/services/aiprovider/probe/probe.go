@@ -51,34 +51,30 @@ const acpProbeFailureBackoff = 5 * time.Minute
 // next emitted line so nothing is silently lost.
 const acpProbeFailureLogEvery = 10
 
-// acpProbeConcurrencyEnv overrides the cap on simultaneous in-flight ACP
-// probes during a single refresh. Every KnownACPAIProviders entry is potentially
-// a node-based subprocess with a slow cold-start; fan-out without a bound spikes CPU/memory/fd usage
-// on a developer laptop right when AIProviderList is also rendering. The
-// default below trades a small refresh-completion delay for steady
-// resource usage.
-const acpProbeConcurrencyEnv = "SOPHIA_ACP_PROBE_CONCURRENCY"
-
-// defaultACPProbeConcurrency caps how many probes run in parallel when
-// the env var is unset or invalid. 4 is small enough to keep load
-// predictable on a single-user laptop yet large enough that a full-catalog
-// refresh still completes in well under the 30s per-probe timeout.
-const defaultACPProbeConcurrency = 4
-
-// acpProbeConcurrency reads acpProbeConcurrencyEnv and falls back to
-// defaultACPProbeConcurrency for empty / non-numeric / non-positive
-// values. Read on each refresh (rather than cached) so operators can
-// retune via env var without restarting.
-func acpProbeConcurrency() int {
-	raw := consts.GetEnv(acpProbeConcurrencyEnv)
-	if raw == "" {
-		return defaultACPProbeConcurrency
+// Startup discovery, list refreshes, custom validation and previews share the
+// same limit. Interactive conversations do not acquire a probe slot.
+var probeSlots = sync.OnceValue(func() chan struct{} {
+	n, err := strconv.Atoi(consts.GetEnv(consts.EnvKeyACPProbeConcurrency))
+	if err != nil || n < 1 {
+		n = 1
 	}
-	v, err := strconv.Atoi(raw)
-	if err != nil || v <= 0 {
-		return defaultACPProbeConcurrency
+	return make(chan struct{}, n)
+})
+
+func beginProbe(ctx context.Context) (context.Context, func(), error) {
+	slots := probeSlots()
+	select {
+	case slots <- struct{}{}:
+		// Keep the slot through Close. A stalled session/new is subject to
+		// the same timeout as initialize, even during daemon discovery.
+		ctx, cancel := context.WithTimeout(ctx, acpProbeTimeout)
+		return ctx, func() {
+			cancel()
+			<-slots
+		}, nil
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
 	}
-	return v
 }
 
 type ACPAIProviderDef = catalog.BuiltinAIProvider
@@ -745,7 +741,7 @@ type PreviewSelection struct {
 // each target updates only its own cached selection, refreshing a model-linked
 // thought-level list can never reset the cached mode.
 func PreviewSetConfig(
-	ctx context.Context,
+	ctx, serviceCtx context.Context,
 	command string,
 	sel PreviewSelection,
 	asyncDone func(),
@@ -762,7 +758,7 @@ func PreviewSetConfig(
 	}
 	if cached {
 		mirrorValidationSelectorState(command)
-		refreshACPModelCacheAsync(ctx, command, selectedPreviewModel(command, sel.Model), asyncDone)
+		refreshACPModelCacheAsync(serviceCtx, command, selectedPreviewModel(command, sel.Model), asyncDone)
 		ownsDone = false
 		return state, nil
 	}
@@ -855,26 +851,26 @@ func selectedPreviewModel(command, requestedModelID string) string {
 }
 
 func refreshACPModelCacheAsync(ctx context.Context, command, modelID string, done func()) {
-	bgCtx := context.WithoutCancel(ctx)
-	safe.Go(bgCtx, func() {
+	safe.Go(ctx, func() {
 		if done != nil {
 			defer done()
 		}
 		if cooling, wait := recentlyFailed(command); cooling {
-			logger.Debugf(bgCtx, "[probe] skip ACP model refresh in cooldown: cmd=%s model=%s waitRemaining=%s", command, modelID, wait.Truncate(time.Second))
+			logger.Debugf(ctx, "[probe] skip ACP model refresh in cooldown: cmd=%s model=%s waitRemaining=%s", command, modelID, wait.Truncate(time.Second))
 			return
 		}
-		if _, err := refreshACPSessionCacheEntry(bgCtx, command, modelID); err != nil {
-			logger.Debugf(bgCtx, "[probe] async ACP model refresh failed: cmd=%s model=%s err=%v", command, modelID, err)
+		if _, err := refreshACPSessionCacheEntry(ctx, command, modelID); err != nil {
+			logger.Debugf(ctx, "[probe] async ACP model refresh failed: cmd=%s model=%s err=%v", command, modelID, err)
 		}
 	})
 }
 
 func fetchACPSessionInfoForAIProvider(ctx context.Context, command, preferredModelID string) (*acpSessionInfoCache, error) {
-	// Bound every probe so one slow / hung AI Provider can't wedge the refresh
-	// goroutine or a synchronous cache miss.
-	ctx, cancel := context.WithTimeout(ctx, acpProbeTimeout)
-	defer cancel()
+	ctx, release, err := beginProbe(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
 	var cwd string
 	if home, err := fileserver.UserHomeDir(); err == nil {
@@ -1118,11 +1114,6 @@ func refreshACPSessionCache(ctx context.Context) {
 	targets := InstalledACPAIProviders()
 	var wg sync.WaitGroup
 	skippedCooldown := 0
-	// Bound the number of in-flight probes so 10+ npx/node cold starts
-	// can't all kick off in the same second on AIProviderList refresh. The
-	// cap is read here (not at package init) so tests / operators can
-	// override QUARTET_ACP_PROBE_CONCURRENCY without re-importing.
-	probeSlots := make(chan struct{}, acpProbeConcurrency())
 	for _, target := range targets {
 		binding := catalog.BindingForBuiltin(target)
 		command := binding.RuntimeKey
@@ -1143,27 +1134,6 @@ func refreshACPSessionCache(ctx context.Context) {
 		wg.Add(1)
 		safe.Go(ctx, func() {
 			defer wg.Done()
-			// Acquire a slot before doing any subprocess work. The
-			// channel acts as a counting semaphore: at most
-			// acpProbeConcurrency() probes hold a slot at once; the
-			// rest park here until one releases.
-			//
-			// ctx-aware acquire: CacheService.Warmup documents that the
-			// caller's ctx gates the work so server shutdown stops new
-			// subprocess probes. A bare `probeSlots <- struct{}{}` blocked
-			// on shutdown — a parked goroutine eventually got a slot and
-			// fired a fresh probe long after ctx was cancelled, holding
-			// acpRefreshing true and delaying wg.Wait(). CacheService.RefreshAsync
-			// uses WithoutCancel so its goroutines are immune to caller
-			// cancellation by design; only warmup-style root ctx
-			// cancellation is meant to short-circuit here.
-			select {
-			case probeSlots <- struct{}{}:
-			case <-ctx.Done():
-				logger.Debugf(ctx, "[probe] skip ACP probe: ctx canceled before acquiring slot, cmd=%s", command)
-				return
-			}
-			defer func() { <-probeSlots }()
 			if _, err := ValidateBinding(ctx, binding, envVersion, nil); err != nil {
 				logger.Debugf(ctx, "[probe] refresh ACP cache entry failed: cmd=%s model=%s err=%v", command, preferredModelID, err)
 			}
@@ -1216,6 +1186,12 @@ func isAlnum(c byte) bool {
 
 // DiscoverSession reads provider capabilities without mutating any shared selector cache.
 func DiscoverSession(ctx context.Context, runtime, dir string) (*model.SessionModelState, *model.SessionThoughtLevelState, error) {
+	ctx, release, err := beginProbe(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer release()
+
 	conn, err := pkgacp.NewProbeConn(ctx, runtime, dir)
 	if err != nil {
 		return nil, nil, err
@@ -1230,6 +1206,12 @@ func DiscoverSession(ctx context.Context, runtime, dir string) (*model.SessionMo
 
 // PreviewSessionConfiguration applies a pending selection to a disposable session.
 func PreviewSessionConfiguration(ctx context.Context, runtime, dir string, selection model.SetACPConfigRequest) (*model.ACPConfigState, error) {
+	ctx, release, err := beginProbe(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	conn, err := pkgacp.NewProbeConn(ctx, runtime, dir)
 	if err != nil {
 		return nil, err

@@ -36,20 +36,62 @@ func trackConn(c *Conn) error {
 	return nil
 }
 
-// CloseAllConns closes all tracked connections. Use during graceful shutdown.
-func CloseAllConns() {
+// BeginShutdown seals the start gate before HTTP draining. Operations are
+// registered before Start and stay registered until initialization fails or
+// the connection is published in runtimeMaintenance.conns.
+func BeginShutdown() {
 	trackedConnsMu.Lock()
 	poolClosing = true
-	toClose := trackedConns
+	trackedConnsMu.Unlock()
+	runtimeMaintenance.Lock()
+	for _, ops := range runtimeMaintenance.running {
+		for op := range ops {
+			op.cancel()
+		}
+	}
+	runtimeMaintenance.Unlock()
+}
+
+// CloseAllConns also covers short-lived probes, authentication and pending
+// handshakes. The idle pool alone only knows about reusable sessions.
+func CloseAllConns() {
+	BeginShutdown()
+	conns := make(map[*Conn]struct{})
+	trackedConnsMu.Lock()
+	for _, c := range trackedConns {
+		conns[c] = struct{}{}
+	}
 	trackedConns = nil
 	trackedConnsMu.Unlock()
-
-	// Close outside trackedConnsMu: Conn.Close() terminates the ACP subprocess
-	// and can block up to gracefulShutdownTimeout. Setting poolClosing before
-	// releasing the lock prevents shutdown-time requests from registering a new
-	// connection that would escape this close pass.
-	for _, c := range toClose {
-		c.Close()
+	var pending []<-chan struct{}
+	runtimeMaintenance.Lock()
+	for c := range runtimeMaintenance.conns {
+		conns[c] = struct{}{}
+	}
+	for _, ops := range runtimeMaintenance.running {
+		for op := range ops {
+			pending = append(pending, op.done)
+		}
+	}
+	runtimeMaintenance.Unlock()
+	var closing sync.WaitGroup
+	for c := range conns {
+		closing.Go(c.Close)
+	}
+	done := make(chan struct{})
+	go func() {
+		closing.Wait()
+		close(done)
+	}()
+	deadline := time.NewTimer(gracefulShutdownTimeout + 2*time.Second)
+	defer deadline.Stop()
+	for _, ch := range append(pending, done) {
+		select {
+		case <-ch:
+		case <-deadline.C:
+			logger.Warnf(context.Background(), "[ACP] timed out draining AI Provider processes")
+			return
+		}
 	}
 }
 
@@ -113,7 +155,9 @@ func reapIdleConns() {
 	// and can block up to gracefulShutdownTimeout. Keeping it out of the global
 	// pool lock prevents one slow process shutdown from delaying new connection
 	// registration on the request path.
+	var closing sync.WaitGroup
 	for _, c := range toClose {
-		c.Close()
+		closing.Go(c.Close)
 	}
+	closing.Wait()
 }

@@ -10,6 +10,7 @@ PORT="${3:?usage: $0 <repo_root> <stage_dir> <port> <sudo> <proto>}"
 SUDO="${4:-}"
 PROTO="${5:-http}"
 
+. "$REPO/scripts/web-process.sh" || exit 1
 BACKEND_LOG=/tmp/quartet-backend.log
 RESTART_LOG=/tmp/quartet-web-restart.log
 ACTIVE_BINARY="$REPO/bin/sophia-web"
@@ -49,10 +50,11 @@ start_binary() {
 }
 
 wait_ready() {
-    local expected_pid="${1:?expected backend pid is required}" port="$2" current=""
+    local expected_pid="${1:?expected backend pid is required}" port="$2" current="" proto="$PROTO"
+    if [ "$port" != "$PORT" ] && [ "$port" = 443 ]; then proto=https; fi
     for _i in $(seq 1 120); do
         current=$(port_pid "$port")
-        if [ "$current" = "$expected_pid" ]; then
+        if [ "$current" = "$expected_pid" ] && sophia_web_ready "$proto" "$port" "$current"; then
             printf '%s' "$current"
             return 0
         fi
@@ -66,7 +68,7 @@ kill_one() {
     local pid="$1"
     [ -n "$pid" ] || return 0
     $SUDO kill "$pid" 2>/dev/null || true
-    for _i in 1 2 3 4 5; do
+    for _i in $(seq 1 25); do
         $SUDO kill -0 "$pid" 2>/dev/null || return 0
         sleep 1
     done
@@ -91,6 +93,9 @@ fi
 if [ -z "$old_pid" ] && [ "$PORT" = 8090 ]; then
     old_pid=$(port_pid 443 -a -c '/^(sophia|quartet)-web$/')
     if [ -n "$old_pid" ]; then old_port=443; fi
+fi
+if [ -n "$old_pid" ] && ! sophia_web_from_checkout "$(pwd -P)" "$old_pid" "$SUDO"; then
+    fail "refusing to replace a backend outside this checkout"
 fi
 had_binary=0
 had_static=0

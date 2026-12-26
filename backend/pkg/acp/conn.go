@@ -61,6 +61,7 @@ type Conn struct {
 	// a crashed-but-unwaited child can still look alive on Unix, and tasklist's
 	// exit status is not a reliable existence signal on Windows.
 	processDone chan struct{}
+	closeOnce   sync.Once
 
 	// --- RPC layer ---
 	conn   *acpsdk.Connection
@@ -144,9 +145,10 @@ func (c *Conn) isAlive() bool {
 	}
 }
 
-func (c *Conn) startProcessMonitor() {
+func (c *Conn) startProcessMonitor(release func()) {
 	go func() {
 		_ = c.cmd.Wait()
+		release()
 		close(c.processDone)
 	}()
 }
@@ -174,6 +176,10 @@ func (c *Conn) waitForProcessExit(timeout time.Duration) bool {
 // Close tears down the subprocess. It does not untrack the Conn from the
 // idle-reaper list — dead connections are pruned on the next reap cycle.
 func (c *Conn) Close() {
+	c.closeOnce.Do(c.close)
+}
+
+func (c *Conn) close() {
 	if c.conn != nil {
 		_ = c.conn.Close()
 	}
@@ -491,11 +497,14 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 		aiProviderType, initResp.AIProviderCapabilities.LoadSession, c.supportsResume)
 
 	runtimeMaintenance.Lock()
-	if runtimeMaintenance.blocked[envKey] || ctx.Err() != nil {
+	if runtimeMaintenance.blocked[envKey] || ctx.Err() != nil || isConnPoolClosing() {
 		runtimeMaintenance.Unlock()
 		c.Close()
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("ACP runtime %q process startup cancelled: %w", envKey, err)
+		}
+		if isConnPoolClosing() {
+			return nil, errConnPoolClosing
 		}
 		return nil, fmt.Errorf("ACP runtime %q process startup interrupted by credential/configuration replacement", envKey)
 	}
@@ -546,7 +555,11 @@ func startProcess(ctx context.Context, definition RuntimeDefinition, workdir str
 	stderrBuf := syncBuffer{onWrite: options.onOutput}
 	cmd.Stderr = &stderrBuf
 
-	if err := cmd.Start(); err != nil {
+	// A worker may inherit stderr long after the direct child has exited.
+	// Bound os/exec's copy loop so group cleanup cannot wait on that worker.
+	cmd.WaitDelay = time.Second
+	release, err := startProviderProcess(ctx, cmd)
+	if err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
 		return nil, nil, nil, fmt.Errorf("failed to start acp AI Provider: %w", err)
@@ -561,7 +574,7 @@ func startProcess(ctx context.Context, definition RuntimeDefinition, workdir str
 		lastUsedAt:  time.Now(),
 		promptSem:   make(chan struct{}, 1),
 	}
-	c.startProcessMonitor()
+	c.startProcessMonitor(release)
 	return c, stdin, stdout, nil
 }
 

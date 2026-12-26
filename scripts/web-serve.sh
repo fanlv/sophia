@@ -18,7 +18,7 @@
 #   $1 = repo_root
 #   $2 = backend_port          (8090 by default, 443 with HTTPS enabled and certificates present)
 #   $3 = sudo prefix           ("" or "sudo"; needed to bind/inspect :443 as non-root)
-#   $4 = backend_proto         (https|http, only used for the printed URL)
+#   $4 = backend_proto         (https|http)
 set -u
 
 REPO="${1:?usage: $0 <repo_root> <port> <sudo> <proto>}"
@@ -26,6 +26,7 @@ PORT="${2:?usage: $0 <repo_root> <port> <sudo> <proto>}"
 SUDO="${3:-}"
 PROTO="${4:-http}"
 
+. "$REPO/scripts/web-process.sh" || exit 1
 BACKEND_LOG=/tmp/quartet-backend.log
 RESTART_LOG=/tmp/quartet-restart.log
 STOP_TREE="$REPO/scripts/stop-process-tree.sh"
@@ -87,11 +88,11 @@ if [ -z "$backend_pid" ] && [ -n "$(_port_pid)" ]; then
     log "❌ Port $PORT is already in use by another service"
     exit 1
 fi
-backend_orphans=""
-for _p in $(pgrep -x '(sophia|quartet)-web' 2>/dev/null); do
-    [ "$_p" = "$backend_pid" ] && continue
-    backend_orphans="$backend_orphans $_p"
-done
+if [ -n "$backend_pid" ] && ! sophia_web_from_checkout "$(pwd -P)" "$backend_pid" "$SUDO"; then
+    log "Port $PORT belongs to a backend outside this checkout"
+    exit 1
+fi
+backend_orphans=$(sophia_other_web_pids "$(pwd -P)" "$backend_pid" "$SUDO")
 if [ -n "$backend_orphans" ]; then
     log "🧹 Stopping previous sophia-web processes (pids:$backend_orphans)"
     for _p in $backend_orphans; do
@@ -107,7 +108,7 @@ if [ -n "$backend_orphans" ]; then
             log "❌ Failed to stop previous backend (pid $_p)"
             exit 1
         fi
-        for _i in $(seq 1 10); do
+        for _i in $(seq 1 25); do
             ps -p "$_p" >/dev/null || break
             sleep 1
         done
@@ -160,7 +161,7 @@ for _i in $(seq 1 120); do
         kill -0 "$_old" 2>/dev/null || _old_dead=1
     else
         _cur=$(_port_pid -a -c '/^(sophia|quartet)-web$/')
-        if [ -n "$_cur" ] && [ "$_cur" != "$_old" ]; then
+        if [ -n "$_cur" ] && [ "$_cur" != "$_old" ] && sophia_web_ready "$PROTO" "$PORT" "$_cur"; then
             _ok=1
             _ready_pid="$_cur"
             break

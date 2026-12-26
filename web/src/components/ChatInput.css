@@ -182,13 +182,6 @@
   column-gap: var(--composer-button-gap);
 }
 
-.chat-input-send-actions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--composer-button-gap);
-}
-
 .workdir-row {
   display: flex;
   align-items: center;

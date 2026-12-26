@@ -7,67 +7,51 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		04C153CA2BDDB6314197DB842D3F2016 /* Pods-Sophia-umbrella.h in Headers */ = {isa = PBXBuildFile; fileRef = B7D4BD77B627FE8B060767486C04FDD0 /* Pods-Sophia-umbrella.h */; settings = {ATTRIBUTES = (Public, ); }; };
-		082B8BE2C57B834E29CBCCDD8B58B913 /* Pods-Sophia-dummy.m in Sources */ = {isa = PBXBuildFile; fileRef = 9900F58E80F59587B1F18D04466925D9 /* Pods-Sophia-dummy.m */; };
-		4B697A8ACC61C42B32B11D9A670FFA75 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 384DDA2CB25005BD6479B5987C619DD4 /* Foundation.framework */; };
+		207B2CDC6536F38B79B05FDF9C4E042D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 384DDA2CB25005BD6479B5987C619DD4 /* Foundation.framework */; };
+		B68B7152D518E4632A56A6BFC4EC5E4C /* Pods-Sophia-dummy.m in Sources */ = {isa = PBXBuildFile; fileRef = 12CF1BDB24379C79B248C5E00DD658D2 /* Pods-Sophia-dummy.m */; };
+		EC17A9245721ED78043BE9CA2DCD2764 /* Pods-Sophia-umbrella.h in Headers */ = {isa = PBXBuildFile; fileRef = 864EA0DCF2448F7BC1D93D2843A47970 /* Pods-Sophia-umbrella.h */; settings = {ATTRIBUTES = (Public, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		037A902B5763D38DFC8ADAF575F5EDCB /* Pods-Sophia-acknowledgements.markdown */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = "Pods-Sophia-acknowledgements.markdown"; sourceTree = "<group>"; };
+		12CF1BDB24379C79B248C5E00DD658D2 /* Pods-Sophia-dummy.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "Pods-Sophia-dummy.m"; sourceTree = "<group>"; };
+		20E1E29C886E89ADE64446577B14EBEF /* Pods-Sophia-acknowledgements.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Pods-Sophia-acknowledgements.plist"; sourceTree = "<group>"; };
 		384DDA2CB25005BD6479B5987C619DD4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
-		69B4EBA63E057F120A9DF68321C25112 /* Pods-Sophia */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; name = "Pods-Sophia"; path = Pods_Sophia.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		7453B4AC211829D5889578F575AB9EED /* Pods-Sophia.modulemap */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.module; path = "Pods-Sophia.modulemap"; sourceTree = "<group>"; };
-		9900F58E80F59587B1F18D04466925D9 /* Pods-Sophia-dummy.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "Pods-Sophia-dummy.m"; sourceTree = "<group>"; };
+		3854B7F50D5BE87F40B8EEE73B3C482F /* Pods-Sophia-acknowledgements.markdown */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = "Pods-Sophia-acknowledgements.markdown"; sourceTree = "<group>"; };
+		5B9CA03B95B52D32B00893B55A5470C2 /* Pods-Sophia */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; name = "Pods-Sophia"; path = Pods_Sophia.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		864EA0DCF2448F7BC1D93D2843A47970 /* Pods-Sophia-umbrella.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "Pods-Sophia-umbrella.h"; sourceTree = "<group>"; };
 		9D940727FF8FB9C785EB98E56350EF41 /* Podfile */ = {isa = PBXFileReference; explicitFileType = text.script.ruby; includeInIndex = 1; indentWidth = 2; lastKnownFileType = text; name = Podfile; path = ../Podfile; sourceTree = SOURCE_ROOT; tabWidth = 2; xcLanguageSpecificationIdentifier = xcode.lang.ruby; };
-		B7D4BD77B627FE8B060767486C04FDD0 /* Pods-Sophia-umbrella.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "Pods-Sophia-umbrella.h"; sourceTree = "<group>"; };
-		B8D870F4D4D53A99864A99FBCBEDBC5D /* Pods-Sophia-acknowledgements.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Pods-Sophia-acknowledgements.plist"; sourceTree = "<group>"; };
-		D2223C6F65F7AA6D0358A3E60B889B67 /* Pods-Sophia-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Pods-Sophia-Info.plist"; sourceTree = "<group>"; };
-		D36FB97CBF1B8FBDDDBCCC11D13CAB6F /* Pods-Sophia.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = "Pods-Sophia.debug.xcconfig"; sourceTree = "<group>"; };
-		E06C55D92967BCAB245FD4E52D3AEE03 /* Pods-Sophia.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = "Pods-Sophia.release.xcconfig"; sourceTree = "<group>"; };
+		C7B4D7950AF0F5CAA293143CEF8F465C /* Pods-Sophia.modulemap */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.module; path = "Pods-Sophia.modulemap"; sourceTree = "<group>"; };
+		E61EA131D86D0B35166B721D666B817A /* Pods-Sophia.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = "Pods-Sophia.release.xcconfig"; sourceTree = "<group>"; };
+		EAB0253EE70B581A8DD61570B1D8CE45 /* Pods-Sophia-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Pods-Sophia-Info.plist"; sourceTree = "<group>"; };
+		FBAB646CA51B28928AF5C28EBDE8904A /* Pods-Sophia.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = "Pods-Sophia.debug.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		D2C865CEEE4CA38F3D07F660D78D0CEC /* Frameworks */ = {
+		F196DB08F549CA869BA61C149754FCCA /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4B697A8ACC61C42B32B11D9A670FFA75 /* Foundation.framework in Frameworks */,
+				207B2CDC6536F38B79B05FDF9C4E042D /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		4EF8FD82ED50BCB1E990705E9512B818 /* Targets Support Files */ = {
+		654075C07450B75516F81B0E608A757A /* Targets Support Files */ = {
 			isa = PBXGroup;
 			children = (
-				B5AE4049DCE3A1CAC2F40EB6DF9AC03C /* Pods-Sophia */,
+				F57C925CE82C243F15F666F101EF9FE2 /* Pods-Sophia */,
 			);
 			name = "Targets Support Files";
 			sourceTree = "<group>";
 		};
-		9BB7001CCF9D3994CECB243B6089A321 /* Products */ = {
+		7A62E1F08FA20FE03A83F730EC36942C /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				69B4EBA63E057F120A9DF68321C25112 /* Pods-Sophia */,
+				5B9CA03B95B52D32B00893B55A5470C2 /* Pods-Sophia */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		B5AE4049DCE3A1CAC2F40EB6DF9AC03C /* Pods-Sophia */ = {
-			isa = PBXGroup;
-			children = (
-				7453B4AC211829D5889578F575AB9EED /* Pods-Sophia.modulemap */,
-				037A902B5763D38DFC8ADAF575F5EDCB /* Pods-Sophia-acknowledgements.markdown */,
-				B8D870F4D4D53A99864A99FBCBEDBC5D /* Pods-Sophia-acknowledgements.plist */,
-				9900F58E80F59587B1F18D04466925D9 /* Pods-Sophia-dummy.m */,
-				D2223C6F65F7AA6D0358A3E60B889B67 /* Pods-Sophia-Info.plist */,
-				B7D4BD77B627FE8B060767486C04FDD0 /* Pods-Sophia-umbrella.h */,
-				D36FB97CBF1B8FBDDDBCCC11D13CAB6F /* Pods-Sophia.debug.xcconfig */,
-				E06C55D92967BCAB245FD4E52D3AEE03 /* Pods-Sophia.release.xcconfig */,
-			);
-			name = "Pods-Sophia";
-			path = "Target Support Files/Pods-Sophia";
 			sourceTree = "<group>";
 		};
 		CF1408CF629C7361332E53B88F7BD30C = {
@@ -75,8 +59,8 @@
 			children = (
 				9D940727FF8FB9C785EB98E56350EF41 /* Podfile */,
 				D210D550F4EA176C3123ED886F8F87F5 /* Frameworks */,
-				9BB7001CCF9D3994CECB243B6089A321 /* Products */,
-				4EF8FD82ED50BCB1E990705E9512B818 /* Targets Support Files */,
+				7A62E1F08FA20FE03A83F730EC36942C /* Products */,
+				654075C07450B75516F81B0E608A757A /* Targets Support Files */,
 			);
 			sourceTree = "<group>";
 		};
@@ -96,28 +80,44 @@
 			name = iOS;
 			sourceTree = "<group>";
 		};
+		F57C925CE82C243F15F666F101EF9FE2 /* Pods-Sophia */ = {
+			isa = PBXGroup;
+			children = (
+				C7B4D7950AF0F5CAA293143CEF8F465C /* Pods-Sophia.modulemap */,
+				3854B7F50D5BE87F40B8EEE73B3C482F /* Pods-Sophia-acknowledgements.markdown */,
+				20E1E29C886E89ADE64446577B14EBEF /* Pods-Sophia-acknowledgements.plist */,
+				12CF1BDB24379C79B248C5E00DD658D2 /* Pods-Sophia-dummy.m */,
+				EAB0253EE70B581A8DD61570B1D8CE45 /* Pods-Sophia-Info.plist */,
+				864EA0DCF2448F7BC1D93D2843A47970 /* Pods-Sophia-umbrella.h */,
+				FBAB646CA51B28928AF5C28EBDE8904A /* Pods-Sophia.debug.xcconfig */,
+				E61EA131D86D0B35166B721D666B817A /* Pods-Sophia.release.xcconfig */,
+			);
+			name = "Pods-Sophia";
+			path = "Target Support Files/Pods-Sophia";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXHeadersBuildPhase section */
-		612F7E9938AECCE27C29903506608E8D /* Headers */ = {
+		038AE9973033179C14BD296F6F8B87DF /* Headers */ = {
 			isa = PBXHeadersBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				04C153CA2BDDB6314197DB842D3F2016 /* Pods-Sophia-umbrella.h in Headers */,
+				EC17A9245721ED78043BE9CA2DCD2764 /* Pods-Sophia-umbrella.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
-		91867B951802F8AEEEFB1E894627CE39 /* Pods-Sophia */ = {
+		B488690ECD51466B9669F74AEF3897EB /* Pods-Sophia */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 03A4DA9B166409CE514B691FD8AD6F85 /* Build configuration list for PBXNativeTarget "Pods-Sophia" */;
+			buildConfigurationList = AF6905525A00429EEE94BF94F4E59475 /* Build configuration list for PBXNativeTarget "Pods-Sophia" */;
 			buildPhases = (
-				612F7E9938AECCE27C29903506608E8D /* Headers */,
-				4D367E62C60B39E530BBC4E1C4AEFFC9 /* Sources */,
-				D2C865CEEE4CA38F3D07F660D78D0CEC /* Frameworks */,
-				00C170FB10F79C4F3F92FAFCB2B40527 /* Resources */,
+				038AE9973033179C14BD296F6F8B87DF /* Headers */,
+				58BE49F0559DDEAD864F279D9784F023 /* Sources */,
+				F196DB08F549CA869BA61C149754FCCA /* Frameworks */,
+				CDF31480148CF1DACD15EE979CCDF633 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -125,7 +125,7 @@
 			);
 			name = "Pods-Sophia";
 			productName = Pods_Sophia;
-			productReference = 69B4EBA63E057F120A9DF68321C25112 /* Pods-Sophia */;
+			productReference = 5B9CA03B95B52D32B00893B55A5470C2 /* Pods-Sophia */;
 			productType = "com.apple.product-type.framework";
 		};
 /* End PBXNativeTarget section */
@@ -148,17 +148,17 @@
 			mainGroup = CF1408CF629C7361332E53B88F7BD30C;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 9BB7001CCF9D3994CECB243B6089A321 /* Products */;
+			productRefGroup = 7A62E1F08FA20FE03A83F730EC36942C /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				91867B951802F8AEEEFB1E894627CE39 /* Pods-Sophia */,
+				B488690ECD51466B9669F74AEF3897EB /* Pods-Sophia */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		00C170FB10F79C4F3F92FAFCB2B40527 /* Resources */ = {
+		CDF31480148CF1DACD15EE979CCDF633 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -168,20 +168,20 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		4D367E62C60B39E530BBC4E1C4AEFFC9 /* Sources */ = {
+		58BE49F0559DDEAD864F279D9784F023 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				082B8BE2C57B834E29CBCCDD8B58B913 /* Pods-Sophia-dummy.m in Sources */,
+				B68B7152D518E4632A56A6BFC4EC5E4C /* Pods-Sophia-dummy.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		40ED4C8C4EE57D7CA3EE0BB3504F65EA /* Debug */ = {
+		1291CDC0E1B0999304CF1619FD4DB6E2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = D36FB97CBF1B8FBDDDBCCC11D13CAB6F /* Pods-Sophia.debug.xcconfig */;
+			baseConfigurationReference = E61EA131D86D0B35166B721D666B817A /* Pods-Sophia.release.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
 				CLANG_ENABLE_OBJC_WEAK = NO;
@@ -193,43 +193,8 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
-				INFOPLIST_FILE = "Target Support Files/Pods-Sophia/Pods-Sophia-Info.plist";
-				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				MACH_O_TYPE = staticlib;
-				MODULEMAP_FILE = "Target Support Files/Pods-Sophia/Pods-Sophia.modulemap";
-				OTHER_LDFLAGS = "";
-				OTHER_LIBTOOLFLAGS = "";
-				PODS_ROOT = "$(SRCROOT)";
-				PRODUCT_BUNDLE_IDENTIFIER = "org.cocoapods.${PRODUCT_NAME:rfc1034identifier}";
-				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VERSIONING_SYSTEM = "apple-generic";
-				VERSION_INFO_PREFIX = "";
-			};
-			name = Debug;
-		};
-		59ED28E1A3DB0FAA4A1977E0E62685BA /* Release */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = E06C55D92967BCAB245FD4E52D3AEE03 /* Pods-Sophia.release.xcconfig */;
-			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				"CODE_SIGN_IDENTITY[sdk=appletvos*]" = "";
-				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "";
-				"CODE_SIGN_IDENTITY[sdk=watchos*]" = "";
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				DYLIB_COMPATIBILITY_VERSION = 1;
-				DYLIB_CURRENT_VERSION = 1;
-				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = "Target Support Files/Pods-Sophia/Pods-Sophia-Info.plist";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -253,6 +218,45 @@
 				VERSION_INFO_PREFIX = "";
 			};
 			name = Release;
+		};
+		637D56BED4CC6D3A2CF533C1D4C435CD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FBAB646CA51B28928AF5C28EBDE8904A /* Pods-Sophia.debug.xcconfig */;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				"CODE_SIGN_IDENTITY[sdk=appletvos*]" = "";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "";
+				"CODE_SIGN_IDENTITY[sdk=watchos*]" = "";
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = "Target Support Files/Pods-Sophia/Pods-Sophia-Info.plist";
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MACH_O_TYPE = staticlib;
+				MODULEMAP_FILE = "Target Support Files/Pods-Sophia/Pods-Sophia.modulemap";
+				OTHER_LDFLAGS = "";
+				OTHER_LIBTOOLFLAGS = "";
+				PODS_ROOT = "$(SRCROOT)";
+				PRODUCT_BUNDLE_IDENTIFIER = "org.cocoapods.${PRODUCT_NAME:rfc1034identifier}";
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+				VERSION_INFO_PREFIX = "";
+			};
+			name = Debug;
 		};
 		9248FB869881F9B39BE18C435BA3B865 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -385,20 +389,20 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		03A4DA9B166409CE514B691FD8AD6F85 /* Build configuration list for PBXNativeTarget "Pods-Sophia" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				40ED4C8C4EE57D7CA3EE0BB3504F65EA /* Debug */,
-				59ED28E1A3DB0FAA4A1977E0E62685BA /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		4821239608C13582E20E6DA73FD5F1F9 /* Build configuration list for PBXProject "Pods" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				EB120F3E76B717F0894562179A7F72CC /* Debug */,
 				9248FB869881F9B39BE18C435BA3B865 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AF6905525A00429EEE94BF94F4E59475 /* Build configuration list for PBXNativeTarget "Pods-Sophia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				637D56BED4CC6D3A2CF533C1D4C435CD /* Debug */,
+				1291CDC0E1B0999304CF1619FD4DB6E2 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

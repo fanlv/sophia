@@ -24,7 +24,7 @@ func (h *Handler) AIProviderList(ctx context.Context, c *app.RequestContext) {
 	_, err := h.acpProbeCache.LoadPersisted(ctx)
 	// Every list request attempts a live refresh. It never delays this response;
 	// concurrent requests coalesce into the refresh already in flight.
-	h.acpProbeCache.RefreshAsync(ctx)
+	h.acpProbeCache.RefreshAsync(h.rootCtx)
 	if err != nil {
 		logger.Errorf(ctx, "[AI Provider.list] load persisted ACP cache failed: %v", err)
 		httputil.InternalError(c, err.Error())
@@ -213,10 +213,13 @@ func (h *Handler) validateBindingAsyncWithExecution(
 	binding model.AIProviderRuntimeBinding,
 	envVersion int64,
 ) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	release, acquired := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
 	if !acquired {
 		return false
 	}
-	h.acpProbeCache.ValidateBindingAsync(ctx, binding, envVersion, release)
+	h.acpProbeCache.ValidateBindingAsync(h.rootCtx, binding, envVersion, release)
 	return true
 }

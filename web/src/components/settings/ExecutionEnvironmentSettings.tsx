@@ -2,10 +2,12 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../../auth';
 import { environmentRequest, listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
-import { useDiscardConfirmation } from '../../contexts/Confirmation';
+import { useConfirmation } from '../../contexts/Confirmation';
+import type { SystemDiskStats, SystemStats } from '../../types/systemStats';
+import { formatBytes } from '../../utils/bytes';
 import { copyToClipboard } from '../../utils/clipboard';
 import { showToast } from '../../utils/toast';
-import { environmentDeviceSummary } from '../../utils/executionEnvironments';
+import { environmentDeviceSummary, environmentPlatformName } from '../../utils/executionEnvironments';
 import { ExecutionEnvironmentIcon, ExecutionEnvironmentStatus } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
 import { RefreshButton } from '../RefreshButton';
@@ -28,12 +30,6 @@ type Details = {
   conventionError?: string;
   events?: { at: number; kind: string }[];
 };
-type Metrics = {
-  cpu?: { usagePercent: number };
-  memory?: { usagePercent: number };
-  disk?: { usagePercent: number };
-  errors?: string[];
-};
 type Pairing = {
   code: string;
   expiresAt: number;
@@ -47,6 +43,7 @@ export function ExecutionEnvironmentSettings() {
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>();
   const [pairingOpen, setPairingOpen] = useState(false);
   const [expandedId, setExpandedId] = useState('');
+  const [metricsRevision, setMetricsRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -85,6 +82,12 @@ export function ExecutionEnvironmentSettings() {
     };
   }, [refresh]);
 
+  function onDeleted(id: string) {
+    setEnvironments(current => current?.filter(environment => environment.id !== id));
+    setExpandedId(current => current === id ? '' : current);
+    void refresh();
+  }
+
   return (
     <section className="execution-environments-page">
       <header className="execution-environments-header">
@@ -96,7 +99,7 @@ export function ExecutionEnvironmentSettings() {
         </div>
         <div className="execution-environment-actions">
           <RefreshButton label={t('executionEnvironments.refresh')} loading={refreshing} disabled={refreshing}
-            onClick={() => void refresh()} />
+            onClick={() => { setMetricsRevision(current => current + 1); void refresh(); }} />
           {canManage && <button type="button" className="timer-button timer-button-primary" onClick={() => setPairingOpen(true)}>
             <TimerIcon name="plus" />{t('executionEnvironments.add')}
           </button>}
@@ -135,7 +138,9 @@ export function ExecutionEnvironmentSettings() {
                   <TimerIcon name="chevron" className="execution-environment-row-chevron" />
                 </button>
                 {expanded && <div className="execution-environment-details" role="region" id={`${rowId}-details`} aria-labelledby={rowId}>
-                  <EnvironmentDetails environment={environment} onChanged={refresh} onRevoked={() => setExpandedId(current => current === environment.id ? '' : current)} />
+                  <EnvironmentDetails environment={environment} metricsRevision={metricsRevision} onChanged={refresh}
+                    onRevoked={() => setExpandedId(current => current === environment.id ? '' : current)}
+                    onDeleted={() => onDeleted(environment.id)} />
                 </div>}
               </li>
             );
@@ -230,20 +235,20 @@ function EnvironmentFact({ label, children }: { label: string; children?: ReactN
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function EnvironmentDetails({ environment: { id, status, peerIp }, onChanged, onRevoked }: {
+function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevision, onChanged, onRevoked, onDeleted }: {
   environment: ExecutionEnvironment;
+  metricsRevision: number;
   onChanged: () => Promise<void>;
   onRevoked: () => void;
+  onDeleted: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const principal = useAuthPrincipal();
-  const confirm = useDiscardConfirmation();
+  const confirm = useConfirmation();
   const canManage = principal?.permissions.includes('system.manage');
   const canReadStats = principal?.permissions.includes('stats.read');
   const canReadConventions = principal?.permissions.includes('file.read');
   const [details, setDetails] = useState<Details>();
-  const [metrics, setMetrics] = useState<Metrics>();
-  const [metricsError, setMetricsError] = useState('');
   const [showProviders, setShowProviders] = useState(false);
   const [showConventions, setShowConventions] = useState(false);
   const [roots, setRoots] = useState('');
@@ -262,19 +267,11 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, onChanged, on
       setName(value.environment.name);
       setRoots((value.environment.roots ?? []).join('\n'));
       setGrants(Object.entries(value.grants ?? {}).map(([user, permissions]) => `${user} ${permissions.join(' ')}`).join('\n'));
-
-      if (canReadStats && value.environment.status === 'online') {
-        void environmentRequest<Metrics>(`${path}/metrics`, { signal }).then(result => {
-          if (!signal.aborted) setMetrics(result);
-        }).catch(reason => {
-          if (!signal.aborted) setMetricsError(String(reason));
-        });
-      }
     }).catch(reason => {
       if (!signal.aborted) setError(String(reason));
     });
     return () => controller.abort();
-  }, [path, canReadStats]);
+  }, [path]);
 
   async function operation(fn: () => Promise<void>) {
     setBusy(true);
@@ -302,13 +299,31 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, onChanged, on
     });
   }
 
-  async function revoke() {
-    if (!details || !await confirm([t('executionEnvironments.confirmRevoke', { name: details.environment.name }),
-      t('executionEnvironments.impact', { running: details.runningJobs ?? 0, queued: details.queuedMessages ?? 0,
-        terminals: details.operations?.terminal ?? 0, shares: details.fileShares ?? 0, timers: details.timers ?? 0,
-        writes: details.conventionFiles?.waiting ?? 0 }),
-    ].join('\n'))) return;
+  async function remove(deleteRegistration: boolean) {
+    if (!details || busy) return;
+    const name = details.environment.name;
+    const impact = {
+      running: details.runningJobs ?? 0, queued: details.queuedMessages ?? 0,
+      terminals: details.operations?.terminal ?? 0, shares: details.fileShares ?? 0, timers: details.timers ?? 0,
+      writes: details.conventionFiles?.waiting ?? 0,
+    };
+    const message = [
+      t(deleteRegistration ? 'executionEnvironments.deleteMessage' : 'executionEnvironments.revokeMessage'),
+      deleteRegistration && details.agentIds.length > 0 && t('executionEnvironments.rebindAgents', { agents: details.agentIds.join(', ') }),
+      Object.values(impact).some(count => count > 0) && t('executionEnvironments.impact', impact),
+    ].filter(Boolean).join('\n');
+    if (!await confirm({
+      title: t(deleteRegistration ? 'executionEnvironments.confirmDelete' : 'executionEnvironments.confirmRevoke', { name }),
+      message,
+      confirmLabel: t(deleteRegistration ? 'executionEnvironments.delete' : 'executionEnvironments.revoke'),
+      destructive: true,
+    })) return;
     await operation(async () => {
+      if (deleteRegistration) {
+        await environmentRequest(`${path}/registration`, { method: 'DELETE' });
+        onDeleted();
+        return;
+      }
       await environmentRequest(path, { method: 'DELETE' });
       onRevoked();
       await onChanged();
@@ -320,31 +335,26 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, onChanged, on
     : <p className="execution-environment-detail-loading" role="status">{t('common.loading')}</p>;
 
   const { environment } = details;
-  const editable = canManage && id !== 'local' && status !== 'revoked' && environment.status !== 'revoked';
+  const canDelete = canManage && id !== 'local';
+  const editable = canDelete && status !== 'revoked' && environment.status !== 'revoked';
   const disabled = status === 'disabled';
-  const reports = [
-    ['CPU', metrics?.cpu],
-    [t('executionEnvironments.memory'), metrics?.memory],
-    [t('executionEnvironments.disk'), metrics?.disk],
-  ] as const;
 
   return (
     <>
       {error && <pre className="settings-error" role="alert">{error}</pre>}
+      <EnvironmentHardware environment={environment} metricsPath={canReadStats && status === 'online' ? `${path}/metrics` : undefined}
+        revision={metricsRevision} />
       <dl className="execution-environment-facts">
         <EnvironmentFact label={t('executionEnvironments.peerIp')}>{peerIp ?? environment.peerIp}</EnvironmentFact>
         <EnvironmentFact label={t('executionEnvironments.user')}>{environment.user}</EnvironmentFact>
-        <EnvironmentFact label={t('executionEnvironments.version')}>{environment.version}</EnvironmentFact>
+        {id !== 'local' && <EnvironmentFact label={t('executionEnvironments.version')}>{environment.version}</EnvironmentFact>}
         <EnvironmentFact label={t('executionEnvironments.runningJobs')}>{details.runningJobs}</EnvironmentFact>
         <EnvironmentFact label={t('executionEnvironments.queuedMessages')}>{details.queuedMessages}</EnvironmentFact>
         <EnvironmentFact label={t('executionEnvironments.timers')}>{details.timers}</EnvironmentFact>
-        {reports.map(([label, value]) => value && <EnvironmentFact key={label} label={label}>
-          {Math.round(value.usagePercent)}%
-        </EnvironmentFact>)}
         {Object.entries(details.conventionFiles ?? {}).map(([state, count]) => <EnvironmentFact key={state}
           label={t(`projectConventions.sync.${state}`, { defaultValue: state })}>{count}</EnvironmentFact>)}
       </dl>
-      {[metricsError, ...(metrics?.errors ?? []), details.timerError, details.conventionError].filter(Boolean).map((message, index) =>
+      {[details.timerError, details.conventionError].filter(Boolean).map((message, index) =>
         <pre key={index} className="settings-error">{message}</pre>)}
       {details.agentIds.length > 0 && <p>{t('executionEnvironments.boundAgents', { agents: details.agentIds.join(', ') })}</p>}
       {!!environment.capabilities?.length && <p>{environment.capabilities.join(' · ')}</p>}
@@ -377,19 +387,80 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, onChanged, on
           <button type="button" className="timer-button" disabled={busy} onClick={() => void update(!disabled)}>
             {t(disabled ? 'executionEnvironments.enable' : 'executionEnvironments.disable')}
           </button>
-          <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void revoke()}>{t('executionEnvironments.revoke')}</button>
         </div>
       </div>}
-      {(editable || canReadConventions) && <div className="execution-environment-actions">
+      {(canDelete || canReadConventions) && <div className="execution-environment-actions">
         {editable && <button type="button" className="timer-button" aria-expanded={showProviders} onClick={() => setShowProviders(value => !value)}>
           {t('remoteProviders.title')}
         </button>}
         {canReadConventions && <button type="button" className="timer-button" aria-expanded={showConventions} onClick={() => setShowConventions(value => !value)}>
           {t('projectConventions.title')}
         </button>}
+        {editable && <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void remove(false)}>
+          {t('executionEnvironments.revoke')}
+        </button>}
+        {canDelete && <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void remove(true)}>
+          {t('executionEnvironments.delete')}
+        </button>}
       </div>}
       {canReadConventions && showConventions && <ProjectConventionsSettings environmentId={id} />}
       {editable && showProviders && <AIProviderInstallSettings environmentId={id} environmentName={environment.name} />}
     </>
   );
+}
+
+function EnvironmentHardware({ environment, metricsPath, revision }: {
+  environment: ExecutionEnvironment;
+  metricsPath?: string;
+  revision: number;
+}) {
+  const { t, i18n } = useTranslation();
+  const [metrics, setMetrics] = useState<SystemStats>();
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setMetrics(undefined);
+    setError('');
+    if (!metricsPath) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void environmentRequest<SystemStats>(metricsPath, { signal }).then(result => {
+      if (!signal.aborted) setMetrics(result);
+    }).catch(reason => {
+      if (!signal.aborted) setError(String(reason));
+    });
+    return () => controller.abort();
+  }, [metricsPath, revision]);
+
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
+  const system = [metrics?.platform || environmentPlatformName(environment.os), metrics?.platformVersion, environment.arch].filter(Boolean).join(' ');
+  const describeDisk = (disk?: SystemDiskStats | null) => [
+    disk?.solidState == null ? '' : (disk.solidState ? 'SSD' : 'HDD'), disk?.filesystem,
+  ].filter(Boolean).join(' · ');
+  const capacities = [
+    [t('stats.system.memory'), metrics?.memory, ''],
+    [t('executionEnvironments.systemDisk'), metrics?.disk, describeDisk(metrics?.disk)],
+    [t('stats.system.dataDisk'), metrics?.dataDisk, describeDisk(metrics?.dataDisk)],
+  ] as const;
+
+  return <>
+    <dl className="execution-environment-facts execution-environment-hardware">
+      {(system || metrics?.kernelVersion) && <EnvironmentFact label={t('executionEnvironments.operatingSystem')}>
+        {system && <span>{system}</span>}
+        {metrics?.kernelVersion && <small>{t('executionEnvironments.kernelVersion', { version: metrics.kernelVersion })}</small>}
+      </EnvironmentFact>}
+      {metrics?.cpu && <EnvironmentFact label="CPU">
+        {metrics.cpu.model && <span>{metrics.cpu.model}</span>}
+        <small>{t('stats.system.cores', { count: metrics.cpu.logicalCores })} · {percent.format(metrics.cpu.usagePercent / 100)}</small>
+      </EnvironmentFact>}
+      {capacities.map(([label, value, description]) => value && <EnvironmentFact key={label} label={label}>
+        <span>{t('stats.system.capacity', { used: formatBytes(value.usedBytes, locale), total: formatBytes(value.totalBytes, locale) })}</span>
+        <small>{t('stats.system.available', { value: formatBytes(value.availableBytes, locale) })} · {percent.format(value.usagePercent / 100)}</small>
+        {description && <small>{description}</small>}
+      </EnvironmentFact>)}
+    </dl>
+    {metricsPath && !metrics && !error && <p role="status">{t('stats.system.loading')}</p>}
+    {[error, ...(metrics?.errors ?? [])].filter(Boolean).map((message, index) => <pre key={index} className="settings-error">{message}</pre>)}
+  </>;
 }

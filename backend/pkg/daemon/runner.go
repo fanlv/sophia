@@ -46,7 +46,7 @@ func (r Runner) Serve(ctx context.Context, req Request, conn *websocket.Conn) er
 		if r.stats == nil {
 			return WriteReply(conn, nil, fmt.Errorf("daemon system metrics are unavailable"))
 		}
-		stats, err := r.stats.Get(ctx)
+		stats, err := r.stats.GetDeviceStats(ctx)
 		return WriteReply(conn, stats, err)
 	case OpConventionFile:
 		var change conventionfile.Change

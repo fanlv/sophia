@@ -29,6 +29,12 @@ var runtimeMaintenance = struct {
 func TrackRuntimeOperation(ctx context.Context, key string) (context.Context, func(), error) {
 	runtimeMaintenance.Lock()
 	defer runtimeMaintenance.Unlock()
+	if isConnPoolClosing() {
+		return nil, nil, errConnPoolClosing
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	if runtimeMaintenance.blocked[key] {
 		return nil, nil, fmt.Errorf("ACP runtime %q is updating credentials or configuration; retry after the update completes", key)
 	}

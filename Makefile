@@ -42,7 +42,11 @@ GIT_COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 GIT_DIRTY ?= $(shell if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then echo true; else echo false; fi)
 WEB_LDFLAGS := -X main.buildTime=$(BUILD_TIME) -X main.buildCommit=$(GIT_COMMIT) -X main.buildDirty=$(GIT_DIRTY)
 BACKEND_PACKAGE := ./backend/cmd/web
-IOS_TEST_DESTINATION ?= platform=iOS Simulator,name=iPhone 17 Pro,OS=latest
+# Empty selects a disposable iPhone 17 Pro. Explicit destinations are left intact.
+IOS_TEST_DESTINATION ?=
+ifeq ($(shell uname -s),Darwin)
+SERIAL_BUILD := python3 "$(CURDIR)/scripts/serial-build.py"
+endif
 IOS_DERIVED_DATA ?= /tmp/quartet-ios-derived
 
 # Project skills use sophia-cli on PATH. Install the CLI into INSTALL_BIN_DIR,
@@ -104,17 +108,17 @@ help:
 
 build-all:
 	@echo "Building all applications..."
-	go build ./...
+	$(SERIAL_BUILD) go build ./...
 	@echo "All applications built successfully!"
 
 build: build-cli build-web build-frontend
 
 test: frontend-test-ready
-	@$(MAKE) --no-print-directory -j3 test-go test-web-run e2e-run
+	@$(MAKE) --no-print-directory -j1 test-go test-web-run e2e-run
 
 test-go:
 	@echo "Running Go tests..."
-	go test ./...
+	$(SERIAL_BUILD) go test ./...
 
 frontend-test-ready:
 	@bash "$(FRONTEND_ENV_CHECK)" "$(CURDIR)/web"
@@ -125,7 +129,7 @@ test-web: frontend-test-ready
 
 test-web-run:
 	@echo "Running web component tests..."
-	@cd web && npm test
+	@cd web && $(SERIAL_BUILD) npm test
 
 lint-web: frontend-test-ready
 	@$(MAKE) --no-print-directory lint-web-run
@@ -139,11 +143,11 @@ e2e: frontend-test-ready
 
 e2e-run:
 	@echo "Running web E2E tests..."
-	@cd web && npm run test:e2e
+	@cd web && $(SERIAL_BUILD) npm run test:e2e
 
 build-cli:
 	@mkdir -p bin
-	go build -o "$(SOPHIA_CLI_BIN)" ./cmd/sophia-cli
+	$(SERIAL_BUILD) go build -o "$(SOPHIA_CLI_BIN)" ./cmd/sophia-cli
 	@ln -sfn sophia-cli bin/quartet-cli
 
 # sophia-web is signed with a stable identity after every build (see
@@ -152,7 +156,7 @@ build-cli:
 # prompts (Documents/Desktop/Downloads) even after the user allowed them.
 build-web:
 	@mkdir -p bin
-	go build -ldflags "$(WEB_LDFLAGS)" -o bin/sophia-web $(BACKEND_PACKAGE)
+	$(SERIAL_BUILD) go build -ldflags "$(WEB_LDFLAGS)" -o bin/sophia-web $(BACKEND_PACKAGE)
 	@bash "$(CURDIR)/scripts/codesign-darwin.sh" bin/sophia-web
 	@ln -sfn sophia-web bin/quartet-web
 
@@ -166,7 +170,7 @@ build-frontend:
 	bash "$(FRONTEND_ENV_CHECK)" "$(CURDIR)/web" || exit 1; \
 	bash "$(FRONTEND_DEPS)" "$(CURDIR)/web" || exit 1; \
 	cd web || exit 1; \
-	npm run build || { echo "❌ Frontend build failed"; exit 1; }; \
+	$(SERIAL_BUILD) npm run build || { echo "❌ Frontend build failed"; exit 1; }; \
 	echo "✅ Frontend built into static/"
 
 # Build a complete Web release without touching the binary or static assets
@@ -183,11 +187,11 @@ stage-web:
 	bash "$(FRONTEND_ENV_CHECK)" "$(CURDIR)/web" || exit 1; \
 	bash "$(FRONTEND_DEPS)" "$(CURDIR)/web" || exit 1; \
 	cd web || exit 1; \
-	VITE_BUILD_OUT_DIR="$(WEB_STAGE_DIR)/static" npm run build || { echo "❌ Candidate frontend build failed"; exit 1; }; \
+	VITE_BUILD_OUT_DIR="$(WEB_STAGE_DIR)/static" $(SERIAL_BUILD) npm run build || { echo "❌ Candidate frontend build failed"; exit 1; }; \
 	test -f "$(WEB_STAGE_DIR)/static/index.html" || { echo "❌ Candidate frontend is missing index.html"; exit 1; }; \
 	echo "✅ Candidate frontend built successfully"
 	@echo "📦 Building candidate backend..."; \
-	go build -ldflags "$(WEB_LDFLAGS)" -o "$(WEB_STAGE_DIR)/sophia-web" $(BACKEND_PACKAGE) || exit 1; \
+	$(SERIAL_BUILD) go build -ldflags "$(WEB_LDFLAGS)" -o "$(WEB_STAGE_DIR)/sophia-web" $(BACKEND_PACKAGE) || exit 1; \
 	test -x "$(WEB_STAGE_DIR)/sophia-web" || { echo "❌ Candidate backend is not executable"; exit 1; }; \
 	bash "$(CURDIR)/scripts/codesign-darwin.sh" "$(WEB_STAGE_DIR)/sophia-web"; \
 	ln -sfn sophia-web "$(WEB_STAGE_DIR)/quartet-web" || exit 1; \
@@ -203,33 +207,8 @@ activate-web-stage:
 	fi
 	@bash "$(CURDIR)/scripts/activate-web-release.sh" "$(CURDIR)" "$(WEB_STAGE_DIR)" "$(BACKEND_PORT)" "$(SUDO)" "$(BACKEND_PROTO)"
 
-pod-install:
-	@if ! command -v pod >/dev/null 2>&1; then \
-		echo "❌ CocoaPods is required; install it before building the iOS app"; \
-		exit 1; \
-	fi
-	cd ios && pod install
-
-build-ios: pod-install
-	@if ! command -v xcodebuild >/dev/null 2>&1; then \
-		echo "❌ xcodebuild is required; run this target on macOS with Xcode installed"; \
-		exit 1; \
-	fi
-	xcodebuild -workspace ios/Sophia.xcworkspace -scheme Sophia -configuration Debug -destination 'generic/platform=iOS' build
-
-test-ios: pod-install
-	@if ! command -v xcodebuild >/dev/null 2>&1; then \
-		echo "❌ xcodebuild is required; run this target on macOS with Xcode installed"; \
-		exit 1; \
-	fi
-	xcodebuild -workspace ios/Sophia.xcworkspace -scheme Sophia -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath '$(IOS_DERIVED_DATA)' CODE_SIGNING_ALLOWED=NO build
-
-e2e-ios: pod-install
-	@if ! command -v xcodebuild >/dev/null 2>&1; then \
-		echo "❌ xcodebuild is required; run this target on macOS with Xcode installed"; \
-		exit 1; \
-	fi
-	xcodebuild -workspace ios/Sophia.xcworkspace -scheme Sophia -configuration Debug -destination '$(IOS_TEST_DESTINATION)' -derivedDataPath '$(IOS_DERIVED_DATA)' CODE_SIGNING_ALLOWED=NO test
+pod-install build-ios test-ios e2e-ios:
+	@$(SERIAL_BUILD) python3 "$(CURDIR)/scripts/ios-build.py" "$@" "$(IOS_DERIVED_DATA)" "$(IOS_TEST_DESTINATION)"
 
 run-cli:
 	go run ./cmd/sophia-cli
@@ -346,12 +325,11 @@ web-stop:
 backend-stop:
 	@echo "🛑 Stopping backend only (watchdog untouched)..."
 	@backend_pid=$$($(SUDO) lsof -a -c '/^$(WEB_PROCESS)$$/' -tiTCP:$(BACKEND_PORT) -sTCP:LISTEN 2>/dev/null); \
-	backend_orphans=""; \
-	for _p in $$(pgrep -x '$(WEB_PROCESS)' 2>/dev/null); do \
-		if [ "$$_p" != "$$backend_pid" ]; then \
-			backend_orphans="$$backend_orphans $$_p"; \
-		fi; \
-	done; \
+	. "$(CURDIR)/scripts/web-process.sh" || exit 1; \
+	if [ -n "$$backend_pid" ] && ! sophia_web_from_checkout "$$(pwd -P)" "$$backend_pid" "$(SUDO)"; then \
+		echo "Refusing to stop a backend outside this checkout"; exit 1; \
+	fi; \
+	backend_orphans=$$(sophia_other_web_pids "$$(pwd -P)" "$$backend_pid" "$(SUDO)"); \
 	if [ -n "$$backend_pid" ]; then \
 		echo "Stopping backend (pid: $$backend_pid, port: $(BACKEND_PORT))..."; \
 		$(SUDO) kill "$$backend_pid" 2>/dev/null || true; \
@@ -364,17 +342,18 @@ backend-stop:
 		$(SUDO) kill "$$_p" 2>/dev/null || true; \
 		done; \
 	fi; \
-	for _i in 1 2 3 4 5 6 7 8 9 10; do \
-		$(SUDO) lsof -a -c '/^$(WEB_PROCESS)$$/' -tiTCP:$(BACKEND_PORT) -sTCP:LISTEN >/dev/null 2>&1 || break; \
+	for _i in $$(seq 1 25); do \
+		[ -n "$$backend_pid" ] && $(SUDO) kill -0 "$$backend_pid" 2>/dev/null || break; \
 		sleep 1; \
 	done; \
-	if $(SUDO) lsof -a -c '/^$(WEB_PROCESS)$$/' -tiTCP:$(BACKEND_PORT) -sTCP:LISTEN >/dev/null 2>&1; then \
-		echo "⚠️  Backend still bound to port $(BACKEND_PORT) after SIGTERM; sending SIGKILL"; \
-		[ -n "$$backend_pid" ] && $(SUDO) kill -9 "$$backend_pid" 2>/dev/null || true; \
+	current=$$($(SUDO) lsof -a -c '/^$(WEB_PROCESS)$$/' -tiTCP:$(BACKEND_PORT) -sTCP:LISTEN 2>/dev/null); \
+	if [ -n "$$current" ] && [ "$$current" = "$$backend_pid" ]; then \
+		echo "Backend still listening after shutdown timeout, sending SIGKILL"; \
+		$(SUDO) kill -9 "$$backend_pid" 2>/dev/null || true; \
 		sleep 1; \
 	fi; \
-	if $(SUDO) lsof -a -c '/^$(WEB_PROCESS)$$/' -tiTCP:$(BACKEND_PORT) -sTCP:LISTEN >/dev/null 2>&1; then \
-		echo "❌ Backend port $(BACKEND_PORT) is still in use"; \
+	if [ -n "$$backend_pid" ] && $(SUDO) kill -0 "$$backend_pid" 2>/dev/null; then \
+		echo "❌ Backend process $$backend_pid has not stopped"; \
 		exit 1; \
 	fi; \
 	echo "✅ Backend stopped"
@@ -382,10 +361,8 @@ backend-stop:
 web-status:
 	@echo "📊 Web service status:"
 	@backend_pid=$$($(SUDO) lsof -a -c '/^$(WEB_PROCESS)$$/' -tiTCP:$(BACKEND_PORT) -sTCP:LISTEN 2>/dev/null); \
-	backend_orphans=""; \
-	for _p in $$(pgrep -x '$(WEB_PROCESS)' 2>/dev/null); do \
-		if [ "$$_p" != "$$backend_pid" ]; then backend_orphans="$$backend_orphans $$_p"; fi; \
-	done; \
+	. "$(CURDIR)/scripts/web-process.sh" || exit 1; \
+	backend_orphans=$$(sophia_other_web_pids "$$(pwd -P)" "$$backend_pid" "$(SUDO)"); \
 	if [ -n "$$backend_pid" ]; then \
 		echo "  Backend:  ✅ Running (pid: $$backend_pid, $(BACKEND_PROTO)://0.0.0.0:$(BACKEND_PORT))"; \
 	else \

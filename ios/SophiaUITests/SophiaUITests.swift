@@ -647,6 +647,7 @@ final class SophiaUITests: XCTestCase {
             historyID: "chat-message-history",
             attachmentID: "chat-attachment-menu",
             sendID: "chat-send",
+            stopID: "chat-stop",
             screenshot: "Conversation"
         )
 
@@ -1417,7 +1418,7 @@ final class SophiaUITests: XCTestCase {
         _ = app.navigationBars["定时任务"].waitForExistence(timeout: 10)
     }
 
-    private func checkComposerLayout(historyID: String, attachmentID: String, sendID: String, screenshot: String) {
+    private func checkComposerLayout(historyID: String, attachmentID: String, sendID: String, stopID: String? = nil, screenshot: String) {
         let history = app.buttons[historyID]
         let attachment = app.buttons[attachmentID]
         let voice = app.buttons["chat-voice-input"]
@@ -1426,7 +1427,11 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["AI 提供商版本 v1.0.0"].exists)
         XCTAssertFalse(app.buttons["刷新 AI 提供商用量"].exists)
 
-        let controls = [history, attachment, voice, resources, send]
+        var controls = [voice, resources, history, attachment]
+        if let stopID {
+            controls.append(app.buttons[stopID])
+        }
+        controls.append(send)
         for control in controls {
             XCTAssertTrue(control.exists)
         }
