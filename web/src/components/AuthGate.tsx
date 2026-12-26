@@ -37,7 +37,13 @@ function hasPublicFileShare(): boolean {
 }
 
 function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.stack || error.message : String(error);
+  if (!(error instanceof Error)) return String(error);
+
+  const message = error.toString();
+  const stack = error.stack;
+  if (!stack) return message;
+  // WebKit can omit the error message from the stack.
+  return stack.startsWith(message) ? stack : `${message}\n${stack}`;
 }
 
 async function readResponseError(endpoint: string, response: Response): Promise<string> {
