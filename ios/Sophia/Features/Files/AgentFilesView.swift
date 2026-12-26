@@ -56,6 +56,8 @@ struct AgentDirectoryBrowserView: View {
     @State private var fileDestination: AgentFileDestination?
     @State private var showsHiddenItems = false
     @State private var showsConventions = false
+    @State private var showsInstructionsAgents = false
+    @State private var instructionsAgentID = ""
     @State private var showsAuthorizedRoots = false
     @State private var selectedEnvironmentID: String?
     @State private var environments: [ExecutionEnvironmentInfo] = []
@@ -71,46 +73,50 @@ struct AgentDirectoryBrowserView: View {
     }
 
     private var normalizedRoot: String {
-        activeEnvironmentID == initialEnvironmentID ? agentRoot.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        browsingInitialEnvironment ? agentRoot.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 
     private var activeEnvironmentID: String { selectedEnvironmentID ?? initialEnvironmentID }
-    private var canSwitchEnvironment: Bool { jobID == nil && model.can("file.read") }
-    private var restoresHomeDirectory: Bool { remembersHomeDirectory || selectedEnvironmentID != nil }
-    private var activeEnvironment: ExecutionEnvironmentInfo? {
-        environments.first { $0.id == activeEnvironmentID }
+    private var browsingInitialEnvironment: Bool { activeEnvironmentID == initialEnvironmentID }
+    private var browsingEnvironmentID: String? { browsingInitialEnvironment ? environmentID : activeEnvironmentID }
+    private var browsingJobID: String? { browsingInitialEnvironment ? jobID : nil }
+    private var restoresHomeDirectory: Bool { remembersHomeDirectory || !browsingInitialEnvironment }
+    private var availableEnvironments: [ExecutionEnvironmentInfo] {
+        environments.filter { $0.status != "revoked" || $0.id == activeEnvironmentID }
     }
-    private var switchableEnvironments: [ExecutionEnvironmentInfo] {
-        environments.filter { item in
-            item.id == "local" || item.id == activeEnvironmentID || (item.status != "revoked" && item.roots?.isEmpty == false)
-        }
-    }
-    private var authorizedRoots: [String] { activeEnvironment?.roots ?? [] }
+    private var authorizedRoots: [String] { environments.first { $0.id == activeEnvironmentID }?.roots ?? [] }
     private var currentDirectoryPath: String { routes.last?.path ?? listedRoot ?? normalizedRoot }
-    private var showsEnvironmentPicker: Bool {
-        canSwitchEnvironment && (activeEnvironmentID != "local" || switchableEnvironments.contains { $0.id != "local" })
+    private var agentsWithDirectories: [AgentSummary] {
+        model.agents.filter { !$0.workdir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     var body: some View {
         NavigationStack(path: $routes) {
             rootContent
                 .background(SophiaTheme.canvas)
-                .sophiaNavigationTitle(canSwitchEnvironment ? "文件浏览器".localizedForApp : agentTitle)
+                .sophiaNavigationTitle(jobID == nil ? "文件浏览器".localizedForApp : agentTitle)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("关闭") { dismiss() }
                     }
                     .sharedBackgroundVisibility(.hidden)
-                    if !normalizedRoot.isEmpty && model.can("file.read") {
+                    if model.can("file.read") && (!normalizedRoot.isEmpty || !agentsWithDirectories.isEmpty) {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
-                                Button("共享项目约定".localizedForApp) { showsConventions = true }
-                                Button("AGENTS.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.md")) }
-                                Button("AGENTS.local.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.local.md")) }
+                                if !normalizedRoot.isEmpty {
+                                    Button("共享项目约定".localizedForApp) { showsConventions = true }
+                                    Button("AGENTS.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.md")) }
+                                    Button("AGENTS.local.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.local.md")) }
+                                }
+                                if !agentsWithDirectories.isEmpty {
+                                    Button("查看 Agent 的 AGENTS.md".localizedForApp) { showsInstructionsAgents = true }
+                                        .accessibilityIdentifier("agent-instructions-picker")
+                                }
                             } label: {
                                 Image(systemName: "doc.text")
                             }
                             .accessibilityLabel("项目约定".localizedForApp)
+                            .accessibilityIdentifier("agent-directory-instructions")
                         }
                     }
                 }
@@ -141,6 +147,21 @@ struct AgentDirectoryBrowserView: View {
                 ProjectConventionsView(workdir: normalizedRoot, environmentID: environmentID, jobID: jobID)
             }
         }
+        .sheet(isPresented: $showsInstructionsAgents, onDismiss: openSelectedAgentInstructions) {
+            SophiaChoiceSheet(
+                title: "选择 Agent",
+                choices: agentsWithDirectories.map { agent in
+                    let environmentID = agent.environmentId ?? "local"
+                    return SophiaChoice(id: agent.id, title: agent.displayName, detail: agent.workdir,
+                                        footnote: environments.first { $0.id == environmentID }?.displayName,
+                                        detailTruncationMode: .middle)
+                },
+                selection: $instructionsAgentID,
+                accessibilityPrefix: "agent-instructions-choice"
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
+        }
         .fullScreenCover(item: $fileDestination) { destination in
             AgentFilePage(
                 destination: destination,
@@ -160,14 +181,6 @@ struct AgentDirectoryBrowserView: View {
                     Text("当前账号缺少 file.read 权限，无法读取Agent目录。".localizedForApp)
                         .font(.sophia(.detail))
                 }
-            } else if normalizedRoot.isEmpty && !canSwitchEnvironment && !restoresHomeDirectory {
-                ContentUnavailableView {
-                    Label("Agent没有工作目录".localizedForApp, systemImage: "folder.badge.questionmark")
-                        .font(.sophia(.control, weight: .semibold))
-                } description: {
-                    Text("当前Agent没有可浏览的目录。".localizedForApp)
-                        .font(.sophia(.detail))
-                }
             } else {
                 directoryView(nil)
             }
@@ -176,35 +189,27 @@ struct AgentDirectoryBrowserView: View {
 
     private func directoryView(_ route: AgentDirectoryRoute?) -> some View {
         let generation = environmentGeneration
-        let requestEnvironmentID = selectedEnvironmentID ?? environmentID
+        let requestEnvironmentID = browsingEnvironmentID
         return VStack(spacing: 0) {
-            if showsEnvironmentPicker {
-                HStack(spacing: 12) {
-                    ExecutionEnvironmentPicker(
-                        environments: switchableEnvironments,
-                        selection: Binding(get: { activeEnvironmentID }, set: switchEnvironment),
-                        identifier: "files-environment-picker", choiceIdentifier: "files-environment-choice",
-                        onOpen: { environmentRefresh += 1 }
-                    )
-                    if authorizedRoots.count > 1 {
-                        authorizedRootsButton
-                    }
-                    Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                ExecutionEnvironmentPicker(
+                    environments: availableEnvironments,
+                    selection: Binding(get: { activeEnvironmentID }, set: switchEnvironment),
+                    canSelect: { $0.id == "local" || $0.roots?.isEmpty == false },
+                    identifier: "files-environment-picker", choiceIdentifier: "files-environment-choice",
+                    onOpen: { environmentRefresh += 1 }
+                )
+                if authorizedRoots.count > 1 {
+                    authorizedRootsButton
                 }
-                .padding(.horizontal, 16)
-            } else if canSwitchEnvironment || requestEnvironmentID != nil {
-                ExecutionEnvironmentLabel(id: activeEnvironmentID, environment: activeEnvironment)
-                    .font(.sophia(.detail, weight: .medium))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 4)
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 16)
             AgentDirectoryView(
                 directory: route?.path ?? normalizedRoot,
                 initialListing: route?.listing,
                 restoresHomeDirectory: restoresHomeDirectory && route == nil,
-                environmentID: requestEnvironmentID, jobID: jobID,
+                environmentID: requestEnvironmentID, jobID: browsingJobID,
                 environmentError: environmentError,
                 showsHiddenItems: $showsHiddenItems,
                 isCurrentEnvironment: { generation == environmentGeneration },
@@ -255,11 +260,11 @@ struct AgentDirectoryBrowserView: View {
         environmentGeneration += 1
         routes.removeAll()
         listedRoot = nil
-        selectedEnvironmentID = id
+        selectedEnvironmentID = id == initialEnvironmentID ? nil : id
     }
 
     private func loadEnvironments() async {
-        guard canSwitchEnvironment || activeEnvironmentID != "local" else { return }
+        guard model.can("file.read") else { return }
         let connection = model.currentConnectionGeneration
         do {
             let items = try await model.executionEnvironments()
@@ -267,7 +272,7 @@ struct AgentDirectoryBrowserView: View {
             environments = items
             environmentError = nil
         } catch {
-            guard !Task.isCancelled, connection == model.currentConnectionGeneration, canSwitchEnvironment else { return }
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
             environmentError = PresentedError(
                 title: (error as? APIError)?.summary ?? "操作失败",
                 detail: (error as? APIError)?.detail ?? String(describing: error)
@@ -288,10 +293,21 @@ struct AgentDirectoryBrowserView: View {
         root.hasSuffix("/") ? root + file : root + "/" + file
     }
 
+    private func openSelectedAgentInstructions() {
+        let agentID = instructionsAgentID
+        instructionsAgentID = ""
+        guard let agent = agentsWithDirectories.first(where: { $0.id == agentID }) else { return }
+        let root = agent.workdir.trimmingCharacters(in: .whitespacesAndNewlines)
+        openFile(Self.instructionsPath(root, "AGENTS.md"), environmentID: agent.environmentId ?? "local", jobID: nil)
+    }
+
     private func openFile(_ filePath: String) {
+        openFile(filePath, environmentID: browsingEnvironmentID, jobID: browsingJobID)
+    }
+
+    private func openFile(_ filePath: String, environmentID: String?, jobID: String?) {
         do {
             let baseURL = try model.apiClient().baseURL
-            let environmentID = selectedEnvironmentID ?? self.environmentID
             guard let previewURL = ChatLinkTarget.filePreviewURL(baseURL: baseURL, path: filePath, jobID: jobID ?? "", environmentID: environmentID) else {
                 throw APIError(
                     summary: "无法生成文件 URL",
@@ -336,6 +352,7 @@ extension EnvironmentValues {
 private struct AgentDirectoryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.agentDirectoryReloadToken) private var reloadToken
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let directory: String
     let initialListing: DirectoryListingResponse?
@@ -383,15 +400,24 @@ private struct AgentDirectoryView: View {
         VStack(spacing: 0) {
             locationHeader
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    directoryContent
+            VStack(spacing: 0) {
+                listToolbar
+                Divider().overlay(SophiaTheme.divider)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        directoryContent
+                    }
+                    .padding(.vertical, 4)
                 }
-                .padding(.bottom, 18)
+                .refreshable { await load() }
             }
-            .refreshable { await load() }
+            .sophiaRecordListStyle()
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
-        .background(SophiaTheme.surface)
+        .background(SophiaTheme.canvas)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 SophiaRefreshButton(isLoading: isLoading) {
@@ -463,13 +489,37 @@ private struct AgentDirectoryView: View {
     private var locationHeader: some View {
         AgentBrowserLocationHeader(
             path: currentPath,
-            detail: failure == nil && !isLoading ? entryCountSummary : "",
             pathInput: Binding(get: { pathDraft ?? currentPath }, set: { pathDraft = $0 }),
             onSubmitPath: submitPath,
-            pathHistory: (read: { model.directoryJumpHistory(environmentID: environmentID) }, onSelect: jumpToPath),
-            showsHiddenItems: $showsHiddenItems
+            pathHistory: (read: { model.directoryJumpHistory(environmentID: environmentID) }, onSelect: jumpToPath)
         )
         .accessibilityIdentifier("files-location-card")
+    }
+
+    private var listToolbar: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+
+        return layout {
+            if failure == nil && !isLoading {
+                Text(entryCountSummary)
+                    .font(.sophia(.compact, weight: .medium, design: .monospaced))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Toggle(isOn: $showsHiddenItems) {
+                Text("显示隐藏项".localizedForApp)
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
+            .toggleStyle(SophiaCheckmarkToggleStyle(layout: dynamicTypeSize.isAccessibilitySize ? .trailing : .compact))
+            .accessibilityIdentifier("files-show-hidden")
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 10)
+        .background(SophiaTheme.fieldFill)
     }
 
     @ViewBuilder
@@ -655,33 +705,29 @@ private struct AgentDirectoryView: View {
     }
 }
 
-/// 文件页与路径选择器共用的固定表头，提供路径、条目数和当前页面可用的路径操作。
+/// 文件浏览器与路径选择器共用的固定表头。
 struct AgentBrowserLocationHeader: View {
     @FocusState private var isPathFocused: Bool
     @State private var showsPathHistory = false
 
     let path: String
-    var title = "当前目录"
-    var systemImage = "folder.fill"
-    var pathKind: AgentBrowserPathKind = .directory
     var agentRoot: String? = nil
     var agentRootTitle = "当前Agent"
     var detail: String? = nil
     var pathInput: Binding<String>? = nil
     var onSubmitPath: (() -> Void)? = nil
     var pathHistory: (read: () -> [String], onSelect: (String) -> Void)? = nil
-    var showsHiddenItems: Binding<Bool>? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsHiddenItems == nil {
+            if pathInput == nil {
                 HStack(alignment: .center, spacing: 7) {
-                    Image(systemName: systemImage)
+                    Image(systemName: "folder.fill")
                         .font(.sophia(.compact, weight: .semibold))
                         .foregroundStyle(SophiaTheme.accent)
                         .accessibilityHidden(true)
 
-                    Text(title.localizedForApp)
+                    Text("当前目录".localizedForApp)
                         .font(.sophia(.detail, weight: .semibold))
                         .foregroundStyle(SophiaTheme.primaryText)
                         .layoutPriority(1)
@@ -695,32 +741,44 @@ struct AgentBrowserLocationHeader: View {
             }
             HStack(alignment: .center, spacing: 4) {
                 if let pathInput, let onSubmitPath {
-                    TextField("目录路径".localizedForApp, text: pathInput)
-                        .font(.sophia(.detail, weight: .medium, design: .monospaced))
-                        .foregroundStyle(SophiaTheme.primaryText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .onSubmit(onSubmitPath)
-                        .focused($isPathFocused)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 44)
-                        .sophiaFieldSurface(cornerRadius: 8, focused: isPathFocused)
-                        .accessibilityIdentifier("files-directory-path")
+                    let canJump = !pathInput.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    HStack(spacing: 0) {
+                        Image(systemName: "folder")
+                            .font(.sophia(.detail, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .padding(.leading, 10)
+                            .accessibilityHidden(true)
 
-                    pathHistoryButton
+                        TextField("目录路径".localizedForApp, text: pathInput)
+                            .font(.sophia(.detail, weight: .medium, design: .monospaced))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit(onSubmitPath)
+                            .focused($isPathFocused)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("files-directory-path")
 
-                    Button(action: onSubmitPath) {
-                        Image(systemName: "arrow.right")
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.accent)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                        pathHistoryButton
+
+                        Button(action: onSubmitPath) {
+                            Image(systemName: "arrow.right")
+                                .font(.sophia(.control, weight: .semibold))
+                                .foregroundStyle(canJump ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                                .frame(width: 32, height: 32)
+                                .background(canJump ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated,
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canJump)
+                        .accessibilityLabel("跳转".localizedForApp)
+                        .accessibilityIdentifier("files-go-to-path")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(pathInput.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("跳转".localizedForApp)
-                    .accessibilityIdentifier("files-go-to-path")
+                    .sophiaFieldSurface(cornerRadius: 8, focused: isPathFocused)
                 } else {
                     Text(path)
                         .font(.sophia(.compact, weight: .medium, design: .monospaced))
@@ -730,27 +788,12 @@ struct AgentBrowserLocationHeader: View {
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                AgentPathCopyButton(path: path, kind: pathKind)
+                AgentPathCopyButton(path: path, kind: .directory)
             }
             .padding(.leading, 16)
             .padding(.trailing, 6)
             .padding(.vertical, 3)
             .frame(minHeight: 48)
-
-            if let showsHiddenItems {
-                HStack(spacing: 6) {
-                    summary
-                    Spacer(minLength: 0)
-                    Toggle(isOn: showsHiddenItems) {
-                        Text("显示隐藏项".localizedForApp)
-                            .font(.sophia(.detail))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                    }
-                    .toggleStyle(SophiaCheckmarkToggleStyle(layout: .compact))
-                    .accessibilityIdentifier("files-show-hidden")
-                }
-                .padding(.horizontal, 16)
-            }
 
             if let agentRoot, agentRoot != path {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -791,7 +834,7 @@ struct AgentBrowserLocationHeader: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.sophia(.control, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accent)
+                    .foregroundStyle(SophiaTheme.secondaryText)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }

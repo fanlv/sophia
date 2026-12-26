@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
@@ -63,14 +63,14 @@ function forwardTouchInput(term: Terminal, host: HTMLElement) {
 }
 
 export function useTerminal(target: TerminalTarget, fontSize?: number, screenReaderMode = false) {
-  const { jobId, agentId, workdir } = target;
+  const { jobId, agentId, workdir, environmentId } = target;
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<TerminalState>({ phase: 'connecting' });
   const [size, setSize] = useState<TerminalSize | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     const controller = new AbortController();
@@ -118,7 +118,7 @@ export function useTerminal(target: TerminalTarget, fontSize?: number, screenRea
     const disposeTouchInput = window.matchMedia('(any-pointer: coarse)').matches
       ? forwardTouchInput(term, element)
       : undefined;
-    setState({ phase: 'connecting' });
+    setState({ phase: 'connecting', environmentId });
     setSize(null);
 
     let socket: WebSocket | undefined;
@@ -181,7 +181,7 @@ export function useTerminal(target: TerminalTarget, fontSize?: number, screenRea
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobId, agentId, workdir, cols: term.cols, rows: term.rows }),
+          body: JSON.stringify({ jobId, agentId, workdir, environmentId, cols: term.cols, rows: term.rows }),
           signal: controller.signal,
         });
         if (!response.ok) {
@@ -189,6 +189,9 @@ export function useTerminal(target: TerminalTarget, fontSize?: number, screenRea
         }
         const ticket = await response.json() as TerminalTicket;
         if (controller.signal.aborted) return;
+        if (environmentId && ticket.environmentId !== environmentId) {
+          throw new Error(`POST ${response.url}: expected environment ${environmentId}, got ${ticket.environmentId ?? '(missing)'}`);
+        }
         setState({ phase: 'connecting', workdir: ticket.workdir, environmentId: ticket.environmentId });
 
         const url = new URL(`${endpoint}/${encodeURIComponent(ticket.id)}`, window.location.href);
@@ -254,7 +257,7 @@ export function useTerminal(target: TerminalTarget, fontSize?: number, screenRea
       terminal.current = null;
       term.dispose();
     };
-  }, [attempt, jobId, agentId, workdir, fontSize, screenReaderMode]);
+  }, [attempt, jobId, agentId, workdir, environmentId, fontSize, screenReaderMode]);
 
   return { host, terminal, state, size, restart: () => setAttempt((value) => value + 1) };
 }

@@ -109,7 +109,7 @@ struct ScheduledTasksView: View {
                 environmentName: environmentName(schedule.environmentId),
                 canWrite: model.can("schedule.write"),
                 canRun: model.can("schedule.execute") && canExecute(schedule.kind) &&
-                    schedule.planState != "ended" && schedule.planState != "pendingApproval",
+                    schedule.planState != "ended",
                 canEnable: canExecute(schedule.kind) && schedule.approvalPreview != nil,
                 onHistory: {
                     pendingHistoryScheduleID = schedule.id
@@ -499,7 +499,6 @@ private struct ScheduleCard: View {
 
     private var statusColor: Color {
         switch schedule.planState {
-        case "pendingApproval": SophiaTheme.warning
         case "ended": SophiaTheme.stopped
         default: schedule.enabled ? SophiaTheme.accentDeep : SophiaTheme.stopped
         }
@@ -966,7 +965,7 @@ private struct ScheduleEditorView: View {
                 Button { save() } label: {
                     HStack(spacing: 8) {
                         if isSaving { ProgressView().tint(SophiaTheme.onAccent) }
-                        Text(isSaving ? "正在保存…" : preview == nil ? "保存定时任务" : "确认并启用")
+                        Text(isSaving ? "正在保存…" : preview != nil && schedule?.enabled != true ? "确认并启用" : "保存定时任务")
                             .font(.sophia(.control, weight: .semibold))
                     }
                     .foregroundStyle(SophiaTheme.onAccent)
@@ -1453,7 +1452,6 @@ private func timerPlan(_ schedule: ScheduleInfo) -> String {
 
 private func timerPlanStatus(_ schedule: ScheduleInfo) -> String {
     switch schedule.planState {
-    case "pendingApproval": return "待确认".localizedForApp
     case "ended": return "已结束".localizedForApp
     default: return (schedule.enabled ? "本机已启用" : "本机已停用").localizedForApp
     }

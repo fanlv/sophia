@@ -64,10 +64,12 @@ def seed_timer(address, backend):
             ],
         },
     })["workflow"]["id"]
-    timer = call("schedule/create", {
+    plan = {
         "name": "Native timer E2E", "kind": "graph", "cronExpr": "0 0 1 1 *",
-        "graphWorkflowId": workflow, "enabled": False,
-    })["schedule"]["id"]
+        "graphWorkflowId": workflow, "enabled": True,
+    }
+    preview = call("schedule/preview", plan)
+    timer = call("schedule/create", {**plan, "expectedApproval": preview["approvalPreview"]})["schedule"]["id"]
     call(f"schedule/{timer}/run", {"clientRequestId": "native-timer-run"})
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:

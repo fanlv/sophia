@@ -85,16 +85,16 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// URL of the standalone preview page for `path`. Built from the current
-// location so agent/job query params survive; `jobId` is only appended
-// when given (the preview page itself already carries one).
+// An omitted scope keeps the current URL parameter. An empty value clears it.
 export function buildFilePreviewUrl(path: string, jobId?: string, location?: { line?: number; endLine?: number }, environmentId?: string): string {
   const url = new URL(window.location.href);
   url.searchParams.set('view', 'file-preview');
   url.searchParams.set('path', path);
   url.searchParams.delete('fileShareToken');
-  if (jobId) url.searchParams.set('jobId', jobId);
-  if (environmentId) url.searchParams.set('environmentId', environmentId);
+  if (jobId === '') url.searchParams.delete('jobId');
+  else if (jobId) url.searchParams.set('jobId', jobId);
+  if (environmentId === '') url.searchParams.delete('environmentId');
+  else if (environmentId) url.searchParams.set('environmentId', environmentId);
   url.searchParams.delete('line');
   url.searchParams.delete('endLine');
   if (location?.line !== undefined) {

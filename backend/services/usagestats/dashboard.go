@@ -81,15 +81,16 @@ type UsagePeriod struct {
 }
 
 type UsageDashboard struct {
-	From         string                 `json:"-"`
-	To           string                 `json:"-"`
-	Hourly       bool                   `json:"hourly"`
-	Totals       UsageTotals            `json:"totals"`
-	AIProviders  map[string]UsageTotals `json:"aiProviders"`
-	Models       []UsageModel           `json:"models"`
-	Periods      []UsagePeriod          `json:"periods"`
-	PricingError string                 `json:"pricingError,omitempty"`
-	Agents       map[string]string      `json:"-"`
+	From              string                 `json:"-"`
+	To                string                 `json:"-"`
+	Hourly            bool                   `json:"hourly"`
+	Totals            UsageTotals            `json:"totals"`
+	AIProviders       map[string]UsageTotals `json:"aiProviders"`
+	Models            []UsageModel           `json:"models"`
+	Periods           []UsagePeriod          `json:"periods"`
+	PricingRefreshing bool                   `json:"pricingRefreshing,omitempty"`
+	PricingError      string                 `json:"pricingError,omitempty"`
+	Agents            map[string]string      `json:"-"`
 }
 
 type usageBucket struct {
@@ -180,7 +181,7 @@ func (s *service) GetDashboard(ctx context.Context, from, to time.Time, agentID,
 		if entry.Breakdown != nil {
 			if !loadedRates && entry.ModelID != "" {
 				var pricingErr error
-				rates, pricingErr = s.pricing.load(ctx)
+				rates, out.PricingRefreshing, pricingErr = s.pricing.load(s.rootCtx)
 				loadedRates = true
 				if pricingErr != nil {
 					out.PricingError = pricingErr.Error()

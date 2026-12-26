@@ -495,6 +495,7 @@ struct UsageDashboardReport: Decodable, Sendable {
     let aiProviders: [String: UsageDashboardTotals]
     let models: [UsageDashboardModel]
     let periods: [UsageDashboardPeriod]
+    var pricingRefreshing: Bool? = nil
     let pricingError: String?
 }
 
@@ -1527,7 +1528,7 @@ struct AIProviderEnvironmentSettingsResponse: Decodable, Sendable {
     }
 
     let code: Int
-    let settings: Settings?
+    let settings: Settings
 }
 
 /// 任意 JSON 值。用在“必须整份回传、又不该在客户端穷举字段”的接口上：客户端只改自己
@@ -3278,6 +3279,7 @@ struct AIProviderAccountEntry: Decodable, Hashable, Sendable, Identifiable {
     let name: String
     let hasRuntime: Bool
     let profiles: String?
+    let loginSync: Bool?
     let usage: Bool?
     let credentialKind: String?
     let regions: [String]?
@@ -3286,6 +3288,7 @@ struct AIProviderAccountEntry: Decodable, Hashable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, profiles, usage, regions, website
         case hasRuntime = "has_runtime"
+        case loginSync = "login_sync"
         case credentialKind = "credential_kind"
     }
 }
@@ -4048,29 +4051,4 @@ struct ProjectConventionFilePreview: Decodable, Sendable {
     let token: String
     let before: String?
     let after: String?
-}
-
-struct RemoteProviderInfo: Decodable, Identifiable, Sendable {
-    let id: String
-    let name: String
-    let installed: Bool
-    let error: String?
-}
-
-struct RemoteProviderInventory: Decodable, Sendable {
-    let providers: [RemoteProviderInfo]
-}
-
-struct RemoteProviderChange: Encodable, Sendable {
-    let action: String
-    var environment: [String: String]? = nil
-    var proxy: String? = nil
-    var managedProxy: Bool? = nil
-    var force: Bool? = nil
-}
-
-struct RemoteProviderManagement: Decodable, Sendable {
-    let environmentKeys: [String]?
-    let proxyConfigured: Bool
-    let managedProxy: Bool?
 }

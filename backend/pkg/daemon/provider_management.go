@@ -20,6 +20,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/aiprovider/runtimeenv"
 	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
 	"github.com/fanlv/sophia/backend/services/aiprovider/versioncheck"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
@@ -110,12 +111,7 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 	}
 	state.usage = usage.NewService(state.GetACPEnvVars, state.catalog)
 	acp.SetEnvProvider(func(id string) []acp.EnvVar {
-		values := state.GetACPEnvVars(id)
-		env := make([]acp.EnvVar, 0, len(values))
-		for key, value := range values {
-			env = append(env, acp.EnvVar{Key: key, Value: value})
-		}
-		return env
+		return providerProcessEnv(id, state.GetACPEnvVars(id))
 	})
 	probe.SetEnvVersionProvider(state.GetACPEnvVersion)
 	return Runner{StateDir: stateDir, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx, stateDir)}, nil
@@ -123,20 +119,11 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 
 func (s *providerState) environment(id string) map[string]string {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	config := s.config[id]
-	env := maps.Clone(config.Environment)
-	address := config.Proxy
+	s.mu.RUnlock()
+	env := model.EnabledACPEnvVars(providerEnvEntries(config))
 	if config.ManagedProxy {
-		address = s.proxy.EnvAddress()
-	}
-	if address != "" {
-		if env == nil {
-			env = make(map[string]string, 6)
-		}
-		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
-			env[name] = address
-		}
+		return aiproviderproxy.ApplyEnv(env, s.proxy.EnvAddress())
 	}
 	return env
 }
@@ -154,13 +141,20 @@ func (r Runner) providerRuntime(req Request) (acp.RuntimeDefinition, error) {
 		return def, err
 	}
 	def.OverrideEnv = true
-	for key, value := range r.effectiveEnv(req.Provider) {
-		def.Env = append(def.Env, acp.EnvVar{Key: key, Value: value})
-	}
+	def.Env = providerProcessEnv(req.Provider, r.effectiveEnv(req.Provider))
 	for key, value := range r.businessEnv {
 		def.Env = append(def.Env, acp.EnvVar{Key: key, Value: value})
 	}
 	return def, nil
+}
+
+func providerProcessEnv(id string, configured map[string]string) []acp.EnvVar {
+	values := (runtimeenv.Resolver{}).Effective(id, configured)
+	env := make([]acp.EnvVar, 0, len(values))
+	for key, value := range values {
+		env = append(env, acp.EnvVar{Key: key, Value: value})
+	}
+	return env
 }
 
 func (r Runner) manageProvider(ctx context.Context, req Request, conn *websocket.Conn) error {
@@ -270,6 +264,7 @@ func (s *providerState) updateConfig(id string, environment *map[string]string, 
 			}
 		}
 		current.Environment = *environment
+		current.EnvironmentEntries = nil
 	}
 	if proxy != nil {
 		if *proxy != "" {
@@ -286,12 +281,13 @@ func (s *providerState) updateConfig(id string, environment *map[string]string, 
 			return fmt.Errorf("start Mihomo in the execution environment before applying it to a Provider")
 		}
 		current.ManagedProxy = *managed
-		if *managed {
-			current.Proxy = ""
-		}
 	}
+	return s.persistProviderConfigLocked(id, current)
+}
+
+func (s *providerState) persistProviderConfigLocked(id string, config repository.DaemonProviderConfig) error {
 	next := maps.Clone(s.config)
-	next[id] = current
+	next[id] = config
 	if err := repository.WriteDaemonProviderConfig(s.file, next); err != nil {
 		return err
 	}
@@ -313,6 +309,10 @@ func (s *providerState) invalidate(id string) {
 	s.mu.Lock()
 	s.generation[id]++
 	s.mu.Unlock()
+	s.invalidateProbes(id)
+}
+
+func (s *providerState) invalidateProbes(id string) {
 	s.probe.InvalidateAIProvider(id)
 	invalidateProviderCapabilities(id)
 }

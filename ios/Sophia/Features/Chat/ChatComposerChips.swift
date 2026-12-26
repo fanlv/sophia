@@ -972,8 +972,8 @@ final class AIProviderUsageSummaryStore: ObservableObject {
         await load(targets: AIProviderUsageProbeTarget.targets(aiProviders), model: model, force: force)
     }
 
-    func load(targets: [AIProviderUsageProbeTarget], model: AppModel, force: Bool = false) async {
-        let requestNamespace = model.serverAddress
+    func load(targets: [AIProviderUsageProbeTarget], model: AppModel, force: Bool = false, environmentID: String? = nil) async {
+        let requestNamespace = environmentID.map { "\(model.serverAddress)#\($0)" } ?? model.serverAddress
         if requestNamespace != namespace {
             namespace = requestNamespace
             generation &+= 1
@@ -1002,7 +1002,8 @@ final class AIProviderUsageSummaryStore: ObservableObject {
             namespace: requestNamespace,
             generation: requestGeneration,
             client: client,
-            force: force
+            force: force,
+            environmentID: environmentID
         )
     }
 
@@ -1011,7 +1012,8 @@ final class AIProviderUsageSummaryStore: ObservableObject {
         namespace: String,
         generation: UInt64,
         client: APIClient,
-        force: Bool
+        force: Bool,
+        environmentID: String?
     ) async {
         guard generation == self.generation, namespace == self.namespace else { return }
 
@@ -1019,7 +1021,7 @@ final class AIProviderUsageSummaryStore: ObservableObject {
         guard !jobs.isEmpty else { return }
         beginProbing(jobs)
         defer { endProbing(jobs, generation: generation, namespace: namespace) }
-        await runProbes(jobs, client: client, generation: generation, namespace: namespace)
+        await runProbes(jobs, client: client, generation: generation, namespace: namespace, environmentID: environmentID)
     }
 
     private func recordFailure(targets: [AIProviderUsageProbeTarget], error: Error) {
@@ -1256,13 +1258,14 @@ final class AIProviderUsageSummaryStore: ObservableObject {
         _ jobs: [ProbeJob],
         client: APIClient,
         generation: UInt64,
-        namespace: String
+        namespace: String,
+        environmentID: String?
     ) async {
         var next = 0
         await withTaskGroup(of: ProbeResult.self) { group in
             while next < jobs.count, next < Self.maxConcurrentProbes {
                 let job = jobs[next]
-                group.addTask { await Self.probe(job: job, client: client) }
+                group.addTask { await Self.probe(job: job, client: client, environmentID: environmentID) }
                 next += 1
             }
             while let result = await group.next() {
@@ -1273,20 +1276,20 @@ final class AIProviderUsageSummaryStore: ObservableObject {
                 apply(result, namespace: namespace)
                 guard !Task.isCancelled, next < jobs.count else { continue }
                 let job = jobs[next]
-                group.addTask { await Self.probe(job: job, client: client) }
+                group.addTask { await Self.probe(job: job, client: client, environmentID: environmentID) }
                 next += 1
             }
         }
     }
 
-    private nonisolated static func probe(job: ProbeJob, client: APIClient) async -> ProbeResult {
+    private nonisolated static func probe(job: ProbeJob, client: APIClient, environmentID: String?) async -> ProbeResult {
         do {
             if let provider = job.provider {
                 do {
-                    let response = try await client.aiProviderUsage(provider: provider.rawValue)
+                    let response = try await client.aiProviderUsage(provider: provider.rawValue, environmentID: environmentID)
                     guard response.version(for: provider) != nil else {
                         // 用量快照可能缺少版本号，单独尝试读取 CLI 版本。
-                        let probe = try? await client.aiProviderVersion(command: job.versionCommand)
+                        let probe = try? await client.aiProviderVersion(command: job.versionCommand, environmentID: environmentID)
                         return ProbeResult(
                             job: job,
                             usage: response,
@@ -1299,13 +1302,13 @@ final class AIProviderUsageSummaryStore: ObservableObject {
                     // Quota access can fail independently (expired OAuth, provider
                     // outage). Still ask the lightweight version endpoint so the
                     // AI Provider row keeps its useful local-version information.
-                    let version = try? await client.aiProviderVersion(command: job.versionCommand).version
+                    let version = try? await client.aiProviderVersion(command: job.versionCommand, environmentID: environmentID).version
                     let failure = (error as? APIError)
                         ?? APIError(summary: "AI 提供商用量加载失败", detail: String(describing: error))
                     return ProbeResult(job: job, usage: nil, version: version, failure: failure)
                 }
             }
-            let response = try await client.aiProviderVersion(command: job.versionCommand)
+            let response = try await client.aiProviderVersion(command: job.versionCommand, environmentID: environmentID)
             return ProbeResult(
                 job: job,
                 usage: nil,
@@ -1550,15 +1553,19 @@ struct AIProviderUsageStrip: View {
     @State private var loading = false
     @State private var requestError: APIError?
     @State private var detail: AIProviderUsageDetail?
-    @State private var showsCodexAccountSwitcher = false
-    @State private var remoteCodexEnvironment: ExecutionEnvironmentInfo?
+    @State private var codexAccountEnvironment: CodexAccountEnvironment?
+
+    private struct CodexAccountEnvironment: Identifiable {
+        let id: String
+    }
 
     private var provider: AIProviderUsageProvider? {
         AIProviderUsageProvider.resolve(command: command, displayName: displayName)
     }
 
     private var identity: String {
-        "\(appModel.serverAddress):\(environmentID ?? "local"):\(command):\(provider == .codex ? appModel.codexAccountGeneration : 0):\(refreshKey ?? 0)"
+        let codexGeneration = provider == .codex ? appModel.codexAccountGeneration(in: environmentID) : 0
+        return "\(appModel.serverAddress):\(environmentID ?? "local"):\(command):\(codexGeneration):\(refreshKey ?? 0)"
     }
 
     var body: some View {
@@ -1597,21 +1604,13 @@ struct AIProviderUsageStrip: View {
             guard !appModel.isRunningUITests else { return }
             await refresh(provider)
         }
-        .sheet(isPresented: $showsCodexAccountSwitcher) {
-            CodexAccountSwitchSheet()
+        .sheet(item: $codexAccountEnvironment) { environment in
+            CodexAccountSwitchSheet(environmentID: environment.id)
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
         }
-        .sheet(item: $remoteCodexEnvironment, onDismiss: {
-            Task { await refresh(.codex) }
-        }) { environment in
-            NavigationStack {
-                AIProviderCatalogSettingsView(initialProvider: "codex")
-                    .environment(\.aiProviderSettingsEnvironment, environment)
-                    .sophiaNavigationTitle(environment.displayName)
-            }
-            .presentationDetents([.large])
-            .sophiaSheetStyle()
+        .onChange(of: environmentID ?? "local") { _, _ in
+            codexAccountEnvironment = nil
         }
         .popover(item: $detail, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { value in
             VStack(alignment: .leading, spacing: 6) {
@@ -1670,17 +1669,7 @@ struct AIProviderUsageStrip: View {
         let plan = AIProviderUsageFormat.codexPlan(planType, locale: locale)
         if allowsCodexAccountSwitch, appModel.can("ai-provider.manage") {
             Button {
-                if let id = environmentID, id != "local" {
-                    Task {
-                        do {
-                            let list = try await appModel.executionEnvironments()
-                            guard environmentID == id else { return }
-                            remoteCodexEnvironment = list.first { $0.id == id }
-                        } catch { appModel.present(error) }
-                    }
-                } else {
-                    showsCodexAccountSwitcher = true
-                }
+                codexAccountEnvironment = CodexAccountEnvironment(id: environmentID ?? "local")
             } label: {
                 planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
                     .frame(minWidth: 30, minHeight: 30)

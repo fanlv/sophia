@@ -8,16 +8,19 @@ export default function TerminalPage() {
   const params = new URLSearchParams(window.location.search);
   const jobId = params.get('jobId');
   const agentId = params.get('agentId');
+  const environmentId = params.get('environmentId') || undefined;
   const workdir = params.get('workdir') ?? undefined;
   const lang = params.get('lang');
   const language = lang === 'zh' || lang === 'en' ? lang : undefined;
   const fontSize = Number(params.get('fontSize'));
   const { t } = useTranslation(undefined, { lng: language });
-  const target: TerminalTarget | undefined = jobId ? { jobId } : agentId ? { agentId, workdir } : undefined;
+  const target: TerminalTarget = jobId ? { jobId, environmentId }
+    : agentId ? { agentId, workdir, environmentId }
+      : { environmentId: environmentId ?? 'local' };
 
   return (
     <main className="terminal-page">
-      {principal?.permissions.includes('terminal.open') && target ? (
+      {principal?.permissions.includes('terminal.open') ? (
         <TerminalPanel
           target={target}
           language={language}
@@ -27,7 +30,7 @@ export default function TerminalPage() {
         />
       ) : (
         <p className="terminal-loading" role="alert">
-          {t(target ? 'terminal.permissionDenied' : 'terminal.missingTarget')}
+          {t('terminal.permissionDenied')}
         </p>
       )}
     </main>

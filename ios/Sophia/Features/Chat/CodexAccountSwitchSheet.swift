@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct CodexAccountSwitchSheet: View {
+    let environmentID: String
+
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -159,10 +161,10 @@ struct CodexAccountSwitchSheet: View {
         let origin = connection
         let attempt = loadAttempt
         do {
-            let response = try await model.apiClient().codexAccounts()
+            let response = try await model.apiClient().forAIProviderSettings(in: environmentID).codexAccounts()
             guard !Task.isCancelled, origin == connection, attempt == loadAttempt else { return }
             loaded = (origin, response)
-            if attempt > 0 { model.codexAccountDidChange() }
+            if attempt > 0 { model.codexAccountDidChange(in: environmentID) }
         } catch {
             guard !Task.isCancelled, origin == connection, attempt == loadAttempt else { return }
             present(error, title: "Codex 账号加载失败")
@@ -180,7 +182,7 @@ struct CodexAccountSwitchSheet: View {
         let origin = connection
         let read: UsageRead
         do {
-            let client = try model.apiClient()
+            let client = try model.apiClient().forAIProviderSettings(in: environmentID)
             let response = if let accountID = request.accountID {
                 try await client.savedCodexAccountUsage(accountID: accountID, revision: request.revision)
             } else {
@@ -202,7 +204,7 @@ struct CodexAccountSwitchSheet: View {
         defer { switching = false }
 
         do {
-            let response = try await model.apiClient().mutateCodexAccount(
+            let response = try await model.apiClient().forAIProviderSettings(in: environmentID).mutateCodexAccount(
                 action: "activate",
                 accountID: id,
                 body: CodexAccountMutation(revision: snapshot.revision, liveRevision: snapshot.liveRevision)
@@ -210,8 +212,8 @@ struct CodexAccountSwitchSheet: View {
             guard origin == connection else { return }
             usageReads.removeAll()
             loaded = (origin, response)
-            model.codexAccountDidChange()
-            Task { await model.refreshAIProviderCatalog() }
+            model.codexAccountDidChange(in: environmentID)
+            if environmentID == "local" { Task { await model.refreshAIProviderCatalog() } }
             if let warning = response.warning, !warning.isEmpty {
                 failure = PresentedError(title: "文件已应用，AI 提供商可用性将重新检查。", detail: warning)
             } else {

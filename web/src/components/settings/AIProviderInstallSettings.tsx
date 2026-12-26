@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiProviderSettingsPath } from '../../api/executionEnvironments';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { useAuthPrincipal } from '../../auth';
 import { useConfirmation } from '../../contexts/Confirmation';
 import { clearDeletedAIProviderLocalPreferences } from '../../utils/agent';
 import { AIProviderIdentityIcon } from '../AIProviderIdentityIcon';
@@ -9,6 +10,7 @@ import { RefreshIcon } from '../RefreshButton';
 import { AIProviderAccountsPanel, type AccountProvider } from './AIProviderAccountsPanel';
 import { AIProviderAuthenticationPanel } from './AIProviderAuthenticationPanel';
 import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
+import { AIProviderLoginSyncDialog } from './AIProviderLoginSyncDialog';
 import { CodexAccountsSettings } from './CodexAccountsSettings';
 import './AIProviderInstallSettings.css';
 
@@ -483,6 +485,8 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
 }) {
   const { t } = useTranslation();
   const confirm = useConfirmation();
+  const permissions = useAuthPrincipal()?.permissions;
+  const canSyncLogin = permissions?.includes('system.manage') && permissions.includes('ai-provider.manage');
   const executionName = environmentName || environmentId || t('executionEnvironments.local');
   const [catalog, setCatalog] = useState<CatalogAIProvider[]>([]);
   const [accountProviders, setAccountProviders] = useState<AccountProvider[]>([]);
@@ -504,6 +508,8 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   const [managementPending, setManagementPending] = useState('');
   const [managementMessage, setManagementMessage] = useState('');
   const [authenticationAIProvider, setAuthenticationAIProvider] = useState<CatalogAIProvider | null>(null);
+  const [syncProvider, setSyncProvider] = useState<AccountProvider | null>(null);
+  const [syncedProviderId, setSyncedProviderId] = useState('');
   const requestScoped = useCallback(function <T = Record<string, unknown>>(
     url: string, init?: RequestInit, parse?: JSONResponseParser<T>,
   ) {
@@ -1294,6 +1300,16 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
             data-testid="ai-provider-install-card-details"
           >
             <div className="ai-provider-install-actions">
+              {canSyncLogin && accountEntry?.login_sync && (
+                <button className="ai-provider-quiet-button" type="button" disabled={operationPending}
+                  onClick={() => setSyncProvider(accountEntry)} data-testid="ai-provider-login-sync">
+                  {t('settings.aiProviders.loginSync.open')}
+                </button>
+              )}
+              {syncedProviderId === aiProvider.ai_provider_id && (
+                <span role="status">{t(aiProvider.ai_provider_id === 'codex'
+                  ? 'settings.aiProviders.loginSync.codexDone' : 'settings.aiProviders.loginSync.openCodeDone')}</span>
+              )}
               {aiProvider.source === 'custom' && aiProvider.lifecycle === 'active' && (
                 <>
                   <button className="ai-provider-quiet-button" disabled={managementPending !== '' || batchUpgrade !== null || installBusy !== null} onClick={() => openCustomForm(aiProvider)}>
@@ -1594,6 +1610,17 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
       {managementMessage && (
         <pre className="ai-provider-install-request-error">{managementMessage}</pre>
       )}
+      {syncProvider && <AIProviderLoginSyncDialog provider={syncProvider} targetId={environmentId ?? 'local'}
+        targetName={executionName} request={authRequest} onClose={() => setSyncProvider(null)} onSynced={() => {
+          setSyncedProviderId(syncProvider.id);
+          setSyncProvider(null);
+          setAccountRefresh(current => current + 1);
+          void loadData(false, true);
+          if (syncProvider.id === 'opencode') {
+            onSettingsChanged?.();
+            window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', { detail: { aiProviderId: syncProvider.id } }));
+          }
+        }} />}
       {authenticationAIProvider && <AIProviderAuthenticationPanel
         key={authenticationAIProvider.ai_provider_id}
         aiProviderId={authenticationAIProvider.ai_provider_id}

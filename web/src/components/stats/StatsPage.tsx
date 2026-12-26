@@ -90,6 +90,7 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
   const rangeLabel = (range: RangePreset) => t(`stats.range${range === 'all' ? 'All' : range === 'custom' ? 'Custom' : range}`);
   useEffect(() => {
     const controller = new AbortController();
+    let pricingPoll: number | undefined;
     async function load() {
       try {
         const response = await fetch(url, { signal: controller.signal, headers: { 'Accept-Language': locale } });
@@ -110,6 +111,9 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
         setAgents(data.agents ?? []);
         if (data.aiProviders) setKnownAIProviders((known) => ({ ...known, ...data.aiProviders }));
         setResult({ url, refresh, report: data });
+        if (data.dashboard?.pricingRefreshing) {
+          pricingPoll = window.setTimeout(() => void load(), 5000);
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
         const detail = error instanceof Error ? error.message : String(error);
@@ -117,7 +121,10 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
       }
     }
     void load();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(pricingPoll);
+    };
   }, [cost, locale, refresh, t, url]);
 
   const availableAIProviders = [...new Set([

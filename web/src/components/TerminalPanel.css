@@ -53,6 +53,14 @@
   color: var(--fg);
 }
 
+.terminal-location .execution-environment-picker {
+  width: fit-content;
+}
+
+.terminal-location .execution-environment-picker + code {
+  margin-top: 3px;
+}
+
 .terminal-location code {
   display: flex;
   color: var(--muted);

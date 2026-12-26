@@ -266,6 +266,14 @@ func StorageInventoryCacheFile() (string, error) {
 	return filepath.Join(dir, "storage-inventory.json"), nil
 }
 
+func ModelPricingCacheFile() (string, error) {
+	dir, err := SophiaCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "model-prices.json"), nil
+}
+
 // SophiaTmpDir returns {LOCAL_MEMORY}/var/sophia/tmp/.
 func SophiaTmpDir() (string, error) {
 	dir, err := SophiaRuntimeDir()

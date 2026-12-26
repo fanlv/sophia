@@ -7,6 +7,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.locale) private var locale
     @State private var composerFocused = false
     let isVisible: Bool
@@ -54,6 +55,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var serverClock = ChatServerClock()
     @State private var showsRunningSessions = false
     @State private var previewedRunningSessionID: String?
+    @State private var hasBrowsedRunningSessions = false
     @State private var isOpeningConversation = false
 
     private struct LoadContext: Equatable {
@@ -401,8 +403,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var terminalTarget: TerminalTarget? {
-        if let reply { return .job(id: reply.jobId) }
-        return target.map { .agent(id: $0.id) }
+        if let reply { return .job(id: reply.jobId, environmentID: environmentID) }
+        return target.map { .agent(id: $0.id, environmentID: environmentID) }
     }
 
     private var chatContent: some View {
@@ -568,6 +570,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             serverClock.reset()
             showsRunningSessions = false
             previewedRunningSessionID = nil
+            hasBrowsedRunningSessions = false
         }
         .onChange(of: sessions.map(\.id)) { previousIDs, sessionIDs in
             if let previewedRunningSessionID,
@@ -1311,9 +1314,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func runningSessionsBar(_ sessions: [RunningChatSession]) -> some View {
         let viewAll = Button {
             sophiaDismissKeyboard()
+            hasBrowsedRunningSessions = true
             showsRunningSessions = true
         } label: {
-            Text("查看全部")
+            (sessions.count > 1 ? Text("查看全部（\(sessions.count)）") : Text("查看全部"))
                 .font(.sophia(.detail, weight: .semibold))
                 .foregroundStyle(SophiaTheme.accentDeep)
                 .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -1349,6 +1353,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         if sessions.count == 1, let session = sessions.first {
             runningSessionButton(session, preview: true)
         } else {
+            let canAutoPreview = isVisible && scenePhase == .active && !voiceOverEnabled &&
+                !runningSessionsStale && !showsRunningSessions && !hasBrowsedRunningSessions
+            let autoPreviewID = canAutoPreview ? sessions.dropFirst().first?.id : nil
             VStack(spacing: 2) {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
@@ -1363,6 +1370,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
                 .scrollPosition(id: $previewedRunningSessionID, anchor: .leading)
                 .scrollIndicators(.hidden)
+                .onScrollPhaseChange { _, phase in
+                    if phase == .tracking || phase == .interacting {
+                        hasBrowsedRunningSessions = true
+                    }
+                }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("running-chat-sessions-preview")
@@ -1370,6 +1382,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 runningSessionsPageIndicator(sessions)
             }
             .padding(.bottom, 4)
+            .task(id: autoPreviewID) {
+                guard let autoPreviewID else { return }
+                do {
+                    try await Task.sleep(for: .seconds(4))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, !hasBrowsedRunningSessions else { return }
+                hasBrowsedRunningSessions = true
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    previewedRunningSessionID = autoPreviewID
+                }
+            }
         }
     }
 
@@ -1440,6 +1465,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .foregroundStyle(SophiaTheme.primaryText)
 
         return Button {
+            if preview { hasBrowsedRunningSessions = true }
             showsRunningSessions = false
             composerFocused = false
             Task {
@@ -1456,20 +1482,35 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                 size: preview ? 18 : 24)
                 Group {
                     if preview {
-                        HStack(alignment: .lastTextBaseline, spacing: 6) {
-                            titleLabel
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(verbatim: agentName)
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            let agentLabel = Text(verbatim: agentName)
                                 .font(.sophia(.compact))
                                 .foregroundStyle(SophiaTheme.secondaryText)
                                 .lineLimit(1)
-                            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                                Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
-                                    .font(.sophia(.compact))
-                                    .monospacedDigit()
-                                    .foregroundStyle(SophiaTheme.secondaryText)
-                                    .fixedSize()
+                            let durationLabel = Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
+                                .font(.sophia(.compact))
+                                .monospacedDigit()
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .fixedSize()
+
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    titleLabel.lineLimit(1)
+                                    agentLabel
+                                    durationLabel
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+
+                                HStack(spacing: 6) {
+                                    titleLabel
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    VStack(alignment: .trailing, spacing: 0) {
+                                        agentLabel
+                                        durationLabel
+                                    }
+                                }
                             }
                         }
                     } else {

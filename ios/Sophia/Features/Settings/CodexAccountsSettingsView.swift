@@ -945,7 +945,7 @@ struct CodexAccountsSettingsView: View {
             page = nil
             switch result.outcome {
             case "reset":
-                model.codexAccountDidChange()
+                model.codexAccountDidChange(in: environment?.id)
                 message = .success(result.windowsReset > 0
                     ? AppLanguage.localizedFormat("重置卡已使用，已恢复 %d 个额度窗口。", result.windowsReset)
                     : "重置卡已使用。".localizedForApp)
@@ -1005,8 +1005,8 @@ struct CodexAccountsSettingsView: View {
             guard server == model.serverAddress, operationGeneration == generation else { return }
             self.snapshot = result
             if action == "activate" || action == "restore" || action == "update" && snapshot.current.managedId == account?.id && (authText != nil || configText != nil || removeConfig) {
-                model.codexAccountDidChange()
-                Task { await model.refreshAIProviderCatalog() }
+                model.codexAccountDidChange(in: environment?.id)
+                if (environment?.id ?? "local") == "local" { Task { await model.refreshAIProviderCatalog() } }
             }
             if action == "activate", let account, !appliesCurrentConfig {
                 let confirmation = AppLanguage.localizedFormat("已切换到 %@。", accountTitle(account))

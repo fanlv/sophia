@@ -17,6 +17,10 @@ type AIProviderProxyBinding struct {
 	BypassAll bool `json:"bypass_all"`
 }
 
+type AIProviderProxyBindingRequest struct {
+	Bound *bool `json:"bound"`
+}
+
 type AIProviderProxyNodeStatus struct {
 	ID       string               `json:"id"`
 	Name     string               `json:"name"`

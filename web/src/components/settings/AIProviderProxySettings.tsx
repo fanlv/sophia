@@ -346,9 +346,11 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
     }
   }, [closeImport]);
 
+  const loadStatus = useCallback((signal: AbortSignal) => fetchAIProviderProxy(signal, environmentId), [environmentId]);
+
   useEffect(() => {
     const poll = () => {
-      if (document.visibilityState === 'visible') void run(signal => fetchAIProviderProxy(signal, environmentId));
+      if (document.visibilityState === 'visible') void run(loadStatus);
     };
     poll();
     const timer = window.setInterval(poll, active ? 700 : 3500);
@@ -357,7 +359,7 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [run, active, environmentId]);
+  }, [run, active, loadStatus]);
 
   useEffect(() => () => {
     request.current?.controller.abort();
@@ -433,7 +435,7 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
         {!status && !loadError && <p className="ai-provider-proxy-muted" role="status">{t('loading')}</p>}
         {!status && loadError && (
           <div className="ai-provider-proxy-actions">
-            <button type="button" onClick={() => void run(fetchAIProviderProxy)}>{t('retry')}</button>
+            <button type="button" onClick={() => void run(loadStatus)}>{t('retry')}</button>
           </div>
         )}
       </section>
@@ -535,7 +537,11 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
   );
 }
 
-export function AIProviderProxyBindingControl({ aiProviderID, canWrite }: { aiProviderID: string; canWrite: boolean }) {
+export function AIProviderProxyBindingControl({ aiProviderID, canWrite, environmentId }: {
+  aiProviderID: string;
+  canWrite: boolean;
+  environmentId?: string;
+}) {
   const { t } = useTranslation(undefined, translation);
   const [binding, setBinding] = useState<AIProviderProxyBinding>();
   const [working, setWorking] = useState(false);
@@ -549,8 +555,8 @@ export function AIProviderProxyBindingControl({ aiProviderID, canWrite }: { aiPr
     request.current = controller;
     if (bound !== undefined) setWorking(true);
     try {
-      const saved = bound === undefined ? undefined : await saveProxyBinding(aiProviderID, bound, controller.signal);
-      const result = await fetchProxyBinding(aiProviderID, controller.signal);
+      const saved = bound === undefined ? undefined : await saveProxyBinding(aiProviderID, bound, controller.signal, environmentId);
+      const result = await fetchProxyBinding(aiProviderID, controller.signal, environmentId);
       if (!controller.signal.aborted) {
         setBinding(result);
         if (saved) setError(saved.warning ?? '');
@@ -563,7 +569,7 @@ export function AIProviderProxyBindingControl({ aiProviderID, canWrite }: { aiPr
         if (bound !== undefined) setWorking(false);
       }
     }
-  }, [aiProviderID]);
+  }, [aiProviderID, environmentId]);
 
   useEffect(() => {
     void reload();

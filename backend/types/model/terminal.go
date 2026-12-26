@@ -10,9 +10,10 @@ func (s TerminalSize) Valid() bool {
 }
 
 type TerminalPrepareRequest struct {
-	JobID   string `json:"jobId,omitempty"`
-	AgentID string `json:"agentId,omitempty"`
-	Workdir string `json:"workdir,omitempty"`
+	JobID         string `json:"jobId,omitempty"`
+	AgentID       string `json:"agentId,omitempty"`
+	EnvironmentID string `json:"environmentId,omitempty"`
+	Workdir       string `json:"workdir,omitempty"`
 	TerminalSize
 }
 

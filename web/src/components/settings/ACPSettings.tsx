@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { aiProviderEnvironmentPath, aiProviderSettingsPath, environmentQuery } from '../../api/executionEnvironments';
 import { readAPIResponse } from '../../api/response';
 import { useAuthPrincipal } from '../../auth';
 import { AIProviderProxyBindingControl } from './AIProviderProxySettings';
@@ -63,30 +64,31 @@ function mergeDefaultEnvVars(aiProvider: AIProviderOption, saved: EnvVar[]): Env
   return merged;
 }
 
-export function ACPSettings() {
+export function ACPSettings({ environmentId }: { environmentId?: string }) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
+  const canWrite = principal?.permissions.includes('config.write') ?? false;
   const [aiProviders, setAIProviders] = useState<AIProviderOption[]>([]);
   const [activeAIProvider, setActiveAIProvider] = useState('');
   const [envMap, setEnvMap] = useState<Record<string, EnvVar[]>>({});
   const [loading, setLoading] = useState(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
+  const loadData = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     setLoadError('');
     setMessage(null);
     try {
+      const remote = environmentId && environmentId !== 'local';
+      const providersPath = remote ? `/api/v1/ai-provider/list?${environmentQuery(environmentId)}` : '/api/v1/ai-provider/list';
+      const settingsPath = remote ? aiProviderEnvironmentPath('/env', environmentId) : '/api/v1/config/settings/get';
       const [aiProviderRes, catalogRes, settingsRes] = await Promise.all([
-        fetch('/api/v1/ai-provider/list'),
-        fetch('/api/v1/ai-provider/catalog'),
-        fetch('/api/v1/config/settings/get'),
+        fetch(providersPath, { signal }),
+        fetch(aiProviderSettingsPath('/api/v1/ai-provider/catalog', environmentId), { signal }),
+        fetch(settingsPath, { signal, cache: 'no-store' }),
       ]);
       const [aiProviderData, catalogData, settingsData] = await Promise.all([
         readAPIResponse(aiProviderRes),
@@ -94,6 +96,7 @@ export function ACPSettings() {
         readAPIResponse(settingsRes),
       ]);
 
+      if (signal.aborted) return;
       if (!Array.isArray(aiProviderData.ai_provider_list)) {
         throw new Error('AI Provider list response is missing ai_provider_list');
       }
@@ -149,19 +152,18 @@ export function ACPSettings() {
 
       for (const [envKey, vars] of Object.entries(savedVars).sort(([left], [right]) => left.localeCompare(right))) {
         if (!newEnvMap[envKey]) {
-          newEnvMap[envKey] = vars.map((v) => ({
-            key: v.key,
-            value: v.value,
-            enabled: v.enabled,
-          }));
           const catalogAIProvider = catalogByIdentifier.get(envKey);
-          acpAIProviders.push({
+          const option = {
             ai_provider_id: catalogAIProvider?.ai_provider_id || envKey,
             type: catalogAIProvider?.ai_provider_id || envKey,
             env_key: envKey,
             display_name: catalogAIProvider?.display_name || envKey,
             installed: catalogAIProvider?.installed ?? false,
-          });
+            cli_executable_env: catalogAIProvider?.cli_executable_env,
+            cli_executable: catalogAIProvider?.definition?.bin,
+          };
+          acpAIProviders.push(option);
+          newEnvMap[envKey] = mergeDefaultEnvVars(option, vars);
         }
       }
 
@@ -171,14 +173,21 @@ export function ACPSettings() {
         setActiveAIProvider(acpAIProviders[0].env_key);
       }
     } catch (err) {
+      if (signal.aborted) return;
       setAIProviders([]);
       setActiveAIProvider('');
       setEnvMap({});
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  };
+  }, [environmentId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadData(controller.signal);
+    return () => controller.abort();
+  }, [loadData, loadAttempt]);
 
   const getEnvVars = (): EnvVar[] => envMap[activeAIProvider] || [{ key: '', value: '', enabled: true }];
 
@@ -230,6 +239,7 @@ export function ACPSettings() {
   };
 
   const handleSave = async () => {
+    if (!canWrite || saving) return;
     setSaving(true);
     setMessage(null);
 
@@ -239,7 +249,7 @@ export function ACPSettings() {
       const entries = getEnvVars()
         .filter((env) => env.key.trim())
         .map((env) => ({ key: env.key.trim(), value: env.value, enabled: env.enabled }));
-      const res = await fetch(`/api/v1/config/settings/ai-provider/${encodeURIComponent(active.ai_provider_id)}/env`, {
+      const res = await fetch(aiProviderEnvironmentPath(`/${encodeURIComponent(active.ai_provider_id)}/env`, environmentId), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ entries }),
@@ -269,7 +279,7 @@ export function ACPSettings() {
             {t('common.loadFailed')}: {loadError}
           </div>
           <div className="settings-btn-group">
-            <button className="settings-btn settings-btn-secondary" onClick={() => void loadData()}>
+            <button className="settings-btn settings-btn-secondary" onClick={() => setLoadAttempt(attempt => attempt + 1)}>
               {t('common.retry')}
             </button>
           </div>
@@ -318,7 +328,8 @@ export function ACPSettings() {
               type="button"
               key={aiProvider.env_key}
               className={`acp-ai-provider-tab ${activeAIProvider === aiProvider.env_key ? 'active' : ''}`}
-              onClick={() => setActiveAIProvider(aiProvider.env_key)}
+              onClick={() => { setActiveAIProvider(aiProvider.env_key); setMessage(null); }}
+              disabled={saving}
               aria-pressed={activeAIProvider === aiProvider.env_key}
             >
               <span>{aiProvider.display_name}</span>
@@ -331,11 +342,11 @@ export function ACPSettings() {
 
         {currentAIProvider && principal?.permissions.includes('config.read') && (
           <AIProviderProxyBindingControl key={currentAIProvider.ai_provider_id} aiProviderID={currentAIProvider.ai_provider_id}
-            canWrite={principal.permissions.includes('config.write')} />
+            canWrite={canWrite} environmentId={environmentId} />
         )}
 
         {cliSource && (
-          <fieldset className="acp-cli-source">
+          <fieldset className="acp-cli-source" disabled={!canWrite || saving}>
             <legend>{t('settings.acp.cliSource.title')}</legend>
             <p>{t('settings.acp.cliSource.description', { executable: cliSource.executable })}</p>
             <div className="acp-cli-source-options">
@@ -386,6 +397,7 @@ export function ACPSettings() {
                 <input
                   type="checkbox"
                   checked={env.enabled}
+                  disabled={!canWrite || saving}
                   aria-label={env.enabled ? t('settings.acp.activeTooltip') : t('settings.acp.inactiveTooltip')}
                   onChange={() => handleToggle(index)}
                 />
@@ -394,6 +406,7 @@ export function ACPSettings() {
                 type="text"
                 className="settings-input acp-env-key"
                 value={env.key}
+                readOnly={!canWrite || saving}
                 onChange={(e) => handleChange(index, 'key', e.target.value)}
                 aria-label={t('settings.acp.varKeyPlaceholder')}
                 placeholder={t('settings.acp.varKeyPlaceholder')}
@@ -403,26 +416,28 @@ export function ACPSettings() {
                 type="text"
                 className="settings-input acp-env-value"
                 value={env.value}
+                readOnly={!canWrite || saving}
                 onChange={(e) => handleChange(index, 'value', e.target.value)}
                 aria-label={t('settings.acp.varValuePlaceholder')}
                 placeholder={t('settings.acp.varValuePlaceholder')}
               />
-              <button
+              {canWrite && <button
                 className="settings-btn settings-btn-danger acp-env-remove"
                 onClick={() => handleRemove(index)}
                 title={t('common.delete')}
+                disabled={saving}
               >
                 ✕
-              </button>
+              </button>}
             </div>
           ))}
         </div>
 
-        <div style={{ marginTop: '12px' }}>
-          <button className="settings-btn settings-btn-secondary" onClick={handleAdd}>
+        {canWrite && <div style={{ marginTop: '12px' }}>
+          <button className="settings-btn settings-btn-secondary" onClick={handleAdd} disabled={saving}>
             {t('settings.acp.addEnvVar')}
           </button>
-        </div>
+        </div>}
 
         {message && (
           <div className={`settings-message ${message.type}`}>
@@ -430,7 +445,7 @@ export function ACPSettings() {
           </div>
         )}
 
-        <div className="settings-btn-group">
+        {canWrite && <div className="settings-btn-group">
           <button
             className="settings-btn settings-btn-primary"
             onClick={handleSave}
@@ -439,7 +454,7 @@ export function ACPSettings() {
           >
             {saving ? t('common.saving') : t('common.save')}
           </button>
-        </div>
+        </div>}
       </section>
     </div>
   );

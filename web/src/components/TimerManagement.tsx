@@ -324,7 +324,7 @@ export default function TimerManagement({ permissions }: { permissions: string[]
                               </>
                             )}
                             {canRun && (
-                              <button className="timer-button timer-button-primary" type="button" disabled={busy || timer.planState === 'ended' || timer.planState === 'pendingApproval'} onClick={() => {
+                              <button className="timer-button timer-button-primary" type="button" disabled={busy || timer.planState === 'ended'} onClick={() => {
                                 if (timer.environmentId && timer.environmentId !== 'local') {
                                   setActionError('');
                                   setConfirm({ timer, action: 'run' });

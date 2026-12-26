@@ -336,7 +336,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey, environmentId }: 
         action === 'update' && data.current.managed_id === id &&
         ('auth_json' in payload || 'config_toml' in payload || !!payload.remove_config)
       );
-      if (affectsRuntime) notifyCodexAccountChanged();
+      if (affectsRuntime) notifyCodexAccountChanged(environmentId);
       onChanged(affectsRuntime);
     } catch (err) {
       if (mounted.current) {
@@ -366,7 +366,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey, environmentId }: 
     setResetError('');
     try {
       const result = await redeemCodexReset(resetIntent.revision, resetIntent.card.id, resetIntent.operationId, environmentId);
-      if (result.outcome === 'reset') notifyCodexUsageChanged();
+      if (result.outcome === 'reset') notifyCodexUsageChanged(environmentId);
       if (!mounted.current) return;
       switch (result.outcome) {
         case 'reset':

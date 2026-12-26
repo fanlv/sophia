@@ -1,16 +1,95 @@
+.panel-dialog.instructions-editor-dialog {
+  --panel-height: 680px;
+  width: 960px;
+}
+
+.instructions-editor-dialog > .panel-dialog-header {
+  border-bottom: 1px solid var(--border);
+}
+
 .instructions-editor-header {
+  display: flex;
   flex: none;
-  padding: 2px var(--panel-gutter) 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px var(--panel-gutter);
+}
+
+.form-field.instructions-editor-directory {
+  display: flex;
+  flex: 0 1 274px;
+  align-items: center;
+  gap: 8px;
+}
+
+.instructions-editor-directory > span {
+  flex: none;
+}
+
+.instructions-editor-header + .project-conventions {
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--panel-gutter) var(--panel-gutter);
+  overflow: auto;
+}
+
+.instructions-editor-document {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 var(--panel-gutter);
+  overflow: hidden;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.panel-dialog-header + .instructions-editor-document {
+  margin-top: 12px;
+}
+
+.instructions-editor-document:last-child {
+  margin-bottom: var(--panel-gutter);
+}
+
+.instructions-editor-document:has(> .instructions-editor-textarea:focus) {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
 .instructions-editor-file {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--field-bg);
+}
+
+.instructions-editor-file-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
   min-width: 0;
-  color: var(--muted);
+}
+
+.instructions-editor-filename {
+  font-weight: 600;
   font-size: var(--text-control);
-  overflow-wrap: anywhere;
+}
+
+.instructions-editor-filepath {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .instructions-editor-file .file-type-icon.boxed {
@@ -23,16 +102,16 @@
 .instructions-editor-target-tabs {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 3px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-menu);
   background: var(--field-bg);
 }
 
 .instructions-editor-target-tab,
 .instructions-editor-save-btn {
-  min-height: var(--compact-control-height);
-  padding: 4px 12px;
+  padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   font-size: var(--text-control);
@@ -42,6 +121,7 @@
 }
 
 .instructions-editor-target-tab {
+  min-height: var(--inline-control-height);
   color: var(--muted);
   background: transparent;
 }
@@ -52,51 +132,47 @@
 }
 
 .instructions-editor-target-tab[aria-pressed='true'] {
-  border-color: var(--field-border);
+  border-color: var(--accent-border);
   color: var(--accent-deep);
-  background: var(--surface);
+  background: var(--accent-soft);
 }
 
 .instructions-editor-textarea {
   flex: 1;
+  width: 100%;
   min-height: 0;
-  margin-inline: var(--panel-gutter);
-  padding: 14px;
+  padding: 14px 16px;
   resize: none;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-menu);
+  border: 0;
   color: var(--fg);
-  background: var(--field-bg);
+  background: transparent;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   font-size: var(--text-compact-input);
   line-height: 1.6;
   tab-size: 4;
-  transition: border-color var(--motion-fast), background-color var(--motion-fast);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior: contain;
 }
 
 .instructions-editor-textarea:focus {
   outline: none;
-  border-color: var(--focus-ring);
-  background: var(--surface);
 }
 
-.instructions-editor-textarea:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -1px;
-}
-
-.instructions-editor-loading,
-.instructions-editor-load-error {
-  flex: 1;
-  min-height: 0;
-  margin-inline: var(--panel-gutter);
-  font-size: var(--text-control);
+@media (forced-colors: active) {
+  .instructions-editor-textarea:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .instructions-editor-loading {
+  flex: 1;
+  min-height: 0;
   display: grid;
   place-items: center;
   color: var(--muted);
+  font-size: var(--text-control);
 }
 
 .instructions-editor-error,
@@ -106,15 +182,20 @@
   border-radius: var(--radius-menu);
   color: var(--on-danger-soft);
   background: var(--danger-soft);
+  font-size: var(--text-control);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.instructions-editor-load-error {
+  min-height: 0;
+  margin: 10px 12px;
 }
 
 .instructions-editor-error {
   flex: none;
   max-height: 25%;
   margin: 8px var(--panel-gutter) 0;
-  font-size: var(--text-control);
 }
 
 .instructions-editor-footer {
@@ -123,17 +204,29 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px var(--panel-gutter) max(10px, env(safe-area-inset-bottom));
+  min-height: 48px;
+  padding: 8px var(--panel-gutter);
 }
 
-.instructions-editor-status {
+.instructions-editor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
   min-width: 0;
   color: var(--muted);
   font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.instructions-editor-status[data-dirty] {
+  color: var(--warn);
 }
 
 .instructions-editor-save-btn {
   flex: none;
+  min-width: 72px;
+  min-height: var(--compact-control-height);
   color: var(--accent-fg);
   background: var(--accent);
 }
@@ -150,4 +243,24 @@
 
 .instructions-editor-target-tab:disabled {
   cursor: default;
+}
+
+@media (max-width: 768px) {
+  [data-keyboard-open] > .instructions-editor-dialog:has(.instructions-editor-textarea:focus) .instructions-editor-header {
+    display: none;
+  }
+
+  .form-field.instructions-editor-directory {
+    flex-basis: 100%;
+  }
+
+  .instructions-editor-file-label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .instructions-editor-textarea {
+    padding-inline: 12px;
+  }
 }

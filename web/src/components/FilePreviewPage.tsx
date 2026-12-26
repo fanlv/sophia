@@ -26,10 +26,14 @@ import { assignMarkdownHeadingIds, observeMarkdownReadingPosition, type Markdown
 import { findCommentBlock, rehypeFileCommentLines } from '../utils/fileCommentAnchor';
 import './FilePreviewPage.css';
 
+type NativeFilePreviewHandler = {
+  postMessage: (message: ({ compact: boolean } | { download: string }) & { url: string }) => void;
+};
 type FilePreviewWindow = Window & {
-  webkit?: { messageHandlers?: { sophiaFilePreview?: {
-    postMessage: (message: { compact: boolean } | { download: string }) => void;
-  } } };
+  webkit?: { messageHandlers?: {
+    sophiaFilePreview?: NativeFilePreviewHandler;
+    sophiaScopedFilePreview?: NativeFilePreviewHandler;
+  } };
 };
 
 const markdownExtensions = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mkdn', '.mdx']);
@@ -114,7 +118,12 @@ function buildSharedFileServeUrl(fileShareToken: string, asset?: string): string
 function filePreviewTarget() {
   const params = new URLSearchParams(window.location.search);
   const fileShareToken = params.get('fileShareToken') || '';
-  return { fileShareToken, requestedPath: fileShareToken ? '' : params.get('path')?.trim() || '' };
+  return {
+    fileShareToken,
+    requestedPath: fileShareToken ? '' : params.get('path')?.trim() || '',
+    jobId: params.get('jobId')?.trim() || '',
+    urlEnvironmentId: params.get('environmentId')?.trim() || undefined,
+  };
 }
 
 type PreviewContent = FileContent & { name?: string; readOnly?: boolean };
@@ -396,24 +405,83 @@ function FilePreviewImage({ name, src }: { name: string; src: string }) {
   );
 }
 
+function usePreviewFileBrowser({
+  path, environmentId, jobId, agentId, fileBrowserOpen, isSharedLink, resolvingShare,
+}: {
+  path: string;
+  environmentId?: string;
+  jobId: string;
+  agentId: string;
+  fileBrowserOpen: boolean;
+  isSharedLink: boolean;
+  resolvingShare: boolean;
+}) {
+  const { t } = useTranslation();
+  const principal = useAuthPrincipal();
+  const canReadFiles = principal?.permissions.includes('file.read') ?? false;
+  const browserFilePath = normalizeAbsoluteFilePath(path);
+  const canBrowseFiles = !isSharedLink && canReadFiles
+    && (principal?.permissions.includes(jobId ? 'job.read' : 'agent.read') || (!!browserFilePath && (!jobId || !!environmentId)));
+  const [browserDirectory, setBrowserDirectory] = useState<{ jobId: string; path: string; environmentId?: string }>();
+  const sourceDirectory = browserDirectory?.jobId === jobId ? browserDirectory : undefined;
+  const browserEnvironmentId = environmentId || ((jobId || !browserFilePath) ? sourceDirectory?.environmentId : undefined);
+  const browserRootPath = browserFilePath
+    ? browserFilePath.slice(0, browserFilePath.lastIndexOf('/')) || '/'
+    : sourceDirectory?.path || '';
+  const needsBrowserContext = !browserRootPath || (!!jobId && !browserEnvironmentId);
+  const [browserLoading, setBrowserLoading] = useState(false);
+  const [browserError, setBrowserError] = useState('');
+
+  useEffect(() => {
+    if (!canBrowseFiles || !fileBrowserOpen || !needsBrowserContext || resolvingShare) return;
+    const controller = new AbortController();
+    setBrowserLoading(true);
+    setBrowserError('');
+    const loadWorkingDirectory = async () => {
+      if (jobId) {
+        const job = await requestPreviewJSON<{ workdir?: string; environmentId?: string }>(`/api/v1/job/${encodeURIComponent(jobId)}`, { signal: controller.signal });
+        if (!browserRootPath && !job.workdir?.trim()) throw new Error(t('filePreview.jobDirectoryMissing', { id: jobId }));
+        if (!controller.signal.aborted) setBrowserDirectory({ jobId, path: job.workdir || '', environmentId: job.environmentId || 'local' });
+        return;
+      }
+      const { agents } = await requestPreviewJSON<{ agents: AgentSummary[] }>('/api/v1/agent/list', { signal: controller.signal });
+      const id = agentId || getLastUsedAgentId();
+      const selected = agents.find(item => item.id === id);
+      if (agentId && !selected) throw new Error(t('filePreview.agentDirectoryMissing', { id: agentId }));
+      const agent = selected || findMainAgent(agents);
+      if (!agent) throw new Error(t('settings.agent.selectMain'));
+      if (!agent.workdir?.trim()) throw new Error(t('filePreview.agentDirectoryMissing', { id: agent.id }));
+      if (!controller.signal.aborted) {
+        setBrowserDirectory({ jobId, path: agent.workdir, environmentId: agent.environmentId });
+      }
+    };
+    void loadWorkingDirectory().catch((reason: unknown) => {
+      if (controller.signal.aborted) return;
+      setBrowserError(reason instanceof Error ? reason.stack || reason.message : String(reason));
+    }).finally(() => {
+      if (!controller.signal.aborted) setBrowserLoading(false);
+    });
+    return () => controller.abort();
+  }, [canBrowseFiles, fileBrowserOpen, needsBrowserContext, browserRootPath, resolvingShare, agentId, jobId, t]);
+
+  return { canBrowseFiles, browserFilePath, browserRootPath, browserEnvironmentId, needsBrowserContext, browserLoading, browserError };
+}
+
 export function FilePreviewPage() {
   const { t } = useTranslation();
   const discard = useDiscardConfirmation();
   const principal = useAuthPrincipal();
-  const [{ jobId, agentId, jobShareToken, urlEnvironmentId }] = useState(() => {
+  const [{ agentId, jobShareToken }] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return {
-      jobId: params.get('jobId')?.trim() || '',
-      urlEnvironmentId: params.get('environmentId')?.trim() || undefined,
       agentId: params.get('agentId')?.trim() || '',
       jobShareToken: params.get('shareToken') || '',
     };
   });
-  const [{ requestedPath, fileShareToken }, setTarget] = useState(filePreviewTarget);
+  const [{ requestedPath, fileShareToken, jobId, urlEnvironmentId }, setTarget] = useState(filePreviewTarget);
   const [resolvedPath, setResolvedPath] = useState('');
   const [resolvedEnvironmentId, setResolvedEnvironmentId] = useState<string>();
   const environmentId = resolvedEnvironmentId || urlEnvironmentId;
-  const [browserEnvironmentId, setBrowserEnvironmentId] = useState<string>();
   const [data, setData] = useState<PreviewContent | null>(null);
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const isPublic = !!fileShareToken && (!canReadFiles || data?.readOnly === true);
@@ -422,8 +490,6 @@ export function FilePreviewPage() {
   const name = isPublic ? data?.name || '' : path ? fileNameFromPath(path) : '';
   const fileLabel = name || t(fileShareToken ? 'filePreview.preview' : 'filePreview.noFile');
   const isSharedLink = isPublic || !!jobShareToken;
-  const canBrowseFiles = !isSharedLink && canReadFiles
-    && (principal?.permissions.includes(jobId ? 'job.read' : 'agent.read') ?? false);
   const canShareFiles = !isPublic && canReadFiles && (principal?.permissions.includes('file.share') ?? false);
   const canWriteFiles = !isPublic && canReadFiles && (principal?.permissions.includes('file.write') ?? false);
   const markdown = isMarkdownPath(name);
@@ -450,13 +516,6 @@ export function FilePreviewPage() {
   const [shareLoading, setShareLoading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
-  const [browserFallbackPath, setBrowserFallbackPath] = useState('');
-  const browserFilePath = normalizeAbsoluteFilePath(path);
-  const browserRootPath = browserFilePath
-    ? browserFilePath.slice(0, browserFilePath.lastIndexOf('/')) || '/'
-    : browserFallbackPath;
-  const [browserLoading, setBrowserLoading] = useState(false);
-  const [browserError, setBrowserError] = useState('');
   const [markdownOutline, setMarkdownOutline] = useState<MarkdownOutlineItem[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string>();
   const [readingProgress, setReadingProgress] = useState(0);
@@ -500,17 +559,23 @@ export function FilePreviewPage() {
   const compactToolbar = useIsMobile(960) && markdown;
   const defaults = useIsMobile(860) ? narrowFileReaderDefaults : fileReaderDefaults;
   const { preferences, appearance, style, setPreferences } = useReaderPreferences('quartet-file-reader', defaults);
-  const nativeFilePreview = (window as FilePreviewWindow).webkit?.messageHandlers?.sophiaFilePreview;
+  const previewHandlers = (window as FilePreviewWindow).webkit?.messageHandlers;
+  // The scoped bridge lets the native editor and exporter follow the selected file.
+  const scopedNativePreview = previewHandlers?.sophiaScopedFilePreview;
+  const nativeFilePreview = scopedNativePreview ?? previewHandlers?.sophiaFilePreview;
   const compactPreview = !!(unavailableReason || error);
+  const {
+    canBrowseFiles, browserFilePath, browserRootPath, browserEnvironmentId, needsBrowserContext, browserLoading, browserError,
+  } = usePreviewFileBrowser({ path, environmentId, jobId, agentId, fileBrowserOpen, isSharedLink, resolvingShare: !!fileShareToken && loading });
   const stageMode = compactPreview ? '' : pdf ? 'pdf-mode' : showSource ? 'source-mode' : html ? 'html-mode' : 'reading-mode';
 
   useEffect(() => {
     if (!nativeFilePreview) return;
-    const reportLayout = () => nativeFilePreview.postMessage({ compact: compactPreview });
+    const reportLayout = () => nativeFilePreview.postMessage({ compact: compactPreview, url: window.location.href });
     reportLayout();
     window.addEventListener('pageshow', reportLayout);
     return () => window.removeEventListener('pageshow', reportLayout);
-  }, [nativeFilePreview, compactPreview]);
+  }, [nativeFilePreview, compactPreview, requestedPath, fileShareToken, jobId, urlEnvironmentId]);
 
   const rememberReadingPosition = useCallback(() => {
     const article = markdownArticleRef.current;
@@ -609,47 +674,18 @@ export function FilePreviewPage() {
     return () => document.removeEventListener('keydown', onEscape);
   }, [openPanel, fullscreen, markdownReady, showSource, editing, closePanel, changeFullscreen, changeSource]);
 
-  useEffect(() => {
-    if (!canBrowseFiles || !fileBrowserOpen || browserRootPath || (fileShareToken && loading)) return;
-    const controller = new AbortController();
-    setBrowserLoading(true);
-    setBrowserError('');
-    const loadWorkingDirectory = async () => {
-      if (jobId && principal?.permissions.includes('job.read')) {
-        const job = await requestPreviewJSON<{ workdir?: string }>(`/api/v1/job/${encodeURIComponent(jobId)}`, { signal: controller.signal });
-        if (!job.workdir?.trim()) throw new Error(t('filePreview.jobDirectoryMissing', { id: jobId }));
-        if (!controller.signal.aborted) setBrowserFallbackPath(job.workdir);
-        return;
-      }
-      const { agents } = await requestPreviewJSON<{ agents: AgentSummary[] }>('/api/v1/agent/list', { signal: controller.signal });
-      const id = agentId || getLastUsedAgentId();
-      const selected = agents.find(item => item.id === id);
-      if (agentId && !selected) throw new Error(t('filePreview.agentDirectoryMissing', { id: agentId }));
-      const agent = selected || findMainAgent(agents);
-      if (!agent) throw new Error(t('settings.agent.selectMain'));
-      if (!agent.workdir?.trim()) throw new Error(t('filePreview.agentDirectoryMissing', { id: agent.id }));
-      if (!controller.signal.aborted) {
-        setBrowserFallbackPath(agent.workdir);
-        setBrowserEnvironmentId(agent.environmentId);
-      }
-    };
-    void loadWorkingDirectory().catch((reason: unknown) => {
-      if (controller.signal.aborted) return;
-      setBrowserError(reason instanceof Error ? reason.stack || reason.message : String(reason));
-    }).finally(() => {
-      if (!controller.signal.aborted) setBrowserLoading(false);
-    });
-    return () => controller.abort();
-  }, [canBrowseFiles, fileBrowserOpen, browserRootPath, fileShareToken, loading, agentId, jobId, principal, t]);
-
   const handleFileSelect = useCallback(async (target: ReturnType<typeof filePreviewTarget>, updateHistory = true, signal?: AbortSignal) => {
-    if (target.requestedPath === requestedPath && target.fileShareToken === fileShareToken) return true;
+    if (target.requestedPath === requestedPath && target.fileShareToken === fileShareToken
+      && target.jobId === jobId && target.urlEnvironmentId === urlEnvironmentId) return true;
     if (savingRef.current || shareLoading || (dirty && !(await discard(t('filePreview.discardChanges'), signal)))) return false;
     if (signal?.aborted) return false;
-    if (updateHistory) window.history.pushState(window.history.state, '', buildFilePreviewUrl(target.requestedPath, jobId, undefined, environmentId || browserEnvironmentId));
+    if (updateHistory) {
+      window.history.pushState(window.history.state, '', buildFilePreviewUrl(target.requestedPath, target.jobId, undefined, target.urlEnvironmentId ?? ''));
+    }
     if (fullscreen) changeFullscreen(false);
     setTarget(target);
     setResolvedPath('');
+    setResolvedEnvironmentId(undefined);
     setData(null);
     setLoading(!!(target.requestedPath || target.fileShareToken));
     setError('');
@@ -675,7 +711,7 @@ export function FilePreviewPage() {
     cancelReadingScrollRef.current = null;
     stageRef.current?.scrollTo({ top: 0, left: 0 });
     return true;
-  }, [requestedPath, fileShareToken, shareLoading, dirty, discard, fullscreen, changeFullscreen, t, jobId, environmentId, browserEnvironmentId]);
+  }, [requestedPath, fileShareToken, shareLoading, dirty, discard, fullscreen, changeFullscreen, t, jobId, urlEnvironmentId]);
 
   useEffect(() => {
     if (isSharedLink) return;
@@ -686,7 +722,7 @@ export function FilePreviewPage() {
       pendingNavigation = controller;
       const proceeded = await handleFileSelect(filePreviewTarget(), false, controller.signal);
       if (!controller.signal.aborted && !proceeded) {
-        const currentUrl = fileShareToken ? buildFileShareUrl(fileShareToken) : buildFilePreviewUrl(path, jobId, undefined, environmentId);
+        const currentUrl = fileShareToken ? buildFileShareUrl(fileShareToken) : buildFilePreviewUrl(path, jobId, undefined, environmentId ?? '');
         window.history.pushState(window.history.state, '', currentUrl);
       }
     };
@@ -797,7 +833,7 @@ export function FilePreviewPage() {
     setError('');
     const loadFile = async () => {
       let filePath = requestedPath;
-      let sourceEnvironmentId = new URLSearchParams(window.location.search).get("environmentId") || urlEnvironmentId;
+      let sourceEnvironmentId = urlEnvironmentId;
       if (fileShareToken && canReadFiles) {
         const endpoint = `/api/v1/file-share/resolve?fileShareToken=${encodeURIComponent(fileShareToken)}`;
         const resolved = await requestPreviewJSON<{ path: string; environmentId?: string; readOnly?: false } | { readOnly: true }>(endpoint, { signal });
@@ -967,7 +1003,7 @@ export function FilePreviewPage() {
         url.searchParams.set('path', path);
         if (environmentId) url.searchParams.set('environmentId', environmentId);
         window.history.replaceState(window.history.state, '', url);
-        setTarget({ requestedPath: path, fileShareToken: '' });
+        setTarget(current => ({ ...current, requestedPath: path, fileShareToken: '', urlEnvironmentId: environmentId }));
         setResolvedPath('');
       }
     } catch (reason) {
@@ -1152,7 +1188,7 @@ export function FilePreviewPage() {
           onClick={(event) => {
             if (!nativeFilePreview) return;
             event.preventDefault();
-            nativeFilePreview.postMessage({ download: displayPath });
+            nativeFilePreview.postMessage({ download: displayPath, url: window.location.href });
           }}
           {...fileActionLabel('download', 'download')}
         />
@@ -1312,17 +1348,21 @@ export function FilePreviewPage() {
 
       {saveError && <pre className="file-preview-save-error" role="alert">{saveError}</pre>}
       {shareError && <pre className="file-preview-save-error" role="alert">{shareError}</pre>}
-      {browserLoading && fileBrowserOpen && !browserRootPath && <div className="file-preview-notice" role="status">{t('filePreview.loadingDirectory')}</div>}
-      {browserError && fileBrowserOpen && !browserRootPath && <pre className="file-preview-save-error" role="alert">{browserError}</pre>}
-      {canBrowseFiles && fileBrowserOpen && browserRootPath && (
+      {browserLoading && fileBrowserOpen && needsBrowserContext && <div className="file-preview-notice" role="status">{t('filePreview.loadingDirectory')}</div>}
+      {browserError && fileBrowserOpen && needsBrowserContext && <pre className="file-preview-save-error" role="alert">{browserError}</pre>}
+      {canBrowseFiles && fileBrowserOpen && !needsBrowserContext && (
         <div id="file-preview-browser">
           <FileBrowser
             rootPath={browserRootPath}
             jobId={jobId}
-            environmentId={environmentId || browserEnvironmentId}
+            environmentId={browserEnvironmentId}
+            allowEnvironmentSwitch={!nativeFilePreview || !!scopedNativePreview}
             selectedPath={browserFilePath}
-            onFileSelect={async (nextPath) => {
-              if (nextPath === browserFilePath || await handleFileSelect({ requestedPath: nextPath, fileShareToken: '' })) setFileBrowserOpen(false);
+            onFileSelect={async (requestedPath, urlEnvironmentId, selectedJobId) => {
+              const nextJobId = selectedJobId || '';
+              const sameFile = requestedPath === browserFilePath && urlEnvironmentId === browserEnvironmentId
+                && nextJobId === jobId;
+              if (sameFile || await handleFileSelect({ requestedPath, urlEnvironmentId, jobId: nextJobId, fileShareToken: '' })) setFileBrowserOpen(false);
             }}
             onClose={() => setFileBrowserOpen(false)}
           />

@@ -24,15 +24,11 @@ type ScheduledTask struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// GraphWorkflowID references the saved Graph workflow this schedule runs.
-	// The trigger re-reads the live workflow at run time, so workflow schedules
-	// keep no config snapshot.
+	// GraphWorkflowID references the Graph workflow selected for this schedule.
+	// The local timer ledger stores the workflow version used while enabled.
 	GraphWorkflowID string `json:"graphWorkflowId,omitempty"`
 
-	// Agent & working directory. AgentID is optional: scheduled tasks
-	// are conceptually independent automation rules and do not have to belong
-	// to a agent. Empty means the trigger falls back to the default
-	// agent at run time.
+	// AgentID and Workdir can inherit the effective defaults when the schedule is saved.
 	AgentID string `json:"agentId,omitempty"`
 	Workdir string `json:"workdir,omitempty"`
 

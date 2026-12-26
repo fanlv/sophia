@@ -182,6 +182,7 @@ struct CustomAIProviderFormState: Identifiable {
 
 private enum AIProviderCatalogPresentation: Identifiable {
     case actions(AIProviderCatalogItem)
+    case syncLogin(AIProviderAccountEntry)
     case editor(CustomAIProviderFormState)
     case confirmation(AIProviderCatalogConfirmation)
     case result(AIProviderCatalogActionResult)
@@ -191,6 +192,7 @@ private enum AIProviderCatalogPresentation: Identifiable {
     var id: String {
         switch self {
         case .actions(let item): "actions-\(item.aiProviderId)"
+        case .syncLogin(let provider): "sync-login-\(provider.id)"
         case .editor(let form): "editor-\(form.id)"
         case .confirmation(let confirmation): "confirmation-\(confirmation.intent)"
         case .result(let result): "result-\(result.id)"
@@ -224,6 +226,7 @@ struct AIProviderCatalogSettingsView: View {
     @State private var accountNamesError = ""
     @State private var accountNamesRequest = 0
     @State private var accountRefresh = 0
+    @State private var syncedProviderID: String?
     @State private var scrollPosition = ScrollPosition()
     @State private var showExtensions = false
     @State private var filter: AIProviderCatalogFilter = .all
@@ -323,6 +326,14 @@ struct AIProviderCatalogSettingsView: View {
         switch presentation {
         case .actions(let item):
             actionsSheet(item)
+        case .syncLogin(let provider):
+            AIProviderLoginSyncSheet(provider: provider, target: environment) {
+                syncedProviderID = provider.id
+                accountRefresh += 1
+                Task { await load(showLoading: false) }
+            }
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
         case .editor(let form):
             CustomAIProviderEditorSheet(form: form) { submitted in
                 try await submitCustomAIProvider(submitted)
@@ -734,6 +745,23 @@ struct AIProviderCatalogSettingsView: View {
             .padding(.horizontal, 14)
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let entry, entry.loginSync == true, canManage, model.can("system.manage") {
+                        Button { present(.syncLogin(entry)) } label: {
+                            Label("从其他环境同步登录".localizedForApp, systemImage: "arrow.triangle.2.circlepath")
+                                .font(.sophia(.control, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.accentDeep)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(operationPending)
+                        .accessibilityIdentifier("ai-provider-login-sync-\(entry.id)")
+                    }
+                    if syncedProviderID == item.id {
+                        AIProviderSettingsMessageView(kind: .success, text: (item.id == "codex"
+                            ? "已同步到账号库，可从账号列表切换使用。"
+                            : "已导入到当前 OpenCode 账户配置。").localizedForApp)
+                    }
                     if item.aiProviderId == "codex", canManage {
                         CodexAccountsSettingsView(refreshKey: accountRefresh) { scrollToCurrent in
                             if scrollToCurrent {
@@ -2078,6 +2106,93 @@ private struct AIProviderCatalogConfirmationSheet: View {
             }
         ) {
             Text(confirmation.message).textSelection(.enabled)
+        }
+    }
+}
+
+private struct AIProviderLoginSyncSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: AppModel
+
+    let provider: AIProviderAccountEntry
+    let target: ExecutionEnvironmentInfo?
+    let onSynced: () -> Void
+
+    @State private var sources: [ExecutionEnvironmentInfo]?
+    @State private var sourceID = ""
+    @State private var showsSources = false
+    @State private var busy = false
+    @State private var errorDetail = ""
+
+    private var targetID: String { target?.id ?? "local" }
+
+    var body: some View {
+        SophiaConfirmationPanel(
+            title: Text(AppLanguage.localizedFormat("同步 %@ 登录", provider.name)),
+            confirmTitle: Text((busy ? "正在同步…" : "同步登录").localizedForApp), cancelTitle: Text("关闭"),
+            confirmIdentifier: "ai-provider-login-sync-confirm", cancelIdentifier: "ai-provider-login-sync-cancel",
+            busy: busy, confirmDisabled: sourceID.isEmpty,
+            onCancel: { dismiss() }, onConfirm: { Task { await sync() } }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                aiProviderSettingsHint(AppLanguage.localizedFormat("目标环境 %@", ExecutionEnvironmentLabel.name(for: targetID, environment: target)))
+                aiProviderSettingsHint(provider.id == "codex"
+                    ? "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。"
+                    : "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。")
+                if let sources, !sources.isEmpty {
+                    let source = sources.first { $0.id == sourceID }
+                    AIProviderSettingsSelectionRow(
+                        title: "来源环境", value: source?.displayName ?? "选择来源环境", placeholder: source == nil,
+                        identifier: "ai-provider-login-sync-source", action: { showsSources = true }
+                    )
+                    .disabled(busy)
+                } else if errorDetail.isEmpty {
+                    aiProviderSettingsHint(sources == nil ? "正在读取执行环境…" : "没有其他在线的执行环境。")
+                }
+                if !errorDetail.isEmpty {
+                    AIProviderSettingsMessageView(kind: .failure, text: errorDetail)
+                }
+            }
+        }
+        .interactiveDismissDisabled(busy)
+        .task { await loadSources() }
+        .sheet(isPresented: $showsSources) {
+            SophiaChoiceSheet(
+                title: "来源环境", choices: (sources ?? []).map { environment in
+                    SophiaChoice(id: environment.id, title: environment.displayName, detail: environment.deviceSummary,
+                                 systemImage: ExecutionEnvironmentIcon.symbol(for: environment.id))
+                }, selection: $sourceID, accessibilityPrefix: "ai-provider-login-sync-environment"
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
+        }
+    }
+
+    private func loadSources() async {
+        do {
+            sources = try await model.executionEnvironments().filter { $0.id != targetID && $0.status == "online" }
+        } catch is CancellationError {
+            return
+        } catch {
+            errorDetail = aiProviderSettingsErrorDetail(error)
+        }
+    }
+
+    private func sync() async {
+        guard !busy, !sourceID.isEmpty else { return }
+        busy = true
+        errorDetail = ""
+        defer { busy = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let client = try model.apiClient().forAIProviderSettings(in: target?.id)
+            try await client.syncAIProviderLogin(provider: provider.id, sourceEnvironmentID: sourceID)
+            guard generation == model.currentConnectionGeneration else { return }
+            onSynced()
+            dismiss()
+        } catch {
+            guard generation == model.currentConnectionGeneration else { return }
+            errorDetail = aiProviderSettingsErrorDetail(error)
         }
     }
 }

@@ -199,10 +199,6 @@ func timerEndReason(t *model.ScheduledTask, ledger *model.TimerLedger, now time.
 	return ""
 }
 
-func timerFingerprint(target *model.TimerTarget) (string, error) {
-	return model.TimerFingerprint(target)
-}
-
 func timerTaskFromRequest(req *model.CreateScheduleRequest, now time.Time) model.ScheduledTask {
 	return model.ScheduledTask{
 		TimerSpec: req.TimerSpec,
@@ -239,5 +235,5 @@ func patchTimer(t *model.ScheduledTask, req *model.UpdateScheduleRequest) {
 }
 
 func timerDefinitionFingerprint(t *model.ScheduledTask) (string, error) {
-	return timerFingerprint(&model.TimerTarget{Task: *t})
+	return model.TimerFingerprint(&model.TimerTarget{Task: *t})
 }

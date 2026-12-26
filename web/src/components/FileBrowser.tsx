@@ -96,7 +96,7 @@ interface FileBrowserProps {
   remembersHomeDirectory?: boolean;
   jobId?: string;
   onClose: () => void;
-  onFileSelect?: (path: string) => void;
+  onFileSelect?: (path: string, environmentId: string | undefined, jobId: string | undefined) => void;
   selectedPath?: string;
 }
 
@@ -175,8 +175,8 @@ async function loadDirectoryTree(
 }
 
 export function FileBrowser({
-  rootPath: initialRootPath, environmentId: initialEnvironmentId, allowEnvironmentSwitch,
-  remembersHomeDirectory, jobId, onClose, onFileSelect, selectedPath,
+  rootPath: initialRootPath, environmentId: initialEnvironmentId, allowEnvironmentSwitch = true,
+  remembersHomeDirectory, jobId: initialJobId, onClose, onFileSelect, selectedPath: initialSelectedPath,
 }: FileBrowserProps) {
   const { t } = useTranslation();
   const userId = useAuthPrincipal()?.user.id;
@@ -184,16 +184,17 @@ export function FileBrowser({
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
   const [environmentError, setEnvironmentError] = useState('');
   const [environmentRefresh, setEnvironmentRefresh] = useState(0);
-  const environmentId = selectedEnvironmentId ?? initialEnvironmentId;
-  const currentEnvironmentId = environmentId || 'local';
+  const sourceEnvironmentId = initialEnvironmentId || 'local';
+  const currentEnvironmentId = selectedEnvironmentId ?? sourceEnvironmentId;
+  const browsingInitialEnvironment = currentEnvironmentId === sourceEnvironmentId;
+  const environmentId = browsingInitialEnvironment ? initialEnvironmentId : currentEnvironmentId;
+  const jobId = browsingInitialEnvironment ? initialJobId : undefined;
+  const selectedPath = browsingInitialEnvironment ? initialSelectedPath : undefined;
   const currentEnvironment = environments.find((item) => item.id === currentEnvironmentId);
-  const canSwitchEnvironment = !!allowEnvironmentSwitch && !jobId && !onFileSelect;
-  const needsEnvironmentList = canSwitchEnvironment || currentEnvironmentId !== 'local';
-  const switchableEnvironments = environments.filter(item => item.id === 'local' || item.id === currentEnvironmentId
-    || (item.status !== 'revoked' && item.roots?.length));
+  const availableEnvironments = environments.filter(item => item.status !== 'revoked' || item.id === currentEnvironmentId);
   const authorizedRoots = currentEnvironment?.roots ?? [];
-  const rootPath = currentEnvironmentId === (initialEnvironmentId || 'local') ? initialRootPath : '';
-  const browseByDirectory = remembersHomeDirectory || selectedEnvironmentId !== undefined;
+  const rootPath = browsingInitialEnvironment ? initialRootPath : '';
+  const browseByDirectory = remembersHomeDirectory || !browsingInitialEnvironment;
   const environmentSuffix = currentEnvironmentId === 'local' ? '' : `:${currentEnvironmentId}`;
   const homeDirectoryKey = userId ? `quartet:lastHomeFileDirectory:${userId}${environmentSuffix}` : undefined;
   const historyKey = userId ? `quartet:fileDirectoryJumpHistory:${userId}${environmentSuffix}` : undefined;
@@ -227,17 +228,16 @@ export function FileBrowser({
   }, [previewing]);
 
   useEffect(() => {
-    if (!needsEnvironmentList) return;
     const controller = new AbortController();
     void listExecutionEnvironments(controller.signal).then((items) => {
       if (controller.signal.aborted) return;
       setEnvironments(items);
       setEnvironmentError('');
     }).catch((reason: unknown) => {
-      if (!controller.signal.aborted && canSwitchEnvironment) setEnvironmentError(errorDetail(reason));
+      if (!controller.signal.aborted) setEnvironmentError(errorDetail(reason));
     });
     return () => controller.abort();
-  }, [needsEnvironmentList, canSwitchEnvironment, environmentRefresh]);
+  }, [environmentRefresh]);
 
   const loadTree = useCallback(async (path: string, previous: DirNode | null, fallbackPath?: string) => {
     directoryRequests.current?.abort();
@@ -292,7 +292,7 @@ export function FileBrowser({
   // after locating the file does not immediately reopen it.
   useEffect(() => {
     setLocatingPath(selectedPath);
-  }, [selectedPath, rootPath]);
+  }, [selectedPath, rootPath, currentEnvironmentId]);
 
   useEffect(() => {
     const signal = directoryRequests.current?.signal;
@@ -365,12 +365,12 @@ export function FileBrowser({
   // useFileViewer, shared with the chat message viewer.
   const openFile = useCallback((fullPath: string, file: FileEntry, trigger: HTMLButtonElement) => {
     if (onFileSelect) {
-      onFileSelect(fullPath);
+      onFileSelect(fullPath, environmentId, jobId);
       return;
     }
     previewTriggerRef.current = trigger;
     void openViewer(fullPath, { name: file.name, size: file.size });
-  }, [onFileSelect, openViewer]);
+  }, [onFileSelect, openViewer, environmentId, jobId]);
 
   const handleCopyAbsolutePath = (absPath: string) => {
     copyToClipboard(absPath).then(() => {
@@ -406,7 +406,7 @@ export function FileBrowser({
     setPathDraft(null);
     setHistoryOpen(false);
     if (treeRef.current) treeRef.current.scrollTop = 0;
-    setSelectedEnvironmentId(nextEnvironmentId);
+    setSelectedEnvironmentId(nextEnvironmentId === sourceEnvironmentId ? undefined : nextEnvironmentId);
   };
 
   const navigate = async (path: string, { focusList = false, recordJump = false } = {}) => {
@@ -493,16 +493,20 @@ export function FileBrowser({
         {files.map((file) => {
           const filePath = node.path === '/' ? '/' + file.name : node.path + '/' + file.name;
           const selected = (selectedPath ?? viewingFile?.path) === filePath;
+          const size = formatFileSize(file.size);
           return (
             <li key={filePath} ref={selectedPath === filePath ? selectedFileRef : undefined}
               className={`fb-tree-item${selected ? ' active' : ''}`} style={rowInset}>
-              <button type="button" className="fb-row-label" aria-current={selected ? 'true' : undefined}
+              <button type="button" className="fb-row-label" aria-label={file.name} aria-description={size}
+                aria-current={selected ? 'true' : undefined}
                 onClick={(event) => openFile(filePath, file, event.currentTarget)}>
                 <span className="fb-disclosure" aria-hidden="true" />
                 <FileTypeIcon name={file.name} boxed />
-                <span className="fb-name" title={filePath}>{file.name}</span>
+                <span className="fb-file-details">
+                  <span className="fb-name" title={filePath}>{file.name}</span>
+                  <span className="fb-size">{size}</span>
+                </span>
               </button>
-              <span className="fb-size">{formatFileSize(file.size)}</span>
               <span className="fb-row-actions" data-downloading={downloadingPath === filePath || undefined}>
                 {renderCopyButton(filePath)}
                 <button
@@ -537,6 +541,7 @@ export function FileBrowser({
   return (
     <PanelDialog
       title={t('chat.headerActions.files')}
+      className="filebrowser-dialog"
       insetOnMobile
       onClose={onClose}
       onEscape={() => {
@@ -556,20 +561,21 @@ export function FileBrowser({
           loading={loadingTree}
           disabled={loadingTree}
           onClick={() => {
-            if (needsEnvironmentList) setEnvironmentRefresh((refresh) => refresh + 1);
+            setEnvironmentRefresh((refresh) => refresh + 1);
             void loadTree(directoryPath, root);
           }}
         />
       )}
     >
       <div className="filebrowser-content" hidden={previewing}>
-        {(canSwitchEnvironment || environmentId) && (
+        <div className="filebrowser-navigation">
           <div className="filebrowser-environment">
-            {canSwitchEnvironment && (switchableEnvironments.some(item => item.id !== 'local') || currentEnvironmentId !== 'local') ? (
-              <ExecutionEnvironmentPicker environments={switchableEnvironments} value={currentEnvironmentId}
-                onChange={switchEnvironment} compact />
+            {allowEnvironmentSwitch ? (
+              <ExecutionEnvironmentPicker environments={availableEnvironments} value={currentEnvironmentId}
+                canSelect={item => item.id === 'local' || !!item.roots?.length}
+                onChange={switchEnvironment} />
             ) : <ExecutionEnvironmentLabel id={currentEnvironmentId} environment={currentEnvironment} />}
-            {canSwitchEnvironment && authorizedRoots.length > 1 && (
+            {allowEnvironmentSwitch && authorizedRoots.length > 1 && (
               <select className="form-control fb-environment-select" aria-label={t('fileBrowser.authorizedRoots')}
                 value="" onChange={(event) => void navigate(event.target.value, { recordJump: true })}>
                 <option value="" disabled>{t('fileBrowser.authorizedRoots')}</option>
@@ -577,117 +583,122 @@ export function FileBrowser({
               </select>
             )}
           </div>
-        )}
-        <form
-          className="filebrowser-path"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!pathInput.trim()) return;
-            const path = pathInput.startsWith('/') || !directoryPath
-              ? pathInput
-              : `${directoryPath === '/' ? '' : directoryPath}/${pathInput}`;
-            void navigate(path, { recordJump: true });
-          }}
-        >
-          <button
-            className="fb-icon-button fb-parent-button"
-            type="button"
-            aria-label={t('fileBrowser.goToParent')}
-            title={t('fileBrowser.goToParent')}
-            disabled={loadingTree || !parentPath || parentPath === directoryPath}
-            onClick={() => { if (parentPath) void navigate(parentPath, { focusList: true }); }}
+          <form
+            className="filebrowser-path"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!pathInput.trim()) return;
+              const path = pathInput.startsWith('/') || !directoryPath
+                ? pathInput
+                : `${directoryPath === '/' ? '' : directoryPath}/${pathInput}`;
+              void navigate(path, { recordJump: true });
+            }}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 19V5m-6 6 6-6 6 6" />
-            </svg>
-          </button>
-          <div className="fb-path-field" ref={pathFieldRef} onBlur={(event) => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
-          }}>
-            <FolderIcon />
-            <input
-              aria-label={t('fileBrowser.directoryPath')}
-              placeholder={t('fileBrowser.directoryPath')}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              enterKeyHint="go"
-              value={pathInput}
-              title={pathInput}
-              onChange={(event) => {
-                setPathDraft(event.target.value);
-                setHistoryOpen(false);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && isImeComposing(event)) event.preventDefault();
-              }}
-            />
             <button
-              ref={historyButtonRef}
-              className="fb-icon-button fb-history-button"
+              className="fb-icon-button fb-parent-button"
               type="button"
-              aria-label={t('fileBrowser.directoryHistory')}
-              title={t('fileBrowser.directoryHistory')}
-              aria-expanded={historyOpen}
-              aria-controls={historyOpen ? historyId : undefined}
-              onClick={() => {
-                if (!historyOpen && !historyStorageFailed.current) {
-                  const persistedHistory = storedDirectoryHistory(historyKey);
-                  if (persistedHistory) setPathHistory(persistedHistory);
-                }
-                setHistoryOpen(!historyOpen);
-              }}
+              aria-label={t('fileBrowser.goToParent')}
+              title={t('fileBrowser.goToParent')}
+              disabled={loadingTree || !parentPath || parentPath === directoryPath}
+              onClick={() => { if (parentPath) void navigate(parentPath, { focusList: true }); }}
             >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m4 6 4 4 4-4" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 19V5m-6 6 6-6 6 6" />
               </svg>
             </button>
-            {historyOpen && (
-              <div className="fb-history-dropdown" id={historyId}>
-                {pathHistory.length === 0 ? (
-                  <p className="fb-history-empty" role="status">{t('fileBrowser.noDirectoryHistory')}</p>
-                ) : (
-                  <ul className="fb-entries" role="list" aria-label={t('fileBrowser.directoryHistory')}>
-                    {pathHistory.map((path) => (
-                      <li key={path}>
-                        <button
-                          type="button"
-                          className="fb-history-option"
-                          aria-current={path === directoryPath ? 'location' : undefined}
-                          onClick={() => {
-                            historyButtonRef.current?.focus({ preventScroll: true });
-                            void navigate(path, { recordJump: true });
-                          }}
-                        >
-                          {path}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            <button className="fb-go-button" type="submit" disabled={!pathInput.trim()}>{t('fileBrowser.goToPath')}</button>
-          </div>
-        </form>
-        <div className="fb-list-toolbar">
-          <span className="fb-entry-count">
-            {entries && <>{t('fileBrowser.folderCount', { count: entries.dirs.length })} · {t('fileBrowser.fileCount', { count: entries.files.length })}</>}
-          </span>
-          <label className="fb-hidden-toggle">
-            <input type="checkbox" checked={showHidden} onChange={(event) => setShowHiddenOverride(event.target.checked)} />
-            {t('fileBrowser.showHidden')}
-          </label>
+            <div className="fb-path-field" ref={pathFieldRef} onBlur={(event) => {
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
+            }}>
+              <FolderIcon />
+              <input
+                aria-label={t('fileBrowser.directoryPath')}
+                placeholder={t('fileBrowser.directoryPath')}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="go"
+                value={pathInput}
+                title={pathInput}
+                onChange={(event) => {
+                  setPathDraft(event.target.value);
+                  setHistoryOpen(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && isImeComposing(event)) event.preventDefault();
+                }}
+              />
+              <button
+                ref={historyButtonRef}
+                className="fb-icon-button fb-history-button"
+                type="button"
+                aria-label={t('fileBrowser.directoryHistory')}
+                title={t('fileBrowser.directoryHistory')}
+                aria-expanded={historyOpen}
+                aria-controls={historyOpen ? historyId : undefined}
+                onClick={() => {
+                  if (!historyOpen && !historyStorageFailed.current) {
+                    const persistedHistory = storedDirectoryHistory(historyKey);
+                    if (persistedHistory) setPathHistory(persistedHistory);
+                  }
+                  setHistoryOpen(!historyOpen);
+                }}
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m4 6 4 4 4-4" />
+                </svg>
+              </button>
+              {historyOpen && (
+                <div className="fb-history-dropdown" id={historyId}>
+                  {pathHistory.length === 0 ? (
+                    <p className="fb-history-empty" role="status">{t('fileBrowser.noDirectoryHistory')}</p>
+                  ) : (
+                    <ul className="fb-entries" role="list" aria-label={t('fileBrowser.directoryHistory')}>
+                      {pathHistory.map((path) => (
+                        <li key={path}>
+                          <button
+                            type="button"
+                            className="fb-history-option"
+                            aria-current={path === directoryPath ? 'location' : undefined}
+                            onClick={() => {
+                              historyButtonRef.current?.focus({ preventScroll: true });
+                              void navigate(path, { recordJump: true });
+                            }}
+                          >
+                            {path}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              <button className="fb-go-button" type="submit" disabled={!pathInput.trim()}>{t('fileBrowser.goToPath')}</button>
+            </div>
+          </form>
         </div>
-        <div className="filebrowser-tree" ref={treeRef} tabIndex={-1} role="group"
-          aria-label={t('fileBrowser.files')} aria-busy={loadingTree}>
-          {environmentError && <pre className="fb-tree-error" role="alert">{environmentError}</pre>}
-          {error && <pre className="fb-tree-error" role="alert">{error}</pre>}
-          {!root && !error && <p className="fb-tree-message" role="status">{t('common.loading')}</p>}
-          {root && !loadingTree && !error && !hasVisibleEntries && (
-            <p className="fb-tree-message" role="status">{t(hasEntries ? 'fileBrowser.noVisibleEntries' : 'fileBrowser.empty')}</p>
-          )}
-          {root && renderTree(root, 0)}
+        <div className="filebrowser-list">
+          <div className="fb-list-toolbar">
+            <span className="fb-entry-count">
+              {entries && <>{t('fileBrowser.folderCount', { count: entries.dirs.length })} · {t('fileBrowser.fileCount', { count: entries.files.length })}</>}
+            </span>
+            <label className="fb-hidden-toggle">
+              <input type="checkbox" checked={showHidden} onChange={(event) => setShowHiddenOverride(event.target.checked)} />
+              {t('fileBrowser.showHidden')}
+            </label>
+          </div>
+          <div className="filebrowser-tree" ref={treeRef} tabIndex={-1} role="group"
+            aria-label={t('fileBrowser.files')} aria-busy={loadingTree}>
+            {environmentError && <pre className="fb-tree-error" role="alert">{environmentError}</pre>}
+            {error && <pre className="fb-tree-error" role="alert">{error}</pre>}
+            {!root && !error && <p className="fb-tree-message" role="status">{t('common.loading')}</p>}
+            {root && !loadingTree && !error && !hasVisibleEntries && (
+              <p className="fb-tree-message" role="status">
+                <FolderIcon />
+                {t(hasEntries ? 'fileBrowser.noVisibleEntries' : 'fileBrowser.empty')}
+              </p>
+            )}
+            {root && renderTree(root, 0)}
+          </div>
         </div>
       </div>
       {viewingFile && (

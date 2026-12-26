@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 enum TerminalTarget {
-    case job(id: String)
-    case agent(id: String, workdir: String? = nil)
+    case job(id: String, environmentID: String? = nil)
+    case agent(id: String, environmentID: String, workdir: String? = nil)
 
     @MainActor
     func pageURL(baseURL: URL) throws -> URL {
@@ -17,12 +17,18 @@ enum TerminalTarget {
         if UIAccessibility.isVoiceOverRunning {
             query.append(URLQueryItem(name: "screenReader", value: "1"))
         }
+        let environmentID: String?
         switch self {
-        case let .job(id):
+        case let .job(id, targetEnvironmentID):
             query.append(URLQueryItem(name: "jobId", value: id))
-        case let .agent(id, workdir):
+            environmentID = targetEnvironmentID
+        case let .agent(id, targetEnvironmentID, workdir):
             query.append(URLQueryItem(name: "agentId", value: id))
+            environmentID = targetEnvironmentID
             if let workdir { query.append(URLQueryItem(name: "workdir", value: workdir)) }
+        }
+        if let environmentID, !environmentID.isEmpty {
+            query.append(URLQueryItem(name: "environmentId", value: environmentID))
         }
         if components?.path.isEmpty == true { components?.path = "/" }
         components?.queryItems = query

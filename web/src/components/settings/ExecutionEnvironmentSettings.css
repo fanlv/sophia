@@ -233,10 +233,18 @@
   font-weight: 400;
 }
 
-.execution-environment-events > summary {
+.execution-environment-details > details > summary {
   width: fit-content;
   color: var(--fg);
   cursor: pointer;
+}
+
+.execution-environment-management > summary {
+  padding-block: 6px;
+}
+
+.execution-environment-management > .execution-environment-actions {
+  margin-block-start: 6px;
 }
 
 .execution-environment-events > ul {
@@ -325,5 +333,10 @@
   .execution-environments-header .refresh-button {
     min-height: var(--touch-target-size);
     min-width: var(--touch-target-size);
+  }
+
+  .execution-environment-management > summary {
+    min-height: var(--touch-target-size);
+    align-content: center;
   }
 }

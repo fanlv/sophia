@@ -71,6 +71,11 @@ struct StatsUsageOverview: View {
                 .accessibilityIdentifier("stats-empty")
         } else {
             VStack(alignment: .leading, spacing: 22) {
+                if report.pricingRefreshing == true {
+                    Text("正在刷新模型价格表…".localized(in: locale))
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
                 if let error = report.pricingError {
                     errorDetails("模型价格表刷新失败", error: error)
                 }

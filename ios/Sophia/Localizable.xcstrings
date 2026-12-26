@@ -1,6 +1,71 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "从其他环境同步登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync sign-in from another environment" } }
+      }
+    },
+    "同步 %@ 登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync %@ sign-in" } }
+      }
+    },
+    "目标环境 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Destination environment %@" } }
+      }
+    },
+    "来源环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Source environment" } }
+      }
+    },
+    "选择来源环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose a source environment" } }
+      }
+    },
+    "正在读取执行环境…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading execution environments…" } }
+      }
+    },
+    "没有其他在线的执行环境。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "There are no other online execution environments." } }
+      }
+    },
+    "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save the source environment’s current file-based Codex sign-in to the destination account library. You can switch to it from the account list." } }
+      }
+    },
+    "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use OpenCode 2 to import saved sign-ins from the source’s current profile into the destination’s current profile." } }
+      }
+    },
+    "同步登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync sign-in" } }
+      }
+    },
+    "正在同步…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Syncing…" } }
+      }
+    },
+    "已同步到账号库，可从账号列表切换使用。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Saved to the account library. You can switch to it from the account list." } }
+      }
+    },
+    "已导入到当前 OpenCode 账户配置。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Imported into the current OpenCode profile." } }
+      }
+    },
     "执行环境：%@" : {
       "localizations" : {
         "en" : {
@@ -216,6 +281,11 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Online" } }
       }
     },
+    "管理" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manage" } }
+      }
+    },
     "撤销配对" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Revoke pairing" } }
@@ -291,14 +361,169 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Use this environment’s Mihomo" } }
       }
     },
-    "管理 Mihomo" : {
+    "保存代理地址" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manage Mihomo" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save proxy URL" } }
+      }
+    },
+    "项目约定" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Agent Instructions" } }
+      }
+    },
+    "查看 Agent 的 AGENTS.md" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View an Agent’s AGENTS.md" } }
       }
     },
     "共享项目约定" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared project conventions" } }
+      }
+    },
+    "为关联目录中的 Agent 提供统一的项目规则。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Give agents a common set of project rules in linked directories." } }
+      }
+    },
+    "项目目录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Project directory" } }
+      }
+    },
+    "任务采用的版本" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Version used by this job" } }
+      }
+    },
+    "当前发布版本" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Currently published version" } }
+      }
+    },
+    "约定列表" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Conventions" } }
+      }
+    },
+    "暂无已发布约定" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No published conventions yet" } }
+      }
+    },
+    "新建约定" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "New convention" } }
+      }
+    },
+    "切换约定会丢弃未发布的修改。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switching conventions will discard your unpublished changes." } }
+      }
+    },
+    "约定名称" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Convention name" } }
+      }
+    },
+    "例如：后端开发规范" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "e.g. Backend development" } }
+      }
+    },
+    "写下目录结构、常用命令和协作规则。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Describe the directory structure, common commands, and team practices." } }
+      }
+    },
+    "发布版本已变化，草稿已保留。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The published version has changed. Your draft is still here." } }
+      }
+    },
+    "保留草稿并采用当前版本" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep draft and use the current version" } }
+      }
+    },
+    "有未发布的修改" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unpublished changes" } }
+      }
+    },
+    "发布" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Publish" } }
+      }
+    },
+    "已发布 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Published %@" } }
+      }
+    },
+    "历史版本" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Version history" } }
+      }
+    },
+    "关联目录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Link directory" } }
+      }
+    },
+    "已关联目录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Linked directories" } }
+      }
+    },
+    "尚未关联目录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No linked directories yet" } }
+      }
+    },
+    "项目根目录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Project root" } }
+      }
+    },
+    "预览写入 AGENTS.md" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Preview AGENTS.md" } }
+      }
+    },
+    "改为随会话生效" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use session instructions" } }
+      }
+    },
+    "解除关联" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unlink" } }
+      }
+    },
+    "Git 分支" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Git branch" } }
+      }
+    },
+    "写入前" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Before" } }
+      }
+    },
+    "写入后" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "After" } }
+      }
+    },
+    "预览 AGENTS.md" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Preview AGENTS.md" } }
+      }
+    },
+    "确认写入" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Confirm write" } }
       }
     },
     "未关联共享约定" : {
@@ -3242,6 +3467,23 @@
         }
       }
     },
+    "首条消息附加 Prompt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Additional Prompt for the First Message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首条消息附加 Prompt"
+          }
+        }
+      }
+    },
     "首页" : {
       "localizations" : {
         "en" : {
@@ -3752,6 +3994,7 @@
     "Tokens: %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tokens: %@"}}}},
     "当前会话 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens in the current session"}}}},
     "本轮 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens this turn"}}}},
+    "正在刷新模型价格表…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Refreshing model prices…"}}}},
     "模型价格表刷新失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model price list refresh failed"}}}},
     "AI 提供商信息加载失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Provider details could not be loaded"}}}},
     "所选范围暂无可计价用量。" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No priced usage in this range."}}}},
@@ -5264,16 +5507,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Working directory (leave blank for agent directory)"
-          }
-        }
-      }
-    },
-    "待确认" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Awaiting approval"
           }
         }
       }
@@ -17403,6 +17636,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查看全部"
+          }
+        }
+      }
+    },
+    "查看全部（%lld）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View all (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部（%lld）"
           }
         }
       }

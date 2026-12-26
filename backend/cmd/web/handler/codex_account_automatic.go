@@ -29,7 +29,7 @@ func (h *Handler) checkRemoteCodexAutomaticSwitch(ctx context.Context, id string
 	}
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
-	release, err := h.beginRemoteProviderChange(ctx, id, "codex", false)
+	release, err := h.beginProviderChange(ctx, id, "codex", false)
 	if err != nil {
 		return false
 	}

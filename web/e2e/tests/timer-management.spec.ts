@@ -24,9 +24,12 @@ async function json<T>(result: Promise<APIResponse>): Promise<T> {
 
 type Schedule = {
   id: string; name: string; approvalPreview: string; planState: string; runCount: number;
-  agentId: string; workdir: string; nextRunAt?: number;
+  agentId: string; workdir: string; nextRunAt?: number; workflowVersion?: string; maxRuns?: number;
 }
-type Execution = { id: string; scheduleId: string; jobId?: string; status: string; error?: string }
+type Execution = {
+  id: string; scheduleId: string; jobId?: string; status: string; error?: string; trigger?: string;
+  configuration?: { workflowVersion?: string };
+}
 type Workflow = { id: string; updatedAt: string; config: ReturnType<typeof graph> }
 
 function graph(marker: string, delay = false) {
@@ -254,15 +257,18 @@ test('checks timer permissions, freezes the version, and deduplicates concurrent
     expect((await limited.post(`${endpoint}/${timer.id}/run`, { headers, data: { clientRequestId: 'forbidden' } })).status()).toBe(403)
     expect((await limited.get(`${endpoint}/sessions`)).status()).toBe(403)
 
-    await json(limited.put(`/api/v1/graph/workflow/${workflow.id}`, {
+    const { workflow: revised } = await json<{ workflow: Workflow }>(limited.put(`/api/v1/graph/workflow/${workflow.id}`, {
       headers, data: { name: 'Revised Timer Graph', updatedAt: workflow.updatedAt, config: graph('updated-timer-graph', true) },
     }))
-    let current = await json<Schedule>(request.get(`${endpoint}/${timer.id}`))
-    expect(current.planState).toBe('pendingApproval')
-    expect((await request.post(`${endpoint}/${timer.id}/run`, { data: { clientRequestId: 'pending' } })).status()).toBe(409)
-    expect((await request.put(`${endpoint}/${timer.id}`, { data: { enabled: true, expectedApproval: timer.approvalPreview } })).status()).toBe(409)
-    current = await json<Schedule>(request.put(`${endpoint}/${timer.id}`, { data: { enabled: true, expectedApproval: current.approvalPreview } }))
-    expect(current.planState).toBe('enabled')
+    const current = await json<Schedule>(request.get(`${endpoint}/${timer.id}`))
+    expect(current).toMatchObject({ planState: 'enabled', workflowVersion: timer.workflowVersion })
+    await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
+    await page.goto('/?view=timers')
+    const plan = page.getByRole('button', { name: timer.name })
+    const row = page.locator('.timer-record').filter({ has: plan })
+    await expect(row.locator('[data-status="enabled"]')).toHaveText('Enabled')
+    await plan.click()
+    await expect(row.getByRole('button', { name: 'Run now', exact: true })).toBeEnabled()
 
     const run = (id: string) => request.post(`${endpoint}/${timer.id}/run`, { data: { clientRequestId: id } })
     const first = await Promise.all([run('same-submission'), run('same-submission')])
@@ -270,16 +276,34 @@ test('checks timer permissions, freezes the version, and deduplicates concurrent
     expect(a.id).toBe(b.id)
     expect((await run('concurrency')).status()).toBe(409)
     const record = await completed(request, timer.id, a.id)
+    expect(record.configuration?.workflowVersion).toBe(timer.workflowVersion)
     expect((await executions(request, timer.id))).toHaveLength(1)
     expect(record.jobId).toBeTruthy()
     const sessions = await json<{ sessions: { nodeId: string }[] }>(request.get(`${endpoint}/sessions`, { params: { executionId: a.id } }))
     expect(sessions.sessions.map(session => session.nodeId)).toContain('shell')
-    await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
     await page.goto(`/?view=timers&timerTab=executions&timerScheduleId=${timer.id}&timerExecutionId=${a.id}`)
     const [jobPage] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: 'Job', exact: true }).click()])
     await expect(jobPage.getByTestId('job-chat')).toHaveAttribute('data-job-id', record.jobId!)
     await expect(jobPage.getByTestId('graph-run-progress')).toBeVisible()
     await jobPage.close()
+
+    const change = { maxRuns: 3 }
+    const preview = await json<Schedule>(request.post(`${endpoint}/${timer.id}/preview`, { data: change }))
+    expect(preview.workflowVersion).not.toBe(timer.workflowVersion)
+    expect((await request.put(`${endpoint}/${timer.id}`, {
+      data: { ...change, expectedApproval: timer.approvalPreview },
+    })).status()).toBe(409)
+    const edited = await json<Schedule>(request.put(`${endpoint}/${timer.id}`, {
+      data: { ...change, expectedApproval: preview.approvalPreview },
+    }))
+    expect(edited).toMatchObject({ planState: 'enabled', workflowVersion: preview.workflowVersion, maxRuns: 3 })
+
+    await json(request.delete(`/api/v1/graph/workflow/${workflow.id}`, { data: { updatedAt: revised.updatedAt } }))
+    const failed = await json<Execution>(run('missing-workflow'))
+    await expect.poll(async () => (await executions(request, timer.id, failed.id))[0]).toMatchObject({
+      status: 'failed', error: expect.stringContaining('workflow'),
+    })
+    expect(await json<Schedule>(request.get(`${endpoint}/${timer.id}`))).toMatchObject({ planState: 'enabled', runCount: 2 })
   } finally {
     await limited.dispose()
   }
@@ -549,15 +573,25 @@ test('keeps activation local when a definition is synchronized between backends'
     contexts.push(limited.context)
     await json(limited.context.put(`${endpoint}/${timer.id}`, { headers: limited.headers, data: { maxRuns: 3 } }))
     await copyConfig(second.localMemory, first.localMemory, 'schedules', timer.id + '.json')
-    const pending = await json<Schedule>(a.get(`${endpoint}/${timer.id}`))
-    expect(pending.planState).toBe('pendingApproval')
+    expect(await json<Schedule>(a.get(`${endpoint}/${timer.id}`))).toMatchObject({ planState: 'enabled', runCount: 0 })
     await first.stop()
+
+    const ledger = path.join(first.localMemory, 'var', 'sophia', 'state', 'schedules', 'timers', timer.id + '.json')
+    const saved = JSON.parse(await fs.readFile(ledger, 'utf8'))
+    saved.pendingReason = 'Execution dependencies changed since local approval'
+    saved.approvedTarget.task.cronExpr = '* * * * *'
+    saved.checkedThrough = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 60_000).toISOString()
+    await writeJSON(ledger, saved)
+
     await first.start()
-    expect(await json<Schedule>(a.get(`${endpoint}/${timer.id}`))).toMatchObject({ planState: 'pendingApproval', runCount: 0 })
-    expect((await a.post(`${endpoint}/${timer.id}/run`, { data: { clientRequestId: 'pending-sync' } })).status()).toBe(409)
-    expect(await executions(a, timer.id)).toHaveLength(0)
-    await json(a.put(`${endpoint}/${timer.id}`, { data: { enabled: true, expectedApproval: pending.approvalPreview } }))
-    const launch = await json<Execution>(a.post(`${endpoint}/${timer.id}/run`, { data: { clientRequestId: 'confirmed-sync' } }))
+    const restored = await json<Schedule>(a.get(`${endpoint}/${timer.id}`))
+    expect(restored).toMatchObject({ planState: 'enabled', workflowVersion: timer.workflowVersion })
+    expect(restored.maxRuns ?? 0).toBe(0)
+    const automatic = (await executions(a, timer.id)).find(entry => entry.trigger === 'automatic' && entry.status !== 'missed')
+    expect(automatic).toBeDefined()
+    await completed(a, timer.id, automatic!.id)
+    expect(await json<Schedule>(b.get(`${endpoint}/${timer.id}`))).toMatchObject({ planState: 'disabled', runCount: 0 })
+    const launch = await json<Execution>(a.post(`${endpoint}/${timer.id}/run`, { data: { clientRequestId: 'local-after-restart' } }))
     await completed(a, timer.id, launch.id)
   } finally {
     for (const context of contexts) await context.dispose()

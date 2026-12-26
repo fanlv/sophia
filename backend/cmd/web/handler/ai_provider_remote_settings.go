@@ -13,6 +13,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -46,8 +47,8 @@ func (h *Handler) callRemoteProviderSettings(ctx context.Context, c *app.Request
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := h.environments.RunCommand(ctx, id, req, out); err != nil {
-		if err.Error() == `unsupported daemon operation "provider-settings"` {
-			httputil.Conflict(c, fmt.Sprintf("Update the Sophia daemon on execution environment %q to manage AI Provider accounts. %v", id, err))
+		if err.Error() == `unsupported daemon operation "provider-settings"` || err.Error() == fmt.Sprintf("unknown Provider settings operation %q", req.Query) {
+			httputil.Conflict(c, fmt.Sprintf("Update the Sophia daemon on execution environment %q to manage AI Provider settings. %v", id, err))
 			return false
 		}
 		httputil.MapError(c, fmt.Errorf("AI Provider %s on execution environment %q: %w", req.Query, id, err), append(slices.Clone(environmentErrors),
@@ -61,6 +62,41 @@ func (h *Handler) callRemoteProviderSettings(ctx context.Context, c *app.Request
 	return true
 }
 
+func (h *Handler) GetExecutionEnvironmentAIProviderEnvVars(ctx context.Context, c *app.RequestContext) {
+	id := remoteProviderEnvironment(c)
+	if id == "" {
+		httputil.BadRequest(c, "use the embedded host's AI Provider settings")
+		return
+	}
+	h.remoteProviderSettings(ctx, c, id, environments.ProviderManage, daemon.Request{Query: "environment"}, nil)
+}
+
+func (h *Handler) saveRemoteProviderEnvironment(ctx context.Context, c *app.RequestContext, env, provider, query string, input any) {
+	if !h.requireEnvironment(c, env, environments.ProviderManage) {
+		return
+	}
+	key := providerExecutionKey(env, provider)
+	release, err := customAIProviderManagement.reserve("save-environment", key, nil)
+	if err != nil {
+		httputil.Conflict(c, err.Error())
+		return
+	}
+	defer release()
+	releaseWrite, ok := h.acquireAIProviderSettingWrite(c, key)
+	if !ok {
+		return
+	}
+	defer releaseWrite()
+	var result model.AIProviderEnvSaveResponse
+	req := daemon.Request{Provider: provider, Query: query}
+	if h.callRemoteProviderSettings(ctx, c, env, environments.ProviderManage, req, input, &result) {
+		if result.Changed {
+			h.acpAIProviderService.DeleteByAIProviderIdentifiersInEnvironment(env, probe.ACPAIProviderEnvLookupKeys(provider))
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 func (h *Handler) remoteProviderSettings(ctx context.Context, c *app.RequestContext, env, permission string, req daemon.Request, input any) {
 	var response json.RawMessage
 	if h.callRemoteProviderSettings(ctx, c, env, permission, req, input, &response) {
@@ -72,7 +108,7 @@ func (h *Handler) acquireRemoteProviderSettingsWrite(ctx context.Context, c *app
 	if !h.requireEnvironment(c, env, environments.ProviderManage) {
 		return nil, false
 	}
-	release, err := h.beginRemoteProviderChange(ctx, env, provider, force)
+	release, err := h.beginProviderChange(ctx, env, provider, force)
 	if err != nil {
 		httputil.Conflict(c, err.Error())
 		return nil, false

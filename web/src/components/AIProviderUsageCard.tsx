@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { PanelDialog } from './PanelDialog';
-import { AIProviderInstallSettings } from './settings/AIProviderInstallSettings';
 import { useTranslation } from 'react-i18next';
 import {
   aiProviderUsageProvider,
   CODEX_ACCOUNT_CHANGED_EVENT,
-  CODEX_ACCOUNT_STORAGE_KEY,
+  codexAccountStorageKey,
   codexPlanLabel,
   fetchAIProviderUsage,
   formatQuotaDate,
@@ -168,8 +165,11 @@ function UsageRefreshButton({ loading, onClick }: { loading: boolean; onClick: (
   return <RefreshButton label={t('aiProviderUsage.refresh')} compact loading={loading} disabled={loading} onClick={onClick} />;
 }
 
-function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
-  value: CodexUsage | null; showPercentages: boolean; canSwitchAccount: boolean;
+function CodexQuotaDetails({ value, showPercentages, canSwitchAccount, environmentId }: {
+  value: CodexUsage | null;
+  showPercentages: boolean;
+  canSwitchAccount: boolean;
+  environmentId: string;
 }) {
   const { t } = useTranslation();
   const planLabel = codexPlanLabel(value?.plan_type, t);
@@ -179,7 +179,7 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
 
   return (
     <>
-      {canSwitchAccount ? <CodexAccountSwitcher plan={plan} email={email} />
+      {canSwitchAccount ? <CodexAccountSwitcher plan={plan} email={email} environmentId={environmentId} />
         : email ? <HoverTip tip={email}>{planChip}</HoverTip> : planLabel && planChip}
       {value && !value.primary_window && !value.secondary_window && !value.spend_limit && (
         <span className="usage-lane-label">{t('aiProviderUsage.codexUsageUnavailable')}</span>
@@ -195,7 +195,8 @@ export function AIProviderUsageCard({
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
   if (!provider) return null;
-  return <AIProviderQuotaCard key={environmentId || 'local'} provider={provider} environmentId={environmentId}
+  const scope = environmentId || 'local';
+  return <AIProviderQuotaCard key={scope} provider={provider} environmentId={scope}
     refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} />;
 }
 
@@ -208,7 +209,7 @@ export function AIProviderUsageCard({
  *  exposes the full error through a compact warning control. */
 function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount }: {
   provider: AIProviderUsageProvider;
-  environmentId?: string;
+  environmentId: string;
   refreshKey?: number;
   showPercentages: boolean;
   canSwitchCodexAccount: boolean;
@@ -218,8 +219,7 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
-  const [remoteAccountsOpen, setRemoteAccountsOpen] = useState(false);
-  const local = !environmentId || environmentId === 'local';
+  const local = environmentId === 'local';
   const [codex, setCodex] = useState<CodexUsage | null>(
     () => local ? getCachedUsage('codex') as CodexUsage | null : null,
   );
@@ -278,16 +278,20 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
   }, [provider, load, refreshKey]);
 
   useEffect(() => {
-    if (provider !== 'codex' || !local) return;
+    if (provider !== 'codex') return;
     const refresh = () => { setCodex(null); load('codex'); };
-    const onStorage = (event: StorageEvent) => { if (event.key === CODEX_ACCOUNT_STORAGE_KEY) refresh(); };
-    window.addEventListener(CODEX_ACCOUNT_CHANGED_EVENT, refresh);
+    const onAccountChanged = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === environmentId) refresh();
+    };
+    const storageKey = codexAccountStorageKey(environmentId);
+    const onStorage = (event: StorageEvent) => { if (event.key === storageKey) refresh(); };
+    window.addEventListener(CODEX_ACCOUNT_CHANGED_EVENT, onAccountChanged);
     window.addEventListener('storage', onStorage);
     return () => {
-      window.removeEventListener(CODEX_ACCOUNT_CHANGED_EVENT, refresh);
+      window.removeEventListener(CODEX_ACCOUNT_CHANGED_EVENT, onAccountChanged);
       window.removeEventListener('storage', onStorage);
     };
-  }, [provider, load, local]);
+  }, [provider, load, environmentId]);
 
   const ringTitle = (label: string, w: UsageWindow, withDate?: boolean) => {
     const usage = `${label} · ${t('aiProviderUsage.usedAmount', { amount: `${Math.round(w.used_percent)}%` })}`;
@@ -311,17 +315,14 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
                 : cursor;
   return (
     <div className="ai-provider-usage-inline" data-testid="ai-provider-usage-card" data-provider={provider}>
-      {provider === 'codex' && <CodexQuotaDetails value={codex} showPercentages={showPercentages}
-        canSwitchAccount={local && canSwitchCodexAccount} />}
-      {provider === 'codex' && !local && canSwitchCodexAccount && environmentId && <>
-        <button type="button" className="usage-inline-plan" onClick={() => setRemoteAccountsOpen(true)}>
-          {t('remoteProviders.codexAccounts')}
-        </button>
-        {remoteAccountsOpen && createPortal(
-          <PanelDialog title={t('remoteProviders.codexAccounts')} onClose={() => { setRemoteAccountsOpen(false); load('codex'); }}>
-            <AIProviderInstallSettings key={environmentId} environmentId={environmentId} initialProvider="codex" />
-          </PanelDialog>, document.body)}
-      </>}
+      {provider === 'codex' && (
+        <CodexQuotaDetails
+          value={codex}
+          showPercentages={showPercentages}
+          canSwitchAccount={canSwitchCodexAccount}
+          environmentId={environmentId}
+        />
+      )}
       {loading && !current ? (
         <span className="usage-spin" aria-label={t('aiProviderUsage.loading')} />
       ) : provider === 'claude' && claude ? (

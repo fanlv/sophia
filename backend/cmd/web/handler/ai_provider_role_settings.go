@@ -12,10 +12,6 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-type saveAIProviderEnvRequest struct {
-	Entries []model.ACPEnvVarEntry `json:"entries"`
-}
-
 func (h *Handler) GetTitleGenerationAIProvider(ctx context.Context, c *app.RequestContext) {
 	settings, err := h.settingsService.GetSettings()
 	if err != nil {
@@ -112,9 +108,13 @@ func (h *Handler) SaveAIProviderEnvVars(ctx context.Context, c *app.RequestConte
 		httputil.BadRequest(c, "aiProviderId is required")
 		return
 	}
-	var req saveAIProviderEnvRequest
+	var req model.AIProviderEnvSaveRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
+		return
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.saveRemoteProviderEnvironment(ctx, c, env, aiProviderID, "save-environment", req)
 		return
 	}
 	releaseManagement, err := customAIProviderManagement.reserve("save-environment", aiProviderID, nil)

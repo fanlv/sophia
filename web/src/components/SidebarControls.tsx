@@ -86,9 +86,8 @@ export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructio
   const permissions = useAuthPrincipal()?.permissions;
   const canReadJobs = permissions?.includes('job.read');
   const canReadFiles = permissions?.includes('file.read');
-  const canWriteFiles = permissions?.includes('file.write');
   const canOpenTerminal = permissions?.includes('terminal.open');
-  if (!(canReadJobs || canReadFiles || canWriteFiles || canOpenTerminal)) return null;
+  if (!(canReadJobs || canReadFiles || canOpenTerminal)) return null;
 
   return (
     <div className="app-sidebar-tools" role="group" aria-label={t('chat.headerActions.tools')}>
@@ -101,7 +100,7 @@ export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructio
         <SidebarButton icon="files" label={t('chat.headerActions.files')} onClick={files?.onClick}
           title={files?.title} disabled={!files || files.disabled} aria-expanded={files?.open} aria-haspopup="dialog" />
       )}
-      {canWriteFiles && (
+      {canReadFiles && (
         <SidebarButton icon="instructions" label={t('chat.headerActions.instructions')} onClick={instructions?.onClick}
           title={instructions?.title} disabled={!instructions || instructions.disabled}
           aria-expanded={instructions?.open} aria-haspopup="dialog" />

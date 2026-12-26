@@ -3,12 +3,17 @@ package repository
 import (
 	"errors"
 	"os"
+
+	"github.com/fanlv/sophia/backend/types/model"
 )
 
 type DaemonProviderConfig struct {
-	ManagedProxy bool              `json:"managedProxy,omitempty"`
-	Proxy        string            `json:"proxy,omitempty"`
-	Environment  map[string]string `json:"environment,omitempty"`
+	ManagedProxy       bool                   `json:"managedProxy,omitempty"`
+	EnvironmentEntries []model.ACPEnvVarEntry `json:"environmentEntries,omitempty"`
+
+	// Older daemon clients stored enabled variables and a proxy URL separately.
+	Environment map[string]string `json:"environment,omitempty"`
+	Proxy       string            `json:"proxy,omitempty"`
 }
 
 func ReadDaemonProviderConfig(path string) (map[string]DaemonProviderConfig, error) {

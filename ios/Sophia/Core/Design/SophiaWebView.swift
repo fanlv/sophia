@@ -4,9 +4,11 @@ import WebKit
 
 struct SophiaWebView: UIViewRepresentable {
     enum FilePreviewMessage {
-        case compact(Bool)
-        case download(String)
+        case layout(compact: Bool, url: URL?)
+        case download(path: String, url: URL)
     }
+
+    private static let filePreviewHandlerNames = ["sophiaFilePreview", "sophiaScopedFilePreview"]
 
     let url: URL
     var terminalSession = false
@@ -23,7 +25,9 @@ struct SophiaWebView: UIViewRepresentable {
         configuration.websiteDataStore = terminalSession ? .nonPersistent() : .default()
         configuration.preferences.isElementFullscreenEnabled = allowsElementFullscreen
         if onFilePreviewMessage != nil {
-            configuration.userContentController.add(context.coordinator, name: "sophiaFilePreview")
+            for name in Self.filePreviewHandlerNames {
+                configuration.userContentController.add(context.coordinator, name: name)
+            }
         }
         let webView: WKWebView
         if terminalSession {
@@ -50,7 +54,9 @@ struct SophiaWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.invalidate()
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "sophiaFilePreview")
+        for name in Self.filePreviewHandlerNames {
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
+        }
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
@@ -81,12 +87,14 @@ struct SophiaWebView: UIViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame, isFilePreview(message.frameInfo.request.url),
+            guard message.frameInfo.isMainFrame, let frameURL = message.frameInfo.request.url, isFilePreview(frameURL),
                   let body = message.body as? [String: Any] else { return }
+            let url = (body["url"] as? String).flatMap { URL(string: $0) } ?? frameURL
+            guard isFilePreview(url) else { return }
             if let compact = body["compact"] as? Bool {
-                onFilePreviewMessage?(.compact(compact))
+                onFilePreviewMessage?(.layout(compact: compact, url: url))
             } else if let path = body["download"] as? String, path.hasPrefix("/") {
-                onFilePreviewMessage?(.download(path))
+                onFilePreviewMessage?(.download(path: path, url: url))
             }
         }
 
@@ -179,7 +187,7 @@ struct SophiaWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             if !isFilePreview(webView.url) {
-                onFilePreviewMessage?(.compact(false))
+                onFilePreviewMessage?(.layout(compact: false, url: nil))
             }
         }
 

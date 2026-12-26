@@ -80,9 +80,9 @@ private func mergeCLISourceRow(_ saved: [AIProviderEnvRow], for target: AIProvid
 @MainActor
 struct AIProviderEnvSettingsView: View {
     @EnvironmentObject private var model: AppModel
+    let environmentID: String?
 
-    /// “选择 AI 提供商”弹窗副标题要显示的版本号与用量。全局单例，跨弹窗复用缓存与节流。
-    @ObservedObject private var aiProviderUsageSummaries = AIProviderUsageSummaryStore.shared
+    @StateObject private var aiProviderUsageSummaries: AIProviderUsageSummaryStore
 
     @State private var targets: [AIProviderEnvTarget] = []
     @State private var activeKey = ""
@@ -93,6 +93,12 @@ struct AIProviderEnvSettingsView: View {
     @State private var message: AIProviderSettingsMessage?
     @State private var showsTargetPicker = false
     @State private var showsCLISourcePicker = false
+
+    init(environmentID: String? = nil) {
+        self.environmentID = environmentID
+        _aiProviderUsageSummaries = StateObject(wrappedValue: environmentID == nil
+            ? AIProviderUsageSummaryStore.shared : AIProviderUsageSummaryStore())
+    }
 
     private var canWrite: Bool { model.can("config.write") }
     private var activeTarget: AIProviderEnvTarget? { targets.first { $0.envKey == activeKey } }
@@ -178,7 +184,7 @@ struct AIProviderEnvSettingsView: View {
             LazyVStack(spacing: 12) {
                 targetCard
                 if let target = activeTarget, !target.aiProviderId.isEmpty {
-                    AIProviderProxyBindingView(aiProviderID: target.aiProviderId, canWrite: canWrite)
+                    AIProviderProxyBindingView(aiProviderID: target.aiProviderId, canWrite: canWrite, environmentID: environmentID)
                         .id(target.id)
                 }
                 if activeTarget?.cliExecutableEnv.isEmpty == false {
@@ -473,7 +479,7 @@ struct AIProviderEnvSettingsView: View {
         let probeTargets = targets
             .filter { !$0.command.isEmpty }
             .map { AIProviderUsageProbeTarget(command: $0.command, displayName: $0.displayName) }
-        await aiProviderUsageSummaries.load(targets: probeTargets, model: model)
+        await aiProviderUsageSummaries.load(targets: probeTargets, model: model, environmentID: environmentID)
     }
 
     private func load() async {
@@ -481,10 +487,11 @@ struct AIProviderEnvSettingsView: View {
         loadError = ""
         message = nil
         do {
-            async let aiProviderRequest = model.aiProviderCatalog()
-            async let catalogRequest = model.managedAIProviderCatalogItems()
-            async let settingsRequest = model.aiProviderEnvironmentSettings()
+            async let aiProviderRequest = model.aiProviderCatalog(environmentID: environmentID)
+            async let catalogRequest = model.managedAIProviderCatalogItems(environmentID: environmentID)
+            async let settingsRequest = model.aiProviderEnvironmentSettings(environmentID: environmentID)
             let (aiProviderList, catalog, saved) = try await (aiProviderRequest, catalogRequest, settingsRequest)
+            try Task.checkCancellation()
             let catalogByID = Dictionary(
                 catalog.filter { $0.lifecycle == "active" }.map { ($0.aiProviderId, $0) },
                 uniquingKeysWith: { first, _ in first }
@@ -540,6 +547,9 @@ struct AIProviderEnvSettingsView: View {
             if activeKey.isEmpty || !resolved.contains(where: { $0.envKey == activeKey }) {
                 activeKey = resolved.first?.envKey ?? ""
             }
+        } catch is CancellationError {
+            isLoading = false
+            return
         } catch {
             targets = []
             envMap = [:]
@@ -550,9 +560,10 @@ struct AIProviderEnvSettingsView: View {
     }
 
     private func save() {
-        guard let target = activeTarget else { return }
+        guard canWrite, !isSaving, let target = activeTarget else { return }
         isSaving = true
         message = nil
+        let connection = model.currentConnectionGeneration
         let entries = (envMap[target.envKey] ?? [])
             .filter { !$0.key.trimmingCharacters(in: .whitespaces).isEmpty }
             .map {
@@ -563,20 +574,27 @@ struct AIProviderEnvSettingsView: View {
                 )
             }
         Task { @MainActor in
+            defer { isSaving = false }
+            guard connection == model.currentConnectionGeneration else { return }
             do {
-                let response = try await model.apiClient().saveAIProviderEnvVars(
+                let client = try model.apiClient().forAIProviderSettings(in: environmentID)
+                let response = try await client.saveAIProviderEnvVars(
                     aiProviderID: target.aiProviderId,
                     entries: entries
                 )
-                let warning = response.warning ?? ""
-                message = warning.isEmpty
-                    ? .success("已保存".localizedForApp)
-                    : .failure("已保存".localizedForApp + "\n" + warning)
-                await model.refreshAIProviderCatalog()
+                guard connection == model.currentConnectionGeneration else { return }
+                if activeKey == target.envKey {
+                    let warning = response.warning ?? ""
+                    message = warning.isEmpty
+                        ? .success("已保存".localizedForApp)
+                        : .failure("已保存".localizedForApp + "\n" + warning)
+                }
+                if environmentID == nil { await model.refreshAIProviderCatalog() }
             } catch {
-                message = .failure(aiProviderSettingsErrorDetail(error))
+                if activeKey == target.envKey, connection == model.currentConnectionGeneration {
+                    message = .failure(aiProviderSettingsErrorDetail(error))
+                }
             }
-            isSaving = false
         }
     }
 }

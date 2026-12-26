@@ -71,7 +71,7 @@ export function FileViewer({ file, jobId, environmentId, className, onClose, onB
 
   const handleOpenStandalonePreview = () => {
     const { path, line, endLine } = file;
-    window.open(buildFilePreviewUrl(path, jobId, { line, endLine }, environmentId), '_blank', 'noopener,noreferrer');
+    window.open(buildFilePreviewUrl(path, jobId ?? '', { line, endLine }, environmentId ?? ''), '_blank', 'noopener,noreferrer');
   };
 
   const renderBody = () => {

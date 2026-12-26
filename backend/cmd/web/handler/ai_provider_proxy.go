@@ -11,9 +11,11 @@ import (
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -62,8 +64,12 @@ func (h *Handler) DeleteAIProviderProxySubscription(_ context.Context, c *app.Re
 	c.JSON(http.StatusOK, h.aiProviderProxy.Status())
 }
 
-func (h *Handler) GetAIProviderProxyBinding(_ context.Context, c *app.RequestContext) {
+func (h *Handler) GetAIProviderProxyBinding(ctx context.Context, c *app.RequestContext) {
 	aiProviderID := probe.ACPAIProviderEnvKey(c.Param("aiProviderId"))
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Provider: aiProviderID, Query: "proxy-binding"}, nil)
+		return
+	}
 	settings, err := h.settingsService.GetSettings()
 	if err != nil {
 		httputil.InternalError(c, err.Error())
@@ -83,11 +89,13 @@ func (h *Handler) GetAIProviderProxyBinding(_ context.Context, c *app.RequestCon
 
 func (h *Handler) SaveAIProviderProxyBinding(ctx context.Context, c *app.RequestContext) {
 	aiProviderID := strings.TrimSpace(c.Param("aiProviderId"))
-	var request struct {
-		Bound *bool `json:"bound"`
-	}
+	var request model.AIProviderProxyBindingRequest
 	if err := c.BindJSON(&request); err != nil || request.Bound == nil {
 		httputil.BadRequest(c, "bound must be a boolean")
+		return
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.saveRemoteProviderEnvironment(ctx, c, env, aiProviderID, "save-proxy-binding", request)
 		return
 	}
 	if *request.Bound {

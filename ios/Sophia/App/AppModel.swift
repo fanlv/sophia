@@ -142,7 +142,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var aiProviderCatalogSnapshot: [AIProviderSummary] = []
     @Published private(set) var messagePresetSnapshot = MessagePresetSnapshot()
     @Published private(set) var sessionFavorites = SessionFavoritesState()
-    @Published private(set) var codexAccountGeneration: UInt64 = 0
+    @Published private var codexAccountGenerations: [String: UInt64] = [:]
     @Published private(set) var selectedAgentID: String?
     @Published private(set) var hideScheduledJobs: Bool
     @Published private(set) var appLanguage: AppLanguage
@@ -1208,7 +1208,7 @@ final class AppModel: ObservableObject {
         graphJobStates[jobID]
     }
 
-    func aiProviderCatalog() async throws -> [AIProviderSummary] {
+    func aiProviderCatalog(environmentID: String? = nil) async throws -> [AIProviderSummary] {
         let generation = connectionGeneration
         let catalog: [AIProviderSummary]
         if isRunningUITests {
@@ -1240,10 +1240,10 @@ final class AppModel: ObservableObject {
                 )
             ]
         } else {
-            catalog = try await makeClient().aiProviders().aiProviderList
+            catalog = try await makeClient().aiProviders(environmentID: environmentID).aiProviderList
         }
         guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
-        aiProviderCatalogSnapshot = catalog
+        if environmentID == nil || environmentID == "local" { aiProviderCatalogSnapshot = catalog }
         return catalog
     }
 
@@ -1257,13 +1257,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func codexAccountDidChange() {
-        codexAccountGeneration &+= 1
-        AIProviderUsageSummaryStore.shared.invalidateCodex(namespace: serverAddress)
+    func codexAccountGeneration(in environmentID: String?) -> UInt64 {
+        codexAccountGenerations[environmentID ?? "local", default: 0]
     }
 
-    func managedAIProviderCatalogItems() async throws -> [AIProviderCatalogItem] {
-        try await managedAIProviderDirectory().items
+    func codexAccountDidChange(in environmentID: String?) {
+        let id = environmentID ?? "local"
+        codexAccountGenerations[id, default: 0] &+= 1
+        if id == "local" {
+            AIProviderUsageSummaryStore.shared.invalidateCodex(namespace: serverAddress)
+        }
+    }
+
+    func managedAIProviderCatalogItems(environmentID: String? = nil) async throws -> [AIProviderCatalogItem] {
+        try await managedAIProviderDirectory(environmentID: environmentID).items
     }
 
     func managedAIProviderDirectory(environmentID: String? = nil) async throws -> AIProviderManagedDirectory {
@@ -1296,16 +1303,10 @@ final class AppModel: ObservableObject {
         return try await (client ?? makeClient()).upgradeAIProvider(aiProviderID: aiProviderID, component: component)
     }
 
-    func aiProviderEnvironmentSettings() async throws -> [String: [AIProviderEnvironmentItem]] {
+    func aiProviderEnvironmentSettings(environmentID: String? = nil) async throws -> [String: [AIProviderEnvironmentItem]] {
         if isRunningUITests { return [:] }
-        let response = try await makeClient().aiProviderEnvironmentSettings()
-        guard response.code == 0 else {
-            throw APIError(
-                summary: "无法读取 AI 提供商环境变量",
-                detail: "GET /api/v1/config/settings/get 返回 code=\(response.code)。"
-            )
-        }
-        return response.settings?.acpEnvVars ?? [:]
+        let response = try await makeClient().forAIProviderSettings(in: environmentID).aiProviderEnvironmentSettings()
+        return response.settings.acpEnvVars ?? [:]
     }
 
     var canReadMessagePresets: Bool {
@@ -2160,13 +2161,13 @@ final class AppModel: ObservableObject {
 
     var currentConnectionGeneration: UInt64 { connectionGeneration }
 
-    func aiProviderProxyBinding(aiProviderID: String) async throws -> AIProviderProxyBindingStatus {
+    func aiProviderProxyBinding(aiProviderID: String, environmentID: String? = nil) async throws -> AIProviderProxyBindingStatus {
         if isRunningUITests {
             return AIProviderProxyBindingStatus(
                 status: .uninstalled, address: nil, nodeName: nil, error: nil, bound: false, bypassAll: false
             )
         }
-        return try await makeClient().aiProviderProxyBinding(aiProviderID: aiProviderID)
+        return try await makeClient().forAIProviderSettings(in: environmentID).aiProviderProxyBinding(aiProviderID: aiProviderID)
     }
 
     func apnsDeviceSettings() async throws -> APNSDeviceSettings {

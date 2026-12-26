@@ -55,7 +55,10 @@ struct GraphRunView: View {
                     if appModel.can("job.read"), let taskListChatID {
                         TaskListToolbarButton { taskListChatID.wrappedValue = summary.id }
                     }
-                    TerminalToolbarButton(target: .job(id: summary.id), identifier: "graph-terminal")
+                    TerminalToolbarButton(
+                        target: .job(id: summary.id, environmentID: run?.environmentId ?? summary.environmentId),
+                        identifier: "graph-terminal"
+                    )
 
                     if let runDirectory {
                         AgentDirectoryToolbarButton(

@@ -204,7 +204,7 @@ struct JobsView: View {
                 )
             }
             .fullScreenCover(item: $terminalAgent) { agent in
-                TerminalView(target: .agent(id: agent.id))
+                TerminalView(target: .agent(id: agent.id, environmentID: agent.environmentId ?? "local"))
             }
             .onChange(of: activeHomeSelection?.id) { _, _ in
                 directoryAgent = nil

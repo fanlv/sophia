@@ -7,22 +7,30 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/repository"
+	typepath "github.com/fanlv/sophia/backend/types/path"
 )
 
 const (
-	modelPricingURL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
-	modelPricingAPI = "https://api.github.com/repos/BerriAI/litellm/contents/model_prices_and_context_window.json?ref=main"
+	modelPricingURL           = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+	modelPricingAPI           = "https://api.github.com/repos/BerriAI/litellm/contents/model_prices_and_context_window.json?ref=main"
+	modelPricingTimeout       = 90 * time.Second
+	modelPricingFallbackDelay = 4 * time.Second
+	modelPricingTTL           = 24 * time.Hour
 )
 
 type modelRate struct {
-	Provider   string   `json:"litellm_provider"`
-	Input      *float64 `json:"input_cost_per_token"`
-	Output     *float64 `json:"output_cost_per_token"`
-	CacheRead  *float64 `json:"cache_read_input_token_cost"`
-	CacheWrite *float64 `json:"cache_creation_input_token_cost"`
+	Provider   string   `json:"litellm_provider,omitempty"`
+	Input      *float64 `json:"input_cost_per_token,omitempty"`
+	Output     *float64 `json:"output_cost_per_token,omitempty"`
+	CacheRead  *float64 `json:"cache_read_input_token_cost,omitempty"`
+	CacheWrite *float64 `json:"cache_creation_input_token_cost,omitempty"`
 }
 
 type modelRates map[string]modelRate
@@ -31,40 +39,123 @@ type pricingCatalog struct {
 	mu         sync.Mutex
 	rates      modelRates
 	retryAfter time.Time
+	refreshing bool
 	err        error
 }
 
-func (s *pricingCatalog) load(ctx context.Context) (modelRates, error) {
+func (s *pricingCatalog) load(ctx context.Context) (modelRates, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if time.Now().Before(s.retryAfter) {
-		return s.rates, s.err
+	if s.refreshing {
+		return s.rates, true, nil
 	}
-	rates, err := fetchModelRates(ctx, modelPricingURL, "application/json")
-	if err != nil && ctx.Err() == nil {
-		backup, backupErr := fetchModelRates(ctx, modelPricingAPI, "application/vnd.github.raw+json")
-		if backupErr == nil {
-			rates, err = backup, nil
-		} else {
-			err = errors.Join(err, backupErr)
+	if s.retryAfter.IsZero() {
+		rates, updatedAt, err := readModelPricingCache()
+		if err == nil {
+			s.rates = rates
+			s.retryAfter = updatedAt.Add(modelPricingTTL)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			logger.Warnf(ctx, "[usagestats] read model pricing cache: %v", err)
 		}
 	}
-	if ctx.Err() != nil {
-		return s.rates, err
+	if !time.Now().Before(s.retryAfter) && ctx.Err() == nil {
+		s.refreshing = true
+		go s.refresh(ctx)
+		return s.rates, true, nil
 	}
+	return s.rates, false, s.err
+}
+
+func (s *pricingCatalog) refresh(ctx context.Context) {
+	rates, err := downloadModelRates(ctx)
+	if err == nil {
+		if cacheErr := saveModelPricingCache(rates); cacheErr != nil {
+			logger.Warnf(ctx, "[usagestats] save model pricing cache: %v", cacheErr)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refreshing = false
 	s.err = err
 	if err != nil {
 		s.retryAfter = time.Now().Add(time.Minute)
-		return s.rates, err
+		return
 	}
 	s.rates = rates
-	s.retryAfter = time.Now().Add(24 * time.Hour)
-	return rates, nil
+	s.retryAfter = time.Now().Add(modelPricingTTL)
+}
+
+func readModelPricingCache() (modelRates, time.Time, error) {
+	file, err := typepath.ModelPricingCacheFile()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	rates, err := decodeModelRates(f)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("decode %s: %w", file, err)
+	}
+	return rates, info.ModTime(), nil
+}
+
+func saveModelPricingCache(rates modelRates) error {
+	file, err := typepath.ModelPricingCacheFile()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(rates)
+	if err != nil {
+		return err
+	}
+	return repository.AtomicWriteFile(file, data, 0o600)
+}
+
+func downloadModelRates(ctx context.Context) (modelRates, error) {
+	ctx, cancel := context.WithTimeout(ctx, modelPricingTimeout)
+	defer cancel()
+	type result struct {
+		rates modelRates
+		err   error
+	}
+	results := make(chan result, 2)
+	fetch := func(url, accept string) {
+		rates, err := fetchModelRates(ctx, url, accept)
+		results <- result{rates, err}
+	}
+	go fetch(modelPricingURL, "application/json")
+	backupDelay := time.NewTimer(modelPricingFallbackDelay)
+	defer backupDelay.Stop()
+	pending := 2
+	var err error
+	select {
+	case primary := <-results:
+		if primary.err == nil {
+			return primary.rates, nil
+		}
+		pending--
+		err = primary.err
+	case <-backupDelay.C:
+	}
+	go fetch(modelPricingAPI, "application/vnd.github.raw+json")
+	for range pending {
+		result := <-results
+		if result.err == nil {
+			return result.rates, nil
+		}
+		err = errors.Join(err, result.err)
+	}
+	return nil, err
 }
 
 func fetchModelRates(ctx context.Context, url, accept string) (modelRates, error) {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -78,12 +169,20 @@ func fetchModelRates(ctx context.Context, url, accept string) (modelRates, error
 	if reply.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", url, reply.Status)
 	}
-	var rates modelRates
-	if err := json.NewDecoder(io.LimitReader(reply.Body, 32<<20)).Decode(&rates); err != nil {
+	rates, err := decodeModelRates(reply.Body)
+	if err != nil {
 		return nil, fmt.Errorf("decode model prices from %s: %w", url, err)
 	}
+	return rates, nil
+}
+
+func decodeModelRates(r io.Reader) (modelRates, error) {
+	var rates modelRates
+	if err := json.NewDecoder(io.LimitReader(r, 32<<20)).Decode(&rates); err != nil {
+		return nil, err
+	}
 	if len(rates) == 0 {
-		return nil, errors.New("model price list is empty: " + url)
+		return nil, errors.New("model price list is empty")
 	}
 	return rates, nil
 }

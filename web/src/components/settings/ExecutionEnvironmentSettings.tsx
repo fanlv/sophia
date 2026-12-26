@@ -13,8 +13,6 @@ import { ExecutionEnvironmentIcon, ExecutionEnvironmentStatus } from '../Executi
 import { FormDialog } from '../FormDialog';
 import { RefreshButton } from '../RefreshButton';
 import { TimerIcon } from '../TimerPresentation';
-import { AIProviderInstallSettings } from './AIProviderInstallSettings';
-import { ProjectConventionsSettings } from './ProjectConventionsSettings';
 import './ExecutionEnvironmentSettings.css';
 
 type Details = {
@@ -115,7 +113,7 @@ export function ExecutionEnvironmentSettings() {
             const name = environment.id === 'local' ? t('executionEnvironments.local') : environment.name || environment.id;
             const deviceSummary = [
               environmentDeviceSummary(environment),
-              environment.peerIp && `${t('executionEnvironments.peerIp')} ${environment.peerIp}`,
+              environment.id !== 'local' && environment.version && `${t('executionEnvironments.version')} ${environment.version}`,
             ].filter(Boolean).join(' · ');
             const lastSeen = environment.lastSeen ? new Date(environment.lastSeen) : undefined;
             const rowId = `${listId}-${index}`;
@@ -263,10 +261,7 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
   const confirm = useConfirmation();
   const canManage = principal?.permissions.includes('system.manage');
   const canReadStats = principal?.permissions.includes('stats.read');
-  const canReadConventions = principal?.permissions.includes('file.read');
   const [details, setDetails] = useState<Details>();
-  const [showProviders, setShowProviders] = useState(false);
-  const [showConventions, setShowConventions] = useState(false);
   const [roots, setRoots] = useState('');
   const [grants, setGrants] = useState('');
   const [name, setName] = useState('');
@@ -405,22 +400,17 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
           </button>
         </div>
       </div>}
-      {(canDelete || canReadConventions) && <div className="execution-environment-actions">
-        {editable && <button type="button" className="timer-button" aria-expanded={showProviders} onClick={() => setShowProviders(value => !value)}>
-          {t('remoteProviders.title')}
-        </button>}
-        {canReadConventions && <button type="button" className="timer-button" aria-expanded={showConventions} onClick={() => setShowConventions(value => !value)}>
-          {t('projectConventions.title')}
-        </button>}
-        {editable && <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void remove(false)}>
-          {t('executionEnvironments.revoke')}
-        </button>}
-        {canDelete && <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void remove(true)}>
-          {t('executionEnvironments.delete')}
-        </button>}
-      </div>}
-      {canReadConventions && showConventions && <ProjectConventionsSettings environmentId={id} />}
-      {editable && showProviders && <AIProviderInstallSettings environmentId={id} environmentName={environment.name} />}
+      {canDelete && <details className="execution-environment-management">
+        <summary>{t('executionEnvironments.manage')}</summary>
+        <div className="execution-environment-actions">
+          {editable && <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void remove(false)}>
+            {t('executionEnvironments.revoke')}
+          </button>}
+          <button type="button" className="timer-button timer-button-danger" disabled={busy} onClick={() => void remove(true)}>
+            {t('executionEnvironments.delete')}
+          </button>
+        </div>
+      </details>}
     </>
   );
 }

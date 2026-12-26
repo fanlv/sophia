@@ -358,14 +358,15 @@ struct ChatWebViewPage: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var resetCopyFeedbackTask: Task<Void, Never>?
-    @State private var downloadingPath: String?
+    @State private var previewFile: AgentFileDestination?
+    @State private var downloadRequest: AgentFileDestination?
     @State private var exportRequest: AgentFileExport?
 
     let destination: ChatWebDestination
     let onError: (APIError) -> Void
     /// 文件浏览把这颗按钮接到 App 内的文本编辑器上。聊天正文里的文件链接不传，
     /// 保持纯预览。
-    var onEdit: (() -> Void)? = nil
+    var onEdit: ((AgentFileDestination) -> Void)? = nil
     var onPreviewLayoutChange: ((Bool) -> Void)? = nil
 
     private var filePreviewHandler: (@MainActor (SophiaWebView.FilePreviewMessage) -> Void)? {
@@ -381,11 +382,11 @@ struct ChatWebViewPage: View {
             onError: onError
         )
             .ignoresSafeArea(.container, edges: .bottom)
-            .sophiaNavigationTitle(destination.title)
+            .sophiaNavigationTitle(previewFile?.name ?? destination.title)
             .toolbar { pageToolbar }
-            .task(id: downloadingPath) {
-                if let downloadingPath {
-                    await downloadFile(downloadingPath)
+            .task(id: downloadRequest?.id) {
+                if let downloadRequest {
+                    await downloadFile(downloadRequest)
                 }
             }
             .agentFileExportSheet($exportRequest)
@@ -413,9 +414,9 @@ struct ChatWebViewPage: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        if let onEdit {
+        if let onEdit, let file = previewFile ?? AgentFileDestination.fromPreviewURL(destination.url) {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { onEdit() } label: {
+                Button { onEdit(file) } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.sophia(.regular, weight: .semibold))
                         .foregroundStyle(SophiaTheme.accent)
@@ -429,7 +430,7 @@ struct ChatWebViewPage: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        if downloadingPath != nil {
+        if downloadRequest != nil {
             ToolbarItem(placement: .topBarTrailing) {
                 ProgressView()
                     .controlSize(.small)
@@ -441,23 +442,20 @@ struct ChatWebViewPage: View {
 
     private func handleFilePreviewMessage(_ message: SophiaWebView.FilePreviewMessage) {
         switch message {
-        case let .compact(compact):
+        case let .layout(compact, url):
+            previewFile = url.flatMap { AgentFileDestination.fromPreviewURL($0) }
             onPreviewLayoutChange?(compact)
-        case let .download(path):
-            guard downloadingPath == nil, exportRequest == nil else { return }
-            downloadingPath = path
+        case let .download(path, url):
+            guard downloadRequest == nil, exportRequest == nil else { return }
+            downloadRequest = AgentFileDestination.fromPreviewURL(url, path: path)
         }
     }
 
-    private func downloadFile(_ path: String) async {
-        defer { downloadingPath = nil }
+    private func downloadFile(_ file: AgentFileDestination) async {
+        defer { downloadRequest = nil }
         do {
-            let fileName = URL(fileURLWithPath: path).lastPathComponent
-            let scope = URLComponents(url: destination.url, resolvingAgainstBaseURL: false)?.queryItems
             let url = try await model.apiClient().downloadAgentFile(
-                path: path, fileName: fileName,
-                environmentID: scope?.first(where: { $0.name == "environmentId" })?.value,
-                jobID: scope?.first(where: { $0.name == "jobId" })?.value
+                path: file.path, fileName: file.name, environmentID: file.environmentID, jobID: file.jobID
             )
             let file = AgentFileExport(url: url)
             if !Task.isCancelled {

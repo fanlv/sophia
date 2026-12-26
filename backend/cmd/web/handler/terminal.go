@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/adaptor"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
+	"github.com/fanlv/sophia/backend/pkg/fileserver"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/auth"
@@ -18,6 +21,15 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
+
+func (h *Handler) TerminalEnvironments(_ context.Context, c *app.RequestContext) {
+	p := h.environmentPrincipal(c)
+	result := slices.DeleteFunc(h.environments.List(p.id, p.admin, false), func(environment model.ExecutionEnvironment) bool {
+		return !h.environments.Can(environment.ID, p.id, environments.Terminal, p.admin)
+	})
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, map[string]any{"environments": result})
+}
 
 func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 	var req model.TerminalPrepareRequest
@@ -29,13 +41,26 @@ func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "terminal size must be between 2 and 512 columns and between 1 and 256 rows")
 		return
 	}
-	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{JobID: req.JobID, AgentID: req.AgentID}, environments.Terminal)
-	if !ok {
-		return
-	}
-	dir, scope, err := h.terminalWorkdir(ctx, environmentID, req)
+	location, err := h.terminalLocation(req)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
+		return
+	}
+	environmentID := location.environmentID
+	if req.EnvironmentID != "" && req.EnvironmentID != environmentID {
+		httputil.Conflict(c, fmt.Sprintf("terminal target is bound to environment %q instead of %q; reopen the terminal", environmentID, req.EnvironmentID))
+		return
+	}
+	if !h.requireEnvironment(c, environmentID, environments.Terminal) {
+		return
+	}
+	dir, scope, err := h.terminalWorkdir(ctx, location, req.Workdir != "")
+	if err != nil {
+		if environmentID == model.LocalEnvironmentID {
+			httputil.BadRequest(c, err.Error())
+		} else {
+			writeRemoteFileError(c, err)
+		}
 		return
 	}
 	principal, _ := CurrentPrincipal(c)
@@ -49,50 +74,60 @@ func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 	c.JSON(http.StatusCreated, model.TerminalPrepareResponse{ID: id, Workdir: dir, EnvironmentID: environmentID})
 }
 
-func (h *Handler) terminalWorkdir(ctx context.Context, environmentID string, req model.TerminalPrepareRequest) (string, string, error) {
-	var dir, agentRoot string
+type terminalLocation struct {
+	environmentID string
+	dir           string
+	agentRoot     string
+}
+
+func (h *Handler) terminalLocation(req model.TerminalPrepareRequest) (terminalLocation, error) {
 	switch {
 	case req.JobID != "" && req.AgentID == "" && req.Workdir == "":
 		job, ok := h.jobService.Get(req.JobID)
 		if !ok || job.Deleted {
-			return "", "", fmt.Errorf("job %q not found", req.JobID)
+			return terminalLocation{}, fmt.Errorf("job %q not found", req.JobID)
 		}
-		if model.ExecutionEnvironmentID(job.EnvironmentID) != environmentID {
-			return "", "", fmt.Errorf("Job %q execution environment changed", job.ID)
+		if job.Workdir == "" {
+			return terminalLocation{}, fmt.Errorf("Job %q has no recorded working directory", job.ID)
 		}
-		dir = job.Workdir
-		if dir == "" {
-			return "", "", fmt.Errorf("Job %q has no recorded working directory", job.ID)
-		}
+		return terminalLocation{environmentID: model.ExecutionEnvironmentID(job.EnvironmentID), dir: job.Workdir}, nil
 	case req.JobID == "" && req.AgentID != "":
-		ws, ok := h.agentService.Find(req.AgentID)
+		agent, ok := h.agentService.Find(req.AgentID)
 		if !ok {
-			return "", "", fmt.Errorf("agent %q not found", req.AgentID)
+			return terminalLocation{}, fmt.Errorf("agent %q not found", req.AgentID)
 		}
-		if model.ExecutionEnvironmentID(ws.EnvironmentID) != environmentID {
-			return "", "", fmt.Errorf("Agent %q execution environment changed; reopen its terminal", req.AgentID)
-		}
-		agentRoot = ws.Workdir
-		dir = req.Workdir
+		dir := firstNonEmptyString(req.Workdir, agent.Workdir)
 		if dir == "" {
-			dir = agentRoot
+			return terminalLocation{}, fmt.Errorf("Agent %q has no working directory", req.AgentID)
 		}
+		return terminalLocation{environmentID: model.ExecutionEnvironmentID(agent.EnvironmentID), dir: dir, agentRoot: agent.Workdir}, nil
+	case req.JobID == "" && req.AgentID == "" && req.EnvironmentID != "" && req.Workdir == "":
+		return terminalLocation{environmentID: req.EnvironmentID}, nil
 	default:
-		return "", "", fmt.Errorf("specify jobId or agentId with an optional workdir")
+		return terminalLocation{}, fmt.Errorf("specify a jobId, an agentId with an optional workdir, or an environmentId")
 	}
-	if !filepath.IsAbs(dir) {
+}
+
+func (h *Handler) terminalWorkdir(ctx context.Context, location terminalLocation, customDirectory bool) (string, string, error) {
+	id, dir, agentRoot := location.environmentID, location.dir, location.agentRoot
+	if dir == "" {
+		var err error
+		dir, err = h.defaultTerminalWorkdir(id)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	local := id == model.LocalEnvironmentID
+	if (local && !filepath.IsAbs(dir)) || (!local && !path.IsAbs(dir)) {
 		return "", "", fmt.Errorf("terminal working directory must be absolute: %q", dir)
 	}
-	if err := h.validateExecutionDirectory(ctx, environmentID, dir); err != nil {
+	if err := h.validateExecutionDirectory(ctx, id, dir); err != nil {
 		return "", "", err
 	}
-	if environmentID != model.LocalEnvironmentID {
-		if agentRoot == "" {
-			agentRoot = dir
-		}
-		return dir, agentRoot, nil
+	if !local {
+		return dir, firstNonEmptyString(agentRoot, dir), nil
 	}
-	if req.Workdir != "" {
+	if customDirectory {
 		if !filepath.IsAbs(agentRoot) {
 			return "", "", fmt.Errorf("agent working directory must be absolute: %q", agentRoot)
 		}
@@ -102,6 +137,23 @@ func (h *Handler) terminalWorkdir(ctx context.Context, environmentID string, req
 	}
 	resolved, err := resolveForContainment(dir)
 	return resolved, "", err
+}
+
+func (h *Handler) defaultTerminalWorkdir(id string) (string, error) {
+	if id == model.LocalEnvironmentID {
+		return fileserver.UserHomeDir()
+	}
+	if err := h.environments.Ready(id); err != nil {
+		return "", err
+	}
+	environment, err := h.environments.Details(id)
+	if err != nil {
+		return "", err
+	}
+	if len(environment.Roots) == 0 {
+		return "", fmt.Errorf("%w: no roots configured for environment %q", daemon.ErrPathPermission, environment.Name)
+	}
+	return environment.Roots[0], nil
 }
 
 func (h *Handler) TerminalConnect(ctx context.Context, c *app.RequestContext) {

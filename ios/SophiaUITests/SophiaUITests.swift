@@ -1206,6 +1206,7 @@ final class SophiaUITests: XCTestCase {
         app.openHomeAction("home-scheduled-tasks-button", timeout: 30)
         let planAction = app.buttons["schedule-more-Native timer E2E"]
         XCTAssertTrue(planAction.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForLabel(app.buttons["schedule-row-Native timer E2E"], toContain: "本机已启用"))
         XCTAssertFalse(app.buttons["timer-all-sessions"].exists)
 
         let latestJob = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule-latest-job-")).firstMatch

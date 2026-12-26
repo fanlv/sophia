@@ -16,16 +16,18 @@ const closeTerminal = /^(Close|关闭)$/
 // These tests share the administrator's terminal limit in the isolated backend.
 test.describe.configure({ mode: 'default' })
 
-async function agent(request: APIRequestContext, defaultAIProvider?: string) {
+async function agent(request: APIRequestContext, options: { defaultAIProvider?: string; directoryName?: string } = {}) {
   const runDir = process.env.QUARTET_E2E_RUN_DIR
   if (!runDir) throw new Error('The isolated E2E backend is required')
-  const workdir = await fs.realpath(await fs.mkdtemp(path.join(runDir, 'terminal-agent-')))
+  const root = await fs.realpath(await fs.mkdtemp(path.join(runDir, 'terminal-agent-')))
+  const workdir = options.directoryName ? path.join(root, options.directoryName) : root
+  if (options.directoryName) await fs.mkdir(workdir)
   const response = await request.post('/api/v1/agent/create', {
-    data: { title: path.basename(workdir), workdir, defaultAIProvider },
+    data: { title: path.basename(root), workdir, defaultAIProvider: options.defaultAIProvider },
   })
   expect(response.status(), await response.text()).toBe(200)
-  const { id } = await response.json()
-  return { agentId: id as string, workdir }
+  const { id, version } = await response.json()
+  return { agentId: id as string, version: version as number, workdir }
 }
 
 async function createJob(request: APIRequestContext, agentId: string, workdir: string) {
@@ -60,12 +62,14 @@ function processRunning(pid: number) {
 
 test('Terminal runs in the Job directory, resizes, interrupts and releases its processes', async ({ page, request }) => {
   test.skip(process.platform === 'win32', 'This case exercises POSIX signals and stty.')
-  const owner = await agent(request)
-  const workdir = path.join(owner.workdir, 'task directory')
-  await fs.mkdir(workdir)
-  const jobId = await createJob(request, owner.agentId, workdir)
+  const { agentId, version, workdir } = await agent(request, { directoryName: 'task directory' })
+  const jobId = await createJob(request, agentId, workdir)
+  const rebind = await request.patch(`/api/v1/agent/${agentId}`, {
+    data: { expectedVersion: version, workdir: path.dirname(workdir) },
+  })
+  expect(rebind.ok(), await rebind.text()).toBe(true)
   await page.setViewportSize({ width: 1440, height: 980 })
-  await page.goto('/?' + new URLSearchParams({ jobId, agentId: owner.agentId }))
+  await page.goto('/?' + new URLSearchParams({ jobId, agentId }))
   await page.getByRole('button', { name: openTerminal }).click()
   const dialog = await readyTerminal(page)
   await expect(dialog.locator('.terminal-location code')).toHaveText(workdir)
@@ -191,7 +195,7 @@ test('Terminal opens from the mobile sidebar for the agent and the task', async 
 
 test('Terminal stays connected while its Graph task completes', async ({ page, request }) => {
   test.skip(process.platform === 'win32', 'The Graph fixture uses a POSIX shell.')
-  const owner = await agent(request, await graphFixtureProvider(request))
+  const owner = await agent(request, { defaultAIProvider: await graphFixtureProvider(request) })
   const marker = 'terminal-' + randomUUID().slice(0, 8)
   const response = await request.post('/api/v1/graph/run/start', {
     data: {
@@ -238,12 +242,10 @@ test('Terminal checks login, CSRF and the selected working directory', async ({ 
 })
 
 test('Terminal shows the working-directory error and reopens after recovery', async ({ page, request }) => {
-  const owner = await agent(request)
-  const workdir = path.join(owner.workdir, 'removed checkout')
-  await fs.mkdir(workdir)
-  const jobId = await createJob(request, owner.agentId, workdir)
+  const { agentId, workdir } = await agent(request, { directoryName: 'removed checkout' })
+  const jobId = await createJob(request, agentId, workdir)
   await fs.rmdir(workdir)
-  await page.goto('/?' + new URLSearchParams({ jobId, agentId: owner.agentId }))
+  await page.goto('/?' + new URLSearchParams({ jobId, agentId }))
   await page.getByRole('button', { name: openTerminal }).click()
   const dialog = page.getByRole('dialog', { name: terminalTitle })
   await expect(dialog.locator('.terminal-status')).toHaveAttribute('data-phase', 'closed')

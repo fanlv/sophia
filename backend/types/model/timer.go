@@ -10,10 +10,9 @@ const (
 	TimerPrompt = "prompt"
 	TimerGraph  = "graph"
 
-	TimerEnabled         = "enabled"
-	TimerDisabled        = "disabled"
-	TimerEnded           = "ended"
-	TimerPendingApproval = "pendingApproval"
+	TimerEnabled  = "enabled"
+	TimerDisabled = "disabled"
+	TimerEnded    = "ended"
 
 	TimerAccepted    = "accepted"
 	TimerDispatching = "dispatching"
@@ -35,7 +34,7 @@ type TimerSpec struct {
 	MaxRuns      int    `json:"maxRuns,omitempty"`
 }
 
-// TimerTarget contains the effective parameters captured at admission.
+// TimerTarget contains the effective execution parameters saved locally for a timer or run.
 type TimerTarget struct {
 	WorkflowAIProviders    map[string]GraphAIProviderSnapshot `json:"workflowAIProviders,omitempty"`
 	Task                   ScheduledTask                      `json:"task"`
@@ -85,10 +84,7 @@ type TimerEntry struct {
 type TimerLedger struct {
 	ID             string       `json:"id"`
 	Enabled        bool         `json:"enabled"`
-	Approval       string       `json:"approval,omitempty"`
-	Definition     string       `json:"definition,omitempty"`
 	ApprovedTarget *TimerTarget `json:"approvedTarget,omitempty"`
-	PendingReason  string       `json:"pendingReason,omitempty"`
 	CheckedThrough time.Time    `json:"checkedThrough"`
 	PreviousCount  int          `json:"previousCount,omitempty"`
 	Entries        []TimerEntry `json:"entries,omitempty"`
@@ -110,7 +106,7 @@ type TimerSession struct {
 	Loop         []GraphLoopIteration `json:"loop,omitempty"`
 }
 
-// TimerFingerprint ties an approval to the effective execution target.
+// TimerFingerprint ties an explicit action to the execution target shown in its preview.
 func TimerFingerprint(target *TimerTarget) (string, error) {
 	t := target.Task
 	data, err := MarshalProviderFingerprint(struct {

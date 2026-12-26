@@ -64,11 +64,11 @@ func (m *TimerManager) Preview(ctx context.Context, req *model.CreateScheduleReq
 func (m *TimerManager) PreviewUpdate(ctx context.Context, id string, req *model.UpdateScheduleRequest) (*model.ScheduledTask, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	task, _, err := m.load(ctx, id, time.Now())
+	task, ledger, err := m.load(ctx, id, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	_ = normalizeTimer(task)
+	task = timerPlan(task, ledger)
 	patchTimer(task, req)
 	target, preview, err := m.resolve(ctx, task)
 	if err == nil {
@@ -85,14 +85,20 @@ func (m *TimerManager) resolve(ctx context.Context, task *model.ScheduledTask) (
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrTimerInvalid, err)
 	}
+	preview, err := timerPreview(target)
+	return target, preview, err
+}
+
+func timerPreview(target *model.TimerTarget) (*model.ScheduledTask, error) {
 	preview := target.Task
 	preview.ProjectConventionVersion = target.ProjectConvention.Version
 	preview.ProviderRevision = target.AIProviderRevision
 	if target.Workflow != nil {
 		preview.WorkflowVersion = target.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
-	preview.ApprovalPreview, err = timerFingerprint(target)
-	return target, &preview, err
+	var err error
+	preview.ApprovalPreview, err = model.TimerFingerprint(target)
+	return &preview, err
 }
 
 func (m *TimerManager) validateTarget(ctx context.Context, target *model.TimerTarget) error {
@@ -146,9 +152,7 @@ func (m *TimerManager) Create(ctx context.Context, req *model.CreateScheduleRequ
 		if err := m.checkApproval(preview, ledger, req.ExpectedApproval, now); err != nil {
 			return nil, err
 		}
-		if err := m.approve(ctx, &task, target, ledger, now); err != nil {
-			return nil, err
-		}
+		activateTimer(ctx, target, ledger, now)
 	}
 	if err := m.definitions.Create(ctx, &task); err != nil {
 		return nil, err
@@ -159,20 +163,11 @@ func (m *TimerManager) Create(ctx context.Context, req *model.CreateScheduleRequ
 	return m.present(&task, ledger, preview, now), nil
 }
 
-func (m *TimerManager) approve(ctx context.Context, task *model.ScheduledTask, target *model.TimerTarget, ledger *model.TimerLedger, now time.Time) error {
-	definition, err := timerDefinitionFingerprint(task)
-	if err != nil {
-		return err
-	}
-	approval, err := timerFingerprint(target)
-	if err != nil {
-		return err
-	}
+func activateTimer(ctx context.Context, target *model.TimerTarget, ledger *model.TimerLedger, now time.Time) {
 	target.ApprovedBy = model.TaskPushActor(ctx)
-	ledger.Definition, ledger.Approval, ledger.ApprovedTarget = definition, approval, target
-	ledger.Enabled, ledger.PendingReason = true, ""
+	ledger.ApprovedTarget = target
+	ledger.Enabled = true
 	ledger.CheckedThrough = now.Truncate(time.Minute)
-	return nil
 }
 
 func (m *TimerManager) Update(ctx context.Context, id string, req *model.UpdateScheduleRequest, permitted func(string) bool) (*model.ScheduledTask, error) {
@@ -190,15 +185,10 @@ func (m *TimerManager) Update(ctx context.Context, id string, req *model.UpdateS
 		if err := m.history.Save(ledger); err != nil {
 			return nil, err
 		}
-		_, preview, err := m.inspect(ctx, task, ledger)
-		if err != nil {
-			return nil, err
-		}
-		return m.present(task, ledger, preview, now), nil
+		return m.currentPlan(ctx, task, ledger, now)
 	}
-	if _, _, err := m.inspect(ctx, task, ledger); err != nil {
-		return nil, err
-	}
+	task = timerPlan(task, ledger)
+	_ = normalizeTimer(task)
 	previous, err := timerDefinitionFingerprint(task)
 	if err != nil {
 		return nil, err
@@ -214,20 +204,14 @@ func (m *TimerManager) Update(ctx context.Context, id string, req *model.UpdateS
 	}
 	changed := current != previous
 	enable := req.Enabled != nil && *req.Enabled
-	if (enable || changed && (ledger.Enabled || ledger.PendingReason != "")) && !permitted(task.Kind) {
+	if (enable || changed && ledger.Enabled) && !permitted(task.Kind) {
 		return nil, fmt.Errorf("%w: %s timer", ErrTimerForbidden, task.Kind)
 	}
-	var preview *model.ScheduledTask
 	if changed || enable {
 		if task.RunAt != "" && changed && nextTimerTime(task, now) == nil {
 			return nil, fmt.Errorf("%w: single execution time must be in the future", ErrTimerInvalid)
 		}
-		var target *model.TimerTarget
-		candidate := *task
-		if !changed && ledger.Definition == current && ledger.ApprovedTarget != nil {
-			useApprovedDefaults(&candidate, ledger.ApprovedTarget.Task)
-		}
-		target, preview, err = m.resolve(ctx, &candidate)
+		target, preview, err := m.resolve(ctx, task)
 		if err != nil {
 			return nil, err
 		}
@@ -236,13 +220,11 @@ func (m *TimerManager) Update(ctx context.Context, id string, req *model.UpdateS
 		}
 		task.AgentID, task.Workdir = target.Task.AgentID, target.Task.Workdir
 		task.AIProviderID, task.ModelID = target.Task.AIProviderID, target.Task.ModelID
-		if enable || ledger.Enabled && ledger.PendingReason == "" && changed && req.Enabled == nil {
+		if enable || ledger.Enabled && changed && req.Enabled == nil {
 			if err := m.checkApproval(preview, ledger, req.ExpectedApproval, now); err != nil {
 				return nil, err
 			}
-			if err := m.approve(ctx, task, target, ledger, now); err != nil {
-				return nil, err
-			}
+			activateTimer(ctx, target, ledger, now)
 		}
 	}
 	if req.Enabled != nil && !*req.Enabled {
@@ -257,7 +239,7 @@ func (m *TimerManager) Update(ctx context.Context, id string, req *model.UpdateS
 	if err := m.history.Save(ledger); err != nil {
 		return nil, err
 	}
-	return m.present(task, ledger, preview, now), nil
+	return m.currentPlan(ctx, task, ledger, now)
 }
 
 func (m *TimerManager) Delete(ctx context.Context, id string) error {
@@ -277,11 +259,7 @@ func (m *TimerManager) Get(ctx context.Context, id string) (*model.ScheduledTask
 	if err != nil {
 		return nil, err
 	}
-	_, preview, err := m.inspect(ctx, task, ledger)
-	if err != nil {
-		return nil, err
-	}
-	return m.present(task, ledger, preview, now), nil
+	return m.currentPlan(ctx, task, ledger, now)
 }
 
 func (m *TimerManager) List(ctx context.Context, agent string) ([]*model.ScheduledTask, error) {
@@ -299,14 +277,13 @@ func (m *TimerManager) List(ctx context.Context, agent string) ([]*model.Schedul
 		if err != nil {
 			return nil, err
 		}
-		if m.singleRunExpired(task, ledger, cutoff) {
+		if m.singleRunExpired(timerPlan(task, ledger), ledger, cutoff) {
 			continue
 		}
-		_, preview, err := m.inspect(ctx, task, ledger)
+		task, err = m.currentPlan(ctx, task, ledger, now)
 		if err != nil {
 			return nil, err
 		}
-		task = m.present(task, ledger, preview, now)
 		if agent == "" || task.AgentID == agent {
 			out = append(out, task)
 		}
@@ -376,15 +353,15 @@ func (m *TimerManager) loadLedger(ctx context.Context, task *model.ScheduledTask
 		return ledger, nil
 	}
 	legacy := *task
-	if task.Enabled {
-		target, _, err := m.resolve(ctx, task)
+	ledger.Enabled = legacy.Enabled
+	if ledger.Enabled {
+		candidate := legacy
+		target, _, err := m.resolve(ctx, &candidate)
 		if err == nil {
 			err = m.validateTarget(ctx, target)
 		}
-		if err != nil {
-			ledger.PendingReason = err.Error()
-		} else if err := m.approve(ctx, task, target, ledger, now); err != nil {
-			return nil, err
+		if err == nil {
+			activateTimer(ctx, target, ledger, now)
 		}
 	}
 	for _, job := range m.jobs.List() {
@@ -423,51 +400,40 @@ func (m *TimerManager) loadLedger(ctx context.Context, task *model.ScheduledTask
 	return ledger, nil
 }
 
-// inspect checks the local approval against a single observed definition and workflow.
-func (m *TimerManager) inspect(ctx context.Context, task *model.ScheduledTask, ledger *model.TimerLedger) (*model.TimerTarget, *model.ScheduledTask, error) {
-	if err := normalizeTimer(task); err != nil {
-		if ledger.Enabled && ledger.PendingReason == "" {
-			ledger.PendingReason = err.Error()
-			return nil, nil, m.history.Save(ledger)
-		}
-		return nil, nil, nil
+// An enabled timer uses the plan saved locally by an account with execution permission.
+// Synchronized definitions and workflow drafts may be written by configuration-only accounts.
+func timerPlan(task *model.ScheduledTask, ledger *model.TimerLedger) *model.ScheduledTask {
+	if ledger == nil || !ledger.Enabled || ledger.ApprovedTarget == nil {
+		return task
 	}
-	definition, err := timerDefinitionFingerprint(task)
-	if err != nil {
-		return nil, nil, err
-	}
-	candidate := *task
-	if ledger.Definition == definition && ledger.ApprovedTarget != nil {
-		useApprovedDefaults(&candidate, ledger.ApprovedTarget.Task)
-	}
-	target, preview, resolveErr := m.resolve(ctx, &candidate)
-	if !ledger.Enabled || ledger.PendingReason != "" {
-		return target, preview, nil
-	}
-	reason := ""
-	switch {
-	case ledger.Definition != definition:
-		reason = "Timer configuration changed since local approval"
-	case resolveErr == nil && ledger.Approval != preview.ApprovalPreview:
-		reason = "Execution dependencies changed since local approval"
-	}
-	if reason != "" {
-		ledger.PendingReason = reason
-		return nil, preview, m.history.Save(ledger)
-	}
-	if resolveErr != nil {
-		return nil, nil, nil
-	}
-	return target, preview, nil
+	plan := *task
+	active := ledger.ApprovedTarget.Task
+	plan.TimerSpec, plan.CronExpr, plan.GraphWorkflowID = active.TimerSpec, active.CronExpr, active.GraphWorkflowID
+	plan.AgentID, plan.Workdir, plan.EnvironmentID = active.AgentID, active.Workdir, active.EnvironmentID
+	plan.MaxConcurrent, plan.Timeout = active.MaxConcurrent, active.Timeout
+	return &plan
 }
 
-func useApprovedDefaults(task *model.ScheduledTask, approval model.ScheduledTask) {
-	task.AgentID, task.Workdir = approval.AgentID, approval.Workdir
-	task.AIProviderID, task.ModelID = approval.AIProviderID, approval.ModelID
+func (m *TimerManager) currentTarget(ctx context.Context, task *model.ScheduledTask, ledger *model.TimerLedger) (*model.TimerTarget, *model.ScheduledTask, error) {
+	if !ledger.Enabled || ledger.ApprovedTarget == nil {
+		return m.resolve(ctx, task)
+	}
+	target := *ledger.ApprovedTarget
+	target.Task = *task
+	preview, err := timerPreview(&target)
+	return &target, preview, err
 }
 
-// CountByEnvironment includes timers already approved for the environment and
-// timers awaiting their first approval for an Agent currently bound to it.
+func (m *TimerManager) currentPlan(ctx context.Context, task *model.ScheduledTask, ledger *model.TimerLedger, now time.Time) (*model.ScheduledTask, error) {
+	task = timerPlan(task, ledger)
+	_, preview, err := m.currentTarget(ctx, task, ledger)
+	if err != nil && !errors.Is(err, ErrTimerInvalid) {
+		return nil, err
+	}
+	return m.present(task, ledger, preview, now), nil
+}
+
+// CountByEnvironment counts saved timer targets and the Agent binding for timers without one.
 func (m *TimerManager) CountByEnvironment(ctx context.Context, id string, boundEnvironment func(string) string) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -503,29 +469,16 @@ func (m *TimerManager) present(task *model.ScheduledTask, ledger *model.TimerLed
 		out.ProjectConventionVersion = preview.ProjectConventionVersion
 		out.ProviderRevision = preview.ProviderRevision
 		out.AgentID, out.Workdir, out.AIProviderID, out.ModelID = preview.AgentID, preview.Workdir, preview.AIProviderID, preview.ModelID
-	} else if ledger.ApprovedTarget != nil && ledger.ApprovedTarget.Workflow != nil {
-		out.WorkflowVersion = ledger.ApprovedTarget.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)
-	}
-	if ledger.ApprovedTarget != nil && ledger.Enabled && ledger.PendingReason == "" {
-		approved := ledger.ApprovedTarget.Task
-		out.EnvironmentID = approved.EnvironmentID
-		out.ProjectConventionVersion = ledger.ApprovedTarget.ProjectConvention.Version
-		out.ProviderRevision = ledger.ApprovedTarget.AIProviderRevision
-		out.AgentID, out.Workdir, out.AIProviderID, out.ModelID = approved.AgentID, approved.Workdir, approved.AIProviderID, approved.ModelID
 	}
 	out.Enabled, out.NextRunAt, out.PlanState = false, nil, model.TimerDisabled
 	out.RunCount = timerRunCount(ledger)
+	out.StateReason = timerEndReason(task, ledger, now)
 	switch {
-	case ledger.PendingReason != "":
-		out.PlanState, out.StateReason = model.TimerPendingApproval, ledger.PendingReason
-	default:
-		out.StateReason = timerEndReason(task, ledger, now)
-		if out.StateReason != "" {
-			out.PlanState = model.TimerEnded
-		} else if ledger.Enabled {
-			out.Enabled, out.PlanState = true, model.TimerEnabled
-			out.NextRunAt = nextTimerTime(task, now)
-		}
+	case out.StateReason != "":
+		out.PlanState = model.TimerEnded
+	case ledger.Enabled:
+		out.Enabled, out.PlanState = true, model.TimerEnabled
+		out.NextRunAt = nextTimerTime(task, now)
 	}
 	var lastRun *model.TimerEntry
 	var latestJobAt *time.Time

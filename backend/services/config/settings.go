@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -213,7 +214,7 @@ func (s *settingsServiceImpl) SaveACPEnvVars(
 	if err := s.validateEnvironmentAIProvider(aiProviderID); err != nil {
 		return 0, false, err
 	}
-	next := normalizeEnvEntries(entries)
+	next := model.NormalizeACPEnvEntries(entries)
 
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
@@ -228,12 +229,11 @@ func (s *settingsServiceImpl) SaveACPEnvVars(
 	if settings.ACPEnvVersions == nil {
 		settings.ACPEnvVersions = make(map[string]int64)
 	}
-	current := normalizeEnvEntries(settings.ACPEnvVars[aiProviderID])
-	configChanged := !envEntrySlicesEqual(current, next)
-	effectiveChanged := !effectiveEnvEqual(current, next)
-	if !configChanged {
+	current := model.NormalizeACPEnvEntries(settings.ACPEnvVars[aiProviderID])
+	if slices.Equal(current, next) {
 		return settings.ACPEnvVersions[aiProviderID], false, nil
 	}
+	effectiveChanged := !maps.Equal(model.EnabledACPEnvVars(current), model.EnabledACPEnvVars(next))
 	if len(next) == 0 {
 		delete(settings.ACPEnvVars, aiProviderID)
 	} else {
@@ -292,7 +292,7 @@ func (s *settingsServiceImpl) StageACPEnvVars(
 	if aiProviderID == "" {
 		return 0, fmt.Errorf("AIProviderID is required")
 	}
-	next := normalizeEnvEntries(entries)
+	next := model.NormalizeACPEnvEntries(entries)
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	settings, err := s.repo.Get()
@@ -477,7 +477,7 @@ func (s *settingsServiceImpl) GetACPEnvVars(aiProviderType string) map[string]st
 		return nil
 	}
 	normalizeACPEnvVars(settings)
-	result := effectiveEnvMap(envVarsForAIProvider(settings.ACPEnvVars, aiProviderType))
+	result := model.EnabledACPEnvVars(envVarsForAIProvider(settings.ACPEnvVars, aiProviderType))
 	if settings.ACPProxyBindings[probe.ACPAIProviderEnvKey(aiProviderType)] && s.proxyAddress != nil {
 		return aiproviderproxy.ApplyEnv(result, s.proxyAddress())
 	}
@@ -604,58 +604,6 @@ func cloneInt64Map(in map[string]int64) map[string]int64 {
 		out[key] = value
 	}
 	return out
-}
-
-func normalizeEnvEntries(entries []model.ACPEnvVarEntry) []model.ACPEnvVarEntry {
-	out := make([]model.ACPEnvVarEntry, 0, len(entries))
-	seen := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		entry.Key = strings.TrimSpace(entry.Key)
-		if entry.Key == "" || seen[entry.Key] {
-			continue
-		}
-		seen[entry.Key] = true
-		out = append(out, entry)
-	}
-	return out
-}
-
-func envEntrySlicesEqual(a, b []model.ACPEnvVarEntry) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for index := range a {
-		if a[index] != b[index] {
-			return false
-		}
-	}
-	return true
-}
-
-func effectiveEnvEqual(a, b []model.ACPEnvVarEntry) bool {
-	return stringMapEqual(effectiveEnvMap(a), effectiveEnvMap(b))
-}
-
-func effectiveEnvMap(entries []model.ACPEnvVarEntry) map[string]string {
-	result := make(map[string]string)
-	for _, entry := range entries {
-		if entry.Enabled && entry.Key != "" {
-			result[entry.Key] = entry.Value
-		}
-	}
-	return result
-}
-
-func stringMapEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for key, value := range a {
-		if b[key] != value {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *settingsServiceImpl) findAIProvider(ctx context.Context, identifier string) (catalog.ResolvedAIProvider, bool, error) {

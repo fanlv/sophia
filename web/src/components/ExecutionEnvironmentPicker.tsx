@@ -26,36 +26,38 @@ export function ExecutionEnvironmentIcon({ id }: { id: string }) {
   );
 }
 
-export function ExecutionEnvironmentStatus({ status }: { status: ExecutionEnvironment['status'] }) {
-  const { t } = useTranslation();
+export function ExecutionEnvironmentStatus({ status, language }: { status: ExecutionEnvironment['status']; language?: string }) {
+  const { t } = useTranslation(undefined, { lng: language });
   return <span className="execution-environment-status" data-status={status}>{t(`executionEnvironments.status.${status}`)}</span>;
 }
 
-export function ExecutionEnvironmentLabel({ id, environment }: {
+export function ExecutionEnvironmentLabel({ id, environment, language }: {
   id: string;
   environment?: ExecutionEnvironment;
+  language?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(undefined, { lng: language });
   const title = id === 'local' ? t('executionEnvironments.local') : environment?.name || id;
   return (
     <span className="execution-environment-label">
       <ExecutionEnvironmentIcon id={id} />
       <span className="execution-environment-label-name" title={title}>{title}</span>
-      {environment && <ExecutionEnvironmentStatus status={environment.status} />}
+      {environment && <ExecutionEnvironmentStatus status={environment.status} language={language} />}
     </span>
   );
 }
 
 export function ExecutionEnvironmentPicker({
-  id, environments, value, onChange, disabled, allowAll, canSelect, compact, className,
+  id, environments, value, onChange, disabled, allowAll, canSelect, compact, className, language,
 }: Omit<ChoicePickerProps, 'label' | 'emptyLabel' | 'valueLabel'> & {
   environments: ExecutionEnvironment[];
   allowAll?: boolean;
   canSelect?: (environment: ExecutionEnvironment) => boolean;
   compact?: boolean;
   className?: string;
+  language?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(undefined, { lng: language });
   const selected = environments.find(environment => environment.id === value);
   const local = environments.find(environment => environment.id === 'local');
   const options = [
@@ -70,7 +72,7 @@ export function ExecutionEnvironmentPicker({
     label: name || id,
     description: environment && environmentDeviceSummary(environment),
     leading: <span className="execution-environment-option-icon"><ExecutionEnvironmentIcon id={id} /></span>,
-    trailing: environment && <ExecutionEnvironmentStatus status={environment.status} />,
+    trailing: environment && <ExecutionEnvironmentStatus status={environment.status} language={language} />,
     disabled: !!environment && id !== value && canSelect?.(environment) === false,
   }));
 
@@ -79,7 +81,7 @@ export function ExecutionEnvironmentPicker({
     <ChoicePicker id={id} label={title} mobileTitle={title} value={value} options={options}
       className={['execution-environment-picker', compact && 'execution-environment-picker-compact', className].filter(Boolean).join(' ')}
       leading={<ExecutionEnvironmentIcon id={value} />}
-      trailing={selected && <ExecutionEnvironmentStatus status={selected.status} />}
+      trailing={selected && <ExecutionEnvironmentStatus status={selected.status} language={language} />}
       disabled={disabled} preferBelow
       onChange={next => { if (next !== value) onChange(next); }} />
   );

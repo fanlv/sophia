@@ -395,17 +395,6 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
-    func remoteProviderInventory(environmentID: String) async throws -> [RemoteProviderInfo] {
-        let result: RemoteProviderInventory = try await request(path: "api/v1/execution-environments/\(environmentID)/providers")
-        return result.providers
-    }
-
-    func manageRemoteProvider(environmentID: String, provider: String, change: RemoteProviderChange) async throws -> RemoteProviderManagement {
-        try await request(
-            path: "api/v1/execution-environments/\(environmentID)/providers/\(provider)", method: "POST", body: change
-        )
-    }
-
     func projectConventions() async throws -> ProjectConventionsResponse {
         try await request(path: "api/v1/project-conventions")
     }
@@ -662,7 +651,10 @@ struct APIClient: @unchecked Sendable {
     }
 
     func aiProviderEnvironmentSettings() async throws -> AIProviderEnvironmentSettingsResponse {
-        try await request(path: "api/v1/config/settings/get")
+        let path = isRemoteAIProviderSettings ? "api/v1/ai-provider/env" : "api/v1/config/settings/get"
+        return try await request(path: path, cachePolicy: .reloadIgnoringLocalCacheData) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
     }
 
     func settingsSnapshot() async throws -> SettingsSnapshotResponse {
@@ -872,6 +864,15 @@ struct APIClient: @unchecked Sendable {
         }
     }
 
+    func syncAIProviderLogin(provider: String, sourceEnvironmentID: String) async throws {
+        let _: AIProviderCodeResponse = try await request(
+            path: "api/v1/ai-provider/\(provider)/account/sync", method: "POST",
+            body: ["sourceEnvironmentId": sourceEnvironmentID], timeout: 90
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
     func aiProviderAuthentication(provider: String, attempt: String? = nil) async throws -> AIProviderAuthenticationInfo {
         let base = "api/v1/ai-provider/\(provider)/authentication"
         return try await request(path: attempt.map { base + "/" + $0 } ?? base)
@@ -954,22 +955,34 @@ struct APIClient: @unchecked Sendable {
 
     func saveAIProviderEnvVars(aiProviderID: String, entries: [AIProviderEnvironmentItem]) async throws -> AIProviderEnvSaveResponse {
         try await request(
-            path: "api/v1/config/settings/ai-provider/\(aiProviderID)/env",
+            path: "\(aiProviderEnvironmentBase)/\(aiProviderID)/env",
             method: "PUT",
             body: AIProviderEnvSaveRequest(entries: entries)
-        )
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
     }
 
     func aiProviderProxyBinding(aiProviderID: String) async throws -> AIProviderProxyBindingStatus {
-        try await request(path: "api/v1/config/settings/ai-provider/\(aiProviderID)/proxy")
+        try await request(path: "\(aiProviderEnvironmentBase)/\(aiProviderID)/proxy", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     func saveAIProviderProxyBinding(aiProviderID: String, bound: Bool) async throws -> AIProviderEnvSaveResponse {
         try await request(
-            path: "api/v1/config/settings/ai-provider/\(aiProviderID)/proxy",
+            path: "\(aiProviderEnvironmentBase)/\(aiProviderID)/proxy",
             method: "PUT",
             body: AIProviderProxyBindingRequest(bound: bound)
-        )
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
+    private var isRemoteAIProviderSettings: Bool {
+        providerSettingsEnvironmentID.map { $0 != "local" } ?? false
+    }
+
+    private var aiProviderEnvironmentBase: String {
+        isRemoteAIProviderSettings ? "api/v1/ai-provider" : "api/v1/config/settings/ai-provider"
     }
 
     private func proxyPath(environmentID: String?) -> String {

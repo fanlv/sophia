@@ -140,6 +140,33 @@ func migrateAgentPermissions(old []any) ([]string, bool, error) {
 	return permissions, changed, nil
 }
 
+func migrateWorkflowRecord(record any, agents *AgentRepo) (bool, error) {
+	workflow, ok := record.(map[string]any)
+	if !ok {
+		return migrateAgentRecord(record)
+	}
+	config, _ := workflow["config"].(map[string]any)
+	oldID, _ := workflow["workspaceId"].(string)
+	if oldID == "" {
+		oldID, _ = config["workspaceId"].(string)
+	}
+	if oldID != "" && config != nil {
+		if workdir, _ := config["workdir"].(string); workdir == "" {
+			binding, err := agents.Directory(migratedAgentID(oldID))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return false, err
+			}
+			if binding != nil && binding.Workdir != "" {
+				config["workdir"] = binding.Workdir
+			}
+		}
+		delete(workflow, "workspaceId")
+		delete(config, "workspaceId")
+	}
+	changed, err := migrateAgentRecord(record)
+	return changed || oldID != "", err
+}
+
 func migrateAgentReferences() error {
 	data, err := path.SophiaDataDir()
 	if err != nil {
@@ -162,17 +189,12 @@ func migrateAgentReferences() error {
 		return err
 	}
 	definitions := filepath.Join(config, "schedules")
-	ledgers := filepath.Join(state, "schedules", "timers")
 	workflows := filepath.Join(config, "graph-workflows")
 	migrate := func(file string, record any) (bool, error) {
-		switch filepath.Dir(file) {
-		case ledgers:
-			return migrateTimerApproval(file, definitions, record)
-		case workflows:
+		if filepath.Dir(file) == workflows {
 			return migrateWorkflowRecord(record, agents)
-		default:
-			return migrateAgentRecord(record)
 		}
+		return migrateAgentRecord(record)
 	}
 	for _, directory := range []string{
 		filepath.Join(data, "settings.json"), path.IMJobMappingDir(), path.UserInputDir(),

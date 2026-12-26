@@ -112,7 +112,7 @@
   background: var(--connecting-soft);
 }
 
-.record-list-status:is([data-status='pendingApproval'], [data-status='awaitingInput'], [data-status='missed']) {
+.record-list-status:is([data-status='awaitingInput'], [data-status='missed']) {
   color: var(--warn);
   background: var(--warn-soft);
 }

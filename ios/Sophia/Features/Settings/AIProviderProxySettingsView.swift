@@ -571,6 +571,7 @@ struct AIProviderProxyBindingView: View {
     @Environment(\.scenePhase) private var scenePhase
     let aiProviderID: String
     let canWrite: Bool
+    let environmentID: String?
     @State private var binding: AIProviderProxyBindingStatus?
     @State private var saving = false
     @State private var failure: String?
@@ -605,7 +606,7 @@ struct AIProviderProxyBindingView: View {
             while !Task.isCancelled && connection == model.currentConnectionGeneration {
                 if !saving {
                     do {
-                        let next = try await model.aiProviderProxyBinding(aiProviderID: aiProviderID)
+                        let next = try await model.aiProviderProxyBinding(aiProviderID: aiProviderID, environmentID: environmentID)
                         if !Task.isCancelled, !saving, connection == model.currentConnectionGeneration {
                             if next != binding { binding = next }
                             failure = nil
@@ -627,7 +628,7 @@ struct AIProviderProxyBindingView: View {
         Task {
             defer { saving = false }
             do {
-                let client = try model.apiClient()
+                let client = try model.apiClient().forAIProviderSettings(in: environmentID)
                 let result = try await client.saveAIProviderProxyBinding(aiProviderID: aiProviderID, bound: enabled)
                 let next = try await client.aiProviderProxyBinding(aiProviderID: aiProviderID)
                 guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }

@@ -7,7 +7,11 @@ import { codexPlanLabel, notifyCodexAccountChanged, notifyCodexUsageChanged } fr
 import { CodexUsageIndicators } from './CodexUsageIndicators';
 import { FormDialog } from './FormDialog';
 
-export function CodexAccountSwitcher({ plan, email }: { plan: string; email?: string }) {
+export function CodexAccountSwitcher({ plan, email, environmentId }: {
+  plan: string;
+  email?: string;
+  environmentId: string;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const label = t('settings.codexAccounts.switchTitle');
@@ -29,20 +33,26 @@ export function CodexAccountSwitcher({ plan, email }: { plan: string; email?: st
         </svg>
       </span>
     </button>
-    {open && createPortal(<CodexAccountSwitchDialog onClose={() => setOpen(false)} />, document.body)}
+    {open && createPortal(
+      <CodexAccountSwitchDialog environmentId={environmentId} onClose={() => setOpen(false)} />,
+      document.body,
+    )}
   </>;
 }
 
-function CodexSwitchAccountUsage({ accountId, revision, hasSubscription, blockedReason, switching, onRetry }: {
+function CodexSwitchAccountUsage({ accountId, revision, environmentId, hasSubscription, blockedReason, switching, onRetry }: {
   accountId?: string;
   revision: string;
+  environmentId: string;
   hasSubscription: boolean;
   blockedReason?: string;
   switching: boolean;
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  const { snapshot, loading, error } = useCodexAccountUsage(accountId, hasSubscription && !blockedReason ? revision : undefined);
+  const { snapshot, loading, error } = useCodexAccountUsage(
+    accountId, hasSubscription && !blockedReason ? revision : undefined, 0, environmentId,
+  );
   const failure = blockedReason || error;
   if (failure) return <details className="codex-switch-usage-error">
     <summary>{t(blockedReason ? 'settings.codexAccounts.usageBlocked' : 'settings.codexAccounts.usageError')}</summary>
@@ -68,7 +78,7 @@ function CodexSwitchAccountUsage({ accountId, revision, hasSubscription, blocked
   </>;
 }
 
-function CodexAccountSwitchDialog({ onClose }: { onClose: () => void }) {
+function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<CodexAccountsResponse | null>(null);
   const [error, setError] = useState('');
@@ -78,16 +88,16 @@ function CodexAccountSwitchDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchCodexAccounts(controller.signal).then(
+    fetchCodexAccounts(controller.signal, environmentId).then(
       result => {
         if (controller.signal.aborted) return;
         setSnapshot(result);
-        if (attempt > 0) notifyCodexUsageChanged();
+        if (attempt > 0) notifyCodexUsageChanged(environmentId);
       },
       reason => { if (!controller.signal.aborted) setError(String(reason)); },
     );
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, environmentId]);
 
   const current = snapshot?.current.account;
   const alternatives = snapshot?.accounts.filter(account => account.id !== snapshot.current.managed_id) ?? [];
@@ -107,8 +117,8 @@ function CodexAccountSwitchDialog({ onClose }: { onClose: () => void }) {
     setSwitching(true);
     setError('');
     try {
-      const result = await mutateCodexAccount(snapshot, 'activate', accountId);
-      notifyCodexAccountChanged();
+      const result = await mutateCodexAccount(snapshot, 'activate', accountId, {}, undefined, environmentId);
+      notifyCodexAccountChanged(environmentId);
       if (result.warning) {
         setSnapshot(result);
         setError(result.warning);
@@ -159,6 +169,7 @@ function CodexAccountSwitchDialog({ onClose }: { onClose: () => void }) {
             </button>
             <div className="codex-switch-usage">
               <CodexSwitchAccountUsage accountId={active ? undefined : account.id}
+                environmentId={environmentId}
                 revision={active ? snapshot.live_revision : snapshot.revision}
                 hasSubscription={account.auth_type === 'chatgpt'} blockedReason={active ? snapshot.current.blocked_reason : undefined}
                 switching={switching} onRetry={retry} />

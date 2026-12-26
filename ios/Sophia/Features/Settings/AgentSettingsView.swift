@@ -802,14 +802,14 @@ private struct AgentEditorView: View {
         AIProviderSettingsCard {
             if canWrite {
                 AIProviderSettingsTextEditor(
-                    title: "AGENTS.md",
+                    title: "首条消息附加 Prompt",
                     text: $instructions,
                     identifier: "agent-editor-instructions",
                     minHeight: 140
                 )
                 .disabled(isSaving)
             } else {
-                aiProviderSettingsFieldLabel("AGENTS.md")
+                aiProviderSettingsFieldLabel("首条消息附加 Prompt")
                 Text(instructions)
                     .font(.sophia(.control, design: .monospaced))
                     .textSelection(.enabled)

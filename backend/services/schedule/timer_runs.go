@@ -25,6 +25,7 @@ func (m *TimerManager) Run(ctx context.Context, id, submission, expectedApproval
 	if err != nil {
 		return model.TimerExecution{}, err
 	}
+	task = timerPlan(task, ledger)
 	if task.Kind == "" {
 		task.Kind = model.TimerGraph
 	}
@@ -37,12 +38,9 @@ func (m *TimerManager) Run(ctx context.Context, id, submission, expectedApproval
 			return m.executionRecord(entry), nil
 		}
 	}
-	target, preview, err := m.inspect(ctx, task, ledger)
-	if err != nil {
+	target, preview, err := m.currentTarget(ctx, task, ledger)
+	if err != nil && !errors.Is(err, ErrTimerInvalid) {
 		return model.TimerExecution{}, err
-	}
-	if ledger.PendingReason != "" {
-		return model.TimerExecution{}, fmt.Errorf("%w: %s", ErrTimerConflict, ledger.PendingReason)
 	}
 	if expectedApproval != "" && (preview == nil || expectedApproval != preview.ApprovalPreview) {
 		return model.TimerExecution{}, fmt.Errorf("%w: execution target changed since confirmation", ErrTimerConflict)
@@ -53,7 +51,7 @@ func (m *TimerManager) Run(ctx context.Context, id, submission, expectedApproval
 	if m.active(ledger, "") >= max(1, task.MaxConcurrent) {
 		return model.TimerExecution{}, fmt.Errorf("%w: %s (limit %d)", ErrTimerConflict, ErrScheduleMaxConcurrent, max(1, task.MaxConcurrent))
 	}
-	entry := m.admit(ctx, ledger, task, target, key, "manual", nil, now)
+	entry := m.admit(ctx, ledger, task, target, err, key, "manual", nil, now)
 	if err := m.history.Save(ledger); err != nil {
 		return model.TimerExecution{}, err
 	}
@@ -65,26 +63,27 @@ func timerExecutionID(id, trigger, intent string) string {
 	return fmt.Sprintf("run-%x", sha256.Sum256([]byte(id+"\x00"+trigger+"\x00"+intent)))
 }
 
-func (m *TimerManager) admit(ctx context.Context, ledger *model.TimerLedger, task *model.ScheduledTask, target *model.TimerTarget, id, trigger string, planned *time.Time, now time.Time) model.TimerEntry {
-	entry := model.TimerEntry{Target: target, TimerExecution: model.TimerExecution{
+func (m *TimerManager) admit(ctx context.Context, ledger *model.TimerLedger, task *model.ScheduledTask, target *model.TimerTarget, resolveErr error, id, trigger string, planned *time.Time, now time.Time) model.TimerEntry {
+	entry := model.TimerEntry{TimerExecution: model.TimerExecution{
 		ID: id, ScheduleID: task.ID, Name: task.Name, Kind: task.Kind, WorkflowID: task.GraphWorkflowID, AgentID: task.AgentID,
 		Trigger: trigger, ScheduledAt: planned, TriggeredAt: &now, Status: model.TimerAccepted,
 	}}
 	if trigger == "manual" {
 		entry.ActorID = model.TaskPushActor(ctx)
 	}
-	if target == nil {
-		_, _, err := m.resolve(ctx, task)
-		if err == nil {
-			err = fmt.Errorf("execution dependencies changed during admission")
+	if resolveErr == nil && trigger == "automatic" && ledger.ApprovedTarget == nil {
+		// An older enabled schedule may first resolve successfully after migration.
+		resolveErr = m.validateTarget(ctx, target)
+		if resolveErr == nil {
+			ledger.ApprovedTarget = target
 		}
-		entry.Status, entry.Error, entry.FinishedAt = string(model.JobStatusFailed), err.Error(), &now
+	}
+	if resolveErr != nil {
+		entry.Status, entry.Error, entry.FinishedAt = string(model.JobStatusFailed), resolveErr.Error(), &now
 		snapshot := *task
-		if ledger.ApprovedTarget != nil {
-			snapshot = ledger.ApprovedTarget.Task
-		}
 		entry.Configuration = &snapshot
 	} else {
+		entry.Target = target
 		entry.AgentID = target.Task.AgentID
 		entry.EnvironmentID = model.ExecutionEnvironmentID(target.Task.EnvironmentID)
 		if entry.ActorID == "" && ledger.ApprovedTarget != nil {
@@ -146,7 +145,7 @@ func (m *TimerManager) Resume(ctx context.Context, job *model.Job, resume func()
 		return err
 	}
 	if task != nil {
-		limit = max(1, task.MaxConcurrent)
+		limit = max(1, timerPlan(task, ledger).MaxConcurrent)
 	}
 	if m.resuming[job.ID] != "" || ledger != nil && m.active(ledger, job.ID) >= limit {
 		m.mu.Unlock()
@@ -287,9 +286,12 @@ func (m *TimerManager) tickTimer(ctx context.Context, task *model.ScheduledTask,
 	if err != nil || !ledger.Enabled {
 		return err
 	}
-	target, _, err := m.inspect(ctx, task, ledger)
-	if err != nil || ledger.PendingReason != "" || !minute.After(ledger.CheckedThrough) {
-		return err
+	if !minute.After(ledger.CheckedThrough) {
+		return nil
+	}
+	task = timerPlan(task, ledger)
+	if task.Kind == "" {
+		task.Kind = model.TimerGraph
 	}
 	count := timerRunCount(ledger)
 	if task.MaxRuns > 0 && count >= task.MaxRuns || task.RunAt != "" && count > 0 {
@@ -326,7 +328,8 @@ func (m *TimerManager) tickTimer(ctx context.Context, task *model.ScheduledTask,
 				Trigger: "automatic", Status: model.TimerSkipped, ScheduledAt: next, Error: ErrScheduleMaxConcurrent.Error(),
 			}})
 		} else {
-			m.admit(ctx, ledger, task, target, entryID, "automatic", next, now)
+			target, _, resolveErr := m.currentTarget(ctx, task, ledger)
+			m.admit(ctx, ledger, task, target, resolveErr, entryID, "automatic", next, now)
 		}
 	}
 	ledger.CheckedThrough = minute

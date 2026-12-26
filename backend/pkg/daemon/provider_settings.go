@@ -14,12 +14,13 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
 	"github.com/fanlv/sophia/backend/services/aiprovider/install"
+	"github.com/fanlv/sophia/backend/services/aiprovider/loginsync"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
 
-// serveProviderSettings handles the AI Provider account directory's scoped operations.
+// serveProviderSettings handles AI Provider settings on the execution machine.
 func (r Runner) serveProviderSettings(ctx context.Context, req Request, conn *websocket.Conn) error {
 	timeout := 90 * time.Second
 	switch req.Query {
@@ -39,7 +40,7 @@ func (r Runner) serveProviderSettings(ctx context.Context, req Request, conn *we
 	case errors.Is(err, accounts.ErrConflict), errors.Is(err, codexaccounts.ErrConflict),
 		errors.Is(err, install.ErrInstallInFlight), errors.Is(err, authentication.ErrInProgress):
 		err = fmt.Errorf("%w: %v", ErrFileConflict, err)
-	case errors.Is(err, accounts.ErrInvalid), errors.Is(err, probe.ErrUnknownAIProviderID),
+	case errors.Is(err, accounts.ErrInvalid), errors.Is(err, codexaccounts.ErrLoginSyncUnavailable), errors.Is(err, probe.ErrUnknownAIProviderID),
 		errors.Is(err, probe.ErrAIProviderDeprecated), errors.Is(err, probe.ErrManualUpgradeOnly),
 		errors.Is(err, probe.ErrManualInstallOnly), errors.Is(err, probe.ErrAIProviderNotInstalled),
 		errors.Is(err, probe.ErrNotUninstallable), errors.Is(err, codexaccounts.ErrInvalidReset):
@@ -82,6 +83,10 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 	case "versions":
 		items, checkedAt, err := s.versions.Check(ctx, req.Version == "1")
 		return model.AIProviderVersionCheckResponse{AIProviders: items, CheckedAt: checkedAt}, err
+	case "environment":
+		return s.environmentSettings(), nil
+	case "save-environment", "proxy-binding", "save-proxy-binding":
+		return s.providerEnvironmentSettings(req)
 	case "install", "upgrade", "uninstall":
 		var input model.AIProviderUninstallRequest
 		if err := json.Unmarshal(req.Data, &input); err != nil {
@@ -114,6 +119,8 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 		return map[string]any{"code": 0, "names": names}, nil
 	case "account-info":
 		return s.accountInfo(ctx, id, req.Path)
+	case "login-sync-export", "login-sync-import":
+		return s.syncLogin(ctx, req)
 	case "account-usage":
 		version := s.GetACPEnvVersion(id)
 		ctx, release, err := acp.TrackRuntimeOperation(ctx, id)
@@ -153,6 +160,74 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 	default:
 		return nil, fmt.Errorf("unknown Provider settings operation %q", req.Query)
 	}
+}
+
+// ProviderLoginTransfer is used on paired daemon connections only. The
+// browser and native client receive a status, never this payload.
+type ProviderLoginTransfer struct {
+	Login      string `json:"login"`
+	SourceName string `json:"sourceName,omitempty"`
+}
+
+func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error) {
+	service := loginsync.Service{Accounts: s.accounts, Codex: s.codex}
+	if req.Query == "login-sync-export" {
+		login, err := service.Export(ctx, req.Provider)
+		return ProviderLoginTransfer{Login: login}, err
+	}
+	var transfer ProviderLoginTransfer
+	if json.Unmarshal(req.Data, &transfer) != nil {
+		return nil, fmt.Errorf("%w: malformed login transfer", accounts.ErrInvalid)
+	}
+	if req.Provider == "opencode" {
+		release, err := s.beginMaintenance(ctx, req.Provider, false)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		defer s.invalidate(req.Provider)
+	}
+	return map[string]int{"code": 0}, service.Import(ctx, req.Provider, transfer.Login, transfer.SourceName)
+}
+
+func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
+	provider, ok := catalog.FindBuiltinByID(req.Provider)
+	if !ok || provider.Deprecated {
+		return nil, invalidProviderRequest(fmt.Errorf("AI Provider %q is unavailable", req.Provider))
+	}
+	if req.Query == "proxy-binding" {
+		return s.proxyBinding(req.Provider), nil
+	}
+	var entries []model.ACPEnvVarEntry
+	var bound *bool
+	if req.Query == "save-environment" {
+		var input model.AIProviderEnvSaveRequest
+		if err := json.Unmarshal(req.Data, &input); err != nil {
+			return nil, invalidProviderRequest(err)
+		}
+		if input.Entries == nil {
+			return nil, invalidProviderRequest(fmt.Errorf("entries must be an array"))
+		}
+		entries = input.Entries
+	} else {
+		var input model.AIProviderProxyBindingRequest
+		if err := json.Unmarshal(req.Data, &input); err != nil {
+			return nil, invalidProviderRequest(err)
+		}
+		if input.Bound == nil {
+			return nil, invalidProviderRequest(fmt.Errorf("bound must be a boolean"))
+		}
+		bound = input.Bound
+	}
+	result, err := s.saveEnvironmentSettings(req.Provider, entries, bound)
+	if err == nil && result.Changed {
+		s.invalidateProbes(req.Provider)
+		s.versions.Invalidate()
+		if status := (install.Checker{}).Check(install.Definition{Bin: provider.Bin, ACPProgram: provider.ACPProgram}); status.Installed {
+			s.probe.ValidateBindingAsync(s.root, catalog.BindingForBuiltin(provider), result.Version, nil)
+		}
+	}
+	return result, err
 }
 
 func providerAttemptError(err error) error {

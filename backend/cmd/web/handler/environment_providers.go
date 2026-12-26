@@ -44,7 +44,7 @@ func (h *Handler) ExecutionEnvironmentProviderManage(ctx context.Context, c *app
 		if change.Action == "account" && change.Account.Action == "auto_switch" {
 			break
 		}
-		release, err := h.beginRemoteProviderChange(ctx, env, provider, change.Force || change.Codex.Force)
+		release, err := h.beginProviderChange(ctx, env, provider, change.Force || change.Codex.Force)
 		if err != nil {
 			httputil.Conflict(c, err.Error())
 			return
@@ -70,7 +70,7 @@ func (h *Handler) ExecutionEnvironmentProviderManage(ctx context.Context, c *app
 	c.JSON(http.StatusOK, result)
 }
 
-func (h *Handler) beginRemoteProviderChange(ctx context.Context, id, provider string, force bool) (func(), error) {
+func (h *Handler) beginProviderChange(ctx context.Context, id, provider string, force bool) (func(), error) {
 	key := providerExecutionKey(id, provider)
 	releaseGate, err := h.aiProviderExecutions.beginMaintenance(key, force)
 	if err != nil {

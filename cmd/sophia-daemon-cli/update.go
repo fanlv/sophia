@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,14 +20,19 @@ import (
 
 	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"golang.org/x/term"
 )
 
 const (
-	daemonReleaseAPI = "https://api.github.com/repos/fanlv/sophia/releases/latest"
-	daemonReleases   = "https://github.com/fanlv/sophia/releases/download/"
-	daemonTagPrefix  = "sophia-daemon-v"
-	maxDaemonAsset   = 128 << 20
+	daemonReleasePath         = "/fanlv/sophia/releases"
+	daemonReleases            = "https://github.com" + daemonReleasePath
+	daemonTagPrefix           = "sophia-daemon-v"
+	maxDaemonAsset            = 128 << 20
+	releaseMetadataTimeout    = 30 * time.Second
+	daemonDownloadIdleTimeout = 30 * time.Second
 )
+
+var errDaemonDownloadIdle = fmt.Errorf("no download progress for %s: %w", daemonDownloadIdleTimeout, context.DeadlineExceeded)
 
 func update(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("update", flag.ContinueOnError)
@@ -50,8 +54,18 @@ func update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	progress := &updateProgress{
+		output:   os.Stderr,
+		terminal: term.IsTerminal(int(os.Stderr.Fd())),
+		interval: time.Second,
+	}
+	if progress.terminal {
+		progress.interval = 200 * time.Millisecond
+	}
+	client := updateHTTPClient()
+	defer client.CloseIdleConnections()
 	fmt.Println(localText("Checking for a Sophia daemon update…", "正在检查 Sophia daemon 更新…"))
-	current, changed, err := installLatest(ctx, updateHTTPClient(), binary)
+	current, changed, err := installLatest(ctx, client, binary, progress)
 	if err != nil {
 		return err
 	}
@@ -62,6 +76,64 @@ func update(ctx context.Context, args []string) error {
 		fmt.Printf(localText("Version %s is up to date.\n", "当前版本 %s 无需更新。\n"), current)
 	}
 	return nil
+}
+
+type updateProgress struct {
+	output     io.Writer
+	terminal   bool
+	interval   time.Duration
+	lastReport time.Time
+	downloaded int64
+	total      int64
+	reported   int64
+}
+
+func (p *updateProgress) stage(format string, args ...any) {
+	if p != nil {
+		fmt.Fprintf(p.output, format+"\n", args...)
+	}
+}
+
+func (p *updateProgress) copyDownload(dst io.Writer, src io.Reader, total int64) (int64, error) {
+	if p == nil {
+		return io.Copy(dst, src)
+	}
+	p.total = total
+	p.lastReport = time.Now()
+	size, err := io.Copy(io.MultiWriter(dst, p), src)
+	p.showDownload(true)
+	return size, err
+}
+
+func (p *updateProgress) Write(data []byte) (int, error) {
+	p.downloaded += int64(len(data))
+	if now := time.Now(); now.Sub(p.lastReport) >= p.interval {
+		p.showDownload(false)
+		p.lastReport = now
+	}
+	return len(data), nil
+}
+
+func (p *updateProgress) showDownload(final bool) {
+	if final && !p.terminal && p.downloaded == p.reported {
+		return
+	}
+	var line string
+	if p.total > 0 {
+		const mib = 1 << 20
+		line = fmt.Sprintf(localText("Downloaded %.1f / %.1f MiB (%d%%)", "已下载 %.1f / %.1f MiB（%d%%）"),
+			float64(p.downloaded)/mib, float64(p.total)/mib, min(p.downloaded*100/p.total, 100))
+	} else {
+		line = fmt.Sprintf(localText("Downloaded %d bytes", "已下载 %d 字节"), p.downloaded)
+	}
+	if p.terminal {
+		line = "\r" + line
+	}
+	if final || !p.terminal {
+		line += "\n"
+	}
+	fmt.Fprint(p.output, line)
+	p.reported = p.downloaded
 }
 
 func updatesSupported() bool {
@@ -105,13 +177,14 @@ func checkForUpdates(ctx context.Context, binary string) {
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
 	client := updateHTTPClient()
+	defer client.CloseIdleConnections()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
 		}
-		release, changed, err := installLatest(ctx, client, binary)
+		release, changed, err := installLatest(ctx, client, binary, nil)
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -130,8 +203,10 @@ func checkForUpdates(ctx context.Context, binary string) {
 }
 
 func updateHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
 	return &http.Client{
-		Timeout: 2 * time.Minute,
+		Transport: transport,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			host := next.URL.Host
 			if len(via) >= 6 || next.URL.Scheme != "https" || next.URL.User != nil ||
@@ -144,7 +219,7 @@ func updateHTTPClient() *http.Client {
 	}
 }
 
-func releaseResponse(ctx context.Context, client *http.Client, address string) (io.ReadCloser, error) {
+func releaseResponse(ctx context.Context, client *http.Client, address string, statuses ...int) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
@@ -154,11 +229,11 @@ func releaseResponse(ctx context.Context, client *http.Client, address string) (
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode != http.StatusOK {
+	if !slices.Contains(statuses, response.StatusCode) {
 		_ = response.Body.Close()
 		return nil, fmt.Errorf("%s returned %s", address, response.Status)
 	}
-	return response.Body, nil
+	return response, nil
 }
 
 func binaryVersion(ctx context.Context, binary string) (string, error) {
@@ -171,7 +246,7 @@ func binaryVersion(ctx context.Context, binary string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-func installLatest(ctx context.Context, client *http.Client, binary string) (string, bool, error) {
+func installLatest(ctx context.Context, client *http.Client, binary string, progress *updateProgress) (string, bool, error) {
 	lock, err := lockDirectory(filepath.Dir(binary))
 	if err != nil {
 		return "", false, err
@@ -188,43 +263,52 @@ func installLatest(ctx context.Context, client *http.Client, binary string) (str
 	}
 	release, err := latestRelease(ctx, client)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("check the latest Sophia daemon release: %w", err)
 	}
 	if !newerRelease(current, release) {
 		return current, false, nil
 	}
-	if err := replaceBinary(ctx, client, binary, release); err != nil {
+	if err := replaceBinary(ctx, client, binary, release, progress); err != nil {
 		return "", false, err
 	}
 	return release, true, nil
 }
 
 func latestRelease(ctx context.Context, client *http.Client) (string, error) {
-	body, err := releaseResponse(ctx, client, daemonReleaseAPI)
+	ctx, cancel := context.WithTimeout(ctx, releaseMetadataTimeout)
+	defer cancel()
+	metadata := *client
+	metadata.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	response, err := releaseResponse(ctx, &metadata, daemonReleases+"/latest",
+		http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect)
 	if err != nil {
 		return "", err
 	}
-	defer body.Close()
-	var release struct {
-		Tag        string `json:"tag_name"`
-		Draft      bool   `json:"draft"`
-		Prerelease bool   `json:"prerelease"`
+	defer response.Body.Close()
+	location, err := response.Location()
+	if err != nil {
+		return "", fmt.Errorf("read GitHub latest release redirect: %w", err)
 	}
-	if err := json.NewDecoder(io.LimitReader(body, 256<<10)).Decode(&release); err != nil {
-		return "", fmt.Errorf("read the latest daemon release: %w", err)
+	tag, ok := strings.CutPrefix(location.Path, daemonReleasePath+"/tag/")
+	if location.Scheme != "https" || location.Host != "github.com" || location.User != nil || !ok {
+		return "", fmt.Errorf("unexpected GitHub latest release redirect to %q", location.Scheme+"://"+location.Host+location.EscapedPath())
 	}
-	if _, ok := releaseVersion(release.Tag); !ok || release.Draft || release.Prerelease {
-		return "", fmt.Errorf("GitHub latest release %q is not a stable Sophia daemon release", release.Tag)
+	if _, ok := releaseVersion(tag); !ok {
+		return "", fmt.Errorf("GitHub latest release %q is not a stable Sophia daemon release", tag)
 	}
-	return release.Tag, nil
+	return tag, nil
 }
 
-func replaceBinary(ctx context.Context, client *http.Client, binary, release string) error {
-	base := daemonReleases + release + "/"
+func replaceBinary(ctx context.Context, client *http.Client, binary, release string, progress *updateProgress) error {
+	base := daemonReleases + "/download/" + release + "/"
 	asset := "sophia-daemon-cli-" + runtime.GOOS + "-" + runtime.GOARCH
+	progress.stage(localText("Fetching the checksum for %s…", "正在获取 %s 的校验文件…"), release)
 	expected, err := releaseChecksum(ctx, client, base+"sha256sums.txt", asset)
 	if err != nil {
-		return err
+		return fmt.Errorf("read checksums for %s: %w", release, err)
 	}
 	info, err := os.Stat(binary)
 	if err != nil {
@@ -236,16 +320,13 @@ func replaceBinary(ctx context.Context, client *http.Client, binary, release str
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	body, err := releaseResponse(ctx, client, base+asset)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
+	progress.stage(localText("Downloading the Sophia daemon…", "正在下载 Sophia daemon…"))
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(body, maxDaemonAsset+1))
+	size, err := downloadDaemonAsset(ctx, client, base+asset, io.MultiWriter(file, hash), progress)
 	if err != nil {
-		return err
+		return fmt.Errorf("download %s (%d bytes received): %w", asset, size, err)
 	}
+	progress.stage(localText("Verifying the downloaded daemon…", "正在校验下载的 daemon…"))
 	if size > maxDaemonAsset || !bytes.Equal(hash.Sum(nil), expected) {
 		return fmt.Errorf("SHA-256 verification failed for %s", asset)
 	}
@@ -262,17 +343,53 @@ func replaceBinary(ctx context.Context, client *http.Client, binary, release str
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	progress.stage(localText("Installing the Sophia daemon…", "正在安装 Sophia daemon…"))
 	return os.Rename(file.Name(), binary)
 }
 
+func downloadDaemonAsset(ctx context.Context, client *http.Client, address string, dst io.Writer, progress *updateProgress) (int64, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	response, err := releaseResponse(ctx, client, address, http.StatusOK)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+
+	timer := time.AfterFunc(daemonDownloadIdleTimeout, func() { cancel(errDaemonDownloadIdle) })
+	defer timer.Stop()
+	body := daemonDownloadReader{Reader: response.Body, timer: timer}
+	size, err := progress.copyDownload(dst, io.LimitReader(body, maxDaemonAsset+1), response.ContentLength)
+	if cause := context.Cause(ctx); err != nil && cause != nil {
+		err = cause
+	}
+	return size, err
+}
+
+type daemonDownloadReader struct {
+	io.Reader
+	timer *time.Timer
+}
+
+func (r daemonDownloadReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	// Once the timer expires, its callback cancels the request.
+	if n > 0 && r.timer.Stop() {
+		r.timer.Reset(daemonDownloadIdleTimeout)
+	}
+	return n, err
+}
+
 func releaseChecksum(ctx context.Context, client *http.Client, address, asset string) ([]byte, error) {
-	body, err := releaseResponse(ctx, client, address)
+	ctx, cancel := context.WithTimeout(ctx, releaseMetadataTimeout)
+	defer cancel()
+	response, err := releaseResponse(ctx, client, address, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
-	defer body.Close()
+	defer response.Body.Close()
 	const maxManifestSize = 16 << 10
-	raw, err := io.ReadAll(io.LimitReader(body, maxManifestSize+1))
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxManifestSize+1))
 	if err != nil {
 		return nil, err
 	}

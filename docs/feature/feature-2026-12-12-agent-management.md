@@ -64,7 +64,7 @@ Agent 用于组织对话，配置工作目录、头像、专属 `AGENTS.md`，�
 - 同步到本机的新标识 Agent 可以直接复用。迁移早期 Agent 时保留其已有设置、头像和专属指令。本机缺少目录绑定时才从同一 Agent 或原工作区的本机记录补入目录。重复升级、重启或重试沿用已有映射和已保存值。已迁移后删除的 Agent 保持删除状态。
 - 配置生成后，Web 和 iOS 的原工作区设置切换到 Agent 设置。新建对话、任务筛选、目录和默认 AI 选项均读取对应 Agent。客户端把自己保存的最近选择、草稿和发送历史移到对应的 Agent 归属。
 - 历史任务、会话、GraphRun 和公开链接通过原标识继续定位，并按对应 Agent 查看。历史任务保存的实际目录、运行参数和会话用于续聊与续跑。缺少归属的历史任务在主 Agent 下可查，续聊按已有运行记录处理。
-- 工作区专属的预置消息、IM 默认目标与对话绑定、定时任务归属等引用按同一映射改用 Agent，并由各功能继续保存其配置。已确定的定时任务执行目录和参数随迁移保留，实际执行目标变化时按现有「待确认」规则处理。Workflow 的步骤与本机启动目录按 FR-8 迁移，其他入口逐项核对文末的 Workspace 依赖。
+- 工作区专属的预置消息、IM 默认目标与对话绑定、定时任务归属等引用按同一映射改用 Agent，并由各功能继续保存其配置。定时器按本机保存的启停状态和目标运行。Workflow 的步骤与本机启动目录按 FR-8 迁移，其他入口逐项核对文末的 Workspace 依赖。
 - 各功能在对应 Agent 与引用核对成功后切换入口。旧记录保留作迁移与恢复依据。单项迁移失败时展示完整错误，并保有该项的原配置和历史读取方式，修复后可以重试。
 
 ### FR-7 在 Memory 保存和同步 Agent
@@ -173,7 +173,7 @@ Agent 用于组织对话，配置工作目录、头像、专属 `AGENTS.md`，�
 | 工作区管理与导航 | Web、iOS 用工作区切换任务范围，设置工作目录、默认提供商与模型，以及排序和收藏。 | 按 Agent 管理任务范围和默认设置，处理旧入口及默认工作区。 | [Web 工作区设置](../../web/src/components/settings/WorkspacesSettings.tsx) · [iOS 工作区设置](../../ios/Sophia/Features/Settings/WorkspaceSettingsView.swift) |
 | 对话和任务 | 创建 Job 时指定工作区，使用其目录或子目录。任务列表、草稿和发送历史按工作区筛选或保存。 | 按 Agent 归档与筛选，迁移草稿和发件历史。对话续聊使用已记录的实际目录。 | [任务创建与列表](../../backend/cmd/web/handler/job.go#L105) · [Web 新建对话](../../web/src/components/ChatPage.tsx) · [iOS 新建对话](../../ios/Sophia/Features/Chat/NewConversationView.swift) |
 | 图工作流 | 库全局可见，工作区用于显示及启动预选。GraphRun 从工作区解析目录和任务归属。 | 使用 FR-8 的步骤 Agent 和本次运行目录。 | [工作流列表](../../backend/cmd/web/handler/graph.go#L88) · [运行目录解析](../../backend/services/graph/service.go#L904) |
-| 定时任务 | Prompt 与图工作流定时器用工作区解析目录。触发授权和执行记录也保存工作区，记录可按工作区筛选。 | 迁移任务归属、已批准的实际执行目录与运行设置。实际目标变更时按现有「待确认」规则处理。 | [定时器执行环境](../../backend/cmd/web/handler/timer_runtime.go) · [执行记录](../../backend/services/schedule/timer_runs.go) |
+| 定时任务 | Prompt 与图工作流定时器用工作区解析目录。触发授权和执行记录也保存工作区，记录可按工作区筛选。 | 迁移任务归属、本机启停状态、实际执行目录与运行设置。 | [定时器执行环境](../../backend/cmd/web/handler/timer_runtime.go) · [执行记录](../../backend/services/schedule/timer_runs.go) |
 | IM 对话和命令 | 微信、飞书私聊使用默认工作区或对话绑定的工作区，创建、寻找及续聊 Job。`/ws`、`/job`、`/new` 使用当前工作区上下文。 | 将默认目标、已有绑定和命令上下文迁到 Agent。 | [IM 路由](../../backend/cmd/web/handler/im_gateway.go#L1352) · [命令处理](../../backend/services/command/command.go#L263) |
 | 预置消息 | 全局预置与工作区专属预置合并，另有失去工作区绑定时的重新绑定入口。 | 迁移专属预置的归属、读取权限和重新绑定操作。 | [预置消息入口](../../backend/cmd/web/handler/message_preset.go) |
 | 项目级 Skill | 设置页按工作区选定项目目录，列出、安装或卸载项目级 Skill。 | 使用 Agent 的本机目录确定项目级 Skill 的作用范围。 | [项目级 Skill 作用域](../../backend/cmd/web/handler/skills.go#L21) |

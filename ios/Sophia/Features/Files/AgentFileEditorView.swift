@@ -13,6 +13,19 @@ struct AgentFileDestination: Identifiable {
     var name: String {
         URL(fileURLWithPath: path).lastPathComponent
     }
+
+    static func fromPreviewURL(_ url: URL, path: String? = nil) -> AgentFileDestination? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
+        let query = components.queryItems ?? []
+        guard let filePath = path ?? query.first(where: { $0.name == "path" })?.value,
+              filePath.hasPrefix("/") else { return nil }
+        return AgentFileDestination(
+            path: filePath, previewURL: url,
+            environmentID: query.first(where: { $0.name == "environmentId" })?.value,
+            jobID: query.first(where: { $0.name == "jobId" })?.value
+        )
+    }
 }
 
 /// 目录浏览打开单个文件时的居中弹窗。同一弹窗内在「网页预览」和「编辑」之间切换。
@@ -32,12 +45,15 @@ struct AgentFilePage: View {
 
     @State private var mode: Mode = .preview
     @State private var compactPreview = false
+    @State private var selectedFile: AgentFileDestination?
+
+    private var currentFile: AgentFileDestination { selectedFile ?? destination }
 
     private var webDestination: ChatWebDestination {
         ChatWebDestination(
-            url: destination.previewURL,
-            title: destination.name,
-            copyTarget: .filePath(destination.path)
+            url: currentFile.previewURL,
+            title: currentFile.name,
+            copyTarget: .filePath(currentFile.path)
         )
     }
 
@@ -48,13 +64,16 @@ struct AgentFilePage: View {
                 ChatWebViewPage(
                     destination: webDestination,
                     onError: onError,
-                    onEdit: { mode = .edit },
+                    onEdit: { file in
+                        selectedFile = file
+                        mode = .edit
+                    },
                     onPreviewLayoutChange: { compactPreview = $0 }
                 )
             case .edit:
                 AgentFileEditorView(
-                    path: destination.path,
-                    environmentID: destination.environmentID, jobID: destination.jobID,
+                    path: currentFile.path,
+                    environmentID: currentFile.environmentID, jobID: currentFile.jobID,
                     onShowPreview: { mode = .preview },
                     onSaved: onSaved
                 )
@@ -156,21 +175,29 @@ private struct AgentFileEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AgentBrowserLocationHeader(
-                path: path,
-                title: "当前文件",
-                systemImage: "doc.text.fill",
-                pathKind: .file,
-                detail: headerDetail
-            )
-            .accessibilityIdentifier("file-editor-location-card")
+            documentHeader
+            Divider().overlay(SophiaTheme.divider)
 
             if isTextContent, !canWrite {
                 noticeBar("当前账号缺少 file.write 权限，只能查看内容。")
             }
 
             editorBody
+
+            if let headerDetail {
+                Divider().overlay(SophiaTheme.divider)
+                Text(headerDetail)
+                    .font(.sophia(.compact, weight: .medium, design: .monospaced))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(SophiaTheme.fieldFill)
+            }
         }
+        .sophiaRecordListStyle()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .background(SophiaTheme.canvas)
         .sophiaNavigationTitle(fileName)
         .toolbar {
@@ -222,6 +249,31 @@ private struct AgentFileEditorView: View {
         ) { detail in
             Text(detail)
         }
+    }
+
+    private var documentHeader: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.text")
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.accentDeep)
+                .frame(width: 28, height: 28)
+                .background(SophiaTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityHidden(true)
+
+            Text(verbatim: path)
+                .font(.sophia(.compact, weight: .medium, design: .monospaced))
+                .foregroundStyle(SophiaTheme.primaryText)
+                .textSelection(.enabled)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            AgentPathCopyButton(path: path, kind: .file)
+        }
+        .padding(.leading, 10)
+        .background(SophiaTheme.fieldFill)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("file-editor-location-card")
     }
 
     @ViewBuilder
@@ -303,9 +355,6 @@ private struct AgentFileEditorView: View {
                     identifier: "file-editor-text"
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .sophiaFieldSurface()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
             }
         }
     }

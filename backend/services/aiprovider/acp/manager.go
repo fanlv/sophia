@@ -55,6 +55,7 @@ type ACPService interface {
 	Delete(wsID, jobID, sessionID string)
 	DeleteByAIProvider(aiProviderID string) int
 	DeleteByAIProviderIdentifiers(identifiers []string) int
+	DeleteByAIProviderIdentifiersInEnvironment(environmentID string, identifiers []string) int
 	// PersistPendingMessages records user input when AI Provider construction fails
 	// before ACPAIProvider.Run gets a chance to call ChatContextManager.BeginRun.
 	// Messages already tagged as pre-persisted are not appended twice.
@@ -188,6 +189,10 @@ func (s *acpService) DeleteByAIProvider(aiProviderID string) int {
 }
 
 func (s *acpService) DeleteByAIProviderIdentifiers(identifiers []string) int {
+	return s.DeleteByAIProviderIdentifiersInEnvironment(model.LocalEnvironmentID, identifiers)
+}
+
+func (s *acpService) DeleteByAIProviderIdentifiersInEnvironment(environmentID string, identifiers []string) int {
 	exact := make(map[string]bool, len(identifiers))
 	var prefixes []string
 	for _, identifier := range identifiers {
@@ -202,7 +207,7 @@ func (s *acpService) DeleteByAIProviderIdentifiers(identifiers []string) int {
 		return 0
 	}
 	return s.cache.DeleteWhere(func(_ string, aiProvider *ACPAIProvider) bool {
-		if aiProvider == nil || model.ExecutionEnvironmentID(aiProvider.environmentID) != model.LocalEnvironmentID {
+		if aiProvider == nil || model.ExecutionEnvironmentID(aiProvider.environmentID) != environmentID {
 			return false
 		}
 		if exact[aiProvider.aiProviderType] {

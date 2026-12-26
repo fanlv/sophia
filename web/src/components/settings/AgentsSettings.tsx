@@ -605,7 +605,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
             {thought.error && <p className="ws-form-error" role="alert">{thought.error}</p>}
           </fieldset>
           <div className="ws-form-field">
-            <label htmlFor="agent-instructions">AGENTS.md</label>
+            <label htmlFor="agent-instructions">{t('settings.agent.formFirstMessagePrompt')}</label>
             <textarea className="form-control" id="agent-instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={5} spellCheck={false} />
           </div>
         </fieldset>

@@ -31,6 +31,7 @@ export interface UsageDashboard {
   aiProviders: Record<string, UsageTotals>;
   models: UsageModel[];
   periods: UsagePeriod[];
+  pricingRefreshing?: boolean;
   pricingError?: string;
 }
 
@@ -112,6 +113,9 @@ export function UsageDashboardPanel({ dashboard, aiProviderId, aiProviders, show
 
   return (
     <div className="usage-dashboard">
+      {dashboard.pricingRefreshing && (
+        <p className="usage-muted usage-note" role="status">{t('stats.dashboard.pricingRefreshing')}</p>
+      )}
       {dashboard.pricingError && (
         <details className="usage-pricing-error">
           <summary>{t('stats.dashboard.pricingError')}</summary>

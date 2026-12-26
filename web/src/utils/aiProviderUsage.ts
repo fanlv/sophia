@@ -189,19 +189,25 @@ export interface CodeBuddyUsage {
 export type AIProviderUsageProvider = 'codex' | 'claude' | 'antigravity' | 'kimi' | 'qoder' | 'cursor' | 'codebuddy';
 
 export const CODEX_ACCOUNT_CHANGED_EVENT = 'quartet:codex-account-changed';
-export const CODEX_ACCOUNT_STORAGE_KEY = 'quartet:codex-account-revision';
+const CODEX_ACCOUNT_STORAGE_KEY = 'quartet:codex-account-revision';
 
-export function notifyCodexUsageChanged() {
-  try {
-    localStorage.removeItem(cacheKey('codex'));
-    localStorage.setItem(CODEX_ACCOUNT_STORAGE_KEY, `${Date.now()}-${Math.random()}`);
-  } catch { /* Memory-only clients still receive the change event. */ }
-  window.dispatchEvent(new CustomEvent(CODEX_ACCOUNT_CHANGED_EVENT));
+export function codexAccountStorageKey(environmentId: string) {
+  return environmentId === 'local' ? CODEX_ACCOUNT_STORAGE_KEY : `${CODEX_ACCOUNT_STORAGE_KEY}:${environmentId}`;
 }
 
-export function notifyCodexAccountChanged() {
-  notifyCodexUsageChanged();
-  window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', { detail: { aiProviderId: 'codex' } }));
+export function notifyCodexUsageChanged(environmentId = 'local') {
+  try {
+    if (environmentId === 'local') localStorage.removeItem(cacheKey('codex'));
+    localStorage.setItem(codexAccountStorageKey(environmentId), `${Date.now()}-${Math.random()}`);
+  } catch { /* Memory-only clients still receive the change event. */ }
+  window.dispatchEvent(new CustomEvent(CODEX_ACCOUNT_CHANGED_EVENT, { detail: environmentId }));
+}
+
+export function notifyCodexAccountChanged(environmentId = 'local') {
+  notifyCodexUsageChanged(environmentId);
+  if (environmentId === 'local') {
+    window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', { detail: { aiProviderId: 'codex' } }));
+  }
 }
 
 // aiProviderUsageProvider maps a selected built-in AI Provider to a usage provider, or

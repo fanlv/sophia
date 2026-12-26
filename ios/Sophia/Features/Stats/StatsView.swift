@@ -5,6 +5,7 @@ struct StatsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var preset: StatsRangePreset = .thirtyDays
     @State private var mode: StatsDisplayMode = .cost
@@ -109,6 +110,13 @@ struct StatsView: View {
         }
         .task(id: loadKey) {
             await loadStats()
+        }
+        .task(id: pricingPollKey) {
+            guard let key = pricingPollKey else { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            if !Task.isCancelled, key == pricingPollKey {
+                refreshRevision &+= 1
+            }
         }
     }
 
@@ -320,6 +328,12 @@ struct StatsView: View {
 
     private var loadKey: String {
         "\(selectionKey)|\(refreshRevision)"
+    }
+
+    private var pricingPollKey: String? {
+        guard scenePhase == .active, !isLoading, errorDetail == nil,
+              report?.dashboard?.pricingRefreshing == true else { return nil }
+        return loadKey
     }
 
     private func loadStats() async {

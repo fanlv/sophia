@@ -83,6 +83,7 @@ export function TimerPlanRow({ timer, agentName, workflowName, canReadJobs, expa
 }) {
   const { t } = useTranslation();
   const kind = timer.kind || 'graph';
+  const planState = timer.planState === 'ended' ? 'ended' : timer.enabled ? 'enabled' : 'disabled';
   const titleId = useId();
   const detailId = `${titleId}-details`;
   const latestJob = canReadJobs ? timer.latestJob : undefined;
@@ -97,7 +98,7 @@ export function TimerPlanRow({ timer, agentName, workflowName, canReadJobs, expa
           <TimerSchedule timer={timer} />
           <span className="timer-meta">{[t(timer.runAt ? 'timers.single' : 'timers.repeat'), timer.timeZone].filter(Boolean).join(' · ')}</span>
         </RecordCell>
-        <RecordCell label={t('timers.state')}><TimerStatus value={timer.planState || (timer.enabled ? 'enabled' : 'disabled')} /></RecordCell>
+        <RecordCell label={t('timers.state')}><TimerStatus value={planState} /></RecordCell>
         <RecordCell label={t('timers.lastStatus')}>
           <span className="timer-latest-result">
             <TimerStatus value={timer.lastStatus} />

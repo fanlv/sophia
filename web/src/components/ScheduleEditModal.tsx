@@ -198,7 +198,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
               <button type="button" className="timer-button timer-button-quiet" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
             )}
             <button className="timer-button timer-button-primary" type="submit" disabled={busy}>
-              {t(busy ? 'common.saving' : preview ? 'timers.confirmEnable' : 'timers.save')}
+              {t(busy ? 'common.saving' : preview && !schedule?.enabled ? 'timers.confirmEnable' : 'timers.save')}
             </button>
           </div>
         </>

@@ -32,6 +32,6 @@ sophia-cli schedule sessions --execution '<execution-id>'
 sophia-cli schedule delete '<timer-id>'
 ```
 
-For a plan awaiting approval, fetch it with `schedule get`, review the effective configuration, workflow version and time plan with the user, then pass the returned `approvalPreview` to `schedule enable`. When retrying an uncertain immediate run, reuse the same request ID. An accepted manual run consumes an execution opportunity. Poll `schedule history` for its Job and outcome. Pass the returned `nextCursor` as `--cursor` to read further records.
+To enable a stopped timer, use `schedule get` to review its effective configuration, workflow version and time plan, then pass the returned `approvalPreview` to `schedule enable`. An enabled timer continues to use the plan and workflow version last saved on that backend. When retrying an uncertain immediate run, reuse the same request ID. An accepted manual run consumes an execution opportunity. Poll `schedule history` for its Job and outcome. Pass the returned `nextCursor` as `--cursor` to read further records.
 
 After creating or updating a timer, report its name, ID, state and next automatic trigger when available. Show the time in the timer's time zone. Stop and delete affect future automatic triggers. To stop an existing execution, use its Job from execution history.

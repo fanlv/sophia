@@ -370,7 +370,7 @@ struct JobChatView<HomeActions: View>: View {
         if openHomeJobDetails == nil, appModel.can("job.read"), let taskListChatID {
             TaskListToolbarButton { taskListChatID.wrappedValue = route.summary.id }
         }
-        TerminalToolbarButton(target: .job(id: route.summary.id), identifier: "chat-terminal")
+        TerminalToolbarButton(target: .job(id: route.summary.id, environmentID: jobEnvironmentID), identifier: "chat-terminal")
         AgentDirectoryToolbarButton(
             agentTitle: agentName ?? route.summary.agentId ?? "Agent",
             agentRoot: agentWorkdir,

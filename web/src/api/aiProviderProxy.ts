@@ -1,4 +1,5 @@
 import { readAPIResponse } from './response';
+import { aiProviderEnvironmentPath } from './executionEnvironments';
 
 export interface AIProviderProxySummary {
   status: 'uninstalled' | 'disabled' | 'starting' | 'ready' | 'maintenance' | 'error';
@@ -57,7 +58,8 @@ export interface ProxyAction {
 }
 
 const systemProxyPath = (id?: string) => id ? `/api/v1/execution-environments/${encodeURIComponent(id)}/proxy` : '/api/v1/system/ai-provider-proxy';
-const bindingPath = (aiProviderID: string) => '/api/v1/config/settings/ai-provider/' + encodeURIComponent(aiProviderID) + '/proxy';
+const bindingPath = (aiProviderID: string, environmentId?: string) =>
+  aiProviderEnvironmentPath(`/${encodeURIComponent(aiProviderID)}/proxy`, environmentId);
 
 export async function fetchAIProviderProxy(signal: AbortSignal, environmentId?: string) {
   return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath(environmentId), { signal, cache: 'no-cache' }));
@@ -75,12 +77,12 @@ export async function deleteProxySubscription(id: string, signal: AbortSignal, e
   }));
 }
 
-export async function fetchProxyBinding(aiProviderID: string, signal: AbortSignal) {
-  return readAPIResponse<AIProviderProxyBinding>(await fetch(bindingPath(aiProviderID), { signal, cache: 'no-store' }));
+export async function fetchProxyBinding(aiProviderID: string, signal: AbortSignal, environmentId?: string) {
+  return readAPIResponse<AIProviderProxyBinding>(await fetch(bindingPath(aiProviderID, environmentId), { signal, cache: 'no-store' }));
 }
 
-export async function saveProxyBinding(aiProviderID: string, bound: boolean, signal: AbortSignal) {
-  return readAPIResponse<{ warning?: string }>(await fetch(bindingPath(aiProviderID), {
+export async function saveProxyBinding(aiProviderID: string, bound: boolean, signal: AbortSignal, environmentId?: string) {
+  return readAPIResponse<{ warning?: string }>(await fetch(bindingPath(aiProviderID, environmentId), {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bound }), signal,
   }));
 }

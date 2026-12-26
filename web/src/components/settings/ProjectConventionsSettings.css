@@ -1,0 +1,288 @@
+.project-conventions {
+  container: project-conventions / inline-size;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.project-conventions-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+  padding-inline: 2px;
+  color: var(--muted);
+  font-size: var(--text-control);
+}
+
+.project-conventions-header .settings-section-title {
+  margin: 0;
+}
+
+.project-conventions-error {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-size: var(--text-control);
+  white-space: pre-wrap;
+}
+
+.project-conventions-workspace {
+  display: grid;
+  grid-template-columns: clamp(11rem, 25%, 14rem) minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.project-conventions-library {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border-inline-end: 1px solid var(--border);
+  border-start-start-radius: inherit;
+  border-end-start-radius: inherit;
+  background: color-mix(in srgb, var(--canvas) 65%, var(--surface));
+}
+
+.project-conventions-library-header,
+.project-conventions-document-header,
+.project-conventions-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.project-conventions-library-header h4,
+.project-conventions-links h4 {
+  font-size: var(--text-control);
+  font-weight: 600;
+}
+
+.project-conventions-list,
+.project-conventions-link-list {
+  min-width: 0;
+  list-style: none;
+}
+
+.project-conventions-list {
+  display: grid;
+  gap: 3px;
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.project-conventions-list .timer-button {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: start;
+}
+
+.project-conventions-list .timer-button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-conventions-list .timer-button[aria-pressed='true'] {
+  --button-background: var(--accent-soft);
+  --button-border: var(--accent-border);
+  color: var(--accent-deep);
+}
+
+.project-conventions-list .timer-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.project-conventions-picker.form-field {
+  display: none;
+}
+
+.project-conventions-main,
+.project-conventions-document-title > div {
+  min-width: 0;
+}
+
+.project-conventions-document,
+.project-conventions-links {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.project-conventions-document-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.project-conventions-document-title h4 {
+  font-family: var(--font-heading);
+  font-size: var(--text-reading);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.project-conventions-document-title p,
+.project-conventions-note,
+.project-conventions-meta,
+.project-conventions-footer {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.project-conventions-history {
+  width: auto;
+  max-width: 100%;
+}
+
+.project-conventions-name {
+  width: min(100%, 26rem);
+}
+
+.project-conventions-markdown {
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-menu);
+}
+
+.project-conventions-markdown label {
+  display: block;
+  padding: 6px 12px;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  border-bottom: 1px solid var(--field-border);
+  color: var(--muted);
+  background: var(--field-bg);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.project-conventions-markdown textarea.form-control {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0 0 calc(var(--radius-menu) - 1px) calc(var(--radius-menu) - 1px);
+  background: var(--surface);
+  line-height: 1.65;
+}
+
+.project-conventions :is(code, textarea, pre) {
+  font-family: var(--font-mono);
+}
+
+.project-conventions :is(code, pre, .project-conventions-note) {
+  overflow-wrap: anywhere;
+}
+
+.project-conventions-markdown textarea::placeholder,
+.project-conventions-name input::placeholder {
+  color: var(--muted-2);
+  font-size: min(var(--text-small), var(--text-compact-input));
+}
+
+.project-conventions-actions,
+.project-conventions-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.project-conventions-actions {
+  justify-content: flex-end;
+}
+
+.project-conventions-footer > span {
+  margin-inline-end: auto;
+}
+
+.project-conventions-footer > button {
+  min-inline-size: 5rem;
+}
+
+.project-conventions-links {
+  gap: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.project-conventions-link-list > li,
+.project-conventions-review {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  background: var(--canvas);
+}
+
+.project-conventions-link-list > li + li {
+  margin-top: 6px;
+}
+
+.project-conventions-link {
+  align-items: flex-start;
+  font-size: var(--text-control);
+}
+
+.project-conventions-link > div {
+  min-width: 0;
+}
+
+.project-conventions-link code {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.project-conventions-review {
+  font-size: var(--text-control);
+}
+
+.project-conventions-conflict-body {
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.project-conventions-link-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 10px;
+}
+
+.project-conventions-link-fields > .form-field {
+  flex: 1 1 10rem;
+}
+
+@container project-conventions (max-width: 38rem) {
+  .project-conventions-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-conventions-library {
+    display: none;
+  }
+
+  .project-conventions-picker.form-field {
+    display: grid;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+    background: var(--canvas);
+  }
+
+  .project-conventions-document,
+  .project-conventions-links {
+    padding: 12px;
+  }
+}

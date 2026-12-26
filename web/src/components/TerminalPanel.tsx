@@ -1,10 +1,10 @@
 import { useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useExecutionEnvironment } from '../hooks/useExecutionEnvironment';
 import { useTerminal } from '../hooks/useTerminal';
+import { useTerminalEnvironments } from '../hooks/useTerminalEnvironments';
 import type { TerminalTarget } from '../types/terminal';
 import { TerminalIcon } from './TerminalIcon';
-import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
+import { ExecutionEnvironmentLabel, ExecutionEnvironmentPicker } from './ExecutionEnvironmentPicker';
 import '@xterm/xterm/css/xterm.css';
 import './TerminalPanel.css';
 
@@ -27,16 +27,29 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
   screenReaderMode?: boolean;
 }) {
   const { t } = useTranslation(undefined, { lng: language });
-  const { host, terminal, state, size, restart } = useTerminal(target, fontSize, screenReaderMode);
+  const [originEnvironmentId, setOriginEnvironmentId] = useState(target.environmentId);
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<string>();
+  const { environments, error: environmentError } = useTerminalEnvironments();
   const [clipboardError, setClipboardError] = useState('');
-  const directory = state.workdir || workdir;
-  const environment = useExecutionEnvironment(state.environmentId);
+  const sessionTarget = selectedEnvironmentId ? { environmentId: selectedEnvironmentId } : target;
+  const { host, terminal, state, size, restart } = useTerminal(sessionTarget, fontSize, screenReaderMode);
+  const environmentId = sessionTarget.environmentId ?? state.environmentId;
+  const environment = environments.find(item => item.id === environmentId);
+  const canSwitchEnvironment = environments.some(item => item.id !== environmentId);
+  const directory = state.workdir || (selectedEnvironmentId ? undefined : workdir);
   const pathSplit = directory ? Math.max(directory.lastIndexOf('/'), directory.lastIndexOf('\\')) + 1 : 0;
   const directoryName = directory?.slice(pathSplit);
   const connected = state.phase === 'ready';
   const status = state.phase === 'closed' && state.exitCode !== undefined
     ? t('terminal.exited', { code: state.exitCode })
     : t(`terminal.${state.phase}`);
+
+  function switchEnvironment(id: string) {
+    const origin = originEnvironmentId ?? (selectedEnvironmentId ? undefined : environmentId);
+    setOriginEnvironmentId(origin);
+    setSelectedEnvironmentId(id === origin ? undefined : id);
+    setClipboardError('');
+  }
 
   function keepKeyboard(event: PointerEvent<HTMLButtonElement>) {
     if (document.activeElement === terminal.current?.textarea) event.preventDefault();
@@ -49,10 +62,10 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
       if (active === terminal.current && active) {
         active.paste(text);
         active.focus();
+        setClipboardError('');
       }
-      setClipboardError('');
     } catch (error) {
-      setClipboardError(String(error));
+      if (active === terminal.current) setClipboardError(String(error));
     }
   }
 
@@ -62,7 +75,10 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
         <span className="terminal-mark"><TerminalIcon /></span>
         <div className="terminal-location">
           {!embedded && <h2>{t('terminal.title')}</h2>}
-          {state.environmentId && <ExecutionEnvironmentLabel id={state.environmentId} environment={environment} />}
+          {canSwitchEnvironment ? (
+            <ExecutionEnvironmentPicker environments={environments} value={environmentId ?? ''} language={language}
+              canSelect={item => item.status === 'online'} onChange={switchEnvironment} compact />
+          ) : environmentId && <ExecutionEnvironmentLabel id={environmentId} environment={environment} language={language} />}
           {directory && (
             <code title={directory} dir="ltr">
               <span>{directoryName ? directory.slice(0, pathSplit) : directory}</span>
@@ -115,6 +131,12 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
         <details className="terminal-error" open>
           <summary>{state.error ? t('terminal.error') : t('terminal.pasteError')}</summary>
           <pre tabIndex={0}>{state.error || clipboardError}</pre>
+        </details>
+      )}
+      {environmentError && (
+        <details className="terminal-error">
+          <summary>{t('terminal.environmentError')}</summary>
+          <pre tabIndex={0}>{environmentError}</pre>
         </details>
       )}
 

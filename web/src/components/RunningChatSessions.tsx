@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { JobAgentIdentity } from '../types';
@@ -19,6 +19,15 @@ export interface RunningChatSession {
   startedAt: number;
 }
 
+function scrollPreview(preview: HTMLDivElement | null, direction: -1 | 1) {
+  const firstCard = preview?.firstElementChild;
+  const nextCard = firstCard?.nextElementSibling;
+  if (preview && firstCard && nextCard) {
+    const step = nextCard.getBoundingClientRect().left - firstCard.getBoundingClientRect().left;
+    preview.scrollBy({ left: direction * step });
+  }
+}
+
 export function RunningChatSessions({ sessions, stale, onSelect }: {
   sessions: RunningChatSession[];
   stale: boolean;
@@ -26,9 +35,48 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
 }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const hasBrowsedPreview = useRef(false);
+  const [{ canScrollBack, canScrollForward }, setScrollEdges] = useState({ canScrollBack: false, canScrollForward: false });
+  const hasOverflow = sessions.length > 1 && (canScrollBack || canScrollForward);
   const title = stale
     ? t('groupChat.runningSessions.staleCount', { count: sessions.length })
     : t('groupChat.runningSessions.title');
+
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return;
+
+    const updateScrollEdges = () => {
+      const offset = Math.abs(preview.scrollLeft);
+      const canScrollBack = offset > 1;
+      const canScrollForward = offset + preview.clientWidth < preview.scrollWidth - 1;
+      setScrollEdges(previous => previous.canScrollBack === canScrollBack && previous.canScrollForward === canScrollForward
+        ? previous : { canScrollBack, canScrollForward });
+    };
+    const observer = new ResizeObserver(updateScrollEdges);
+    observer.observe(preview);
+    preview.addEventListener('scroll', updateScrollEdges, { passive: true });
+    return () => {
+      observer.disconnect();
+      preview.removeEventListener('scroll', updateScrollEdges);
+    };
+  }, [sessions.length]);
+
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview || !hasOverflow || showAll || stale || hasBrowsedPreview.current) return;
+
+    const timer = window.setTimeout(() => {
+      if (document.hidden || hasBrowsedPreview.current || preview.parentElement?.matches(':hover, :focus-within') ||
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      hasBrowsedPreview.current = true;
+      scrollPreview(preview, 1);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [hasOverflow, showAll, stale]);
+
+  const stopAutoPreview = () => { hasBrowsedPreview.current = true; };
 
   const sessionButton = (session: RunningChatSession, preview: boolean) => {
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
@@ -57,12 +105,31 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
   return (
     <>
       {sessions.length > 0 && (
-        <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions">
-          <div className="running-chat-preview">
-            {sessions.slice(0, 3).map(session => sessionButton(session, true))}
+        <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions"
+          onFocus={stopAutoPreview} onPointerDown={stopAutoPreview}>
+          <div className="running-chat-preview" ref={previewRef} onWheel={stopAutoPreview}>
+            {sessions.map(session => sessionButton(session, true))}
           </div>
-          <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
-            onClick={() => setShowAll(true)}>{t('groupChat.runningSessions.viewAll')}</button>
+          <div className="running-chat-actions">
+            {hasOverflow && ([-1, 1] as const).map(direction => {
+              const enabled = direction === -1 ? canScrollBack : canScrollForward;
+              const label = t(direction === -1 ? 'groupChat.runningSessions.previous' : 'groupChat.runningSessions.next');
+              return (
+                <button type="button" className="group-chat-button running-chat-scroll" key={direction}
+                  data-direction={direction} aria-label={label} title={label} aria-disabled={!enabled}
+                  onClick={() => {
+                    stopAutoPreview();
+                    if (enabled) scrollPreview(previewRef.current, direction);
+                  }}>
+                  <span className="dropdown-chevron" aria-hidden="true" />
+                </button>
+              );
+            })}
+            <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
+              onClick={() => setShowAll(true)}>
+              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: sessions.length }) : t('groupChat.runningSessions.viewAll')}
+            </button>
+          </div>
         </section>
       )}
       {showAll && createPortal(

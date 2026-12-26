@@ -1,6 +1,9 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ACPEnvVarEntry is one persisted environment-variable setting for an ACP
 // AI Provider. It lives in the shared model layer because both the HTTP API and the
@@ -9,6 +12,46 @@ type ACPEnvVarEntry struct {
 	Key     string `json:"key"`
 	Value   string `json:"value"`
 	Enabled bool   `json:"enabled"`
+}
+
+func NormalizeACPEnvEntries(entries []ACPEnvVarEntry) []ACPEnvVarEntry {
+	var result []ACPEnvVarEntry
+	seen := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		entry.Key = strings.TrimSpace(entry.Key)
+		if entry.Key != "" && !seen[entry.Key] {
+			result = append(result, entry)
+			seen[entry.Key] = true
+		}
+	}
+	return result
+}
+
+func EnabledACPEnvVars(entries []ACPEnvVarEntry) map[string]string {
+	result := make(map[string]string)
+	for _, entry := range entries {
+		if entry.Enabled && entry.Key != "" {
+			result[entry.Key] = entry.Value
+		}
+	}
+	return result
+}
+
+type AIProviderEnvSaveRequest struct {
+	Entries []ACPEnvVarEntry `json:"entries"`
+}
+
+type AIProviderEnvSaveResponse struct {
+	Code    int   `json:"code"`
+	Version int64 `json:"version"`
+	Changed bool  `json:"changed"`
+}
+
+type AIProviderEnvironmentSettingsResponse struct {
+	Code     int `json:"code"`
+	Settings struct {
+		ACPEnvVars map[string][]ACPEnvVarEntry `json:"acp_env_vars"`
+	} `json:"settings"`
 }
 
 // Settings is the shared settings contract used by the API and config service.

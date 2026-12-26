@@ -9,6 +9,7 @@ export interface AccountProvider {
   name: string;
   has_runtime: boolean;
   profiles?: 'codex' | 'isolated' | 'shared';
+  login_sync?: boolean;
   usage?: boolean;
   credential_kind?: 'api_key' | 'cookie';
   regions?: string[];

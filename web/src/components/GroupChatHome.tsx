@@ -617,6 +617,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     <section className="group-chat-home" aria-label={t('groupChat.title')} data-testid="group-chat-home">
       <HomeHeader
         showTitle={false}
+        agents={agentList?.refreshKey === refreshKey ? agentList?.agents : undefined}
         homeFileBrowserRoot={needsToolAgent && !target ? null : agentList || reply || (!canExecute && !canReadAgents) ? workdir : null}
         environmentId={targetEnvironmentId}
         instructionsWorkdir={instructionsWorkdir}

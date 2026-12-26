@@ -25,6 +25,8 @@ import (
 
 var ErrConflict = errors.New("Codex account state conflict")
 
+var errDuplicateAccountFiles = errors.New("identical Codex files already exist")
+
 type Options struct {
 	Root           context.Context
 	RepositoryFile string
@@ -365,7 +367,7 @@ func (s *Service) Mutate(ctx context.Context, action, id string, request model.C
 		candidate.Info, candidate.Identity = info, identity
 		for _, existing := range state.Accounts {
 			if existing.Info.ID != candidate.Info.ID && existing.Auth == candidate.Auth && sameText(existing.Config, candidate.Config) {
-				return nil, fmt.Errorf("identical Codex files already exist as account %q (%s); update that record instead", existing.Info.Name, existing.Info.ID)
+				return nil, fmt.Errorf("%w as account %q (%s); update that record instead", errDuplicateAccountFiles, existing.Info.Name, existing.Info.ID)
 			}
 		}
 	case "activate", "delete":

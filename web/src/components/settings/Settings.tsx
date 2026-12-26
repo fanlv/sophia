@@ -48,7 +48,7 @@ const categoryDefs = [
     icon: '📦',
     tabs: [
       { key: 'aiProviders', labelKey: 'settings.aiProviders.directory.title', anyPermissions: ['ai-provider.manage'] },
-      { key: 'ai-provider-env', labelKey: 'settings.aiProviderManagement.tabs.env', anyPermissions: ['ai-provider.manage'] },
+      { key: 'ai-provider-env', labelKey: 'settings.aiProviderManagement.tabs.env', anyPermissions: ['config.read'] },
       { key: 'ai-provider-roles', labelKey: 'settings.aiProviderManagement.tabs.roles', anyPermissions: ['ai-provider.manage'] },
     ],
   },
@@ -59,10 +59,17 @@ const categoryDefs = [
     tabs: [
       { key: 'agent', labelKey: 'settings.tabs.agent', anyPermissions: ['config.read'] },
       { key: 'project-conventions', labelKey: 'projectConventions.title', anyPermissions: ['config.read'] },
-      { key: 'execution-environments', labelKey: 'executionEnvironments.title', anyPermissions: ['agent.read', 'config.read', 'system.manage'] },
       { key: 'message-presets', labelKey: 'settings.tabs.messagePresets', anyPermissions: ['config.read', 'message-presets.read'] },
       { key: 'skill', labelKey: 'settings.tabs.skill', anyPermissions: ['skills.read'] },
       { key: 'prompt', labelKey: 'settings.tabs.prompt', anyPermissions: ['config.write'] },
+    ],
+  },
+  {
+    key: 'execution-environments',
+    labelKey: 'executionEnvironments.title',
+    icon: '🖥️',
+    tabs: [
+      { key: 'execution-environments', labelKey: 'executionEnvironments.title', anyPermissions: ['agent.read', 'config.read', 'system.manage'] },
     ],
   },
   {
@@ -95,6 +102,7 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
   const visibleCategories = useMemo(
     () => categoryDefs.map((category) => ({
       ...category,
+      hasSubTabs: category.tabs.length > 1,
       tabs: category.tabs.filter((tab) =>
         !('anyPermissions' in tab) || tab.anyPermissions.some((permission) => principal?.permissions.includes(permission)),
       ),
@@ -171,6 +179,7 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
             <button
               type="button"
               key={category.key}
+              id={`${panelId}-nav-${category.key}`}
               ref={activeCategory.key === category.key ? activeCategoryRef : undefined}
               className={`settings-nav-item ${activeCategory.key === category.key ? 'active' : ''}`}
               onClick={() => {
@@ -187,19 +196,21 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
         </nav>
 
         <div className="settings-main">
-          <SettingsSubTabs
-            activeTab={activeTab}
-            ariaLabel={t(activeCategory.labelKey)}
-            onSelect={selectTab}
-            panelId={panelId}
-            tabs={activeCategory.tabs.map((tab) => ({ key: tab.key, label: t(tab.labelKey) }))}
-          />
+          {activeCategory.hasSubTabs && (
+            <SettingsSubTabs
+              activeTab={activeTab}
+              ariaLabel={t(activeCategory.labelKey)}
+              onSelect={selectTab}
+              panelId={panelId}
+              tabs={activeCategory.tabs.map((tab) => ({ key: tab.key, label: t(tab.labelKey) }))}
+            />
+          )}
           <div
             className="settings-content"
             ref={contentRef}
             id={panelId}
-            role="tabpanel"
-            aria-labelledby={`${panelId}-${activeTab}`}
+            role={activeCategory.hasSubTabs ? 'tabpanel' : 'region'}
+            aria-labelledby={activeCategory.hasSubTabs ? `${panelId}-${activeTab}` : `${panelId}-nav-${activeCategory.key}`}
             tabIndex={0}
             data-testid="settings-content"
             data-active-tab={activeTab}

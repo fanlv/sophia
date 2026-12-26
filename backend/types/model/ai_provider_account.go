@@ -1,11 +1,14 @@
 package model
 
+const MaxAIProviderLoginSyncSize = 256 << 10
+
 // AIProviderAccountEntry describes the account capabilities available on this host.
 type AIProviderAccountEntry struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
 	HasRuntime     bool     `json:"has_runtime"`
 	Profiles       string   `json:"profiles,omitempty"` // "codex" | "isolated" | "shared"
+	LoginSync      bool     `json:"login_sync,omitempty"`
 	Usage          bool     `json:"usage,omitempty"`
 	CredentialKind string   `json:"credential_kind,omitempty"` // "api_key" | "cookie"
 	Regions        []string `json:"regions,omitempty"`

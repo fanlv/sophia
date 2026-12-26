@@ -199,13 +199,23 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 	if err := h.validateTimerTarget(model.WithTaskPushActor(ctx, entry.ActorID), entry.Target); err != nil {
 		return nil, err
 	}
-	if entry.Target.AgentRoot == "" {
-		ws, found := h.agentService.Find(t.AgentID)
-		if !found || model.ExecutionEnvironmentID(ws.EnvironmentID) != model.LocalEnvironmentID {
-			return nil, fmt.Errorf("confirm the execution binding for Agent %q before dispatch", t.AgentID)
+	agent, found := h.agentService.Find(t.AgentID)
+	if !found {
+		return nil, fmt.Errorf("Agent %q not found", t.AgentID)
+	}
+	root := entry.Target.AgentRoot
+	if root == "" {
+		if model.ExecutionEnvironmentID(agent.EnvironmentID) != model.LocalEnvironmentID {
+			return nil, fmt.Errorf("timer has no saved working directory binding for Agent %q", t.AgentID)
 		}
-		if err := timerDirectoryWithinBinding(model.LocalEnvironmentID, t.Workdir, ws.Workdir); err != nil {
-			return nil, err
+		root = agent.Workdir
+	}
+	if err := timerDirectoryWithinBinding(t.EnvironmentID, t.Workdir, root); err != nil {
+		return nil, err
+	}
+	if entry.Target.Workflow != nil {
+		if _, err := h.graphService.GetWorkflow(ctx, t.GraphWorkflowID); err != nil {
+			return nil, fmt.Errorf("load workflow %s: %w", t.GraphWorkflowID, err)
 		}
 	}
 	j := model.NewJob(t.Workdir, t.AgentID)

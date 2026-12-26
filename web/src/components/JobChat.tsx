@@ -28,6 +28,7 @@ import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConf
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
+import type { TerminalTarget } from '../types/terminal';
 import './JobChat.css';
 
 const GraphRunProgress = lazy(() =>
@@ -103,11 +104,10 @@ export function JobChat(props: JobChatProps) {
   const canReadAIProviders = !isReadonly && (principal?.permissions.includes('ai-provider.read') ?? false);
   const canReadConfig = !isReadonly && (principal?.permissions.includes('config.read') ?? false);
   const canReadFiles = !isReadonly && (principal?.permissions.includes('file.read') ?? false);
-  const canWriteFiles = !isReadonly && (principal?.permissions.includes('file.write') ?? false);
   const canReadAgents = !isReadonly && (principal?.permissions.includes('agent.read') ?? false);
   const canReadStats = !isReadonly && (principal?.permissions.includes('stats.read') ?? false);
   const canOpenTerminal = !isReadonly && !!existingJobId && (principal?.permissions.includes('terminal.open') ?? false);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalTarget, setTerminalTarget] = useState<TerminalTarget>();
 
   // The home page already has the complete user message before this page
   // mounts. Seed it into chat state immediately instead of making the bubble
@@ -253,6 +253,7 @@ export function JobChat(props: JobChatProps) {
   // when the chat page mounts (outside readonly share mode). Kept in state so
   // newly-created agents show up after a Settings-dialog refresh.
   const [allAgents, setAllAgents] = useState<AgentSummary[]>([]);
+  const hasInstructionsDirectory = !!workdir.trim() || allAgents.some(agent => agent.workdir.trim());
   useEffect(() => {
     if (!canReadAgents) return;
     let cancelled = false;
@@ -1282,16 +1283,16 @@ export function JobChat(props: JobChatProps) {
       {!isReadonly && (
         <SidebarToolRegistration
           onOpenTaskList={canOpenTaskList ? taskList.open : undefined}
-          onOpenTerminal={canOpenTerminal ? () => setTerminalOpen(true) : undefined}
+          onOpenTerminal={canOpenTerminal ? () => setTerminalTarget({ jobId: existingJobId, environmentId: jobEnvironmentId }) : undefined}
           files={canReadFiles ? {
             onClick: () => setFileBrowserOpen(open => !open),
             open: fileBrowserOpen,
           } : undefined}
-          instructions={canWriteFiles ? {
+          instructions={canReadFiles ? {
             onClick: () => setInstructionsEditorOpen(open => !open),
             open: instructionsEditorOpen,
-            disabled: !workdir,
-            title: !workdir ? t('settings.agent.noWorkdir') : undefined,
+            disabled: !hasInstructionsDirectory,
+            title: hasInstructionsDirectory ? undefined : t('settings.agent.noWorkdir'),
           } : undefined}
         />
       )}
@@ -1523,8 +1524,8 @@ export function JobChat(props: JobChatProps) {
           </>
         )}
 
-        {canOpenTerminal && terminalOpen && (
-          <TerminalDialog target={{ jobId: existingJobId }} workdir={workdir} onClose={() => setTerminalOpen(false)} />
+        {canOpenTerminal && terminalTarget && (
+          <TerminalDialog target={terminalTarget} workdir={workdir} onClose={() => setTerminalTarget(undefined)} />
         )}
         {canReadFiles && fileBrowserOpen && createPortal(
           <FileBrowser
@@ -1536,9 +1537,10 @@ export function JobChat(props: JobChatProps) {
           document.body
         )}
 
-        {canWriteFiles && instructionsEditorOpen && workdir && createPortal(
+        {canReadFiles && instructionsEditorOpen && createPortal(
           <AgentInstructionsEditor
             workdir={workdir}
+            agents={allAgents}
             environmentId={jobEnvironmentId}
             jobId={jobId || undefined}
             onClose={() => setInstructionsEditorOpen(false)}

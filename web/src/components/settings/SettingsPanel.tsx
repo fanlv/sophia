@@ -12,7 +12,7 @@ import { LarkSettings } from './LarkSettings';
 import { WeChatSettings } from './WeChatSettings';
 import { AgentsSettings } from './AgentsSettings';
 import { ProjectConventionsSettings } from './ProjectConventionsSettings';
-import { EnvironmentScopedProviders, RemoteProviderSettings } from './RemoteProviderSettings';
+import { EnvironmentScopedProviders } from './EnvironmentScopedProviders';
 import { ExecutionEnvironmentSettings } from './ExecutionEnvironmentSettings';
 import { LogsSettings } from './LogsSettings';
 import { DataManagementSettings } from './DataManagementSettings';
@@ -63,9 +63,8 @@ export function SettingsPanel({
           environmentName={environment?.name} onSettingsChanged={onSettingsChanged} />}
       </EnvironmentScopedProviders>;
     case 'ai-provider-env':
-      return <EnvironmentScopedProviders>{environment => environment
-        ? <RemoteProviderSettings key={environment.id} environmentId={environment.id} view="env" />
-        : <ACPSettings />}
+      return <EnvironmentScopedProviders>{environment =>
+        <ACPSettings key={environment?.id ?? 'local'} environmentId={environment?.id} />}
       </EnvironmentScopedProviders>;
     case 'ai-provider-roles':
       return <AIProviderRoleSettings />;
@@ -76,10 +75,9 @@ export function SettingsPanel({
     case 'storage':
       return <DataManagementSettings onHistoryChanged={onSettingsChanged} />;
     case 'proxy':
-      return <EnvironmentScopedProviders>{environment => environment ? <div key={environment.id}>
-        <AIProviderProxySettings environmentId={environment.id} />
-        <RemoteProviderSettings environmentId={environment.id} view="proxy" />
-      </div> : <AIProviderProxySettings />}</EnvironmentScopedProviders>;
+      return <EnvironmentScopedProviders>{environment =>
+        <AIProviderProxySettings key={environment?.id ?? 'local'} environmentId={environment?.id} />}
+      </EnvironmentScopedProviders>;
     case 'apns':
       return <APNSSettings />;
     case 'shell-notifications':
