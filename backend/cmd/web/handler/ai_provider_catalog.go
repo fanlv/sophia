@@ -6,84 +6,36 @@ import (
 	"net/http"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
-	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
 // AIProviderCatalog returns the complete management directory: ordered built-ins
 // followed by persisted custom entries.
 func (h *Handler) AIProviderCatalog(ctx context.Context, c *app.RequestContext) {
+	if env := remoteProviderEnvironment(c); env != "" {
+		var response model.AIProviderCatalogResponse
+		if h.callRemoteProviderSettings(ctx, c, env, environments.View, daemon.Request{Query: "catalog"}, nil, &response) {
+			for i := range response.AIProviders {
+				setCatalogDisplayIcon(&response.AIProviders[i])
+			}
+			c.JSON(http.StatusOK, response)
+		}
+		return
+	}
 	aiProviders, err := h.aiProviderCatalog.ListItems(ctx)
 	if err != nil {
 		httputil.InternalErrorLog(ctx, c, "aiProvider.catalog", err)
 		return
 	}
-	checker := aiproviderinstall.Checker{}
 	for index := range aiProviders {
 		item := &aiProviders[index]
 		setCatalogDisplayIcon(item)
-		status := checker.Check(aiproviderinstall.Definition{
-			Bin:        item.Definition.Bin,
-			ACPProgram: item.Definition.ACPProgram,
-		})
-		item.Installed = status.Installed
-		if item.AIProviderID == "agy" {
-			item.CLIInstalled = &status.Bin.Installed
-			item.RuntimeInstalled = &status.ACPProgram.Installed
-		}
-		revision := item.CurrentRevision
-		if item.Source == model.AIProviderCatalogSourceBuiltin {
-			if builtin, ok := catalog.FindBuiltinByID(item.AIProviderID); ok {
-				revision = catalog.BindingForBuiltin(builtin).Revision
-			}
-		}
-		item.CurrentRevision = revision
-		validation, matched := probe.CachedAIProviderValidation(
-			item.AIProviderID,
-			revision,
-			h.settingsService.GetACPEnvVersion(item.AIProviderID),
-		)
-		if status.Installed && validation.RefreshedAt > 0 {
-			if validation.Success {
-				item.LastValidationStatus = "available"
-			} else {
-				item.LastValidationStatus = validation.Availability()
-				item.LastValidationError = validation.Error
-			}
-			item.LastValidationAt = validation.RefreshedAt
-		}
-		switch {
-		case item.Deprecated:
-			item.Availability = "deprecated"
-		case item.Lifecycle == model.AIProviderLifecycleDeleting:
-			item.Availability = "deleting"
-		case item.Lifecycle == model.AIProviderLifecycleDeleted:
-			item.Availability = "deleted"
-		case !status.Installed:
-			item.Availability = "not_installed"
-			// A missing executable is the ordinary not-installed state shown by
-			// AI Provider management, not a validation failure. Preserve diagnostics
-			// for malformed paths and other actionable installation problems.
-			if !status.MissingExecutables {
-				item.AvailabilityError = status.Error
-			}
-		default:
-			switch {
-			case !matched:
-				item.Availability = "pending_validation"
-			case validation.Refreshing && validation.RefreshedAt == 0:
-				item.Availability = "validating"
-			case validation.Success:
-				item.Availability = "available"
-			default:
-				item.Availability = validation.Availability()
-				item.AvailabilityError = validation.Error
-			}
-			item.Refreshing = validation.Refreshing
-		}
+		probe.ProjectCatalogStatus(item, h.settingsService.GetACPEnvVersion(item.AIProviderID))
 	}
 	c.JSON(http.StatusOK, model.AIProviderCatalogResponse{
 		Code:             0,
@@ -93,6 +45,12 @@ func (h *Handler) AIProviderCatalog(ctx context.Context, c *app.RequestContext) 
 }
 
 func (h *Handler) DeletedAIProviderCatalog(ctx context.Context, c *app.RequestContext) {
+	if env := remoteProviderEnvironment(c); env != "" {
+		if h.requireEnvironment(c, env, environments.View) {
+			c.JSON(http.StatusOK, model.AIProviderCatalogResponse{AIProviders: []model.AIProviderCatalogItem{}})
+		}
+		return
+	}
 	aiProviders, err := h.aiProviderCatalog.DeletedItems(ctx)
 	if err != nil {
 		httputil.InternalErrorLog(ctx, c, "aiProvider.catalog.deleted", err)
@@ -108,6 +66,15 @@ func (h *Handler) AIProviderCatalogDetail(ctx context.Context, c *app.RequestCon
 	aiProviderID := c.Param("aiProviderId")
 	if aiProviderID == "" {
 		httputil.BadRequest(c, "aiProviderId is required")
+		return
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		var response model.AIProviderCatalogDetailResponse
+		req := daemon.Request{Provider: aiProviderID, Query: "catalog-detail"}
+		if h.callRemoteProviderSettings(ctx, c, env, environments.View, req, nil, &response) {
+			setCatalogDisplayIcon(&response.AIProvider)
+			c.JSON(http.StatusOK, response)
+		}
 		return
 	}
 	entry, found, err := h.aiProviderCatalog.Find(ctx, aiProviderID)

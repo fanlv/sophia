@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/gorilla/websocket"
+	"golang.org/x/sync/semaphore"
 )
 
 type ClientConfig struct {
@@ -26,6 +27,7 @@ type ClientConfig struct {
 type Client struct {
 	HTTP      *http.Client
 	WebSocket *websocket.Dialer
+	Restart   <-chan struct{} // Requests a restart once there are no active streams.
 }
 
 func (c Client) httpClient() *http.Client {
@@ -158,6 +160,45 @@ func (c Client) Pair(ctx context.Context, cfg *ClientConfig, code string, host H
 	return nil
 }
 
+func (c Client) Unpair(ctx context.Context, cfg ClientConfig) error {
+	if cfg.EnvironmentID == "" || cfg.Credential == "" {
+		return errors.New("missing Sophia daemon pairing credentials")
+	}
+	base, err := c.ResolvePairedEndpoint(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base.JoinPath(APIPath, "unpair").String(), nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set(EnvironmentHeader, cfg.EnvironmentID)
+	request.Header.Set("Authorization", "Bearer "+cfg.Credential)
+	client := c.httpClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	raw, _ := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+	if response.StatusCode == http.StatusUnauthorized {
+		// A retry can present a credential that the daemon endpoint has already revoked.
+		var result struct {
+			Message string `json:"msg"`
+		}
+		if json.Unmarshal(raw, &result) == nil && result.Message == InvalidPairingMessage {
+			return nil
+		}
+	}
+	return fmt.Errorf("Sophia unpair returned %s: %s", response.Status, strings.TrimSpace(string(raw)))
+}
+
+const InvalidPairingMessage = "invalid or revoked daemon credentials"
+
 func (c Client) dial(ctx context.Context, base *url.URL, cfg ClientConfig, route string) (*websocket.Conn, error) {
 	endpoint := base.JoinPath(APIPath, route)
 	endpoint.Scheme = "wss"
@@ -181,6 +222,10 @@ func (c Client) dial(ctx context.Context, base *url.URL, cfg ClientConfig, route
 
 var errPairingRejected = errors.New("Sophia rejected the daemon pairing")
 
+var ErrRestartRequested = errors.New("daemon restart requested")
+
+const maxDaemonStreams = 24
+
 func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host Hello) error {
 	if cfg.Credential == "" || cfg.EnvironmentID == "" || cfg.Installation == "" {
 		return errors.New("pair this daemon before starting it")
@@ -192,7 +237,19 @@ func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host H
 		"SOPHIA_PAIRED_TRUSTED_HOSTS":     strings.Join(cfg.TrustedHosts, ","),
 		"SOPHIA_EXECUTION_ENVIRONMENT_ID": cfg.EnvironmentID,
 	}
-	parallel := make(chan struct{}, 24)
+	ctx, cancel := context.WithCancelCause(ctx)
+	parallel := semaphore.NewWeighted(maxDaemonStreams)
+	if c.Restart != nil {
+		go c.restartWhenIdle(ctx, parallel, cancel)
+	}
+	defer func() {
+		cancel(nil)
+		if context.Cause(ctx) != ErrRestartRequested {
+			shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
+			_ = parallel.Acquire(shutdown, maxDaemonStreams)
+		}
+	}()
 	wait := time.Second
 	for ctx.Err() == nil {
 		err := c.connect(ctx, cfg, worker, host, parallel, func() { wait = time.Second })
@@ -211,10 +268,34 @@ func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host H
 		}
 		wait = min(30*time.Second, 2*wait)
 	}
-	return ctx.Err()
+	return context.Cause(ctx)
 }
 
-func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, host Hello, parallel chan struct{}, connected func()) error {
+func (c Client) restartWhenIdle(ctx context.Context, parallel *semaphore.Weighted, cancel context.CancelCauseFunc) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-c.Restart:
+	}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if parallel.TryAcquire(maxDaemonStreams) {
+			cancel(ErrRestartRequested)
+			if context.Cause(ctx) != ErrRestartRequested {
+				parallel.Release(maxDaemonStreams)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, host Hello, parallel *semaphore.Weighted, connected func()) error {
 	base, err := c.resolve(ctx, &cfg, nil)
 	if err != nil {
 		return err
@@ -246,18 +327,15 @@ func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, ho
 		if err := conn.ReadJSON(&request); err != nil {
 			return err
 		}
-		select {
-		case parallel <- struct{}{}:
+		if parallel.TryAcquire(1) {
 			go func() {
-				defer func() { <-parallel }()
+				defer parallel.Release(1)
 				if err := c.serveRequest(ctx, base, cfg, worker, request); err != nil && ctx.Err() == nil {
 					logger.Debugf(ctx, "daemon %s request ended: %v", request.Operation, err)
 				}
 			}()
-		default:
-			// Let the supervisor retry admission after the bounded stream
-			// handshake times out. Active commands are never restarted here.
 		}
+		// The supervisor can retry requests after the stream handshake times out.
 	}
 }
 

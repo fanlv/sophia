@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
+import { ExecutionEnvironmentLabel, ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { applyConventionFile, getConventionTarget, linkConvention, listProjectConventions, previewConventionFile, publishConvention, type ConventionFileChange, type ConventionFilePreview, type ConventionLink, type ConventionSnapshot, type ProjectConvention } from '../../api/projectConventions';
 import { useAuthPrincipal } from '../../auth';
 import { useDiscardConfirmation } from '../../contexts/Confirmation';
@@ -134,11 +135,11 @@ export function ProjectConventionsSettings({ workdir, environmentId, jobId }: Pr
     });
   }
 
-  const environmentName = (id: string) => id === 'local' ? t('executionEnvironments.local') : environments.find(env => env.id === id)?.name || id;
+  const environmentFor = (id: string) => environments.find(environment => environment.id === id);
 
   return <section className="settings-section">
     {!workdir && <h3>{t('projectConventions.title')}</h3>}
-    {workdir && <p>{environmentName(environmentId || 'local')} · <code>{workdir}</code></p>}
+    {workdir && <p><ExecutionEnvironmentLabel id={environmentId || 'local'} environment={environmentFor(environmentId || 'local')} /> · <code>{workdir}</code></p>}
     {target && <p>
       {jobId && <span>{t('projectConventions.adopted', { version: target.adopted.version || '—' })} · </span>}
       {t('projectConventions.current', { version: target.current.version || '—' })}
@@ -178,7 +179,7 @@ export function ProjectConventionsSettings({ workdir, environmentId, jobId }: Pr
         disabled={busy || !dirty || !name.trim() || !!conflict}>{t('projectConventions.publish')}</button>}
       {selected && links.filter(link => link.conventionId === selected.id).map(link => (
         <div key={`${link.environmentId}:${link.directory}`}>
-          {environmentName(link.environmentId)} · <code>{link.path || link.directory}</code>
+          <ExecutionEnvironmentLabel id={link.environmentId} environment={environmentFor(link.environmentId)} /> · <code>{link.path || link.directory}</code>
           {link.fileMode && <p>
             {t(`projectConventions.sync.${(link.appliedVersion ?? 0) < (latest?.number ?? 0) && link.status === 'synced' ? 'waiting' : link.status || 'waiting'}`)}
             {link.appliedVersion ? ` · v${link.appliedVersion}` : ''}
@@ -194,7 +195,8 @@ export function ProjectConventionsSettings({ workdir, environmentId, jobId }: Pr
         </div>
       ))}
       {fileReview && <div className="form-section">
-        <p>{environmentName(fileReview.change.environmentId)} · <code>{fileReview.preview.directory}/AGENTS.md</code> · {fileReview.preview.branch}</p>
+        <p><ExecutionEnvironmentLabel id={fileReview.change.environmentId} environment={environmentFor(fileReview.change.environmentId)} />
+          {' · '}<code>{fileReview.preview.directory}/AGENTS.md</code> · {fileReview.preview.branch}</p>
         <label htmlFor="convention-before">{t('projectConventions.before')}</label>
         <textarea id="convention-before" className="form-control" rows={6} readOnly value={fileReview.preview.before ?? ''} />
         <label htmlFor="convention-after">{t('projectConventions.after')}</label>
@@ -205,11 +207,11 @@ export function ProjectConventionsSettings({ workdir, environmentId, jobId }: Pr
         <button className="timer-button" type="button" disabled={busy} onClick={() => setFileReview(undefined)}>{t('common.cancel')}</button>
       </div>}
       {selected && canLink && <div className="form-section">
-        <label htmlFor="project-convention-environment">{t('executionEnvironments.title')}</label>
-        <select id="project-convention-environment" className="form-control" value={linkEnvironment} disabled={busy}
-          onChange={event => { setLinkEnvironment(event.target.value); setDirectory(''); }}>
-          {environments.filter(env => env.status !== 'revoked').map(env => <option key={env.id} value={env.id}>{environmentName(env.id)}</option>)}
-        </select>
+        <div className="form-field">
+          <label htmlFor="project-convention-environment">{t('executionEnvironments.title')}</label>
+          <ExecutionEnvironmentPicker id="project-convention-environment" environments={environments.filter(env => env.status !== 'revoked')}
+            value={linkEnvironment} disabled={busy} onChange={value => { setLinkEnvironment(value); setDirectory(''); }} />
+        </div>
         <label htmlFor="project-convention-directory">{t('projectConventions.directory')}</label>
         <input id="project-convention-directory" className="form-control" value={directory} disabled={busy} onChange={event => setDirectory(event.target.value)} />
         <button className="timer-button" type="button" onClick={() => void changeLink(selected.id, linkEnvironment, directory)}

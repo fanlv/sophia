@@ -1416,6 +1416,7 @@ struct SophiaChoice: Identifiable {
     let disabled: Bool
     let detailTruncationMode: Text.TruncationMode
     let tint: Color?
+    let systemImage: String?
     /// 可独立交互的行内容，放在选中按钮下方。
     let supplementaryContent: AnyView?
 
@@ -1431,6 +1432,7 @@ struct SophiaChoice: Identifiable {
         disabled: Bool = false,
         detailTruncationMode: Text.TruncationMode = .tail,
         tint: Color? = nil,
+        systemImage: String? = nil,
         supplementaryContent: AnyView? = nil
     ) {
         self.id = id
@@ -1444,6 +1446,7 @@ struct SophiaChoice: Identifiable {
         self.disabled = disabled
         self.detailTruncationMode = detailTruncationMode
         self.tint = tint
+        self.systemImage = systemImage
         self.supplementaryContent = supplementaryContent
     }
 }
@@ -1564,13 +1567,22 @@ struct SophiaChoiceSheet: View {
                 if dismissOnSelection { dismiss() }
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.sophia(.regular, weight: .semibold))
-                        .foregroundStyle(
-                            selected ? SophiaTheme.accent : choice.tint ?? SophiaTheme.secondaryText
-                        )
-                        .frame(width: 28)
-                        .accessibilityHidden(true)
+                    if let systemImage = choice.systemImage {
+                        Image(systemName: systemImage)
+                            .font(.sophia(.regular, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                            .frame(width: 32, height: 32)
+                            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                            .accessibilityHidden(true)
+                    } else {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.sophia(.regular, weight: .semibold))
+                            .foregroundStyle(
+                                selected ? SophiaTheme.accent : choice.tint ?? SophiaTheme.secondaryText
+                            )
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+                    }
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(choice.title.localizedForApp)
@@ -1612,7 +1624,14 @@ struct SophiaChoiceSheet: View {
                     // 额度角标可能折成多行，始终按内容的完整高度撑开选项行。
                     .fixedSize(horizontal: false, vertical: true)
 
-                    Spacer(minLength: 8)
+                    if choice.systemImage != nil, selected {
+                        Image(systemName: "checkmark")
+                            .font(.sophia(.detail, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                            .accessibilityHidden(true)
+                    } else {
+                        Spacer(minLength: 8)
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

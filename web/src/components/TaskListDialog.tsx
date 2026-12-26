@@ -11,7 +11,6 @@ import { agentColor } from '../utils/agent';
 import { ClockIcon } from './ComposerIcons';
 import { PanelDialog } from './PanelDialog';
 import { FormDialog } from './FormDialog';
-import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
 import './TaskListDialog.css';
 
 function getJobTitle(job: JobSummary): string {
@@ -252,16 +251,8 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
     connected,
     filterAgentId,
     selectAgentFilter,
-    filterEnvironmentId,
-    selectEnvironmentFilter,
     close: onClose,
   } = taskList;
-  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
-    return () => controller.abort();
-  }, []);
   const jobListScrollRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
@@ -378,18 +369,6 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
         <div className="home-job-list" data-testid="home-job-history">
           <div className="home-job-list-header">
             <span className="home-job-list-count">{t('home.jobCount', { count: jobs.length })}</span>
-            {(environments.length > 1 || filterEnvironmentId) && (
-              <label className="home-job-list-filter">
-                <span>{t('executionEnvironments.title')}</span>
-                <select value={filterEnvironmentId} onChange={event => selectEnvironmentFilter(event.target.value)}>
-                  <option value="">{t('executionEnvironments.all')}</option>
-                  {filterEnvironmentId && !environments.some(item => item.id === filterEnvironmentId) && <option value={filterEnvironmentId}>{filterEnvironmentId}</option>}
-                  {environments.map(item => <option key={item.id} value={item.id}>
-                    {item.id === 'local' ? t('executionEnvironments.local') : item.name}
-                  </option>)}
-                </select>
-              </label>
-            )}
             {(agents.length > 0 || filterAgentId) && (
               <label className="home-job-list-filter">
                 <span>{isMobile ? t('home.filterByAgentShort') : t('home.filterByAgent')}</span>

@@ -103,7 +103,7 @@ struct StatsView: View {
             errorDetail = nil
         }
         .task(id: model.connectionRevision) {
-            if let result = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
+            if let result = try? await model.executionEnvironments(), !Task.isCancelled {
                 environments = result
             }
         }
@@ -124,7 +124,7 @@ struct StatsView: View {
             }
             filterRow {
                 agentFilter
-                if environments.count > 1 { environmentFilter }
+                if environments.count > 1 || !environmentID.isEmpty { environmentFilter }
                 if !aiProviderOptions.isEmpty {
                     aiProviderFilter
                 }
@@ -171,15 +171,8 @@ struct StatsView: View {
     }
 
     private var environmentFilter: some View {
-        Menu {
-            Picker("执行环境", selection: $environmentID) {
-                Text("全部环境").tag("")
-                ForEach(environments) { Text($0.displayName).tag($0.id) }
-            }
-        } label: {
-            filterLabel(environments.first(where: { $0.id == environmentID })?.displayName ?? "全部环境".localizedForApp)
-        }
-        .accessibilityIdentifier("stats-environment")
+        ExecutionEnvironmentPicker(environments: environments, selection: $environmentID, allowsAll: true,
+                                   identifier: "stats-environment")
     }
 
     private var agentFilter: some View {

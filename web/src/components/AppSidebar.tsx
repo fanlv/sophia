@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
+import { ExecutionEnvironmentPicker } from './ExecutionEnvironmentPicker';
 import { useAuthPrincipal } from '../auth';
 import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -229,13 +230,8 @@ function SidebarFavorites({ collapsed, expandSidebar, closeDrawer, favorites, on
           <button type="button" onClick={() => { setActionError(''); void favorites.refresh(); }}>{t('common.retry')}</button>
         </div>}
         {(environments.length > 1 || environmentId) && (
-          <select className="form-control app-sidebar-favorites-environment" aria-label={t('executionEnvironments.title')}
-            value={environmentId} onChange={event => setEnvironmentId(event.target.value)}>
-            <option value="">{t('executionEnvironments.all')}</option>
-            {environments.map(item => <option key={item.id} value={item.id}>
-              {item.id === 'local' ? t('executionEnvironments.local') : item.name}
-            </option>)}
-          </select>
+          <ExecutionEnvironmentPicker className="app-sidebar-favorites-environment" environments={environments}
+            value={environmentId} onChange={setEnvironmentId} allowAll compact />
         )}
         {items?.length ? (
           <ul className="app-sidebar-favorites-list">

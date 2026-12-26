@@ -118,13 +118,13 @@ struct SkillSettingsView: View {
                 scopeCard
                 if activeScope.isGlobal {
                     AIProviderSettingsCard("执行环境", systemImage: "desktopcomputer") {
-                        if environments.count > 1 {
-                            Picker("执行环境", selection: $globalEnvironmentID) {
-                                ForEach(environments) { Text($0.displayName).tag($0.id) }
-                            }
+                        if environments.count > 1 || globalEnvironmentID != "local" {
+                            ExecutionEnvironmentPicker(environments: environments, selection: $globalEnvironmentID,
+                                                       identifier: "skills-environment-picker")
                             .disabled(isMutating)
                         } else {
-                            Text("本机")
+                            ExecutionEnvironmentLabel(id: "local", environment: environments.first { $0.id == "local" })
+                                .font(.sophia(.detail))
                         }
                     }
                 }
@@ -157,7 +157,7 @@ struct SkillSettingsView: View {
         .background(SophiaTheme.canvas)
         .task { await load() }
         .task(id: model.connectionRevision) {
-            if let result = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
+            if let result = try? await model.executionEnvironments(), !Task.isCancelled {
                 environments = result
             }
         }

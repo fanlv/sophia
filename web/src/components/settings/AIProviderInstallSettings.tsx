@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { aiProviderSettingsPath } from '../../api/executionEnvironments';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
@@ -474,9 +475,15 @@ function readInstallResult(
 // component versions and runs catalog-controlled install/upgrade flows. The
 // backend only accepts an ai_provider_id; complete step output, recheck and
 // validation results remain visible in the UI.
-export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsChanged?: () => void }) {
+export function AIProviderInstallSettings({ onSettingsChanged, environmentId, environmentName, initialProvider }: {
+  onSettingsChanged?: () => void;
+  environmentId?: string;
+  environmentName?: string;
+  initialProvider?: string;
+}) {
   const { t } = useTranslation();
   const confirm = useConfirmation();
+  const executionName = environmentName || environmentId || t('executionEnvironments.local');
   const [catalog, setCatalog] = useState<CatalogAIProvider[]>([]);
   const [accountProviders, setAccountProviders] = useState<AccountProvider[]>([]);
   const [accountCounts, setAccountCounts] = useState<Record<string, number> | null>(null);
@@ -497,7 +504,12 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
   const [managementPending, setManagementPending] = useState('');
   const [managementMessage, setManagementMessage] = useState('');
   const [authenticationAIProvider, setAuthenticationAIProvider] = useState<CatalogAIProvider | null>(null);
-  const authRequest = useCallback((url: string, init?: RequestInit) => requestJSON(t, url, init), [t]);
+  const requestScoped = useCallback(function <T = Record<string, unknown>>(
+    url: string, init?: RequestInit, parse?: JSONResponseParser<T>,
+  ) {
+    return requestJSON(t, aiProviderSettingsPath(url, environmentId), init, parse);
+  }, [t, environmentId]);
+  const authRequest = requestScoped<Record<string, unknown>>;
   const [deleteResult, setDeleteResult] = useState<DeleteResult | null>(null);
   const [revisionMap, setRevisionMap] = useState<Record<string, Array<{ revision: string; definition: RuntimeDefinition }>>>({});
   const [validationFeedback, setValidationFeedback] = useState<Record<string, ValidationFeedback>>({});
@@ -506,7 +518,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
   const [versionError, setVersionError] = useState('');
   const [versionsCheckedAt, setVersionsCheckedAt] = useState<number | null>(null);
   const [batchUpgrade, setBatchUpgrade] = useState<BatchUpgradeProgress | null>(null);
-  const [expandedAIProviderId, setExpandedAIProviderId] = useState<string | null>(null);
+  const [expandedAIProviderId, setExpandedAIProviderId] = useState<string | null>(initialProvider ?? null);
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [showMoreProviders, setShowMoreProviders] = useState<boolean | null>(null);
   const [showExtensions, setShowExtensions] = useState(false);
@@ -525,11 +537,11 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     }
     try {
       const [catalogData, deletedData] = await Promise.all([
-        requestJSON(t, '/api/v1/ai-provider/catalog', undefined, (data, context, raw) => ({
+        requestScoped('/api/v1/ai-provider/catalog', undefined, (data, context, raw) => ({
           aiProviders: readCatalogAIProviders(t, data, context, raw, 'settings.aiProviders.diagnostics.shape.catalogAIProvidersArray'),
           accountProviders: Array.isArray(data.account_providers) ? data.account_providers as AccountProvider[] : [],
         })),
-        requestJSON(t, '/api/v1/ai-provider/catalog/deleted', undefined, (data, context, raw) => (
+        requestScoped('/api/v1/ai-provider/catalog/deleted', undefined, (data, context, raw) => (
           readCatalogAIProviders(t, data, context, raw, 'settings.aiProviders.diagnostics.shape.catalogDeletedAIProvidersArray')
         )),
       ]);
@@ -544,7 +556,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
       setHasLoadedCatalog(true);
       setCatalogRefreshError('');
       if (catalogData.accountProviders.length) {
-        void requestJSON(t, '/api/v1/ai-provider/account-names').then((data) => {
+        void requestScoped('/api/v1/ai-provider/account-names').then((data) => {
           if (request !== catalogRequest.current || !isRecord(data.names)) return;
           setAccountCounts(Object.fromEntries(Object.entries(data.names).map(([id, names]) =>
             [id, Array.isArray(names) ? names.length : 0],
@@ -567,7 +579,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     } finally {
       if (request === catalogRequest.current) setLoading(false);
     }
-  }, [t]);
+  }, [requestScoped, t]);
 
   const onCodexAccountsChanged = useCallback((affectsRuntime: boolean) => {
     if (affectsRuntime) onSettingsChanged?.();
@@ -581,7 +593,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     try {
       const query = force ? '?force=1' : '';
       const url = `/api/v1/ai-provider/versions${query}`;
-      const data = await requestJSON(t, url, undefined, (response, context, raw) => (
+      const data = await requestScoped(url, undefined, (response, context, raw) => (
         readVersionResponse(t, response, context, raw)
       ));
       if (request !== versionRequest.current) return;
@@ -595,7 +607,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     } finally {
       if (request === versionRequest.current) setVersionChecking(false);
     }
-  }, [t]);
+  }, [requestScoped, t]);
 
   useEffect(() => {
     void loadData();
@@ -723,7 +735,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
         : form.restore
           ? `/api/v1/ai-provider/custom/${encodeURIComponent(form.aiProviderId)}/restore`
           : `/api/v1/ai-provider/custom/${encodeURIComponent(form.aiProviderId)}`;
-      const data = await requestJSON(t, url, {
+      const data = await requestScoped(url, {
         method: !form.aiProviderId || form.restore ? 'POST' : 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -750,7 +762,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     if (revisionMap[aiProviderId]) return;
     try {
       const url = `/api/v1/ai-provider/catalog/${encodeURIComponent(aiProviderId)}`;
-      const data = await requestJSON(t, url);
+      const data = await requestScoped(url);
       setRevisionMap((current) => ({
         ...current,
         [aiProviderId]: Array.isArray(data.revisions) ? data.revisions : [],
@@ -766,7 +778,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     setDeleteResult(null);
     try {
       const impactURL = `/api/v1/ai-provider/custom/${encodeURIComponent(aiProvider.ai_provider_id)}/delete-impact`;
-      const impactData = await requestJSON(t, impactURL);
+      const impactData = await requestScoped(impactURL);
       const impact = impactData.impact as DeleteImpact;
       const stopJobs = force || impact.blocking_job_ids.length > 0;
       const lines = [
@@ -796,7 +808,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
       )));
       setManagementMessage(t('settings.aiProviders.deleteProgress'));
       const deleteURL = `/api/v1/ai-provider/custom/${encodeURIComponent(aiProvider.ai_provider_id)}/delete`;
-      const resultData = await requestJSON(t, deleteURL, {
+      const resultData = await requestScoped(deleteURL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force: stopJobs }),
@@ -839,7 +851,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
     });
     const url = '/api/v1/ai-provider/' + (action === 'install' ? 'install' : encodeURIComponent(id) + '/' + action);
     try {
-      const result = await requestJSON(t, url, {
+      const result = await requestScoped(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action === 'install' ? { ai_provider_id: id, component } : { component, force: force || undefined }),
@@ -862,6 +874,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
         title: t('settings.aiProviders.version.upgrade'),
         message: t('settings.aiProviders.version.upgradeConfirm', {
           name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
+          environment: executionName,
           changes: upgradeChanges(aiProvider, component),
         }),
         confirmLabel: t('settings.aiProviders.version.upgrade'),
@@ -884,6 +897,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
         force = preview.blocking_job_ids.length > 0;
         const confirmation = t('settings.aiProviders.uninstallConfirm', {
           name: component === 'cli' ? 'agy CLI' : aiProvider.display_name,
+          environment: executionName,
           commands: preview.commands.join('\n'),
         });
         const consequence = force ? t('settings.aiProviders.accounts.stopBeforeUninstall', {
@@ -929,6 +943,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
       title: t('settings.aiProviders.version.upgradeAll'),
       message: t('settings.aiProviders.version.upgradeAllConfirm', {
         count: candidates.length,
+        environment: executionName,
         aiProviders: summary,
       }),
       confirmLabel: t('settings.aiProviders.version.upgradeAll'),
@@ -1306,7 +1321,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
 
             {aiProvider.ai_provider_id === 'codex' ? (
               <>
-                <CodexAccountsSettings onChanged={onCodexAccountsChanged} refreshKey={accountRefresh} />
+                <CodexAccountsSettings environmentId={environmentId} onChanged={onCodexAccountsChanged} refreshKey={accountRefresh} />
                 {accountEntry?.website && <a className="ai-provider-account-website" href={accountEntry.website}
                   target="_blank" rel="noopener noreferrer">
                   {t('settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
@@ -1535,7 +1550,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
           >
             {versionChecking ? <span className="ai-provider-check-spinner" aria-hidden="true" /> : <RefreshIcon />}
           </button>
-          <button
+          {!environmentId && <button
             className="ai-provider-quiet-button icon-only"
             type="button"
             aria-label={t('settings.aiProviders.addCustom')}
@@ -1545,7 +1560,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
             data-testid="ai-provider-add-button"
           >
             <AIProviderDirectoryIcon name="plus" />
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -1583,6 +1598,7 @@ export function AIProviderInstallSettings({ onSettingsChanged }: { onSettingsCha
         key={authenticationAIProvider.ai_provider_id}
         aiProviderId={authenticationAIProvider.ai_provider_id}
         name={authenticationAIProvider.display_name}
+        environmentName={environmentId ? executionName : undefined}
         request={authRequest}
         onClose={() => setAuthenticationAIProvider(null)}
         onChanged={() => {

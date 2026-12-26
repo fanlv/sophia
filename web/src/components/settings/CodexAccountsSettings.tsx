@@ -54,6 +54,7 @@ function AccountDetailField({ label, children, wide }: { label: string; children
 }
 
 interface CodexAccountRowProps {
+  environmentId?: string;
   account: CodexAccount;
   name: string;
   current?: CodexAccountsResponse['current'];
@@ -68,7 +69,7 @@ interface CodexAccountRowProps {
 }
 
 function CodexAccountRow({
-  account, name, current, revision, refresh, disabled, action, detailActions, children, formatTime, onRedeem,
+  environmentId, account, name, current, revision, refresh, disabled, action, detailActions, children, formatTime, onRedeem,
 }: CodexAccountRowProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -79,6 +80,7 @@ function CodexAccountRow({
     isCurrent ? undefined : account.id,
     account.auth_type === 'chatgpt' && !current?.blocked_reason ? revision : undefined,
     refresh,
+    environmentId,
   );
   const email = account.email?.toLowerCase() === name.toLowerCase() ? undefined : account.email;
   const plan = codexPlanLabel(snapshot?.usage.plan_type, t);
@@ -165,7 +167,8 @@ function LoginOutput({ text }: { text: string }) {
   })}</pre>;
 }
 
-export function CodexAccountsSettings({ onChanged, refreshKey }: {
+export function CodexAccountsSettings({ onChanged, refreshKey, environmentId }: {
+  environmentId?: string;
   onChanged: (affectsRuntime: boolean) => void;
   refreshKey: number;
 }) {
@@ -205,7 +208,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     const token = ++generation.current;
     setRefreshing(true);
     try {
-      const next = await fetchCodexAccounts(signal);
+      const next = await fetchCodexAccounts(signal, environmentId);
       if (!mounted.current || signal?.aborted || token !== generation.current) return;
       setData(next);
       setError('');
@@ -218,7 +221,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [environmentId]);
 
   const refreshAccountAndUsage = async () => {
     await refresh();
@@ -266,7 +269,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const result = await codexRequest<{ login: CodexLogin }>(`/login/${encodeURIComponent(loginID)}`);
+        const result = await codexRequest<{ login: CodexLogin }>(`/login/${encodeURIComponent(loginID)}`, undefined, environmentId);
         if (stopped || !mounted.current) return;
         setLogin(result.login);
         if (result.login.status === 'saved') {
@@ -281,7 +284,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     };
     timer = setTimeout(poll, 800);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [loginID, loginStatus, loginPolling, onChanged, refresh, t]);
+  }, [environmentId, loginID, loginStatus, loginPolling, onChanged, refresh, t]);
 
   const openForm = (mode: AccountForm['mode'], account?: CodexAccount) => {
     intentState.current = data;
@@ -325,7 +328,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     const inDialog = dialogOpen;
     setPending(true); setError(''); setDialogError(''); setNotice(''); setResetError(''); generation.current++;
     try {
-      const result = await mutateCodexAccount(inDialog ? intentState.current || data : data, action, id, payload);
+      const result = await mutateCodexAccount(inDialog ? intentState.current || data : data, action, id, payload, undefined, environmentId);
       if (!mounted.current) return;
       setData(result); setForm(null); setSwitching(null); setConfirmation(null);
       setNotice(result.warning || label(action === 'activate' || action === 'restore' ? 'applied' : 'saved'));
@@ -362,7 +365,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     setNotice('');
     setResetError('');
     try {
-      const result = await redeemCodexReset(resetIntent.revision, resetIntent.card.id, resetIntent.operationId);
+      const result = await redeemCodexReset(resetIntent.revision, resetIntent.card.id, resetIntent.operationId, environmentId);
       if (result.outcome === 'reset') notifyCodexUsageChanged();
       if (!mounted.current) return;
       switch (result.outcome) {
@@ -402,7 +405,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
         const result = await codexRequest<{ login: CodexLogin }>('/login', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: form.name, note: form.note, operation_id: newCodexOperationID() }),
-        });
+        }, environmentId);
         if (mounted.current) { setForm(null); setLogin(result.login); setLoginOpen(true); setLoginError(''); setLoginPolling(true); }
       } catch (err) { if (mounted.current) setDialogError(String(err)); }
       finally { setPending(false); }
@@ -424,7 +427,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
     if (!login || busyRef.current) return;
     setPending(true);
     try {
-      await codexRequest(`/login/${encodeURIComponent(login.id)}/cancel`, { method: 'POST' });
+      await codexRequest(`/login/${encodeURIComponent(login.id)}/cancel`, { method: 'POST' }, environmentId);
       if (mounted.current) { setLoginPolling(true); setLoginError(''); }
     } catch (err) { if (mounted.current) setLoginError(String(err)); }
     finally { setPending(false); }
@@ -493,7 +496,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey }: {
         onClick={() => startConfirmation({ action: 'delete', account })}>{label('delete')}</button>
     </div>;
 
-    return <CodexAccountRow key={saved ? account.id : 'local'} account={account} name={name} current={active ? current : undefined}
+    return <CodexAccountRow environmentId={environmentId} key={saved ? account.id : 'local'} account={account} name={name} current={active ? current : undefined}
       revision={active ? data.live_revision : data.revision} refresh={usageRefresh + refreshKey}
       disabled={busy || refreshing} action={action} detailActions={detailActions} formatTime={usageTime} onRedeem={active && usageRevision ? (card) => {
         setDialogError('');

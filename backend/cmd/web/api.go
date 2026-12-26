@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/route"
 	"github.com/fanlv/sophia/backend/cmd/web/handler"
 	"github.com/fanlv/sophia/backend/services/auth"
 )
@@ -26,6 +27,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	s.POST("/api/v1/push/revoke", h.TaskPushRevokeWithToken)
 	s.GET("/api/v1/execution/identity", h.DaemonIdentity)
 	s.POST("/api/v1/execution/pair", h.DaemonPair)
+	s.POST("/api/v1/execution/unpair", h.DaemonUnpair)
 	s.GET("/api/v1/execution/connect", h.DaemonConnect)
 	s.GET("/api/v1/execution/streams/:requestId", h.DaemonStream)
 
@@ -76,6 +78,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	environments.DELETE("/:id/proxy/subscriptions/:subscriptionId", permit(auth.PermissionSystemManage), h.ExecutionEnvironmentProxy)
 	environments.GET("/:id/providers", permit(auth.PermissionAIProviderRead), h.ExecutionEnvironmentProviders)
 	environments.POST("/:id/providers/:provider", permit(auth.PermissionAIProviderManage), h.ExecutionEnvironmentProviderManage)
+	registerAIProviderSettingsRoutes(environments.Group("/:id/ai-provider"), h, permit)
 	projectConventions := api.Group("/project-conventions")
 	projectConventions.GET("", permit(auth.PermissionConfigRead), h.ProjectConventionsList)
 	projectConventions.GET("/target", permit(auth.PermissionFileRead), h.ProjectConventionTarget)
@@ -101,24 +104,8 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	api.GET("/icon", permit(auth.PermissionAIProviderRead), h.IconProxy)
 
 	aiProvider := api.Group("/ai-provider")
-	codexAccounts := aiProvider.Group("/codex/accounts", permit(auth.PermissionAIProviderManage))
-	codexAccounts.GET("", h.CodexAccountList)
-	codexAccounts.GET("/current/usage", h.CodexAccountUsage)
-	codexAccounts.GET("/:accountId/usage", h.CodexAccountUsage)
-	codexAccounts.POST("/current/reset", h.CodexAccountReset)
-	codexAccounts.POST("/login", h.CodexAccountLogin)
-	codexAccounts.GET("/login/:loginId", h.CodexAccountLoginState)
-	codexAccounts.POST("/login/:loginId/cancel", h.CodexAccountLoginCancel)
-	codexAccounts.POST("/actions/:action", h.CodexAccountMutate)
-	codexAccounts.POST("/:accountId/:action", h.CodexAccountMutate)
-	codexAccounts.PUT("/:accountId", h.CodexAccountMutate)
-	codexAccounts.DELETE("/:accountId", h.CodexAccountMutate)
+	registerAIProviderSettingsRoutes(aiProvider, h, permit)
 	aiProvider.GET("/list", permit(auth.PermissionAIProviderRead), h.AIProviderList)
-	// Complete management catalog: append-only built-ins followed by persisted
-	// custom entries, with structured ACP startup definitions and capabilities.
-	aiProvider.GET("/catalog", permit(auth.PermissionAIProviderRead), h.AIProviderCatalog)
-	aiProvider.GET("/catalog/deleted", permit(auth.PermissionAIProviderRead), h.DeletedAIProviderCatalog)
-	aiProvider.GET("/catalog/:aiProviderId", permit(auth.PermissionAIProviderRead), h.AIProviderCatalogDetail)
 	// Batch display-info resolution for historical AI Provider references (old
 	// session serve commands, graph node snapshots). Used by the chat view to
 	// render AI Providers that were renamed or deleted since the history was made.
@@ -129,11 +116,6 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	// Installed CLI version of a known ACP AI Provider, keyed by its serve command.
 	// Backs the composer usage strip for AI Providers without a quota view.
 	aiProvider.GET("/version", permit(auth.PermissionAIProviderRead), h.AIProviderVersion)
-	// Management-page version inventory and controlled built-in upgrade flow.
-	// Version checks are read-only and cached; upgrades execute only the preset
-	// catalog steps for the route's AIProviderID.
-	aiProvider.GET("/versions", permit(auth.PermissionAIProviderRead), h.AIProviderVersionCheck)
-	aiProvider.POST("/:aiProviderId/upgrade", permit(auth.PermissionAIProviderManage), h.AIProviderUpgrade)
 	// ACP live-config switch: change model / mode / thought_level and get the
 	// refreshed selector lists back. Body carries an optional sessionId (live
 	// session switch) or aiProviderType (Home session-less preview).
@@ -143,21 +125,9 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	// executes the catalog's preset flow, then rechecks installation and
 	// runs a full ACP validation.
 	aiProvider.GET("/install/candidates", permit(auth.PermissionAIProviderRead), h.AIProviderInstallCandidates)
-	aiProvider.POST("/install", permit(auth.PermissionAIProviderManage), h.AIProviderInstall)
-	aiProvider.GET("/:aiProviderId/uninstall/preview", permit(auth.PermissionAIProviderManage), h.AIProviderUninstallPreview)
-	aiProvider.POST("/:aiProviderId/uninstall", permit(auth.PermissionAIProviderManage), h.AIProviderUninstall)
 	aiProvider.POST("/custom", permit(auth.PermissionAIProviderManage), h.CreateCustomAIProvider)
 	aiProvider.PUT("/custom/:aiProviderId", permit(auth.PermissionAIProviderManage), h.UpdateCustomAIProvider)
 	aiProvider.POST("/custom/:aiProviderId/restore", permit(auth.PermissionAIProviderManage), h.RestoreCustomAIProvider)
-	aiProvider.POST("/:aiProviderId/revalidate", permit(auth.PermissionAIProviderManage), h.RevalidateAIProvider)
-	aiProvider.GET("/account-names", permit(auth.PermissionAIProviderManage), h.AIProviderAccountNames)
-	aiProvider.GET("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountInfo)
-	aiProvider.POST("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountMutate)
-	aiProvider.GET("/:aiProviderId/account/usage", permit(auth.PermissionAIProviderManage), h.AIProviderAccountUsage)
-	aiProvider.GET("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationInfo)
-	aiProvider.POST("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.StartAIProviderAuthentication)
-	aiProvider.GET("/:aiProviderId/authentication/:attemptId", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationAttempt)
-	aiProvider.POST("/:aiProviderId/authentication/:attemptId/cancel", permit(auth.PermissionAIProviderManage), h.CancelAIProviderAuthentication)
 	aiProvider.GET("/custom/:aiProviderId/delete-impact", permit(auth.PermissionAIProviderManage), h.CustomAIProviderDeleteImpact)
 	aiProvider.POST("/custom/:aiProviderId/delete", permit(auth.PermissionAIProviderManage), h.DeleteCustomAIProvider)
 
@@ -400,4 +370,38 @@ func healthHandler(h *handler.Handler) app.HandlerFunc {
 			"authError":  stateError,
 		})
 	}
+}
+
+// The remote directory has its own path, so an older server cannot interpret a
+// remote mutation as a request to run it on the embedded host.
+func registerAIProviderSettingsRoutes(aiProvider *route.RouterGroup, h *handler.Handler, permit func(auth.Permission, ...auth.Permission) app.HandlerFunc) {
+	codexAccounts := aiProvider.Group("/codex/accounts", permit(auth.PermissionAIProviderManage))
+	codexAccounts.GET("", h.CodexAccountList)
+	codexAccounts.GET("/current/usage", h.CodexAccountUsage)
+	codexAccounts.GET("/:accountId/usage", h.CodexAccountUsage)
+	codexAccounts.POST("/current/reset", h.CodexAccountReset)
+	codexAccounts.POST("/login", h.CodexAccountLogin)
+	codexAccounts.GET("/login/:loginId", h.CodexAccountLoginState)
+	codexAccounts.POST("/login/:loginId/cancel", h.CodexAccountLoginCancel)
+	codexAccounts.POST("/actions/:action", h.CodexAccountMutate)
+	codexAccounts.POST("/:accountId/:action", h.CodexAccountMutate)
+	codexAccounts.PUT("/:accountId", h.CodexAccountMutate)
+	codexAccounts.DELETE("/:accountId", h.CodexAccountMutate)
+	aiProvider.GET("/catalog", permit(auth.PermissionAIProviderRead), h.AIProviderCatalog)
+	aiProvider.GET("/catalog/deleted", permit(auth.PermissionAIProviderRead), h.DeletedAIProviderCatalog)
+	aiProvider.GET("/catalog/:aiProviderId", permit(auth.PermissionAIProviderRead), h.AIProviderCatalogDetail)
+	aiProvider.GET("/versions", permit(auth.PermissionAIProviderRead), h.AIProviderVersionCheck)
+	aiProvider.POST("/:aiProviderId/upgrade", permit(auth.PermissionAIProviderManage), h.AIProviderUpgrade)
+	aiProvider.POST("/install", permit(auth.PermissionAIProviderManage), h.AIProviderInstall)
+	aiProvider.GET("/:aiProviderId/uninstall/preview", permit(auth.PermissionAIProviderManage), h.AIProviderUninstallPreview)
+	aiProvider.POST("/:aiProviderId/uninstall", permit(auth.PermissionAIProviderManage), h.AIProviderUninstall)
+	aiProvider.POST("/:aiProviderId/revalidate", permit(auth.PermissionAIProviderManage), h.RevalidateAIProvider)
+	aiProvider.GET("/account-names", permit(auth.PermissionAIProviderManage), h.AIProviderAccountNames)
+	aiProvider.GET("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountInfo)
+	aiProvider.POST("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountMutate)
+	aiProvider.GET("/:aiProviderId/account/usage", permit(auth.PermissionAIProviderManage), h.AIProviderAccountUsage)
+	aiProvider.GET("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationInfo)
+	aiProvider.POST("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.StartAIProviderAuthentication)
+	aiProvider.GET("/:aiProviderId/authentication/:attemptId", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationAttempt)
+	aiProvider.POST("/:aiProviderId/authentication/:attemptId/cancel", permit(auth.PermissionAIProviderManage), h.CancelAIProviderAuthentication)
 }

@@ -8,10 +8,12 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -62,6 +64,10 @@ func (h *Handler) invalidateCodexAccount(ctx context.Context) error {
 
 func (h *Handler) CodexAccountList(ctx context.Context, c *app.RequestContext) {
 	c.Header("Cache-Control", "no-store")
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Query: "codex-list"}, nil)
+		return
+	}
 	result, err := h.codexAccounts.List(ctx)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
@@ -81,6 +87,11 @@ func (h *Handler) CodexAccountUsage(ctx context.Context, c *app.RequestContext) 
 	revision := c.Query(revisionKey)
 	if revision == "" {
 		httputil.BadRequest(c, revisionKey+" is required")
+		return
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage,
+			daemon.Request{Query: "codex-usage", Path: accountID, Version: revision}, nil)
 		return
 	}
 	var result *model.CodexAccountUsageResponse
@@ -112,6 +123,10 @@ func (h *Handler) CodexAccountReset(ctx context.Context, c *app.RequestContext) 
 		httputil.BadRequest(c, "live_revision is required")
 		return
 	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Query: "codex-reset"}, request)
+		return
+	}
 	result, err := h.codexAccounts.RedeemReset(ctx, request)
 	if err != nil {
 		switch {
@@ -140,6 +155,18 @@ func (h *Handler) CodexAccountMutate(ctx context.Context, c *app.RequestContext)
 	}
 	if c.Request.Header.IsPut() {
 		action = "update"
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		if action == "activate" || action == "restore" {
+			release, ok := h.acquireRemoteProviderSettingsWrite(ctx, c, env, "codex", request.Force)
+			if !ok {
+				return
+			}
+			defer release()
+		}
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage,
+			daemon.Request{Query: "codex-mutate", Path: c.Param("accountId"), Scope: action}, request)
+		return
 	}
 	result, err := h.codexAccounts.Mutate(ctx, action, c.Param("accountId"), request)
 	if err != nil {
@@ -183,11 +210,15 @@ func (h *Handler) decorateCodexAccounts(ctx context.Context, result *model.Codex
 	}
 }
 
-func (h *Handler) CodexAccountLogin(_ context.Context, c *app.RequestContext) {
+func (h *Handler) CodexAccountLogin(ctx context.Context, c *app.RequestContext) {
 	c.Header("Cache-Control", "no-store")
 	var request model.CodexAccountMutation
 	if err := c.BindJSON(&request); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
+		return
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Query: "codex-login"}, request)
 		return
 	}
 	login, err := h.codexAccounts.Login(request)
@@ -202,8 +233,12 @@ func (h *Handler) CodexAccountLogin(_ context.Context, c *app.RequestContext) {
 	c.JSON(http.StatusOK, model.CodexAccountLoginResponse{Login: login})
 }
 
-func (h *Handler) CodexAccountLoginState(_ context.Context, c *app.RequestContext) {
+func (h *Handler) CodexAccountLoginState(ctx context.Context, c *app.RequestContext) {
 	c.Header("Cache-Control", "no-store")
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Query: "codex-login-status", Path: c.Param("loginId")}, nil)
+		return
+	}
 	login, err := h.codexAccounts.ReadLogin(c.Param("loginId"))
 	if err != nil {
 		httputil.NotFound(c, err.Error())
@@ -212,7 +247,11 @@ func (h *Handler) CodexAccountLoginState(_ context.Context, c *app.RequestContex
 	c.JSON(http.StatusOK, model.CodexAccountLoginResponse{Login: login})
 }
 
-func (h *Handler) CodexAccountLoginCancel(_ context.Context, c *app.RequestContext) {
+func (h *Handler) CodexAccountLoginCancel(ctx context.Context, c *app.RequestContext) {
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Query: "codex-login-cancel", Path: c.Param("loginId")}, nil)
+		return
+	}
 	if err := h.codexAccounts.CancelLogin(c.Param("loginId")); err != nil {
 		httputil.NotFound(c, err.Error())
 		return

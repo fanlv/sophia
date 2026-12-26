@@ -23,30 +23,31 @@ const (
 	Heartbeat         = 10 * time.Second
 	ControlLimit      = 2 << 20
 
-	OpStat            = "stat"
-	OpList            = "list"
-	OpMkdir           = "mkdir"
-	OpSearch          = "search"
-	OpRead            = "read"
-	OpWrite           = "write"
-	OpGit             = "git"
-	OpACP             = "acp"
-	OpTerminal        = "terminal"
-	OpProviders       = "providers"
-	OpStageAttachment = "stage-attachment"
-	OpShell           = "shell"
-	OpConventionFile  = "convention-file"
-	OpHook            = "hook"
-	OpGenerateText    = "generate-text"
-	OpProviderUsage   = "provider-usage"
-	OpProviderVersion = "provider-version"
-	OpProviderPreview = "provider-preview"
-	OpProviderAccount = "provider-account"
-	OpProviderManage  = "provider-manage"
-	OpProviderProxy   = "provider-proxy"
-	OpSkills          = "skills"
-	OpCleanupJob      = "cleanup-job"
-	OpSystemStats     = "system-stats"
+	OpStat             = "stat"
+	OpList             = "list"
+	OpMkdir            = "mkdir"
+	OpSearch           = "search"
+	OpRead             = "read"
+	OpWrite            = "write"
+	OpGit              = "git"
+	OpACP              = "acp"
+	OpTerminal         = "terminal"
+	OpProviders        = "providers"
+	OpStageAttachment  = "stage-attachment"
+	OpShell            = "shell"
+	OpConventionFile   = "convention-file"
+	OpHook             = "hook"
+	OpGenerateText     = "generate-text"
+	OpProviderUsage    = "provider-usage"
+	OpProviderVersion  = "provider-version"
+	OpProviderPreview  = "provider-preview"
+	OpProviderAccount  = "provider-account"
+	OpProviderManage   = "provider-manage"
+	OpProviderSettings = "provider-settings"
+	OpProviderProxy    = "provider-proxy"
+	OpSkills           = "skills"
+	OpCleanupJob       = "cleanup-job"
+	OpSystemStats      = "system-stats"
 )
 
 type Hello struct {
@@ -101,8 +102,9 @@ type Reply struct {
 }
 
 var (
-	ErrPathPermission = errors.New("path is outside the authorized roots")
-	ErrFileConflict   = errors.New("file version conflict")
+	ErrPathPermission         = errors.New("path is outside the authorized roots")
+	ErrFileConflict           = errors.New("file version conflict")
+	ErrInvalidProviderRequest = errors.New("invalid AI Provider request")
 )
 
 func (r Reply) Err() error {
@@ -114,6 +116,8 @@ func (r Reply) Err() error {
 		return fmt.Errorf("%w: %s", os.ErrNotExist, r.Error)
 	case "forbidden":
 		return fmt.Errorf("%w: %s", ErrPathPermission, r.Error)
+	case "invalid_provider_request":
+		return fmt.Errorf("%w: %s", ErrInvalidProviderRequest, r.Error)
 	case "conflict":
 		return fmt.Errorf("%w: %s", ErrFileConflict, r.Error)
 	default:
@@ -133,6 +137,8 @@ func WriteReply(conn *websocket.Conn, value any, err error) error {
 			reply.Code = "not_found"
 		case errors.Is(err, ErrPathPermission), errors.Is(err, os.ErrPermission):
 			reply.Code = "forbidden"
+		case errors.Is(err, ErrInvalidProviderRequest):
+			reply.Code = "invalid_provider_request"
 		case errors.Is(err, ErrFileConflict), errors.Is(err, conventionfile.ErrConflict):
 			reply.Code = "conflict"
 		}

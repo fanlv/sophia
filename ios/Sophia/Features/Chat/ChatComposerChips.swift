@@ -1606,7 +1606,9 @@ struct AIProviderUsageStrip: View {
             Task { await refresh(.codex) }
         }) { environment in
             NavigationStack {
-                RemoteProviderSettingsView(environment: environment, mode: .manage, initialProvider: "codex")
+                AIProviderCatalogSettingsView(initialProvider: "codex")
+                    .environment(\.aiProviderSettingsEnvironment, environment)
+                    .sophiaNavigationTitle(environment.displayName)
             }
             .presentationDetents([.large])
             .sophiaSheetStyle()
@@ -1671,7 +1673,7 @@ struct AIProviderUsageStrip: View {
                 if let id = environmentID, id != "local" {
                     Task {
                         do {
-                            let list = try await appModel.apiClient().executionEnvironments()
+                            let list = try await appModel.executionEnvironments()
                             guard environmentID == id else { return }
                             remoteCodexEnvironment = list.first { $0.id == id }
                         } catch { appModel.present(error) }

@@ -6,9 +6,11 @@ import (
 	"net/http"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -17,7 +19,11 @@ import (
 // the explicit "check again" action in the UI.
 func (h *Handler) AIProviderVersionCheck(ctx context.Context, c *app.RequestContext) {
 	c.Header("Cache-Control", "no-store")
-	force := string(c.Query("force")) == "1"
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.View, daemon.Request{Query: "versions", Version: c.Query("force")}, nil)
+		return
+	}
+	force := c.Query("force") == "1"
 	aiProviders, checkedAt, err := h.aiProviderVersions.Check(ctx, force)
 	if err != nil {
 		httputil.InternalErrorLog(ctx, c, "aiProvider.versions", err)
@@ -43,6 +49,10 @@ func (h *Handler) AIProviderUpgrade(ctx context.Context, c *app.RequestContext) 
 			httputil.BadRequest(c, "invalid upgrade request: "+err.Error())
 			return
 		}
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderInstall(ctx, c, env, aiProviderID, "upgrade", req.Component, false)
+		return
 	}
 	release, ok := h.acquireAIProviderSettingWrite(c, aiProviderID)
 	if !ok {

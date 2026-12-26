@@ -501,3 +501,19 @@ func signInCommand(provider string, env map[string]string) string {
 	}
 	return executil.ShellCommand(args[0], args[1:], env)
 }
+
+func CodexAccountInfo(accounts *model.CodexAccountResponse, automatic bool, revision int64) model.AIProviderAccountResponse {
+	response := model.AIProviderAccountResponse{
+		AutoSwitch: automatic, Revision: revision,
+		ActiveID: accounts.Current.ManagedID, Configured: accounts.Current.HasAuth,
+		Current:  model.AIProviderAccountIdentity{Status: accounts.Current.Status},
+		Accounts: []model.AIProviderSavedAccount{},
+	}
+	if account := accounts.Current.Account; account != nil {
+		response.Current.Email, response.Current.Username, response.Current.Method = account.Email, account.Name, account.AuthType
+	}
+	for _, account := range accounts.Accounts {
+		response.Accounts = append(response.Accounts, model.AIProviderSavedAccount{ID: account.ID, Name: account.Name})
+	}
+	return response
+}

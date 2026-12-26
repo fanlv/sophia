@@ -63,6 +63,7 @@ import { RefreshButton } from './RefreshButton';
 import { useAuthPrincipal } from '../auth';
 import { fetchAgentList } from '../api/agents';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
+import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
 import { getConventionTarget, type ConventionSnapshot } from '../api/projectConventions';
 import './GraphWorkflowPage.css';
 
@@ -2359,7 +2360,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
 
           {!viewingRun && launchAgent && directory && (
             <div className="graph-run-strip" data-testid="graph-run-target">
-              <span>{environments.find(item => item.id === environmentId && item.id !== 'local')?.name || (environmentId === 'local' ? t('executionEnvironments.local') : environmentId)}</span>
+              <ExecutionEnvironmentLabel id={environmentId || 'local'} environment={environments.find(item => item.id === (environmentId || 'local'))} />
               <code>{directory}</code>
               {currentConvention?.value?.version ? (
                 <span>{t('executionEnvironments.conventionVersion', { version: currentConvention.value.version })}</span>

@@ -68,8 +68,10 @@ flowchart LR
 ### FR-5 CLI 发布与开机自启
 
 - 从 `cmd/sophia-daemon-cli` 构建独立程序。Git tag 触发 GitHub Release，发布 macOS 和 Linux 的 amd64、arm64 制品、摘要校验文件和安装脚本。`curl | sh` 安装识别系统与架构，支持选择发布版本，校验后替换二进制。配对状态和运行数据存于执行用户的独立状态目录。 [GitHub Release 资产链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
-- 管理员可在 Web 和 iOS 的「执行环境」设置生成含单次配对码的安装链接和终端命令。该命令安装指定的 daemon 版本，连接所填的 Sophia HTTPS 入口，并注册开机自启。管理员可在生成命令前填写长期有效的入口地址。
-- CLI 提供配对、前台运行、服务安装、启动、停止、状态、日志和卸载。macOS 以系统级 LaunchDaemon 开机启动，Linux 首版使用 systemd 系统服务。注册服务使用管理员权限，运行使用配对的普通用户和明确的 Provider 搜索路径。daemon 上线与 Provider 可用分别显示，钥匙串或登录凭据不可用时报告 Provider 的实际状态。 [macOS launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) · [systemd 服务运行身份](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#User=)
+- 管理员可在 Web 和 iOS 的「执行环境」设置生成含单次配对码的安装链接和终端命令。该命令安装指定版本，连接所填的 Sophia HTTPS 入口，并注册后台自启。管理员可在生成命令前填写长期有效的入口地址。
+- 普通用户安装的服务随登录启动。需要无人登录也能开机启动时，使用 `service install --boot`，系统可能要求管理员授权。`service status` 显示运行状态、自启时机和异常退出后重启状态。手动 `service stop` 后，服务会等下一次手动启动或相应的登录、开机事件。`run` 在终端临时接收任务，已有实例时只提示。运行时使用安装用户的 Provider 搜索路径，daemon 上线状态与 Provider 可用状态分别显示。 [macOS launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) · [systemd 用户会话](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+- 正式发行版启动后定期检查官方更新，也可运行 `update` 立即检查。下载通过校验后安装，运行中的 daemon 在空闲时切换到新版本。
+- `uninstall` 使用当前设备凭据取消配对，移除后台服务，等 daemon 停止后删除程序及其本机状态。Sophia 不可达时保留凭据供重试。`uninstall --local-only` 可离线卸载，可以随后从 Sophia 撤销该环境的配对。`service uninstall` 仅移除后台服务并保留配对。
 
 #### 发布后的操作命令
 
@@ -141,7 +143,7 @@ Web 和 iOS 从 Agent 或 Job 打开「项目约定」时，按 FR-2 显示目�
 | 单次 AI 生成 | Job 标题在 Job 环境解析配置的标题 Provider，不可用时使用现有标题回退。无 Job 的 IM 快捷回复使用接收 Agent 的环境。 | [标题生成](../../backend/cmd/web/handler/job_title.go) · [单次生成](../../backend/cmd/web/handler/text_generator.go) |
 | 项目与全局 Skills | 项目 Skills 的列表、补全、安装、更新和移除按 Agent 或 Job 的实际环境与目录生效，全局 Skills 使用所选环境的执行用户目录。Sophia 仓库的项目工具安装由服务主机执行。远端 Skill 或 Hook 调用 `sophia-cli` 时，使用原 Sophia 的地址及相应业务授权。配对凭证仅用于设备连接和回报。 | [Skills 入口](../../backend/cmd/web/handler/skills.go) · [CLI 连接](../../cmd/sophia-cli/client.go) |
 | IM、推送和消息预设 | 新 IM 会话用绑定或所选 Agent，继续同一会话按原任务执行。远端生成的图片或文件从对应环境读取后，由 Sophia 投递。预设消息的文件引用按收件任务解析，推送跳转到原 Job 或 Session。Sophia 管理 IM 登录、出站队列和推送归档。 | [IM 网关](../../backend/cmd/web/handler/im_gateway.go) · [推送消息](../../backend/cmd/web/handler/push_messages.go) |
-| 历史与观测 | 任务列表、收藏、定时执行记录、用量统计和日志可按实际执行环境筛选。环境停用后仍可读 Sophia 保存的记录。环境详情显示工作目录可达性、CPU、内存、磁盘、运行数量及适用的并发限制。Sophia 自身的系统统计以服务主机为目标。 | [统计](../../backend/cmd/web/handler/stats.go) |
+| 历史与观测 | 任务列表汇总当前 Sophia 保存的任务。收藏、定时执行记录、用量统计和日志可按实际执行环境筛选。环境停用后仍可读 Sophia 保存的记录。环境详情显示工作目录可达性、CPU、内存、磁盘、运行数量及适用的并发限制。Sophia 自身的系统统计以服务主机为目标。 | [统计](../../backend/cmd/web/handler/stats.go) |
 | 存储与清理 | Sophia 管理服务主机的存储。删除任务或清理历史时，执行环境回收该任务的运行状态和临时文件，项目目录由用户管理。目标暂时离线时记录待清理状态，恢复并核对授权后处理。 | [存储](../../backend/cmd/web/handler/storage.go) |
 | 服务级配置与运维 | 用户、权限、登录、Job 历史、工作流定义和 Sophia 服务升级由 Sophia 管理。环境安装、升级和重启由对应执行机的 daemon 生命周期管理。 | [服务与设置路由](../../backend/cmd/web/api.go) · [Sophia 服务重启](../../backend/services/runtime/restart.go) |
 

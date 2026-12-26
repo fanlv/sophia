@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
 import { invalidateSkillsCache, type SkillInfo } from '../../utils/skills';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
+import { ExecutionEnvironmentScope } from '../ExecutionEnvironmentPicker';
 import { useAuthPrincipal } from '../../auth';
 import '../TimerControls.css';
 import './SkillSettings.css';
@@ -536,15 +537,8 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
           </div>
         </div>
 
-        {scope === 'global' && (
-          <label>
-            {t('executionEnvironments.title')}
-            {environments.length > 1 ? <select className="form-control" value={environmentId}
-              disabled={adding || updating} onChange={event => setEnvironmentId(event.target.value)}>
-              {environments.map(item => <option key={item.id} value={item.id}>{item.id === 'local' ? t('executionEnvironments.local') : item.name}</option>)}
-            </select> : <span> · {t('executionEnvironments.local')}</span>}
-          </label>
-        )}
+        {scope === 'global' && <ExecutionEnvironmentScope environments={environments} value={environmentId}
+          onChange={setEnvironmentId} disabled={adding || updating} />}
         {scope === 'project' && (
           <div className="skill-agent-picker">
             <label className="skill-agent-label" htmlFor="skillProjectAgent">

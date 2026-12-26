@@ -210,8 +210,13 @@ private enum AIProviderCatalogFilter: String, CaseIterable {
 // MARK: - AI 提供商目录
 
 @MainActor
+extension EnvironmentValues {
+    @Entry var aiProviderSettingsEnvironment: ExecutionEnvironmentInfo?
+}
+
 struct AIProviderCatalogSettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.aiProviderSettingsEnvironment) private var environment
 
     @State private var items: [AIProviderCatalogItem] = []
     @State private var accounts: [AIProviderAccountEntry] = []
@@ -248,6 +253,19 @@ struct AIProviderCatalogSettingsView: View {
     @State private var pendingPresentation: AIProviderCatalogPresentation?
 
     private var canManage: Bool { model.can("ai-provider.manage") }
+
+    init(initialProvider: String? = nil) {
+        _expandedAIProviderId = State(initialValue: initialProvider)
+    }
+
+    private func settingsClient() throws -> APIClient {
+        try model.apiClient().forAIProviderSettings(in: environment?.id)
+    }
+
+    private func scopedConfirmation(_ message: String) -> String {
+        guard let environment else { return message }
+        return AppLanguage.localizedFormat("执行环境：%@", environment.displayName) + "\n\n" + message
+    }
 
     var body: some View {
         Group {
@@ -662,7 +680,7 @@ struct AIProviderCatalogSettingsView: View {
             .disabled(disabled)
             .accessibilityLabel((isCheckingVersions ? "正在检查更新…" : "检查更新").localizedForApp)
             .accessibilityIdentifier("ai-provider-catalog-check-versions")
-            if canManage {
+            if canManage, environment == nil {
                 Button {
                     present(.editor(CustomAIProviderFormState()))
                 } label: {
@@ -1276,7 +1294,7 @@ struct AIProviderCatalogSettingsView: View {
             if request == catalogRequest { isLoading = false }
         }
         do {
-            let directory = try await model.managedAIProviderDirectory()
+            let directory = try await model.managedAIProviderDirectory(environmentID: environment?.id)
             guard request == catalogRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
             items = prioritizeCatalogItems(directory.items, accounts: directory.accounts)
             accounts = directory.accounts
@@ -1297,7 +1315,7 @@ struct AIProviderCatalogSettingsView: View {
         accountNamesRequest += 1
         let request = accountNamesRequest
         do {
-            let result = try await model.apiClient().aiProviderAccountNames()
+            let result = try await settingsClient().aiProviderAccountNames()
             guard request == accountNamesRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
             accountCounts = result.names.mapValues(\.count)
             accountNamesError = ""
@@ -1317,7 +1335,7 @@ struct AIProviderCatalogSettingsView: View {
             if request == versionRequest { isCheckingVersions = false }
         }
         do {
-            let response = try await model.managedAIProviderVersions(force: force)
+            let response = try await model.managedAIProviderVersions(force: force, environmentID: environment?.id)
             guard request == versionRequest, generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
             versions = Dictionary(
                 (response.aiProviders ?? []).map { ($0.aiProviderId, $0) },
@@ -1335,7 +1353,7 @@ struct AIProviderCatalogSettingsView: View {
     private func loadRevisions(_ aiProviderId: String) async {
         guard revisions[aiProviderId] == nil else { return }
         do {
-            let response = try await model.apiClient().aiProviderCatalogDetail(aiProviderID: aiProviderId)
+            let response = try await settingsClient().aiProviderCatalogDetail(aiProviderID: aiProviderId)
             revisions[aiProviderId] = response.revisions ?? []
         } catch {
             presentError(error, summary: "读取修订历史失败")
@@ -1387,9 +1405,9 @@ struct AIProviderCatalogSettingsView: View {
         queue(.confirmation(AIProviderCatalogConfirmation(
             intent: .upgrade(aiProviderId: item.aiProviderId, component: scope),
             title: "升级这个 AI 提供商？",
-            message: changes.isEmpty
+            message: scopedConfirmation(changes.isEmpty
                 ? AppLanguage.localizedFormat("将按目录预置流程升级“%@”。", name)
-                : AppLanguage.localizedFormat("将在 Sophia 服务端升级“%@”。\n\n%@", name, changes),
+                : AppLanguage.localizedFormat("将升级“%@”。\n\n%@", name, changes)),
             confirmTitle: "确认升级",
             cancelTitle: "关闭"
         )))
@@ -1404,11 +1422,11 @@ struct AIProviderCatalogSettingsView: View {
         queue(.confirmation(AIProviderCatalogConfirmation(
             intent: .upgradeAll(aiProviderIds: candidates.map(\.aiProviderId)),
             title: "更新全部 AI 提供商？",
-            message: AppLanguage.localizedFormat(
+            message: scopedConfirmation(AppLanguage.localizedFormat(
                 "将按顺序更新以下 %d 个 AI 提供商；单个 AI 提供商失败时会保留完整结果并继续更新其余项目：\n\n%@",
                 candidates.count,
                 names
-            ),
+            )),
             confirmTitle: "确认全部更新",
             cancelTitle: "关闭"
         )))
@@ -1423,7 +1441,7 @@ struct AIProviderCatalogSettingsView: View {
         Task { @MainActor in
             defer { pendingAIProviderId = nil }
             do {
-                let preview = try await model.apiClient().aiProviderUninstallPreview(aiProviderID: item.aiProviderId, component: scope)
+                let preview = try await settingsClient().aiProviderUninstallPreview(aiProviderID: item.aiProviderId, component: scope)
                 guard generation == model.currentConnectionGeneration else { return }
                 if let reason = preview.manualReason {
                     queue(.error(PresentedError(title: "手动卸载".localizedForApp, detail: reason)))
@@ -1431,7 +1449,7 @@ struct AIProviderCatalogSettingsView: View {
                 }
                 let force = !preview.blockingJobIDs.isEmpty
                 var message = AppLanguage.localizedFormat(
-                    "将在 Sophia 服务端卸载“%@”。账号、设置和会话记录会保留。\n\n%@",
+                    "将卸载“%@”。账号、设置和会话记录会保留。\n\n%@",
                     name, preview.commands.joined(separator: "\n")
                 )
                 if force {
@@ -1442,7 +1460,7 @@ struct AIProviderCatalogSettingsView: View {
                 queue(.confirmation(AIProviderCatalogConfirmation(
                     intent: .uninstall(aiProviderId: item.aiProviderId, component: scope, force: force),
                     title: "卸载这个 AI 提供商？",
-                    message: message,
+                    message: scopedConfirmation(message),
                     confirmTitle: "确认卸载",
                     cancelTitle: "保留安装"
                 )))
@@ -1469,7 +1487,7 @@ struct AIProviderCatalogSettingsView: View {
         Task { @MainActor in
             defer { busy = nil }
             do {
-                let client = try model.apiClient()
+                let client = try settingsClient()
                 let response = try await request(client)
                 guard generation == model.currentConnectionGeneration else { return }
                 guard let result = response.result else {
@@ -1521,7 +1539,7 @@ struct AIProviderCatalogSettingsView: View {
             var stoppedByConflict = false
 
             do {
-                let client = try model.apiClient()
+                let client = try settingsClient()
                 for (index, item) in candidates.enumerated() {
                     guard generation == model.currentConnectionGeneration else { return }
                     let displayName = item.displayName.isEmpty ? item.aiProviderId : item.displayName
@@ -1605,7 +1623,7 @@ struct AIProviderCatalogSettingsView: View {
         Task { @MainActor in
             defer { pendingAIProviderId = nil }
             do {
-                let response = try await model.apiClient().revalidateAIProvider(
+                let response = try await settingsClient().revalidateAIProvider(
                     aiProviderID: aiProviderId,
                     revision: item.currentRevision
                 )
@@ -1655,7 +1673,7 @@ struct AIProviderCatalogSettingsView: View {
             ),
             environment: environment
         )
-        let client = try model.apiClient()
+        let client = try settingsClient()
         let response: CustomAIProviderResponse
         if let aiProviderId = form.aiProviderId {
             response = form.restore
@@ -1703,7 +1721,7 @@ struct AIProviderCatalogSettingsView: View {
         statusMessage = nil
         Task { @MainActor in
             do {
-                let response = try await model.apiClient().customAIProviderDeleteImpact(aiProviderID: aiProviderId)
+                let response = try await settingsClient().customAIProviderDeleteImpact(aiProviderID: aiProviderId)
                 pendingAIProviderId = nil
                 guard let impact = response.impact else {
                     throw APIError(
@@ -1747,7 +1765,7 @@ struct AIProviderCatalogSettingsView: View {
         statusMessage = "正在删除 AI 提供商…".localizedForApp
         Task { @MainActor in
             do {
-                let response = try await model.apiClient().deleteCustomAIProvider(aiProviderID: aiProviderId, force: force)
+                let response = try await settingsClient().deleteCustomAIProvider(aiProviderID: aiProviderId, force: force)
                 pendingAIProviderId = nil
                 statusMessage = "已删除 AI 提供商".localizedForApp
                 await load(showLoading: false)

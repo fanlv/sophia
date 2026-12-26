@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import type { ScheduleInfo } from '../types';
 import { cronToHuman, timerDate } from '../utils/timers';
 import { ClockIcon } from './ComposerIcons';
+import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
 
 const iconPaths = {
   history: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-4v4l3 2',
@@ -61,11 +63,11 @@ export function TimerField({ label, children, wide }: { label: string; children?
   );
 }
 
-export function TimerConfiguration({ timer, agentName, workflowName, environmentName, children }: {
+export function TimerConfiguration({ timer, agentName, workflowName, environment, children }: {
   timer: ScheduleInfo;
   agentName?: string;
   workflowName?: string;
-  environmentName?: string;
+  environment?: ExecutionEnvironment;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -81,7 +83,9 @@ export function TimerConfiguration({ timer, agentName, workflowName, environment
       {cron && <TimerField label={t('timers.cron')}><code>{cron}</code></TimerField>}
       <TimerField label={t('timers.zone')}>{timer.timeZone || undefined}</TimerField>
       <TimerField label={t('timers.agent')}>{agentName || timer.agentId || undefined}</TimerField>
-      {timer.environmentId && <TimerField label={t('executionEnvironments.title')}>{environmentName || (timer.environmentId === 'local' ? t('executionEnvironments.local') : timer.environmentId)}</TimerField>}
+      {timer.environmentId && <TimerField label={t('executionEnvironments.title')}>
+        <ExecutionEnvironmentLabel id={timer.environmentId} environment={environment} />
+      </TimerField>}
       {timer.projectConventionVersion ? <TimerField label={t('projectConventions.title')}>{t('projectConventions.current', { version: timer.projectConventionVersion })}</TimerField> : null}
       {timer.providerRevision && <TimerField label={t('timers.providerRevision')}><code>{timer.providerRevision}</code></TimerField>}
       {timer.workflowVersion && <TimerField label={t('timers.version')}><code>{timer.workflowVersion}</code></TimerField>}

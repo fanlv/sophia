@@ -32,7 +32,7 @@ struct AgentDirectoryToolbarButton: View {
             AgentDirectoryBrowserView(
                 agentTitle: agentTitle,
                 agentRoot: agentRoot ?? "",
-                remembersHomeDirectory: remembersHomeDirectory && (environmentID ?? "local") == "local",
+                remembersHomeDirectory: remembersHomeDirectory,
                 environmentID: environmentID, jobID: jobID
             )
             .id([agentRoot, environmentID, jobID])
@@ -56,18 +56,46 @@ struct AgentDirectoryBrowserView: View {
     @State private var fileDestination: AgentFileDestination?
     @State private var showsHiddenItems = false
     @State private var showsConventions = false
+    @State private var showsAuthorizedRoots = false
+    @State private var selectedEnvironmentID: String?
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var environmentError: PresentedError?
+    @State private var environmentRefresh = 0
+    @State private var environmentGeneration = 0
     /// 文件保存成功后 +1，触发已经打开的目录列表重新读取。
     @State private var directoryReloadToken = 0
 
+    private var initialEnvironmentID: String {
+        guard let environmentID, !environmentID.isEmpty else { return "local" }
+        return environmentID
+    }
+
     private var normalizedRoot: String {
-        agentRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeEnvironmentID == initialEnvironmentID ? agentRoot.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+
+    private var activeEnvironmentID: String { selectedEnvironmentID ?? initialEnvironmentID }
+    private var canSwitchEnvironment: Bool { jobID == nil && model.can("file.read") }
+    private var restoresHomeDirectory: Bool { remembersHomeDirectory || selectedEnvironmentID != nil }
+    private var activeEnvironment: ExecutionEnvironmentInfo? {
+        environments.first { $0.id == activeEnvironmentID }
+    }
+    private var switchableEnvironments: [ExecutionEnvironmentInfo] {
+        environments.filter { item in
+            item.id == "local" || item.id == activeEnvironmentID || (item.status != "revoked" && item.roots?.isEmpty == false)
+        }
+    }
+    private var authorizedRoots: [String] { activeEnvironment?.roots ?? [] }
+    private var currentDirectoryPath: String { routes.last?.path ?? listedRoot ?? normalizedRoot }
+    private var showsEnvironmentPicker: Bool {
+        canSwitchEnvironment && (activeEnvironmentID != "local" || switchableEnvironments.contains { $0.id != "local" })
     }
 
     var body: some View {
         NavigationStack(path: $routes) {
             rootContent
                 .background(SophiaTheme.canvas)
-                .sophiaNavigationTitle(agentTitle)
+                .sophiaNavigationTitle(canSwitchEnvironment ? "文件浏览器".localizedForApp : agentTitle)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("关闭") { dismiss() }
@@ -92,8 +120,22 @@ struct AgentDirectoryBrowserView: View {
                         .sophiaPlainNavigationBackButton()
                 }
         }
+        .id(environmentGeneration)
         .sophiaCenteredDialog()
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
+        .task(id: environmentRefresh) { await loadEnvironments() }
+        .sheet(isPresented: $showsAuthorizedRoots) {
+            SophiaChoiceSheet(
+                title: "授权根目录",
+                choices: authorizedRoots.map { SophiaChoice(id: $0, title: $0) },
+                selection: Binding(get: { currentDirectoryPath }, set: { path in
+                    if path != currentDirectoryPath { routes.append(AgentDirectoryRoute(path: path)) }
+                }),
+                accessibilityPrefix: "files-root-choice"
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
+        }
         .sheet(isPresented: $showsConventions) {
             NavigationStack {
                 ProjectConventionsView(workdir: normalizedRoot, environmentID: environmentID, jobID: jobID)
@@ -118,7 +160,7 @@ struct AgentDirectoryBrowserView: View {
                     Text("当前账号缺少 file.read 权限，无法读取Agent目录。".localizedForApp)
                         .font(.sophia(.detail))
                 }
-            } else if normalizedRoot.isEmpty && !remembersHomeDirectory {
+            } else if normalizedRoot.isEmpty && !canSwitchEnvironment && !restoresHomeDirectory {
                 ContentUnavailableView {
                     Label("Agent没有工作目录".localizedForApp, systemImage: "folder.badge.questionmark")
                         .font(.sophia(.control, weight: .semibold))
@@ -133,28 +175,104 @@ struct AgentDirectoryBrowserView: View {
     }
 
     private func directoryView(_ route: AgentDirectoryRoute?) -> some View {
-        AgentDirectoryView(
-            directory: route?.path ?? normalizedRoot,
-            initialListing: route?.listing,
-            restoresHomeDirectory: remembersHomeDirectory && route == nil,
-            environmentID: environmentID, jobID: jobID,
-            showsHiddenItems: $showsHiddenItems,
-            onOpenFile: openFile,
-            onOpenParent: { openParent($0, from: route) },
-            onJump: { listing, currentPath in
-                guard routes.last == route else { return }
-                if (environmentID ?? "local") == "local" { model.rememberDirectoryJump(listing.current) }
-                if listing.current != currentPath {
-                    routes.append(AgentDirectoryRoute(path: listing.current, listing: listing))
+        let generation = environmentGeneration
+        let requestEnvironmentID = selectedEnvironmentID ?? environmentID
+        return VStack(spacing: 0) {
+            if showsEnvironmentPicker {
+                HStack(spacing: 12) {
+                    ExecutionEnvironmentPicker(
+                        environments: switchableEnvironments,
+                        selection: Binding(get: { activeEnvironmentID }, set: switchEnvironment),
+                        identifier: "files-environment-picker", choiceIdentifier: "files-environment-choice",
+                        onOpen: { environmentRefresh += 1 }
+                    )
+                    if authorizedRoots.count > 1 {
+                        authorizedRootsButton
+                    }
+                    Spacer(minLength: 0)
                 }
-            },
-            onVisit: { path, remember in
-                if route == nil { listedRoot = path }
-                if remembersHomeDirectory && remember && routes.last == route {
-                    model.rememberHomeFileDirectory(path)
-                }
+                .padding(.horizontal, 16)
+            } else if canSwitchEnvironment || requestEnvironmentID != nil {
+                ExecutionEnvironmentLabel(id: activeEnvironmentID, environment: activeEnvironment)
+                    .font(.sophia(.detail, weight: .medium))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 4)
             }
-        )
+            AgentDirectoryView(
+                directory: route?.path ?? normalizedRoot,
+                initialListing: route?.listing,
+                restoresHomeDirectory: restoresHomeDirectory && route == nil,
+                environmentID: requestEnvironmentID, jobID: jobID,
+                environmentError: environmentError,
+                showsHiddenItems: $showsHiddenItems,
+                isCurrentEnvironment: { generation == environmentGeneration },
+                onRetryEnvironments: { environmentRefresh += 1 },
+                onOpenFile: { path in
+                    if generation == environmentGeneration { openFile(path) }
+                },
+                onOpenParent: { openParent($0, from: route) },
+                onJump: { listing, currentPath in
+                    guard routes.last == route else { return }
+                    model.rememberDirectoryJump(listing.current, environmentID: requestEnvironmentID)
+                    if listing.current != currentPath {
+                        routes.append(AgentDirectoryRoute(path: listing.current, listing: listing))
+                    }
+                },
+                onVisit: { path, remember in
+                    if route == nil { listedRoot = path }
+                    if restoresHomeDirectory && remember && routes.last == route {
+                        model.rememberHomeFileDirectory(path, environmentID: requestEnvironmentID)
+                    }
+                }
+            )
+        }
+        .background(SophiaTheme.surface)
+    }
+
+    private var authorizedRootsButton: some View {
+        Button {
+            sophiaDismissKeyboard()
+            showsAuthorizedRoots = true
+        } label: {
+            HStack(spacing: 6) {
+                Text("授权根目录".localizedForApp)
+                Image(systemName: "chevron.down")
+                    .accessibilityHidden(true)
+            }
+            .font(.sophia(.detail, weight: .semibold))
+            .foregroundStyle(SophiaTheme.accent)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("files-root-picker")
+    }
+
+    private func switchEnvironment(_ id: String) {
+        guard id != activeEnvironmentID else { return }
+        environmentGeneration += 1
+        routes.removeAll()
+        listedRoot = nil
+        selectedEnvironmentID = id
+    }
+
+    private func loadEnvironments() async {
+        guard canSwitchEnvironment || activeEnvironmentID != "local" else { return }
+        let connection = model.currentConnectionGeneration
+        do {
+            let items = try await model.executionEnvironments()
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
+            environments = items
+            environmentError = nil
+        } catch {
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration, canSwitchEnvironment else { return }
+            environmentError = PresentedError(
+                title: (error as? APIError)?.summary ?? "操作失败",
+                detail: (error as? APIError)?.detail ?? String(describing: error)
+            )
+        }
     }
 
     private func openParent(_ parent: String, from route: AgentDirectoryRoute?) {
@@ -173,6 +291,7 @@ struct AgentDirectoryBrowserView: View {
     private func openFile(_ filePath: String) {
         do {
             let baseURL = try model.apiClient().baseURL
+            let environmentID = selectedEnvironmentID ?? self.environmentID
             guard let previewURL = ChatLinkTarget.filePreviewURL(baseURL: baseURL, path: filePath, jobID: jobID ?? "", environmentID: environmentID) else {
                 throw APIError(
                     summary: "无法生成文件 URL",
@@ -223,14 +342,16 @@ private struct AgentDirectoryView: View {
     let restoresHomeDirectory: Bool
     let environmentID: String?
     let jobID: String?
+    let environmentError: PresentedError?
     @Binding var showsHiddenItems: Bool
+    let isCurrentEnvironment: () -> Bool
+    let onRetryEnvironments: () -> Void
     let onOpenFile: (String) -> Void
     let onOpenParent: (String) -> Void
     let onJump: (DirectoryListingResponse, String) -> Void
     let onVisit: (String, Bool) -> Void
 
     @State private var listedPath: String?
-    @State private var environmentName: String?
     @State private var pathDraft: String?
     @State private var parentPath: String?
     @State private var directories: [String] = []
@@ -281,15 +402,10 @@ private struct AgentDirectoryView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .onAppear {
-            if let listedPath { onVisit(listedPath, true) }
-        }
-        .task(id: environmentID) {
-            guard let id = environmentID, id != "local" else { return }
-            let list = try? await model.apiClient().executionEnvironments()
-            guard !Task.isCancelled else { return }
-            environmentName = list?.first { $0.id == id }?.displayName
+            if isCurrentEnvironment(), let listedPath { onVisit(listedPath, true) }
         }
         .task(id: directory) {
+            guard isCurrentEnvironment() else { return }
             if let initialListing, listedPath == nil {
                 apply(initialListing)
                 onVisit(initialListing.current, true)
@@ -306,6 +422,12 @@ private struct AgentDirectoryView: View {
 
     @ViewBuilder
     private var directoryContent: some View {
+        if let environmentError {
+            AgentBrowserErrorCard(error: environmentError, onRetry: onRetryEnvironments)
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+        }
+
         if let parentPath {
             AgentBrowserRow(
                 title: "返回上级目录".localizedForApp,
@@ -341,11 +463,10 @@ private struct AgentDirectoryView: View {
     private var locationHeader: some View {
         AgentBrowserLocationHeader(
             path: currentPath,
-            detail: [environmentID.map { $0 == "local" ? "本机".localizedForApp : environmentName ?? $0 },
-                     failure == nil && !isLoading ? entryCountSummary : nil].compactMap { $0 }.joined(separator: " · "),
+            detail: failure == nil && !isLoading ? entryCountSummary : "",
             pathInput: Binding(get: { pathDraft ?? currentPath }, set: { pathDraft = $0 }),
             onSubmitPath: submitPath,
-            pathHistory: (read: { model.directoryJumpHistory }, onSelect: jumpToPath),
+            pathHistory: (read: { model.directoryJumpHistory(environmentID: environmentID) }, onSelect: jumpToPath),
             showsHiddenItems: $showsHiddenItems
         )
         .accessibilityIdentifier("files-location-card")
@@ -414,13 +535,17 @@ private struct AgentDirectoryView: View {
     }
 
     private func download(path: String, name: String) async {
-        guard downloadingPath == nil, exportRequest == nil else { return }
+        guard isCurrentEnvironment(), downloadingPath == nil, exportRequest == nil else { return }
+        let connection = model.currentConnectionGeneration
         downloadingPath = path
         defer { downloadingPath = nil }
         do {
             let url = try await model.apiClient().downloadAgentFile(path: path, fileName: name, environmentID: environmentID, jobID: jobID)
-            exportRequest = AgentFileExport(url: url)
+            let export = AgentFileExport(url: url)
+            guard isCurrentEnvironment(), connection == model.currentConnectionGeneration else { return }
+            exportRequest = export
         } catch {
+            guard isCurrentEnvironment(), connection == model.currentConnectionGeneration else { return }
             model.present(error)
         }
     }
@@ -438,7 +563,7 @@ private struct AgentDirectoryView: View {
     }
 
     private func load(jump: String? = nil) async {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, isCurrentEnvironment() else { return }
         requestGeneration += 1
         let generation = requestGeneration
         let connectionGeneration = model.currentConnectionGeneration
@@ -451,7 +576,8 @@ private struct AgentDirectoryView: View {
         }
 
         let destination = jump ?? currentPath
-        let remembered = jump == nil && restoresHomeDirectory && listedPath == nil ? model.lastHomeFileDirectory : nil
+        let remembered = jump == nil && restoresHomeDirectory && listedPath == nil
+            ? model.lastHomeFileDirectory(environmentID: environmentID) : nil
         let requestedPath = remembered ?? destination
         let submittedDraft = pathDraft
         var failures: [Error] = []
@@ -463,12 +589,14 @@ private struct AgentDirectoryView: View {
             } catch let caught where requestedPath != destination && !(caught is CancellationError) {
                 guard generation == requestGeneration,
                       connectionGeneration == model.currentConnectionGeneration,
+                      isCurrentEnvironment(),
                       !Task.isCancelled else { return }
                 failures.append(caught)
                 listing = try await client.listDirectory(path: destination, includeAncestors: true, environmentID: environmentID, jobID: jobID)
             }
             guard generation == requestGeneration,
                   connectionGeneration == model.currentConnectionGeneration,
+                  isCurrentEnvironment(),
                   !Task.isCancelled else { return }
             if jump != nil {
                 if pathDraft == submittedDraft { pathDraft = nil }
@@ -482,6 +610,7 @@ private struct AgentDirectoryView: View {
         } catch let caught {
             guard generation == requestGeneration,
                   connectionGeneration == model.currentConnectionGeneration,
+                  isCurrentEnvironment(),
                   !Task.isCancelled else { return }
             failures.append(caught)
         }

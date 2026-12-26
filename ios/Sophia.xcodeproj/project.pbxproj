@@ -36,6 +36,7 @@
 		A1000000000000000000007A /* UsageIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000007A /* UsageIndicator.swift */; };
 		A10000000000000000000080 /* SystemResourcesCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000080 /* SystemResourcesCard.swift */; };
 		A10000000000000000000081 /* SophiaCalendarDateField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000081 /* SophiaCalendarDateField.swift */; };
+		A100000000000000000000E4 /* ExecutionEnvironmentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E4 /* ExecutionEnvironmentPicker.swift */; };
 		A10000000000000000000005 /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* APIModels.swift */; };
 		A10000000000000000000006 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* APIClient.swift */; };
 		A10000000000000000000007 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* KeychainStore.swift */; };
@@ -145,6 +146,7 @@
 		A2000000000000000000007C /* PushArchiveStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushArchiveStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000080 /* SystemResourcesCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemResourcesCard.swift; sourceTree = "<group>"; };
 		A20000000000000000000081 /* SophiaCalendarDateField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SophiaCalendarDateField.swift; sourceTree = "<group>"; };
+		A200000000000000000000E4 /* ExecutionEnvironmentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExecutionEnvironmentPicker.swift; sourceTree = "<group>"; };
 		1778C73C5757B965ED76A5DB /* Pods-Sophia.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Sophia.release.xcconfig"; path = "Target Support Files/Pods-Sophia/Pods-Sophia.release.xcconfig"; sourceTree = "<group>"; };
 		A20000000000000000000001 /* SophiaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SophiaApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -345,6 +347,7 @@
 				A2000000000000000000007A /* UsageIndicator.swift */,
 				A20000000000000000000080 /* SystemResourcesCard.swift */,
 				A20000000000000000000081 /* SophiaCalendarDateField.swift */,
+				A200000000000000000000E4 /* ExecutionEnvironmentPicker.swift */,
 				A20000000000000000000071 /* SophiaWebView.swift */,
 				A20000000000000000000072 /* TerminalView.swift */,
 			);
@@ -721,6 +724,7 @@
 				A1000000000000000000007A /* UsageIndicator.swift in Sources */,
 				A10000000000000000000080 /* SystemResourcesCard.swift in Sources */,
 				A10000000000000000000081 /* SophiaCalendarDateField.swift in Sources */,
+				A100000000000000000000E4 /* ExecutionEnvironmentPicker.swift in Sources */,
 				A10000000000000000000071 /* SophiaWebView.swift in Sources */,
 				A10000000000000000000072 /* TerminalView.swift in Sources */,
 				A10000000000000000000005 /* APIModels.swift in Sources */,

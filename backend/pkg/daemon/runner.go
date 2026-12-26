@@ -70,6 +70,8 @@ func (r Runner) Serve(ctx context.Context, req Request, conn *websocket.Conn) er
 		return r.manageProxy(req, conn)
 	case OpProviderAccount:
 		return r.providerAccount(ctx, req, conn)
+	case OpProviderSettings:
+		return r.serveProviderSettings(ctx, req, conn)
 	case OpProviderManage:
 		return r.manageProvider(ctx, req, conn)
 	case OpGenerateText, OpProviderUsage, OpProviderVersion, OpProviderPreview:

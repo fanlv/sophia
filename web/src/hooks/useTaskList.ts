@@ -10,14 +10,12 @@ export function useTaskList(enabled: boolean, { prefetch = false, refreshKey }: 
 } = {}) {
   const { connected } = useConnectionStatus();
   const [open, setOpen] = useState(false);
-  const [filterEnvironmentId, selectEnvironmentFilter] = useState('');
   const [filterAgentId, setFilterAgentId] = useState(() => {
     try { return localStorage.getItem(AGENT_FILTER_KEY) || ''; } catch { return ''; }
   });
   const isOpen = enabled && open;
   const list = useJobList({
     agentId: filterAgentId || undefined,
-    environmentId: filterEnvironmentId || undefined,
     excludeScheduled: true,
     disabled: !enabled || !connected || !(prefetch || isOpen),
     refreshKey,
@@ -34,8 +32,6 @@ export function useTaskList(enabled: boolean, { prefetch = false, refreshKey }: 
     connected,
     filterAgentId,
     selectAgentFilter,
-    filterEnvironmentId,
-    selectEnvironmentFilter,
     isOpen,
     open: () => setOpen(true),
     close,

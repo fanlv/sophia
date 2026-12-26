@@ -25,7 +25,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const daemonInstallerURL = "https://github.com/fanlv/sophia/releases/download/sophia-daemon-v0.1.0/install-daemon.sh"
+const daemonInstallerURL = "https://github.com/fanlv/sophia/releases/download/sophia-daemon-v0.1.1/install-daemon.sh"
 
 var environmentErrors = []httputil.ErrorMapping{
 	{Err: environments.ErrNotFound, Status: http.StatusNotFound},
@@ -196,9 +196,14 @@ func (h *Handler) ExecutionEnvironmentRevoke(_ context.Context, c *app.RequestCo
 		httputil.MapError(c, err, environmentErrors)
 		return
 	}
+	h.cancelEnvironmentQueue(value.ID)
+	c.JSON(http.StatusOK, value)
+}
+
+func (h *Handler) cancelEnvironmentQueue(id string) {
 	if queue, ok := h.jobService.(job.MessageQueueService); ok {
 		for _, current := range h.jobService.List() {
-			if current.EnvironmentID != value.ID || current.Deleted {
+			if current.EnvironmentID != id || current.Deleted {
 				continue
 			}
 			for _, message := range current.MessageQueue {
@@ -210,7 +215,6 @@ func (h *Handler) ExecutionEnvironmentRevoke(_ context.Context, c *app.RequestCo
 			}
 		}
 	}
-	c.JSON(http.StatusOK, value)
 }
 
 func (h *Handler) ExecutionEnvironmentMetrics(ctx context.Context, c *app.RequestContext) {
@@ -315,7 +319,7 @@ func (h *Handler) DaemonPair(_ context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid daemon pairing request")
 		return
 	}
-	pairing, err := h.environments.Pair(req)
+	pairing, err := h.environments.Pair(req, c.ClientIP())
 	if err != nil {
 		httputil.MapError(c, err, environmentErrors)
 		return
@@ -323,9 +327,34 @@ func (h *Handler) DaemonPair(_ context.Context, c *app.RequestContext) {
 	c.JSON(http.StatusOK, pairing)
 }
 
+func (h *Handler) DaemonUnpair(_ context.Context, c *app.RequestContext) {
+	c.Header("Cache-Control", "no-store")
+	if !secureDaemonRequest(c) {
+		httputil.BadRequest(c, "daemon unpairing requires HTTPS")
+		return
+	}
+	id := string(c.GetHeader(daemon.EnvironmentHeader))
+	token, ok := strings.CutPrefix(string(c.GetHeader("Authorization")), "Bearer ")
+	if !ok {
+		token = ""
+	}
+	value, err := h.environments.Unpair(id, token)
+	if errors.Is(err, environments.ErrPairing) {
+		c.JSON(http.StatusUnauthorized, httputil.ErrResponse{Code: -1, Msg: daemon.InvalidPairingMessage})
+		return
+	}
+	if err != nil {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	h.cancelEnvironmentQueue(value.ID)
+	c.SetStatusCode(http.StatusNoContent)
+}
+
 func (h *Handler) DaemonConnect(ctx context.Context, c *app.RequestContext) {
+	peerIP := c.ClientIP()
 	h.upgradeDaemon(ctx, c, func(id, token string, conn *websocket.Conn) {
-		if err := h.environments.Serve(h.rootCtx, id, token, conn); err != nil && h.rootCtx.Err() == nil {
+		if err := h.environments.Serve(h.rootCtx, id, token, peerIP, conn); err != nil && h.rootCtx.Err() == nil {
 			logger.Debugf(ctx, "daemon %s control connection ended: %v", id, err)
 		}
 	})
@@ -352,7 +381,7 @@ func (h *Handler) upgradeDaemon(ctx context.Context, c *app.RequestContext, open
 	id := string(c.GetHeader(daemon.EnvironmentHeader))
 	token, ok := strings.CutPrefix(string(c.GetHeader("Authorization")), "Bearer ")
 	if !ok || !h.environments.Accepts(id, token) {
-		c.JSON(http.StatusUnauthorized, httputil.ErrResponse{Code: -1, Msg: "invalid or revoked daemon credentials"})
+		c.JSON(http.StatusUnauthorized, httputil.ErrResponse{Code: -1, Msg: daemon.InvalidPairingMessage})
 		return
 	}
 	adaptor.HertzHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

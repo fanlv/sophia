@@ -258,7 +258,7 @@ func randomToken() string {
 	return base64.RawURLEncoding.EncodeToString(value[:])
 }
 
-func (s *Service) Pair(req daemon.PairRequest) (daemon.Pairing, error) {
+func (s *Service) Pair(req daemon.PairRequest, peerIP string) (daemon.Pairing, error) {
 	if !s.limit.Allow() {
 		return daemon.Pairing{}, ErrRateLimit
 	}
@@ -274,6 +274,7 @@ func (s *Service) Pair(req daemon.PairRequest) (daemon.Pairing, error) {
 	}
 	value := environmentInfo(req.Host)
 	value.ID = "env-" + uuid.NewString()
+	value.PeerIP = peerIP
 	value.Name = code.name
 	if value.Name == "" {
 		value.Name = req.Host.Hostname
@@ -305,6 +306,20 @@ func (s *Service) Accepts(id, token string) bool {
 func (s *Service) Update(id string, options Options, revoke bool) (model.ExecutionEnvironment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateLocked(id, options, revoke)
+}
+
+// Unpair lets a device revoke only its own credentials.
+func (s *Service) Unpair(id, token string) (model.ExecutionEnvironment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.accepts(id, token) {
+		return model.ExecutionEnvironment{}, ErrPairing
+	}
+	return s.updateLocked(id, Options{}, true)
+}
+
+func (s *Service) updateLocked(id string, options Options, revoke bool) (model.ExecutionEnvironment, error) {
 	record, found := s.state.Records[id]
 	if !found {
 		return model.ExecutionEnvironment{}, ErrNotFound
@@ -402,7 +417,7 @@ func environmentEvent(events []model.ExecutionEnvironmentEvent, kind string) []m
 	return append(slices.Clone(events), model.ExecutionEnvironmentEvent{At: time.Now().UnixMilli(), Kind: kind})
 }
 
-func (s *Service) Serve(ctx context.Context, id, token string, conn *websocket.Conn) error {
+func (s *Service) Serve(ctx context.Context, id, token, peerIP string, conn *websocket.Conn) error {
 	defer conn.Close()
 	conn.SetReadLimit(daemon.ControlLimit)
 	_ = conn.SetReadDeadline(time.Now().Add(daemon.WriteTimeout))
@@ -422,6 +437,9 @@ func (s *Service) Serve(ctx context.Context, id, token string, conn *websocket.C
 	}
 	record := s.state.Records[id]
 	record.Hostname, record.OS, record.Arch, record.User, record.Version = host.Hostname, host.OS, host.Arch, host.User, host.Version
+	if peerIP != "" {
+		record.PeerIP = peerIP
+	}
 	record.LastSeen = p.lastSeen.Load()
 	record.Events = environmentEvent(record.Events, "connected")
 	if err := s.saveRecord(id, record); err != nil {

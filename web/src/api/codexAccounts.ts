@@ -1,4 +1,5 @@
 import { getCSRFToken } from '../auth';
+import { aiProviderSettingsPath } from './executionEnvironments';
 import type { CodexUsage } from '../utils/aiProviderUsage';
 
 export interface CodexAccount {
@@ -83,8 +84,8 @@ export function newCodexOperationID(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export async function codexRequest<T = Record<string, unknown>>(path = '', init?: RequestInit): Promise<T> {
-  const url = `${base}${path}`;
+export async function codexRequest<T = Record<string, unknown>>(path = '', init?: RequestInit, environmentId?: string): Promise<T> {
+  const url = aiProviderSettingsPath(`${base}${path}`, environmentId);
   const method = init?.method || 'GET';
   let response: Response;
   const headers = new Headers(init?.headers);
@@ -100,25 +101,25 @@ export async function codexRequest<T = Record<string, unknown>>(path = '', init?
   return result as T;
 }
 
-export function fetchCodexAccounts(signal?: AbortSignal) {
-  return codexRequest<CodexAccountsResponse>('', { signal });
+export function fetchCodexAccounts(signal?: AbortSignal, environmentId?: string) {
+  return codexRequest<CodexAccountsResponse>('', { signal }, environmentId);
 }
 
-export function fetchCodexAccountUsage(liveRevision: string, signal: AbortSignal) {
-  return codexRequest<CodexAccountUsageResponse>(`/current/usage?live_revision=${encodeURIComponent(liveRevision)}`, { signal });
+export function fetchCodexAccountUsage(liveRevision: string, signal: AbortSignal, environmentId?: string) {
+  return codexRequest<CodexAccountUsageResponse>(`/current/usage?live_revision=${encodeURIComponent(liveRevision)}`, { signal }, environmentId);
 }
 
-export function fetchSavedCodexAccountUsage(accountId: string, revision: string, signal: AbortSignal) {
+export function fetchSavedCodexAccountUsage(accountId: string, revision: string, signal: AbortSignal, environmentId?: string) {
   const path = `/${encodeURIComponent(accountId)}/usage?revision=${encodeURIComponent(revision)}`;
-  return codexRequest<CodexAccountUsageResponse>(path, { signal });
+  return codexRequest<CodexAccountUsageResponse>(path, { signal }, environmentId);
 }
 
-export function redeemCodexReset(liveRevision: string, creditId: string, operationId: string) {
+export function redeemCodexReset(liveRevision: string, creditId: string, operationId: string, environmentId?: string) {
   return codexRequest<CodexAccountResetResponse>('/current/reset', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ live_revision: liveRevision, credit_id: creditId, operation_id: operationId }),
-  });
+  }, environmentId);
 }
 
 export function mutateCodexAccount(
@@ -127,11 +128,12 @@ export function mutateCodexAccount(
   id: string | undefined,
   payload: Record<string, unknown> = {},
   operationId = newCodexOperationID(),
+  environmentId?: string,
 ) {
   const path = id ? `/${encodeURIComponent(id)}${action === 'update' || action === 'delete' ? '' : `/${action}`}` : `/actions/${action}`;
   return codexRequest<CodexAccountsResponse>(path, {
     method: action === 'delete' ? 'DELETE' : action === 'update' ? 'PUT' : 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ revision: state.revision, live_revision: state.live_revision, operation_id: operationId, ...payload }),
-  });
+  }, environmentId);
 }

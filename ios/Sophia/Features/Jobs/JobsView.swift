@@ -568,12 +568,9 @@ private struct SessionFavoritesView: View {
                             .accessibilityIdentifier("session-favorites-error")
                     }
                 }
-                if favoriteEnvironments.count > 1 {
-                    Picker("执行环境", selection: $favoriteEnvironmentID) {
-                        Text("全部环境").tag("")
-                        ForEach(favoriteEnvironments) { Text($0.displayName).tag($0.id) }
-                    }
-                    .accessibilityIdentifier("favorite-environment-filter")
+                if favoriteEnvironments.count > 1 || !favoriteEnvironmentID.isEmpty {
+                    ExecutionEnvironmentPicker(environments: favoriteEnvironments, selection: $favoriteEnvironmentID,
+                                               allowsAll: true, identifier: "favorite-environment-filter")
                 }
                 if let items = state.items?.filter({ favoriteEnvironmentID.isEmpty || ($0.environmentId ?? "local") == favoriteEnvironmentID }),
                    !items.isEmpty {
@@ -607,7 +604,7 @@ private struct SessionFavoritesView: View {
         .task(id: refreshRevision) {
             guard refreshRevision != nil else { return }
             await model.refreshSessionFavorites()
-            if let result = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
+            if let result = try? await model.executionEnvironments(), !Task.isCancelled {
                 favoriteEnvironments = result
             }
         }
@@ -723,20 +720,6 @@ struct TaskListDialog: View {
     let onSelectJob: (JobSummary) -> Void
     let onJobDeleted: (JobSummary) -> Void
 
-    private struct EnvironmentJobsQuery: Equatable {
-        let id: String
-        let agentID: String?
-        let excludeScheduled: Bool
-        let connectionRevision: UInt64
-    }
-
-    @State private var environments: [ExecutionEnvironmentInfo] = []
-    @State private var environmentID = ""
-    @State private var environmentJobs: [JobSummary] = []
-    @State private var environmentQueryLoaded: EnvironmentJobsQuery?
-    @State private var environmentCursor: String?
-    @State private var loadingEnvironmentJobs = false
-    @State private var environmentRequestID = UUID()
     @State private var actionPresentation: JobActionPresentation?
     @State private var presentsListAgentSelector = false
 
@@ -777,9 +760,7 @@ struct TaskListDialog: View {
                     Task {
                         do {
                             try await model.renameJob(id: job.id, title: title)
-                            await loadEnvironmentJobs(reset: true)
-                        }
-                        catch { model.present(error) }
+                        } catch { model.present(error) }
                     }
                 },
                 onDelete: {
@@ -790,7 +771,6 @@ struct TaskListDialog: View {
                             try await model.deleteJob(id: job.id)
                             guard revision == model.connectionRevision else { return }
                             onJobDeleted(job)
-                            await loadEnvironmentJobs(reset: true)
                         } catch { model.present(error) }
                     }
                 }
@@ -819,25 +799,16 @@ struct TaskListDialog: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .refreshable {
-            if environmentID.isEmpty { await model.refreshDashboard() }
-            else { await loadEnvironmentJobs(reset: true) }
-        }
-        .task(id: environmentJobsQuery) {
-            if environmentJobsQuery != nil { await loadEnvironmentJobs(reset: true) }
-        }
+        .refreshable { await model.refreshDashboard() }
         .task(id: model.connectionState.isConnected) {
             guard model.connectionState.isConnected else { return }
-            if let environments = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
-                self.environments = environments
-            }
             await model.refreshAIProviderCatalog()
         }
     }
 
     @ViewBuilder
     private var jobList: some View {
-        if visibleJobs.isEmpty && (environmentID.isEmpty ? model.isRefreshing : loadingEnvironmentJobs || environmentQueryLoaded != environmentJobsQuery) {
+        if visibleJobs.isEmpty && model.isRefreshing {
             HStack { Spacer(); ProgressView(); Spacer() }
                 .padding(.top, 80)
         } else if visibleJobs.isEmpty {
@@ -921,13 +892,10 @@ struct TaskListDialog: View {
                 }
                 .onAppear {
                     guard job.id == jobs.last?.id, showsLoadMoreJobs else { return }
-                    Task {
-                        if environmentID.isEmpty { await model.loadMoreJobs() }
-                        else { await loadEnvironmentJobs(reset: false) }
-                    }
+                    Task { await model.loadMoreJobs() }
                 }
             }
-            if (environmentID.isEmpty ? model.isLoadingMore : loadingEnvironmentJobs) && !showsOnlyActiveJobs {
+            if model.isLoadingMore && !showsOnlyActiveJobs {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 60)
                     .accessibilityLabel("加载更多")
@@ -941,7 +909,6 @@ struct TaskListDialog: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
                 listAgentSelector
-                environmentSelector
                 scheduledJobsToggle
                 Spacer(minLength: 0)
                 activeJobsFilter
@@ -950,7 +917,6 @@ struct TaskListDialog: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     listAgentSelector
-                    environmentSelector
                     Spacer(minLength: 8)
                     activeJobsFilter
                 }
@@ -965,25 +931,6 @@ struct TaskListDialog: View {
     private var listAgentSelector: some View {
         agentSelector(title: selectedAgentTitle, identifier: "agent-selector") {
             presentsListAgentSelector = true
-        }
-    }
-
-    @ViewBuilder
-    private var environmentSelector: some View {
-        if environments.count > 1 {
-            Menu {
-                Button("全部环境") { environmentID = "" }
-                ForEach(environments) { environment in
-                    Button(environment.displayName) { environmentID = environment.id }
-                }
-            } label: {
-                Label(environments.first(where: { $0.id == environmentID })?.displayName
-                      ?? "全部环境".localizedForApp, systemImage: "desktopcomputer")
-                    .font(.sophia(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accent)
-                    .frame(minHeight: 44)
-            }
-            .accessibilityIdentifier("job-environment-filter")
         }
     }
 
@@ -1050,51 +997,13 @@ struct TaskListDialog: View {
     }
 
     private var visibleJobs: [JobSummary] {
-        if environmentID.isEmpty { return showsOnlyActiveJobs ? model.activeJobs : model.jobs }
-        guard environmentQueryLoaded == environmentJobsQuery else { return [] }
-        if !showsOnlyActiveJobs { return environmentJobs }
-        return environmentJobs.filter { $0.status == "pending" || $0.status == "running" }
+        showsOnlyActiveJobs ? model.activeJobs : model.jobs
     }
 
     /// The server cursor describes the unfiltered Job list. Reusing it while the local active-only
     /// filter is selected suggests there are more active rows even when only older terminal Jobs remain.
     private var showsLoadMoreJobs: Bool {
-        if environmentID.isEmpty { return model.hasMoreJobs && !showsOnlyActiveJobs }
-        return environmentQueryLoaded == environmentJobsQuery && environmentCursor != nil && !showsOnlyActiveJobs
-    }
-
-    private var environmentJobsQuery: EnvironmentJobsQuery? {
-        guard !environmentID.isEmpty else { return nil }
-        return EnvironmentJobsQuery(id: environmentID, agentID: model.selectedAgentID,
-                                    excludeScheduled: model.hideScheduledJobs, connectionRevision: model.connectionRevision)
-    }
-
-    private func loadEnvironmentJobs(reset: Bool) async {
-        guard let query = environmentJobsQuery,
-              reset || (!loadingEnvironmentJobs && environmentQueryLoaded == query && environmentCursor != nil) else { return }
-        let id = UUID()
-        environmentRequestID = id
-        loadingEnvironmentJobs = true
-        defer { if environmentRequestID == id { loadingEnvironmentJobs = false } }
-        do {
-            let page = try await model.apiClient().jobs(agentID: query.agentID, cursor: reset ? nil : environmentCursor,
-                                                        excludeScheduled: query.excludeScheduled, environmentID: query.id)
-            guard !Task.isCancelled, environmentRequestID == id, environmentJobsQuery == query else { return }
-            if reset {
-                environmentJobs = page.jobs
-            } else {
-                let existing = Set(environmentJobs.map(\.id))
-                environmentJobs.append(contentsOf: page.jobs.filter { !existing.contains($0.id) })
-            }
-            environmentQueryLoaded = query
-            environmentCursor = page.hasMore ? page.nextCursor : nil
-        } catch is CancellationError { return }
-        catch {
-            guard !Task.isCancelled, environmentRequestID == id, environmentJobsQuery == query else { return }
-            environmentQueryLoaded = query
-            if reset { environmentJobs = []; environmentCursor = nil }
-            model.present(error)
-        }
+        model.hasMoreJobs && !showsOnlyActiveJobs
     }
 
     private func agent(for job: JobSummary) -> AgentSummary? {
@@ -1119,9 +1028,7 @@ struct TaskListDialog: View {
         Task {
             do {
                 try await model.setJobPinned(id: job.id, pinned: (job.pinnedAt ?? 0) == 0)
-                await loadEnvironmentJobs(reset: true)
-            }
-            catch { model.present(error) }
+            } catch { model.present(error) }
         }
     }
 

@@ -275,7 +275,18 @@ var (
 	acpProbeFailuresMu sync.Mutex
 )
 
+var envVersionProvider func(string) int64
+
+// SetEnvVersionProvider supplies the settings generation in a daemon process.
+// Set it at startup, before any probes begin.
+func SetEnvVersionProvider(provider func(string) int64) {
+	envVersionProvider = provider
+}
+
 func aiProviderEnvVersion(aiProviderID string) int64 {
+	if envVersionProvider != nil {
+		return envVersionProvider(aiProviderID)
+	}
 	repo, err := repository.NewSettingsRepo()
 	if err != nil {
 		return 0

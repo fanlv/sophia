@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelDialog } from './PanelDialog';
-import { RemoteProviderSettings } from './settings/RemoteProviderSettings';
+import { AIProviderInstallSettings } from './settings/AIProviderInstallSettings';
 import { useTranslation } from 'react-i18next';
 import {
   aiProviderUsageProvider,
@@ -323,7 +323,7 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
         </button>
         {remoteAccountsOpen && createPortal(
           <PanelDialog title={t('remoteProviders.codexAccounts')} onClose={() => { setRemoteAccountsOpen(false); load('codex'); }}>
-            <RemoteProviderSettings environmentId={environmentId} initialProvider="codex" />
+            <AIProviderInstallSettings key={environmentId} environmentId={environmentId} initialProvider="codex" />
           </PanelDialog>, document.body)}
       </>}
       {loading && !current ? (

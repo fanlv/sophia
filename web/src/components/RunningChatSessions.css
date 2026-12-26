@@ -19,7 +19,7 @@
 
 .running-chat-session {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   width: 100%;
   min-width: 0;
@@ -55,16 +55,12 @@
   flex: none;
 }
 
-.running-chat-preview .agent-avatar {
-  margin-block-start: 4px;
-}
-
 .running-chat-session-details {
   display: flex;
+  align-items: last baseline;
   flex: 1 1 auto;
-  flex-direction: column;
   min-width: 0;
-  gap: 4px;
+  gap: 8px;
 }
 
 .running-chat-session-title {
@@ -74,8 +70,9 @@
 
 .running-chat-session-meta {
   display: flex;
+  flex: none;
   align-items: baseline;
-  justify-content: space-between;
+  max-width: 50%;
   gap: 8px;
 }
 
@@ -96,6 +93,7 @@
 
 .running-chat-preview .running-chat-session-title {
   display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -131,7 +129,6 @@
 }
 
 .running-chat-list .running-chat-session {
-  align-items: center;
   min-height: 52px;
   padding: 10px 14px;
 }

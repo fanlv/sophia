@@ -7,24 +7,24 @@ interface UsageRead {
   error?: string;
 }
 
-export function useCodexAccountUsage(accountId: string | undefined, revision: string | undefined, refresh = 0) {
+export function useCodexAccountUsage(accountId: string | undefined, revision: string | undefined, refresh = 0, environmentId?: string) {
   const [read, setRead] = useState<UsageRead | null>(null);
-  const key = revision ? [accountId ?? 'current', revision, refresh].join('/') : undefined;
+  const key = revision ? [environmentId ?? 'local', accountId ?? 'current', revision, refresh].join('/') : undefined;
   const current = read?.key === key ? read : null;
 
   useEffect(() => {
     if (!key || !revision) return;
     const controller = new AbortController();
     const request = accountId === undefined
-      ? fetchCodexAccountUsage(revision, controller.signal)
-      : fetchSavedCodexAccountUsage(accountId, revision, controller.signal);
+      ? fetchCodexAccountUsage(revision, controller.signal, environmentId)
+      : fetchSavedCodexAccountUsage(accountId, revision, controller.signal, environmentId);
     void request.then(snapshot => {
       if (!controller.signal.aborted) setRead({ key, snapshot });
     }, error => {
       if (!controller.signal.aborted) setRead({ key, error: String(error) });
     });
     return () => controller.abort();
-  }, [accountId, key, revision]);
+  }, [accountId, environmentId, key, revision]);
 
   return { snapshot: current?.snapshot, error: current?.error, loading: Boolean(key && !current) };
 }

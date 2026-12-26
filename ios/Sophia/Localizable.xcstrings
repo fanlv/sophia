@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "执行环境：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Execution environment: %@"
+          }
+        }
+      }
+    },
+    "登录链接使用本机回调，请在「%@」上打开。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sign-in link uses a local callback. Open it on %@."
+          }
+        }
+      }
+    },
+    "将升级“%@”。\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrade “%@”.\n\n%@"
+          }
+        }
+      }
+    },
+    "将卸载“%@”。账号、设置和会话记录会保留。\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uninstall “%@”. Accounts, settings, and conversation history will be kept.\n\n%@"
+          }
+        }
+      }
+    },
     "执行环境" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Execution environments" } }
@@ -9,6 +49,16 @@
     "本机" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Local" } }
+      }
+    },
+    "文件浏览器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "File browser" } }
+      }
+    },
+    "授权根目录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Authorized roots" } }
       }
     },
     "全部环境" : {
@@ -34,6 +84,41 @@
     "环境名称" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Environment name" } }
+      }
+    },
+    "对端 IP" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Peer IP" } }
+      }
+    },
+    "添加环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add environment" } }
+      }
+    },
+    "刷新执行环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh environments" } }
+      }
+    },
+    "暂无可用的执行环境。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No execution environments available." } }
+      }
+    },
+    "%lld 个在线 · 共 %lld 个" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld online · %lld total" } }
+      }
+    },
+    "最近在线 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Last seen %@" } }
+      }
+    },
+    "配对码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pairing code" } }
       }
     },
     "生成配对码" : {
@@ -24972,18 +25057,18 @@
         }
       }
     },
-    "账号库由此 Sophia 后端共享。切换影响后续 Codex 执行；请先退出使用同一目录的外部 Codex CLI 或 IDE 会话。" : {
+    "账号保存在所选执行环境。切换影响该环境后续的 Codex 执行。请先退出使用同一目录的外部 Codex CLI 或 IDE 会话。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accounts are shared by this Sophia server. Switching affects subsequent Codex runs. First close external Codex CLI or IDE sessions using the same directory."
+            "value" : "Accounts are stored in the selected execution environment. Switching affects later Codex runs there. Close external Codex CLI or IDE sessions using the same directory first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "账号库由此 Sophia 后端共享。切换影响后续 Codex 执行；请先退出使用同一目录的外部 Codex CLI 或 IDE 会话。"
+            "value" : "账号保存在所选执行环境。切换影响该环境后续的 Codex 执行。请先退出使用同一目录的外部 Codex CLI 或 IDE 会话。"
           }
         }
       }

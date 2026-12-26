@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
@@ -52,11 +53,35 @@ func (s *CacheService) UpgradeBuiltinAIProvider(ctx context.Context, aiProviderI
 }
 
 func (s *CacheService) UpgradeBuiltinComponent(ctx context.Context, aiProviderID, component string) (*model.AIProviderInstallResult, error) {
-	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, component, true)
+	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, component, true, nil)
 }
 
 func (s *CacheService) InstallBuiltinComponent(ctx context.Context, aiProviderID, component string) (*model.AIProviderInstallResult, error) {
-	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, component, false)
+	return s.runBuiltinAIProviderInstall(ctx, aiProviderID, component, false, nil)
+}
+
+// ChangeBuiltinInstallation runs the local installer under the execution
+// daemon's runtime maintenance lock. Validation runs after the lock is released.
+func (s *CacheService) ChangeBuiltinInstallation(ctx context.Context, id, component, action string, acquire func() (func(), error)) (*model.AIProviderInstallResult, error) {
+	switch action {
+	case "install", "upgrade":
+		return s.runBuiltinAIProviderInstall(ctx, id, component, action == "upgrade", acquire)
+	case "uninstall":
+		return s.uninstallBuiltinComponent(ctx, id, component, acquire)
+	default:
+		return nil, fmt.Errorf("unknown installation action %q", action)
+	}
+}
+
+func acquireInstallMaintenance(acquire func() (func(), error)) (func(), error) {
+	if acquire == nil {
+		return func() {}, nil
+	}
+	release, err := acquire()
+	if err != nil {
+		return nil, err
+	}
+	return sync.OnceFunc(release), nil
 }
 
 func validateComponent(aiProviderID, component string) error {
@@ -77,7 +102,7 @@ func installedComponent(status aiproviderinstall.Status, component string) bool 
 	}
 }
 
-func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProviderID, component string, upgrade bool) (*model.AIProviderInstallResult, error) {
+func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProviderID, component string, upgrade bool, acquire func() (func(), error)) (*model.AIProviderInstallResult, error) {
 	if err := validateComponent(aiProviderID, component); err != nil {
 		return nil, err
 	}
@@ -98,6 +123,11 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 		return nil, err
 	}
 	defer release()
+	endMaintenance, err := acquireInstallMaintenance(acquire)
+	if err != nil {
+		return nil, err
+	}
+	defer endMaintenance()
 
 	checker := aiproviderinstall.Checker{}
 	definition := aiproviderinstall.Definition{Bin: def.Bin, ACPProgram: def.ACPProgram}
@@ -172,6 +202,7 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 	if component == "cli" {
 		return result, nil
 	}
+	endMaintenance()
 	validation := &model.AIProviderValidationResult{}
 	binding := catalog.BindingForBuiltin(def)
 	entry, validateErr := ValidateBinding(ctx, binding, aiProviderEnvVersion(def.AIProviderID), nil)
@@ -223,11 +254,20 @@ func (s *CacheService) UninstallPlan(ctx context.Context, aiProviderID, componen
 }
 
 func (s *CacheService) UninstallBuiltinComponent(ctx context.Context, aiProviderID, component string) (*model.AIProviderInstallResult, error) {
+	return s.uninstallBuiltinComponent(ctx, aiProviderID, component, nil)
+}
+
+func (s *CacheService) uninstallBuiltinComponent(ctx context.Context, aiProviderID, component string, acquire func() (func(), error)) (*model.AIProviderInstallResult, error) {
 	release, err := aiproviderinstall.BeginOperation()
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	endMaintenance, err := acquireInstallMaintenance(acquire)
+	if err != nil {
+		return nil, err
+	}
+	defer endMaintenance()
 
 	steps, err := s.UninstallPlan(ctx, aiProviderID, component)
 	if err != nil {

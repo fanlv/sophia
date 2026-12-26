@@ -6,6 +6,7 @@ import { timerFetch } from '../utils/timers';
 import { fetchAIProviderList } from '../api/aiProviders';
 import { findMainAgent } from '../utils/agent';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
+import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
 import { AIProviderPicker, ModelPicker } from './AIProviderModelPicker';
 import { FormDialog } from './FormDialog';
 import { ScheduleDateTimeInput } from './ScheduleDateTimeInput';
@@ -107,8 +108,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
   const catalog = remoteCatalog?.id === remote ? remoteCatalog : undefined;
   const aiProviders = (remote ? catalog?.providers ?? [] : options.aiProviders).filter(aiProvider =>
     aiProvider.available !== false && aiProvider.models?.availableModels?.length);
-  const environmentName = (id?: string) => options.environments?.find(item => item.id === id && id !== 'local')?.name
-    ?? (!id || id === 'local' ? t('executionEnvironments.local') : id);
+  const environmentFor = (id?: string) => options.environments?.find(item => item.id === id);
   // Keep the saved target when editing a timer whose AI Provider or model is no longer listed.
   const selectedAIProvider = aiProviders.find(aiProvider => aiProvider.ai_provider_id === selection.aiProviderId)
     ?? (schedule && selection.aiProviderId ? undefined : aiProviders[0]);
@@ -212,7 +212,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
           <h3 className="timer-preview-title">{preview.name}</h3>
           <TimerConfiguration
             timer={preview}
-            environmentName={environmentName(preview.environmentId)}
+            environment={environmentFor(preview.environmentId)}
             agentName={options.agents.find(item => item.id === preview.agentId)?.title}
             workflowName={options.workflows.find(item => item.id === preview.graphWorkflowId)?.name}
           />
@@ -262,10 +262,12 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
                   {options.agents.map(item => <option key={item.id} value={item.id}>{item.title || item.id}</option>)}
                 </select>
               </label>
-              <label>
-                {t('executionEnvironments.title')}
-                <input className="form-control" value={environmentName(environmentId)} readOnly />
-              </label>
+              <div className="form-field">
+                <span>{t('executionEnvironments.title')}</span>
+                <div className="execution-environment-static-field">
+                  <ExecutionEnvironmentLabel id={environmentId} environment={environmentFor(environmentId)} />
+                </div>
+              </div>
               <label>
                 {t('timers.workdir')}
                 <input className="form-control" value={workdir} onChange={event => setWorkdir(event.target.value)} placeholder={targetAgent?.workdir || t('timers.agentDefaults')} />

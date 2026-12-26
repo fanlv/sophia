@@ -2,6 +2,7 @@ export interface ExecutionEnvironment {
   id: string;
   name: string;
   hostname?: string;
+  peerIp?: string;
   os?: string;
   arch?: string;
   user?: string;
@@ -13,12 +14,13 @@ export interface ExecutionEnvironment {
 }
 
 export async function environmentRequest<T>(endpoint: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/execution-environments${endpoint}`, {
+  const url = `/api/v1/execution-environments${endpoint}`;
+  const response = await fetch(url, {
     ...init,
     ...(init?.body ? { headers: { 'Content-Type': 'application/json' } } : {}),
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error(`${init?.method || 'GET'} ${endpoint} HTTP ${response.status}\n${await response.text()}`);
+  if (!response.ok) throw new Error(`${init?.method || 'GET'} ${url} HTTP ${response.status}\n${await response.text()}`);
   return response.json();
 }
 
@@ -33,4 +35,9 @@ export function environmentQuery(environmentId?: string, jobId?: string): URLSea
   if (environmentId) params.set('environmentId', environmentId);
   if (jobId) params.set('jobId', jobId);
   return params;
+}
+
+export function aiProviderSettingsPath(path: string, environmentId?: string) {
+  if (!environmentId || environmentId === 'local') return path;
+  return path.replace('/api/v1/ai-provider', `/api/v1/execution-environments/${encodeURIComponent(environmentId)}/ai-provider`);
 }

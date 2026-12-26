@@ -6,6 +6,7 @@ import { ScheduleEditModal, type TimerOptions } from './ScheduleEditModal';
 import { FormDialog } from './FormDialog';
 import { RefreshButton } from './RefreshButton';
 import { listExecutionEnvironments } from '../api/executionEnvironments';
+import { ExecutionEnvironmentPicker } from './ExecutionEnvironmentPicker';
 import { TimerConfiguration, TimerIcon } from './TimerPresentation';
 import { TimerExecutionDetail, TimerExecutionRow, TimerJobAction, TimerPlanRow, TimerRecords, type TimerExecution } from './TimerRecords';
 import './TimerManagement.css';
@@ -207,7 +208,6 @@ export default function TimerManagement({ permissions }: { permissions: string[]
     }
   };
   const agentName = (id?: string) => options.agents.find(item => item.id === id)?.title || id;
-  const environmentName = (id?: string) => options.environments?.find(item => item.id === id && id !== 'local')?.name;
   const workflowName = (id?: string) => options.workflows.find(item => item.id === id)?.name || id;
   const isExecutionDetail = view === 'executions' && Boolean(executionId);
   const showHistoryList = view === 'executions' && !isExecutionDetail;
@@ -369,14 +369,9 @@ export default function TimerManagement({ permissions }: { permissions: string[]
                         onChange={value => { setCursor(''); setAgent(value); }}
                       />
                     )}
-                    {(options.environments?.length ?? 0) > 1 && (
-                      <TimerFilter
-                        label={t('executionEnvironments.title')}
-                        allLabel={t('executionEnvironments.all')}
-                        value={environment}
-                        options={(options.environments ?? []).map(item => ({ value: item.id, label: environmentName(item.id) ?? t('executionEnvironments.local') }))}
-                        onChange={value => { setCursor(''); setEnvironment(value); }}
-                      />
+                    {((options.environments?.length ?? 0) > 1 || environment) && (
+                      <ExecutionEnvironmentPicker environments={options.environments ?? []} value={environment} allowAll compact
+                        onChange={value => { setCursor(''); setEnvironment(value); }} />
                     )}
                     <TimerFilter
                       label={t('timers.state')}
@@ -466,7 +461,7 @@ export default function TimerManagement({ permissions }: { permissions: string[]
         >
           {actionError && <pre className="timer-feedback timer-feedback-error" role="alert">{actionError}</pre>}
           {confirm.action !== 'delete' ? (
-            <TimerConfiguration timer={confirm.timer} agentName={agentName(confirm.timer.agentId)} workflowName={workflowName(confirm.timer.graphWorkflowId)} environmentName={environmentName(confirm.timer.environmentId)} />
+            <TimerConfiguration timer={confirm.timer} agentName={agentName(confirm.timer.agentId)} workflowName={workflowName(confirm.timer.graphWorkflowId)} environment={options.environments?.find(item => item.id === confirm.timer.environmentId)} />
           ) : <p className="form-dialog-message">{t('timers.deleteDescription')}</p>}
         </FormDialog>
       )}

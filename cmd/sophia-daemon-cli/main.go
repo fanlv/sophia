@@ -24,19 +24,49 @@ var version = "dev"
 const help = `Usage: sophia-daemon-cli [--state-dir DIR] <command>
 
   pair --server URL     Connect using a one-time pairing code.
-  run                   Run the paired daemon in the foreground.
-  status                Show the saved pairing and host details.
-  service <action>      install, start, stop, status, logs, or uninstall.
+  run                   Accept Sophia tasks in this terminal until Ctrl+C.
+  service <action>      Manage the background service. See service --help.
+  status                Show the saved pairing and host details as JSON.
+  update                Check for and install the latest official release now.
+  uninstall             Unpair, stop and remove this daemon and its local files.
   version               Print the daemon version.
 
-Use pair --code-stdin for unattended setup and --trust-host HOST when
-the configured entry redirects to another hostname.
+For daily use, pair and then run service install. If the daemon is already
+running, run reports that and exits. Release builds also check for updates
+automatically while running. See pair --help for unattended enrollment
+and uninstall --help for offline removal.
 `
+
+const helpChinese = `用法：sophia-daemon-cli [--state-dir DIR] <命令>
+
+  pair --server URL     用一次性配对码连接 Sophia。
+  run                   在当前终端接收 Sophia 任务，按 Ctrl+C 停止。
+  service <操作>        管理后台服务，详见 service --help。
+  status                以 JSON 查看已保存的配对和本机信息。
+  update                立即检查并安装最新官方版本。
+  uninstall             取消配对，停止并移除服务和本机安装文件。
+  version               显示当前版本。
+
+日常使用时，配对后执行 service install 即可。已运行时再次执行 run
+只会提示当前状态。发行版在运行期间会自动检查更新。离线卸载见 uninstall --help。
+`
+
+func localText(english, chinese string) string {
+	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if locale := os.Getenv(name); locale != "" {
+			if strings.HasPrefix(strings.ToLower(locale), "zh") {
+				return chinese
+			}
+			break
+		}
+	}
+	return english
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:]); err != nil && !errors.Is(err, context.Canceled) {
+	if err := run(ctx, os.Args[1:]); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -45,7 +75,7 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	root := flag.NewFlagSet("sophia-daemon-cli", flag.ContinueOnError)
 	stateDir := root.String("state-dir", "", "directory for pairing state")
-	root.Usage = func() { fmt.Fprint(root.Output(), help) }
+	root.Usage = func() { fmt.Fprint(root.Output(), localText(help, helpChinese)) }
 	if err := root.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -60,6 +90,7 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(version)
 		return nil
 	}
+	explicitState := *stateDir != ""
 	if *stateDir == "" {
 		dir, err := os.UserConfigDir()
 		if err != nil {
@@ -74,26 +105,28 @@ func run(ctx context.Context, args []string) error {
 	if os.Geteuid() == 0 {
 		return fmt.Errorf("run sophia-daemon-cli as the user that will execute tasks")
 	}
-	configFile := filepath.Join(dir, "pairing.json")
-	config, loadErr := loadConfig(configFile)
 	switch root.Arg(0) {
 	case "pair":
-		if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
-			return loadErr
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
 		}
-		return pair(ctx, root.Args()[1:], configFile, config)
-	case "run":
-		if loadErr != nil {
-			return fmt.Errorf("load daemon pairing: %w", loadErr)
-		}
-		worker, err := daemon.NewRunner(ctx, dir)
+		lock, err := lockDirectory(dir)
 		if err != nil {
 			return err
 		}
-		return (daemon.Client{}).Run(ctx, config, worker, daemon.HostInfo(version))
+		defer lock.Close()
+		configFile := filepath.Join(dir, pairingFile)
+		config, err := loadConfig(configFile)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return pair(ctx, root.Args()[1:], configFile, config)
+	case "run":
+		return foreground(ctx, root.Args()[1:], dir)
 	case "status":
-		if loadErr != nil {
-			return fmt.Errorf("load daemon pairing: %w", loadErr)
+		config, err := loadConfig(filepath.Join(dir, pairingFile))
+		if err != nil {
+			return pairingError(err)
 		}
 		return json.NewEncoder(os.Stdout).Encode(struct {
 			Environment string       `json:"environmentId"`
@@ -101,16 +134,23 @@ func run(ctx context.Context, args []string) error {
 			Host        daemon.Hello `json:"host"`
 		}{config.EnvironmentID, config.Server, daemon.HostInfo(version)})
 	case "service":
-		if root.NArg() != 2 {
-			return fmt.Errorf("specify one service action: install, start, stop, status, logs, or uninstall")
-		}
-		if root.Arg(1) == "install" && loadErr != nil {
-			return fmt.Errorf("pair this daemon before installing its service: %w", loadErr)
-		}
-		return service(ctx, root.Arg(1), dir)
+		return service(ctx, root.Args()[1:], dir)
+	case "update":
+		return update(ctx, root.Args()[1:])
+	case "uninstall":
+		return uninstall(ctx, root.Args()[1:], dir, explicitState)
 	default:
 		return fmt.Errorf("unknown command %q", root.Arg(0))
 	}
+}
+
+const pairingFile = "pairing.json"
+
+func pairingError(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New(localText("Pair this daemon first with sophia-daemon-cli pair --server URL.", "请先用 sophia-daemon-cli pair --server URL 配对。"))
+	}
+	return fmt.Errorf("load daemon pairing: %w", err)
 }
 
 func pair(ctx context.Context, args []string, file string, previous daemon.ClientConfig) error {

@@ -7,6 +7,7 @@ struct APIClient: @unchecked Sendable {
     private let csrfToken: String
     private let session: URLSession
     private let onUnauthorized: (@MainActor @Sendable (APIError) async -> Void)?
+    private var providerSettingsEnvironmentID: String?
 
     init(
         serverAddress: String,
@@ -444,8 +445,8 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/execution-environments/\(id)")
     }
 
-    func executionEnvironmentPairingCode(name: String, server: String) async throws -> ExecutionEnvironmentPairingCode {
-        var body = ["name": name, "server": server]
+    func executionEnvironmentPairingCode(server: String) async throws -> ExecutionEnvironmentPairingCode {
+        var body = ["server": server]
         if baseURL.scheme == "https" {
             body["connectedServer"] = baseURL.absoluteString
         }
@@ -680,6 +681,12 @@ struct APIClient: @unchecked Sendable {
     }
 
     // MARK: - AI 提供商管理
+
+    func forAIProviderSettings(in environmentID: String?) -> Self {
+        var client = self
+        client.providerSettingsEnvironmentID = environmentID
+        return client
+    }
 
     func storageOverview(refresh: Bool = false) async throws -> StorageOverview {
         try await request(path: refresh ? "api/v1/system/storage/refresh" : "api/v1/system/storage", method: refresh ? "POST" : "GET") { response in
@@ -1134,14 +1141,12 @@ struct APIClient: @unchecked Sendable {
         agentID: String?,
         cursor: String? = nil,
         limit: Int = 50,
-        excludeScheduled: Bool = false,
-        environmentID: String? = nil
+        excludeScheduled: Bool = false
     ) async throws -> JobsPage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let agentID, !agentID.isEmpty {
             query.append(URLQueryItem(name: "agentId", value: agentID))
         }
-        query += environmentQuery(environmentID: environmentID)
         if let cursor, !cursor.isEmpty {
             query.append(URLQueryItem(name: "cursor", value: cursor))
         }
@@ -1858,7 +1863,13 @@ struct APIClient: @unchecked Sendable {
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
         validate: ((Response) -> String?)?
     ) async throws -> Response {
-        let endpoint = endpointURL(path: path, query: query)
+        let endpointPath: String
+        if path.hasPrefix("api/v1/ai-provider/"), let environmentID = providerSettingsEnvironmentID, environmentID != "local" {
+            endpointPath = "api/v1/execution-environments/\(environmentID)/" + path.dropFirst("api/v1/".count)
+        } else {
+            endpointPath = path
+        }
+        let endpoint = endpointURL(path: endpointPath, query: query)
         let writesAuth = method != "GET" && path.hasPrefix("api/v1/auth/")
         var request = URLRequest(url: endpoint, cachePolicy: writesAuth ? .reloadIgnoringLocalCacheData : cachePolicy)
         request.httpMethod = method

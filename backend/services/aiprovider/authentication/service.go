@@ -21,7 +21,6 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
-	"github.com/fanlv/sophia/backend/services/config"
 	"github.com/fanlv/sophia/backend/types/consts"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -39,17 +38,22 @@ type attempt struct {
 	done       chan struct{}
 }
 
+type Environment interface {
+	GetACPEnvVersion(string) int64
+	GetACPEnvVars(string) map[string]string
+}
+
 type Service struct {
 	root     context.Context
 	catalog  *catalog.Service
-	settings config.SettingsService
+	settings Environment
 	cache    *probe.CacheService
 	acquire  func(string) (func(), bool)
 	mu       sync.Mutex
 	attempts map[string]*attempt
 }
 
-func NewService(root context.Context, catalog *catalog.Service, settings config.SettingsService, cache *probe.CacheService, acquire func(string) (func(), bool)) *Service {
+func NewService(root context.Context, catalog *catalog.Service, settings Environment, cache *probe.CacheService, acquire func(string) (func(), bool)) *Service {
 	return &Service{root: root, catalog: catalog, settings: settings, cache: cache, acquire: acquire, attempts: make(map[string]*attempt)}
 }
 

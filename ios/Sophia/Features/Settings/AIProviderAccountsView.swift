@@ -4,6 +4,7 @@ import UIKit
 @MainActor
 struct AIProviderAccountsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.aiProviderSettingsEnvironment) private var environment
     let provider: AIProviderAccountEntry
     var installed = false
     var availability = ""
@@ -487,7 +488,7 @@ struct AIProviderAccountsView: View {
         let sequence = loadSequence
         loadError = ""
         do {
-            let next = try await model.apiClient().aiProviderAccount(provider: provider.id)
+            let next = try await model.apiClient().forAIProviderSettings(in: environment?.id).aiProviderAccount(provider: provider.id)
             guard generation == model.currentConnectionGeneration, sequence == loadSequence, !Task.isCancelled else { return }
             if snapshot?.activeId != next.activeId || snapshot?.current.email != next.current.email ||
                 snapshot?.current.username != next.current.username || snapshot?.revision != next.revision {
@@ -510,7 +511,7 @@ struct AIProviderAccountsView: View {
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
-            let response = try await model.apiClient().aiProviderAccount(provider: provider.id, profile: account.id)
+            let response = try await model.apiClient().forAIProviderSettings(in: environment?.id).aiProviderAccount(provider: provider.id, profile: account.id)
             guard generation == model.currentConnectionGeneration else { return }
             if let command = response.profileSignInCommand {
                 profileLogin = ProfileLogin(name: account.name, command: command, identity: response.current)
@@ -530,7 +531,7 @@ struct AIProviderAccountsView: View {
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
-            let next = try await model.apiClient().aiProviderAccountUsage(provider: provider.id, profile: account?.id)
+            let next = try await model.apiClient().forAIProviderSettings(in: environment?.id).aiProviderAccountUsage(provider: provider.id, profile: account?.id)
             guard generation == model.currentConnectionGeneration else { return }
             usage = next
         } catch {
@@ -546,7 +547,7 @@ struct AIProviderAccountsView: View {
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
-            try await model.apiClient().mutateAIProviderAccount(provider: provider.id, body: AIProviderAccountMutation(
+            try await model.apiClient().forAIProviderSettings(in: environment?.id).mutateAIProviderAccount(provider: provider.id, body: AIProviderAccountMutation(
                 action: action, revision: snapshot.revision, accountId: account, name: name,
                 region: action == "save_credential" ? region : nil, secret: secret, enabled: enabled,
                 workspaceId: provider.id == "opencode" && ["save_credential", "set_workspace"].contains(action) ? workspace : nil
@@ -586,6 +587,7 @@ func aiProviderAccountWebsite(_ website: URL?) -> some View {
 @MainActor
 private struct AIProviderAccountConnectionView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.aiProviderSettingsEnvironment) private var environment
     let provider: String
     let onChanged: @MainActor () async -> Void
     @State private var info: AIProviderAuthenticationInfo?
@@ -615,6 +617,9 @@ private struct AIProviderAccountConnectionView: View {
                         Button("复制登录链接") { UIPasteboard.general.string = url.absoluteString }
                             .accessibilityIdentifier("ai-provider-account-auth-copy-link")
                     }
+                    if let environment, validLinks.contains(where: Self.usesLocalCallback) {
+                        aiProviderSettingsHint(AppLanguage.localizedFormat("登录链接使用本机回调，请在「%@」上打开。", environment.displayName))
+                    }
                     if let attempt, attempt.running {
                         Button("取消登录") { Task { await cancel(attempt) } }
                             .accessibilityIdentifier("ai-provider-account-auth-cancel")
@@ -641,6 +646,14 @@ private struct AIProviderAccountConnectionView: View {
         }
     }
 
+    private static func usesLocalCallback(_ url: URL) -> Bool {
+        func isLoopback(_ url: URL?) -> Bool {
+            ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url?.host ?? "")
+        }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return isLoopback(url) || query.contains { isLoopback($0.value.flatMap(URL.init(string:))) }
+    }
+
     private func methodRow(_ method: AIProviderAuthenticationInfo.Method) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if method.type == "aiProvider" {
@@ -665,7 +678,7 @@ private struct AIProviderAccountConnectionView: View {
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
-            let response = try await model.apiClient().aiProviderAuthentication(provider: provider)
+            let response = try await model.apiClient().forAIProviderSettings(in: environment?.id).aiProviderAuthentication(provider: provider)
             guard generation == model.currentConnectionGeneration, !Task.isCancelled else { return }
             info = response
             attempt = response.attempt
@@ -682,7 +695,7 @@ private struct AIProviderAccountConnectionView: View {
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
-            let response = try await model.apiClient().startAIProviderAuthentication(provider: provider, revision: revision, method: method)
+            let response = try await model.apiClient().forAIProviderSettings(in: environment?.id).startAIProviderAuthentication(provider: provider, revision: revision, method: method)
             guard generation == model.currentConnectionGeneration else { return }
             attempt = response.attempt
         } catch {
@@ -693,7 +706,7 @@ private struct AIProviderAccountConnectionView: View {
     private func observe(_ id: String) async {
         let generation = model.currentConnectionGeneration
         do {
-            let client = try model.apiClient()
+            let client = try model.apiClient().forAIProviderSettings(in: environment?.id)
             while !Task.isCancelled && generation == model.currentConnectionGeneration {
                 try await Task.sleep(for: .seconds(1))
                 let response = try await client.aiProviderAuthentication(provider: provider, attempt: id)
@@ -717,7 +730,7 @@ private struct AIProviderAccountConnectionView: View {
     private func cancel(_ attempt: AIProviderAuthenticationInfo.Attempt) async {
         let generation = model.currentConnectionGeneration
         do {
-            try await model.apiClient().cancelAIProviderAuthentication(provider: provider, attempt: attempt.id)
+            try await model.apiClient().forAIProviderSettings(in: environment?.id).cancelAIProviderAuthentication(provider: provider, attempt: attempt.id)
         } catch {
             if generation == model.currentConnectionGeneration { failure = aiProviderSettingsErrorDetail(error) }
         }
@@ -728,7 +741,7 @@ private struct AIProviderAccountConnectionView: View {
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
-            let response = try await model.apiClient().revalidateAIProvider(aiProviderID: provider, revision: info?.revision)
+            let response = try await model.apiClient().forAIProviderSettings(in: environment?.id).revalidateAIProvider(aiProviderID: provider, revision: info?.revision)
             guard generation == model.currentConnectionGeneration else { return }
             feedback = response.validation?.success == true ? "已连接".localizedForApp : "需要登录".localizedForApp
             failure = response.validation?.error ?? response.warning ?? ""

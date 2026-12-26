@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -17,10 +16,12 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/aiprovider/accounts"
+	"github.com/fanlv/sophia/backend/services/aiprovider/authentication"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
-	"github.com/fanlv/sophia/backend/services/aiprovider/install"
+	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
+	"github.com/fanlv/sophia/backend/services/aiprovider/versioncheck"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/services/skills"
 	"github.com/fanlv/sophia/backend/services/systemstats"
@@ -53,17 +54,26 @@ type ProviderManagement struct {
 }
 
 type providerState struct {
-	mu       sync.RWMutex
-	file     string
-	config   map[string]repository.DaemonProviderConfig
-	accounts *accounts.Service
-	codex    *codexaccounts.Service
-	usage    usage.Service
-	proxy    *aiproviderproxy.Service
+	root       context.Context
+	catalog    *catalog.Service
+	probe      *probe.CacheService
+	auth       *authentication.Service
+	versions   *versioncheck.Service
+	generation map[string]int64
+	mu         sync.RWMutex
+	file       string
+	config     map[string]repository.DaemonProviderConfig
+	accounts   *accounts.Service
+	codex      *codexaccounts.Service
+	usage      usage.Service
+	proxy      *aiproviderproxy.Service
 }
 
 func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
-	state := &providerState{file: filepath.Join(stateDir, "providers.json")}
+	state := &providerState{
+		root: ctx, file: filepath.Join(stateDir, "providers.json"), catalog: catalog.NewBuiltinService(),
+		generation: make(map[string]int64),
+	}
 	var err error
 	state.config, err = repository.ReadDaemonProviderConfig(state.file)
 	if err != nil {
@@ -73,14 +83,24 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 	if err != nil {
 		return Runner{}, err
 	}
+	state.proxy = aiproviderproxy.NewAt(ctx, filepath.Join(stateDir, "proxy"))
+	state.probe = probe.NewMemoryCacheService(state.GetACPEnvVars)
+	state.versions = versioncheck.NewService(state.catalog, state.GetACPEnvVars)
+	state.auth = authentication.NewService(ctx, state.catalog, state, state.probe, func(id string) (func(), bool) {
+		_, release, err := acp.TrackRuntimeOperation(ctx, id)
+		return release, err == nil
+	})
 	state.codex, err = codexaccounts.NewService(codexaccounts.Options{
 		Root:           ctx,
 		RepositoryFile: filepath.Join(stateDir, "codex-accounts.json"),
 		Environment:    func() map[string]string { return state.accounts.Environment("codex") },
 		Acquire: func(ctx context.Context, force bool) (func(), error) {
-			return acp.BeginRuntimeMaintenance(ctx, "codex", force)
+			return state.beginMaintenance(ctx, "codex", force)
 		},
-		Invalidate: func(context.Context) error { invalidateProviderCapabilities("codex"); return nil },
+		Invalidate: func(context.Context) error {
+			state.invalidate("codex")
+			return nil
+		},
 	})
 	if err != nil {
 		return Runner{}, err
@@ -88,8 +108,16 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 	if err := state.codex.Initialize(ctx); err != nil {
 		return Runner{}, fmt.Errorf("recover local Codex account: %w", err)
 	}
-	state.proxy = aiproviderproxy.NewAt(ctx, filepath.Join(stateDir, "proxy"))
-	state.usage = usage.NewService(state.accounts.Environment, nil)
+	state.usage = usage.NewService(state.GetACPEnvVars, state.catalog)
+	acp.SetEnvProvider(func(id string) []acp.EnvVar {
+		values := state.GetACPEnvVars(id)
+		env := make([]acp.EnvVar, 0, len(values))
+		for key, value := range values {
+			env = append(env, acp.EnvVar{Key: key, Value: value})
+		}
+		return env
+	})
+	probe.SetEnvVersionProvider(state.GetACPEnvVersion)
 	return Runner{StateDir: stateDir, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx)}, nil
 }
 
@@ -200,25 +228,24 @@ func (s *providerState) change(ctx context.Context, provider catalog.BuiltinAIPr
 			result.Codex, err = s.codex.Mutate(ctx, strings.TrimPrefix(req.Action, "codex-"), req.ID, req.Codex)
 			return result, err
 		}
-	case "account", "config", "install", "upgrade", "uninstall":
-		if req.Action == "account" && req.Account.Action == "auto_switch" {
-			return result, s.accounts.Mutate(ctx, id, req.Account)
-		}
-		release, err := acp.BeginRuntimeMaintenance(ctx, id, req.Force)
+	case "install", "upgrade", "uninstall":
+		var err error
+		result.Install, err = s.installProvider(ctx, id, "", req.Action, req.Force)
+		return result, err
+	case "account":
+		return result, s.mutateAccount(ctx, id, req.Account, req.Force)
+	case "config":
+		release, err := s.beginMaintenance(ctx, id, req.Force)
 		if err != nil {
-			return result, fmt.Errorf("%w: %v", ErrFileConflict, err)
-		}
-		defer release()
-		defer invalidateProviderCapabilities(id)
-		switch req.Action {
-		case "account":
-			return result, s.accounts.Mutate(ctx, id, req.Account)
-		case "config":
-			return result, s.updateConfig(id, req.Environment, req.Proxy, req.ManagedProxy)
-		default:
-			result.Install, err = s.installProvider(ctx, provider, req.Action)
 			return result, err
 		}
+		defer release()
+		if err := s.updateConfig(id, req.Environment, req.Proxy, req.ManagedProxy); err != nil {
+			return result, err
+		}
+		s.invalidate(id)
+		s.versions.Invalidate()
+		return result, nil
 	default:
 		return result, fmt.Errorf("unknown Provider operation %q", req.Action)
 	}
@@ -272,56 +299,49 @@ func (s *providerState) updateConfig(id string, environment *map[string]string, 
 	return nil
 }
 
-func (s *providerState) installProvider(ctx context.Context, provider catalog.BuiltinAIProvider, action string) (*model.AIProviderInstallResult, error) {
-	spec, id, platform := provider.Install, provider.AIProviderID, install.CurrentPlatform()
-	env := s.accounts.Environment(id)
-	checker := install.Checker{}
-	def := install.Definition{Bin: provider.Bin, ACPProgram: provider.ACPProgram}
-	current := checker.Check(def)
-	var steps []install.InstallStep
-	var err error
-	switch action {
-	case "install":
-		steps = spec.StepsForInstall(platform)
-	case "upgrade":
-		target, err := checker.UpgradeTarget(current, provider.CLIExecutableEnv, env)
-		if err != nil {
-			return nil, err
-		}
-		steps, err = spec.UpgradePlan(ctx, platform, target, env)
-		if err != nil {
-			return nil, err
-		}
-	case "uninstall":
-		steps, err = spec.UninstallPlan(ctx, platform, current, "", env)
-		if err != nil {
-			return nil, err
+func (s *providerState) GetACPEnvVars(id string) map[string]string {
+	return s.accounts.Environment(id)
+}
+
+func (s *providerState) GetACPEnvVersion(id string) int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.generation[id]
+}
+
+func (s *providerState) invalidate(id string) {
+	s.mu.Lock()
+	s.generation[id]++
+	s.mu.Unlock()
+	s.probe.InvalidateAIProvider(id)
+	invalidateProviderCapabilities(id)
+}
+
+func (s *providerState) beginMaintenance(ctx context.Context, id string, force bool) (func(), error) {
+	if force {
+		if err := s.auth.CancelAIProvider(ctx, id); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrFileConflict, err)
 		}
 	}
-	if len(steps) == 0 && (action != "uninstall" || current.Installed) {
-		return nil, fmt.Errorf("automatic %s is unavailable for %s: %s", action, id, spec.Instructions)
-	}
-	release, err := install.BeginOperation()
+	release, err := acp.BeginRuntimeMaintenance(ctx, id, force)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrFileConflict, err)
 	}
-	defer release()
-	result := &model.AIProviderInstallResult{AIProviderID: id, Steps: []model.AIProviderInstallStepResult{}}
-	for _, step := range install.RunSteps(ctx, steps, env) {
-		result.Steps = append(result.Steps, model.AIProviderInstallStepResult{
-			Display: step.Display, Stdout: step.Stdout, Stderr: step.Stderr, ExitCode: step.ExitCode,
-			TimedOut: step.TimedOut, Error: step.Error, DurationMs: step.DurationMs,
-		})
-		if step.ExitCode != 0 || step.TimedOut || step.Error != "" {
-			result.InstallError = fmt.Sprintf("%s returned exit code %d: %s", step.Display, step.ExitCode, step.Error)
+	return release, nil
+}
+
+func (s *providerState) installProvider(ctx context.Context, id, component, action string, force bool) (*model.AIProviderInstallResult, error) {
+	defer s.versions.Invalidate()
+	return s.probe.ChangeBuiltinInstallation(ctx, id, component, action, func() (func(), error) {
+		release, err := s.beginMaintenance(ctx, id, force)
+		if err != nil {
+			return nil, err
 		}
-	}
-	after := checker.Check(def)
-	result.Installed = after.Installed
-	if result.InstallError == "" && (action == "uninstall") == result.Installed {
-		result.InstallError = fmt.Sprintf("%s did not reach the expected installation state: %s", action, after.Error)
-	}
-	return result, errors.Join(ctx.Err())
+		if component != "cli" {
+			s.invalidate(id)
+		}
+		return release, nil
+	})
 }
 
 func invalidateProviderCapabilities(id string) {

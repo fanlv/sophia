@@ -165,14 +165,27 @@ struct SettingsView: View {
                 title: "AI 提供商账户",
                 icon: "person.2",
                 identifier: "settings-ai-provider-catalog"
-            ) { ProviderEnvironmentPicker(mode: .manage) { AIProviderCatalogSettingsView() } }
+            ) {
+                ProviderEnvironmentPicker { environment in
+                    AIProviderCatalogSettingsView()
+                        .environment(\.aiProviderSettingsEnvironment, environment)
+                }
+            }
             if model.can("config.read") {
                 settingsDivider
                 settingsLink(
                     title: "环境变量",
                     icon: "key",
                     identifier: "settings-ai-provider-environment"
-                ) { ProviderEnvironmentPicker(mode: .variables) { AIProviderEnvSettingsView() } }
+                ) {
+                    ProviderEnvironmentPicker { environment in
+                        if let environment {
+                            RemoteProviderSettingsView(environment: environment, mode: .variables)
+                        } else {
+                            AIProviderEnvSettingsView()
+                        }
+                    }
+                }
                 settingsDivider
                 settingsLink(
                     title: "角色分工",
@@ -230,7 +243,15 @@ struct SettingsView: View {
 
     private var systemSection: some View {
         settingsSection("系统管理") {
-            settingsLink(title: "代理", icon: "network", identifier: "settings-ai-provider-proxy") { ProviderEnvironmentPicker(mode: .proxy) { AIProviderProxySettingsView() } }
+            settingsLink(title: "代理", icon: "network", identifier: "settings-ai-provider-proxy") {
+                ProviderEnvironmentPicker { environment in
+                    if let environment {
+                        RemoteProviderSettingsView(environment: environment, mode: .proxy)
+                    } else {
+                        AIProviderProxySettingsView()
+                    }
+                }
+            }
             settingsDivider
             settingsLink(
                 title: "数据管理",
@@ -577,72 +598,207 @@ struct LanguagePickerSheet: View {
 
 private struct ExecutionEnvironmentSettingsView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var environments: [ExecutionEnvironmentInfo] = []
-    @State private var pairingName = ""
+    @State private var environments: [ExecutionEnvironmentInfo]?
+    @State private var isLoading = false
+    @State private var loadRevision = 0
+    @State private var showsPairing = false
+
+    var body: some View {
+        List {
+            if let environments, !environments.isEmpty {
+                Section {
+                    ForEach(environments) { environment in
+                        NavigationLink {
+                            ExecutionEnvironmentDetailView(environment: environment, onChanged: load)
+                        } label: {
+                            environmentRow(environment)
+                        }
+                        .accessibilityIdentifier("execution-environment-\(environment.id)")
+                        .listRowBackground(SophiaTheme.surface)
+                    }
+                } header: {
+                    Text(AppLanguage.localizedFormat("%lld 个在线 · 共 %lld 个",
+                                                     Int64(environments.filter { $0.status == "online" }.count),
+                                                     Int64(environments.count)))
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .textCase(nil)
+                }
+            } else if isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(SophiaTheme.canvas)
+            } else if environments != nil {
+                ContentUnavailableView {
+                    Label("暂无可用的执行环境。", systemImage: "desktopcomputer")
+                }
+                .listRowBackground(SophiaTheme.canvas)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(SophiaTheme.canvas)
+        .sophiaNavigationTitle("执行环境")
+        .sophiaPlainNavigationBackButton()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                SophiaRefreshButton(title: "刷新执行环境", isLoading: isLoading) { Task { await load() } }
+                    .accessibilityIdentifier("execution-environments-refresh")
+            }
+            .sharedBackgroundVisibility(.hidden)
+            if model.can("system.manage") {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showsPairing = true } label: {
+                        Image(systemName: "plus")
+                            .font(.sophia(.regular, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("添加环境".localizedForApp)
+                    .accessibilityIdentifier("execution-environment-add")
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }) {
+            ExecutionEnvironmentPairingView()
+                .presentationDetents([.medium, .large])
+                .sophiaSheetStyle()
+        }
+        .task(id: model.connectionRevision) { await load() }
+        .refreshable { await load() }
+    }
+
+    private func environmentRow(_ environment: ExecutionEnvironmentInfo) -> some View {
+        let summary = [
+            environment.deviceSummary,
+            environment.peerIp.map { "\("对端 IP".localizedForApp) \($0)" } ?? "",
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+
+        return HStack(alignment: .top, spacing: 10) {
+            ExecutionEnvironmentIcon(id: environment.id, boxed: true)
+            VStack(alignment: .leading, spacing: 4) {
+                WrappingHStack(spacing: 6, rowAlignment: .center) {
+                    Text(ExecutionEnvironmentLabel.name(for: environment.id, environment: environment))
+                        .font(.sophia(.regular, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                    ExecutionEnvironmentStatus(environment: environment)
+                }
+                if !summary.isEmpty {
+                    Text(summary)
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+                if let lastSeen = environment.lastSeen, lastSeen > 0 {
+                    Text(AppLanguage.localizedFormat("最近在线 %@", Date(timeIntervalSince1970: Double(lastSeen) / 1_000)
+                        .formatted(.dateTime.month().day().hour().minute())))
+                        .font(.sophia(.compact))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .frame(minHeight: 44)
+    }
+
+    private func load() async {
+        loadRevision += 1
+        let revision = loadRevision
+        isLoading = true
+        defer { if revision == loadRevision { isLoading = false } }
+        let connection = model.currentConnectionGeneration
+        do {
+            let entries = try await model.executionEnvironments()
+            guard !Task.isCancelled, revision == loadRevision, connection == model.currentConnectionGeneration else { return }
+            environments = entries
+        } catch {
+            guard !Task.isCancelled, revision == loadRevision, connection == model.currentConnectionGeneration else { return }
+            model.present(error)
+        }
+    }
+}
+
+private struct ExecutionEnvironmentPairingView: View {
+    @EnvironmentObject private var model: AppModel
     @State private var installServer: String?
     @State private var pairingCode: ExecutionEnvironmentPairingCode?
+    @State private var errorDetail: PresentedError?
     @State private var copied = false
     @State private var busy = false
 
     var body: some View {
-        List {
-            if model.can("system.manage") {
-                Section("配对".localizedForApp) {
-                    TextField("环境名称".localizedForApp, text: $pairingName)
-                    TextField("Sophia HTTPS 地址".localizedForApp, text: Binding(
-                        get: { installServer ?? defaultInstallServer },
-                        set: { installServer = $0 }
-                    ))
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("execution-environment-install-server")
-                    Button("生成配对码".localizedForApp) {
-                        Task { await generateCode() }
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sophia HTTPS 地址".localizedForApp)
+                            .font(.sophia(.detail, weight: .medium))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                        TextField("https://", text: Binding(
+                            get: { installServer ?? defaultInstallServer },
+                            set: { installServer = $0 }
+                        ))
+                        .font(.sophia(.control))
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .sophiaFieldSurface()
+                        .accessibilityLabel("Sophia HTTPS 地址".localizedForApp)
+                        .accessibilityIdentifier("execution-environment-install-server")
                     }
+                    .listRowBackground(SophiaTheme.surface)
+
+                    Button {
+                        Task { await generateCode() }
+                    } label: {
+                        Label("生成配对码".localizedForApp, systemImage: "link")
+                            .font(.sophia(.control, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
                     .disabled(busy)
+                    .listRowBackground(SophiaTheme.surface)
                     .accessibilityIdentifier("execution-environment-generate-code")
-                    if let pairingCode {
-                        if let installUrl = pairingCode.installUrl, let command = pairingCode.installCommand {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("安装链接".localizedForApp)
-                                Text(installUrl).font(.footnote.monospaced()).textSelection(.enabled)
-                            }
-                            Text("在目标机器的终端运行安装命令，完成安装、配对和开机自启。".localizedForApp)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Button("复制安装命令".localizedForApp) { copyPairing(command) }
-                                .accessibilityIdentifier("execution-environment-copy-install-command")
-                            Button("复制安装链接".localizedForApp) { copyPairing(installUrl) }
-                                .accessibilityIdentifier("execution-environment-copy-install-link")
-                        } else {
-                            Text(pairingCode.code)
-                                .font(.title2.monospaced())
-                                .textSelection(.enabled)
-                        }
-                        Button("复制配对码".localizedForApp) { copyPairing(pairingCode.code) }
-                            .accessibilityIdentifier("execution-environment-copy-pairing-code")
-                        if copied { Text("已复制".localizedForApp).foregroundStyle(.secondary) }
+                }
+
+                if let pairingCode {
+                    Section("配对码".localizedForApp) {
+                        Text(pairingCode.code)
+                            .font(.sophia(.large, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                            .textSelection(.enabled)
                         LabeledContent("过期时间".localizedForApp) {
                             Text(Date(timeIntervalSince1970: Double(pairingCode.expiresAt) / 1_000),
                                  format: .dateTime.hour().minute().second())
                         }
+                        .font(.sophia(.detail))
+                        if let installUrl = pairingCode.installUrl, let command = pairingCode.installCommand {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("安装链接".localizedForApp).font(.sophia(.detail, weight: .medium))
+                                Text(installUrl).font(.sophia(.detail, design: .monospaced)).textSelection(.enabled)
+                                Text("在目标机器的终端运行安装命令，完成安装、配对和开机自启。".localizedForApp)
+                                    .font(.sophia(.detail))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                            }
+                            Button("复制安装命令".localizedForApp) { copyPairing(command) }
+                                .accessibilityIdentifier("execution-environment-copy-install-command")
+                            Button("复制安装链接".localizedForApp) { copyPairing(installUrl) }
+                                .accessibilityIdentifier("execution-environment-copy-install-link")
+                        }
+                        Button("复制配对码".localizedForApp) { copyPairing(pairingCode.code) }
+                            .accessibilityIdentifier("execution-environment-copy-pairing-code")
+                        if copied { Text("已复制".localizedForApp).foregroundStyle(SophiaTheme.secondaryText) }
                     }
+                    .listRowBackground(SophiaTheme.surface)
                 }
             }
-            Section("执行环境".localizedForApp) {
-                ForEach(environments) { environment in
-                    NavigationLink {
-                        ExecutionEnvironmentDetailView(environment: environment, onChanged: load)
-                    } label: {
-                        environmentRow(environment)
-                    }
-                }
-            }
+            .scrollContentBackground(.hidden)
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("添加环境")
+            .interactiveDismissDisabled(busy)
+            .sheet(item: $errorDetail) { ErrorDetailView(error: $0) }
         }
-        .sophiaNavigationTitle("执行环境")
-        .task { await load() }
-        .refreshable { await load() }
     }
 
     private var defaultInstallServer: String {
@@ -660,33 +816,16 @@ private struct ExecutionEnvironmentSettingsView: View {
         copied = true
     }
 
-    private func environmentRow(_ environment: ExecutionEnvironmentInfo) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(environment.displayName, systemImage: environment.id == "local" ? "desktopcomputer" : "server.rack")
-            Text([environment.hostname, environment.os, environment.arch, environmentStatus(environment.status)]
-                .compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func load() async {
-        do { environments = try await model.apiClient().executionEnvironments() }
-        catch is CancellationError { return }
-        catch { model.present(error) }
-    }
-
     private func generateCode() async {
+        guard !busy else { return }
+        sophiaDismissKeyboard()
         busy = true
         defer { busy = false }
         do {
-            pairingCode = try await model.apiClient().executionEnvironmentPairingCode(
-                name: pairingName, server: installServer ?? defaultInstallServer
-            )
+            pairingCode = try await model.apiClient().executionEnvironmentPairingCode(server: installServer ?? defaultInstallServer)
             copied = false
-        }
-        catch is CancellationError { return }
-        catch { model.present(error) }
+        } catch is CancellationError { return }
+        catch { errorDetail = aiProviderSettingsPresentedError(error, summary: "操作失败") }
     }
 }
 
@@ -709,8 +848,9 @@ private struct ExecutionEnvironmentDetailView: View {
             if let detail {
                 let device = detail.environment
                 Section {
-                    LabeledContent("状态".localizedForApp, value: environmentStatus(device.status))
+                    LabeledContent("状态".localizedForApp) { ExecutionEnvironmentStatus(environment: device) }
                     if let hostname = device.hostname { LabeledContent("主机名".localizedForApp, value: hostname) }
+                    if let ip = device.peerIp { LabeledContent("对端 IP".localizedForApp, value: ip) }
                     if let user = device.user { LabeledContent("执行用户".localizedForApp, value: user) }
                     if let version = device.version { LabeledContent("版本".localizedForApp, value: version) }
                     if !detail.agentIds.isEmpty {
@@ -751,7 +891,9 @@ private struct ExecutionEnvironmentDetailView: View {
                 if environment.id != "local", device.status != "revoked" {
                     if model.can("ai-provider.manage") {
                         NavigationLink("提供商设置".localizedForApp) {
-                            RemoteProviderSettingsView(environment: environment, mode: .manage)
+                            AIProviderCatalogSettingsView()
+                                .environment(\.aiProviderSettingsEnvironment, environment)
+                                .sophiaNavigationTitle(environment.displayName)
                         }
                     }
                 }
@@ -782,6 +924,7 @@ private struct ExecutionEnvironmentDetailView: View {
         }
         .disabled(busy)
         .sophiaNavigationTitle(environment.displayName)
+        .sophiaPlainNavigationBackButton()
         .task { await load() }
         .refreshable { await load() }
         .confirmationDialog("撤销配对".localizedForApp, isPresented: $confirmsRevoke, titleVisibility: .visible) {
@@ -858,16 +1001,6 @@ private struct ExecutionEnvironmentDetailView: View {
     }
 }
 
-private func environmentStatus(_ status: String) -> String {
-    switch status {
-    case "online": "在线".localizedForApp
-    case "offline": "离线".localizedForApp
-    case "disabled": "已停用".localizedForApp
-    case "revoked": "已撤销".localizedForApp
-    default: status
-    }
-}
-
 struct ProjectConventionsView: View {
     @EnvironmentObject private var model: AppModel
     var workdir: String? = nil
@@ -903,7 +1036,7 @@ struct ProjectConventionsView: View {
         Form {
             if let workdir {
                 Section("项目目录".localizedForApp) {
-                    Text(environmentName(environmentID ?? "local"))
+                    environmentLabel(environmentID ?? "local")
                     Text(workdir).font(.footnote.monospaced()).textSelection(.enabled)
                     if let target {
                         if jobID != nil { LabeledContent("任务采用的版本".localizedForApp, value: revision(target.adopted.version)) }
@@ -940,7 +1073,7 @@ struct ProjectConventionsView: View {
             NavigationStack {
                 Form {
                     Section {
-                        Text(environmentName(review.change.environmentId))
+                        environmentLabel(review.change.environmentId)
                         Text(review.preview.directory).font(.footnote.monospaced())
                         LabeledContent("Git 分支".localizedForApp, value: review.preview.branch)
                     }
@@ -1016,7 +1149,7 @@ struct ProjectConventionsView: View {
             Section("关联目录".localizedForApp) {
                 ForEach(links.filter { $0.conventionId == selected.id }) { link in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(environmentName(link.environmentId))
+                        environmentLabel(link.environmentId)
                         Text(link.path ?? link.directory).font(.footnote.monospaced())
                         if link.fileMode == true {
                             Text([revision(link.appliedVersion), link.fileBranch].compactMap { $0 }.joined(separator: " · "))
@@ -1037,11 +1170,9 @@ struct ProjectConventionsView: View {
                     }
                 }
                 if canEdit && model.can("file.read") {
-                    Picker("执行环境".localizedForApp, selection: $linkEnvironment) {
-                        ForEach(environments.filter { $0.status != "revoked" }) { item in
-                            Text(item.displayName).tag(item.id)
-                        }
-                    }
+                    ExecutionEnvironmentPicker(environments: environments.filter { $0.status != "revoked" },
+                                               selection: $linkEnvironment, showsTitle: true,
+                                               identifier: "project-conventions-environment")
                     TextField("项目根目录".localizedForApp, text: $directory)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("关联目录".localizedForApp) {
@@ -1053,8 +1184,9 @@ struct ProjectConventionsView: View {
         }
     }
 
-    private func environmentName(_ id: String) -> String {
-        environments.first { $0.id == id }?.displayName ?? (id == "local" ? "本机".localizedForApp : id)
+    private func environmentLabel(_ id: String) -> some View {
+        ExecutionEnvironmentLabel(id: id, environment: environments.first { $0.id == id })
+            .font(.sophia(.detail))
     }
 
     private func revision(_ number: UInt64?) -> String {
@@ -1074,7 +1206,7 @@ struct ProjectConventionsView: View {
         do {
             let client = try model.apiClient()
             if let workdir { target = try await client.conventionTarget(workdir: workdir, environmentID: environmentID, jobID: jobID) }
-            environments = try await client.executionEnvironments()
+            environments = try await model.executionEnvironments()
             guard model.can("config.read") else { return }
             let result = try await client.projectConventions()
             docs = result.conventions
@@ -1144,36 +1276,42 @@ struct ProjectConventionsView: View {
 }
 
 enum RemoteProviderSettingsMode {
-    case manage, variables, proxy
+    case variables, proxy
 }
 
-private struct ProviderEnvironmentPicker<Local: View>: View {
+private struct ProviderEnvironmentPicker<Content: View>: View {
     @EnvironmentObject private var model: AppModel
-    let mode: RemoteProviderSettingsMode
-    @ViewBuilder let local: () -> Local
+    @ViewBuilder let content: (ExecutionEnvironmentInfo?) -> Content
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var selection = "local"
 
     var body: some View {
         VStack(spacing: 0) {
-            if environments.contains(where: { $0.id != "local" && $0.status != "revoked" }) {
-                Picker("执行环境".localizedForApp, selection: $selection) {
-                    Text("本机".localizedForApp).tag("local")
-                    ForEach(environments.filter { $0.id != "local" && $0.status != "revoked" }) {
-                        Text($0.displayName).tag($0.id)
+            let targets = environments.filter { $0.status != "revoked" }
+            Group {
+                if targets.contains(where: { $0.id != "local" }) {
+                    ExecutionEnvironmentPicker(environments: targets, selection: $selection, showsTitle: true,
+                                               identifier: "provider-environment-picker")
+                } else {
+                    HStack(spacing: 8) {
+                        Text("执行环境".localizedForApp)
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                        Spacer(minLength: 4)
+                        ExecutionEnvironmentLabel(id: "local", environment: targets.first { $0.id == "local" })
+                            .foregroundStyle(SophiaTheme.primaryText)
                     }
+                    .font(.sophia(.detail))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 7)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, 16)
             }
-            if let environment = environments.first(where: { $0.id == selection }), selection != "local" {
-                RemoteProviderSettingsView(environment: environment, mode: mode).id(environment.id)
-            } else {
-                local()
-            }
+            .padding(.horizontal, 16)
+            .background(SophiaTheme.canvas)
+            content(environments.first { $0.id == selection && $0.id != "local" && $0.status != "revoked" })
+                .id(selection)
         }
         .task {
-            do { environments = try await model.apiClient().executionEnvironments() }
+            do { environments = try await model.executionEnvironments() }
             catch is CancellationError { return }
             catch { model.present(error) }
         }
@@ -1184,13 +1322,9 @@ struct RemoteProviderSettingsView: View {
     @EnvironmentObject private var model: AppModel
     let environment: ExecutionEnvironmentInfo
     let mode: RemoteProviderSettingsMode
-    var initialProvider: String? = nil
     @State private var providers: [RemoteProviderInfo] = []
     @State private var selected = ""
     @State private var status: RemoteProviderManagement?
-    @State private var login: CodexAccountLogin?
-    @State private var installResult: AIProviderInstallResult?
-    @State private var profile = ""
     @State private var variables = ""
     @State private var proxy = ""
     @State private var force = false
@@ -1211,11 +1345,8 @@ struct RemoteProviderSettingsView: View {
                 if let error = selectedProvider?.error { Text(error).font(.footnote).textSelection(.enabled) }
                 if canManage { Toggle("允许停止该环境中的提供商进程".localizedForApp, isOn: $force) }
             }
-            if canManage, let provider = selectedProvider {
+            if canManage, selectedProvider != nil {
                 switch mode {
-                case .manage:
-                    lifecycle(provider)
-                    account
                 case .variables:
                     configuration
                 case .proxy:
@@ -1229,15 +1360,9 @@ struct RemoteProviderSettingsView: View {
         .refreshable { await inventory(); await loadStatus() }
         .task(id: selected) {
             status = nil
-            login = nil
-            installResult = nil
             variables = ""
             proxy = ""
             await loadStatus()
-        }
-        .task(id: login?.id) {
-            guard let login, login.status == "running" else { return }
-            await pollLogin(id: login.id)
         }
         .confirmationDialog("应用到所选执行环境？".localizedForApp, isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
@@ -1247,77 +1372,6 @@ struct RemoteProviderSettingsView: View {
             }
         } message: {
             Text(environment.displayName + " · " + (selectedProvider?.name ?? selected))
-        }
-    }
-
-    private func lifecycle(_ provider: RemoteProviderInfo) -> some View {
-        Section {
-            if provider.installed {
-                Button("升级".localizedForApp) { pending = .init(action: "upgrade", force: force) }
-                Button("卸载".localizedForApp, role: .destructive) { pending = .init(action: "uninstall", force: force) }
-            } else {
-                Button("安装".localizedForApp) { pending = .init(action: "install", force: force) }
-            }
-            if let installResult {
-                if let error = installResult.installError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                ForEach(Array(installResult.steps.enumerated()), id: \.offset) { _, step in
-                    Text([step.display, step.stdout, step.stderr, step.error].compactMap { $0 }.joined(separator: "\n"))
-                        .font(.footnote.monospaced()).textSelection(.enabled)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var account: some View {
-        if let codex = status?.codex {
-            Section("账户".localizedForApp) {
-                Text(codex.current.account?.email ?? codex.current.account?.name ?? codex.current.status)
-                Toggle("自动切换 Codex 账号".localizedForApp, isOn: Binding(
-                    get: { status?.autoSwitch ?? false },
-                    set: { enabled in
-                        guard let revision = status?.accountSettingsRevision else { return }
-                        Task { await operate(.init(action: "account", account: .init(action: "auto_switch", revision: revision, enabled: enabled))) }
-                    }
-                ))
-                .disabled(status?.accountSettingsRevision == nil)
-                ForEach(codex.accounts) { account in
-                    Button(account.name) {
-                        var request = CodexAccountMutation(revision: codex.revision, liveRevision: codex.liveRevision)
-                        request.force = force
-                        pending = .init(action: "codex-activate", id: account.id, codex: request, force: force)
-                    }
-                    .disabled(account.id == codex.current.managedId)
-                }
-                TextField("账户名称".localizedForApp, text: $profile)
-                Button("通过设备码登录".localizedForApp) {
-                    Task { await operate(.init(action: "codex-login", codex: .init(name: profile))) }
-                }
-                .disabled(profile.isEmpty || login?.status == "running")
-                if let login {
-                    Text([login.output, login.error].compactMap { $0 }.joined(separator: "\n"))
-                        .font(.footnote.monospaced()).textSelection(.enabled)
-                    if login.status == "running" {
-                        Button("取消".localizedForApp) { Task { await operate(.init(action: "codex-login-cancel", id: login.id)) } }
-                    }
-                }
-            }
-        } else if let account = status?.account {
-            Section("账户".localizedForApp) {
-                if let identity = account.current.email ?? account.current.username { Text(identity) }
-                if let command = account.signInCommand { Text(command).font(.footnote.monospaced()).textSelection(.enabled) }
-                ForEach(account.accounts) { entry in
-                    Button(entry.name) {
-                        pending = .init(action: "account", account: .init(action: "select", revision: account.revision, accountId: entry.id), force: force)
-                    }
-                    .disabled(account.activeId == entry.id)
-                }
-                TextField("账户名称".localizedForApp, text: $profile)
-                Button("创建账户".localizedForApp) {
-                    Task { await operate(.init(action: "account", account: .init(action: "add", revision: account.revision, name: profile))) }
-                }.disabled(profile.isEmpty)
-                if let command = account.profileSignInCommand { Text(command).font(.footnote.monospaced()).textSelection(.enabled) }
-            }
         }
     }
 
@@ -1362,8 +1416,7 @@ struct RemoteProviderSettingsView: View {
         do {
             providers = try await model.apiClient().remoteProviderInventory(environmentID: environment.id)
             if selected.isEmpty {
-                selected = providers.first(where: { $0.id == initialProvider })?.id
-                    ?? providers.first(where: \.installed)?.id ?? providers.first(where: { $0.id == "codex" })?.id ?? ""
+                selected = providers.first(where: \.installed)?.id ?? providers.first(where: { $0.id == "codex" })?.id ?? ""
             }
         } catch is CancellationError { return }
         catch { model.present(error) }
@@ -1376,7 +1429,6 @@ struct RemoteProviderSettingsView: View {
             let result = try await model.apiClient().manageRemoteProvider(environmentID: environment.id, provider: provider, change: .init(action: "info"))
             guard !Task.isCancelled, provider == selected else { return }
             status = result
-            if let active = result.codex?.activeLogin { login = active }
         } catch is CancellationError { return }
         catch { model.present(error) }
     }
@@ -1385,28 +1437,10 @@ struct RemoteProviderSettingsView: View {
         busy = true
         defer { busy = false }
         do {
-            let result = try await model.apiClient().manageRemoteProvider(environmentID: environment.id, provider: selected, change: change)
-            if let attempt = result.login { login = attempt }
-            if let install = result.install {
-                installResult = install
-                await inventory()
-            }
+            _ = try await model.apiClient().manageRemoteProvider(environmentID: environment.id, provider: selected, change: change)
             await loadStatus()
         } catch is CancellationError { return }
         catch { model.present(error) }
     }
 
-    private func pollLogin(id: String) async {
-        while login?.status == "running" && !Task.isCancelled {
-            do {
-                try await Task.sleep(for: .seconds(2))
-                let result = try await model.apiClient().manageRemoteProvider(
-                    environmentID: environment.id, provider: "codex", change: .init(action: "codex-login-status", id: id)
-                )
-                login = result.login
-                if result.login?.status == "saved" { await loadStatus() }
-            } catch is CancellationError { return }
-            catch { model.present(error); return }
-        }
-    }
 }

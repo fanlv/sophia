@@ -23,6 +23,7 @@ type ExecutionEnvironment struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Hostname     string   `json:"hostname,omitempty"`
+	PeerIP       string   `json:"peerIp,omitempty"`
 	OS           string   `json:"os,omitempty"`
 	Arch         string   `json:"arch,omitempty"`
 	User         string   `json:"user,omitempty"`

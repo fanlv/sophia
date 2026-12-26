@@ -61,6 +61,11 @@ func NewService() (*Service, error) {
 	return service, nil
 }
 
+// NewBuiltinService exposes the built-in catalog on an execution daemon.
+func NewBuiltinService() *Service {
+	return &Service{}
+}
+
 // Builtins returns the supported built-in entries in selector order.
 func (s *Service) Builtins() []BuiltinAIProvider {
 	return BuiltinSnapshot()
@@ -68,6 +73,9 @@ func (s *Service) Builtins() []BuiltinAIProvider {
 
 // Custom returns the persisted custom entries in creation order.
 func (s *Service) Custom(ctx context.Context) ([]model.CustomAIProvider, error) {
+	if s.repo == nil {
+		return nil, nil
+	}
 	snapshot, err := s.repo.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -79,6 +87,13 @@ func (s *Service) Custom(ctx context.Context) ([]model.CustomAIProvider, error) 
 }
 
 func (s *Service) BuiltinRevisions(ctx context.Context, aiProviderID string) ([]model.AIProviderRuntimeRevision, error) {
+	if s.repo == nil {
+		if provider, ok := FindBuiltinByID(aiProviderID); ok {
+			binding := BindingForBuiltin(provider)
+			return []model.AIProviderRuntimeRevision{{Revision: binding.Revision, Definition: binding.Definition}}, nil
+		}
+		return nil, nil
+	}
 	snapshot, err := s.repo.Load(ctx)
 	if err != nil {
 		return nil, err

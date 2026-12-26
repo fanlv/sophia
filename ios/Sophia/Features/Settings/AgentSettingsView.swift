@@ -617,7 +617,7 @@ private struct AgentEditorView: View {
         }
         .interactiveDismissDisabled(isSaving)
         .task {
-            do { environments = try await model.apiClient().executionEnvironments() }
+            do { environments = try await model.executionEnvironments() }
             catch is CancellationError { return }
             catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
             await loadSuggestedWorkdirIfNeeded()
@@ -668,26 +668,19 @@ private struct AgentEditorView: View {
                     .accessibilityIdentifier("agent-editor-description")
             }
 
-            Picker("执行环境".localizedForApp, selection: Binding(
-                get: { environmentID },
-                set: { value in
-                    guard value != environmentID else { return }
+            ExecutionEnvironmentPicker(
+                environments: environments,
+                selection: Binding(get: { environmentID }, set: { value in
                     environmentID = value
                     workdir = value == "local" ? suggestedWorkdir : ""
                     defaultAIProviderID = ""
                     defaultModelID = ""
                     defaultThoughtLevel = ""
-                }
-            )) {
-                Text("本机".localizedForApp).tag("local")
-                ForEach(environments.filter { $0.id != "local" }) { environment in
-                    Text(environment.displayName).tag(environment.id)
-                }
-                if environmentID != "local", selectedEnvironment == nil {
-                    Text(environmentID).tag(environmentID)
-                }
-            }
-            .accessibilityIdentifier("agent-editor-environment")
+                }),
+                showsTitle: true,
+                canSelect: { $0.id == "local" || $0.status == "online" },
+                identifier: "agent-editor-environment"
+            )
 
             VStack(alignment: .leading, spacing: 6) {
                 aiProviderSettingsFieldLabel("工作目录")

@@ -1,8 +1,10 @@
 import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import './FileBrowser.css';
+import './FormControls.css';
+import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
+import { ExecutionEnvironmentLabel, ExecutionEnvironmentPicker } from './ExecutionEnvironmentPicker';
 import { useAuthPrincipal } from '../auth';
-import { useExecutionEnvironmentName } from '../hooks/useExecutionEnvironmentName';
 import { useFileViewer } from '../hooks/useFileViewer';
 import { copyToClipboard } from '../utils/clipboard';
 import { downloadAgentFile, formatFileSize } from '../utils/file';
@@ -90,6 +92,7 @@ function updateNode(root: DirNode, targetPath: string, updater: (n: DirNode) => 
 interface FileBrowserProps {
   rootPath: string;
   environmentId?: string;
+  allowEnvironmentSwitch?: boolean;
   remembersHomeDirectory?: boolean;
   jobId?: string;
   onClose: () => void;
@@ -171,12 +174,29 @@ async function loadDirectoryTree(
   return node;
 }
 
-export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, jobId, onClose, onFileSelect, selectedPath }: FileBrowserProps) {
+export function FileBrowser({
+  rootPath: initialRootPath, environmentId: initialEnvironmentId, allowEnvironmentSwitch,
+  remembersHomeDirectory, jobId, onClose, onFileSelect, selectedPath,
+}: FileBrowserProps) {
   const { t } = useTranslation();
   const userId = useAuthPrincipal()?.user.id;
-  const environmentName = useExecutionEnvironmentName(environmentId);
-  const homeDirectoryKey = userId ? `quartet:lastHomeFileDirectory:${userId}${environmentId && environmentId !== 'local' ? ':' + environmentId : ''}` : undefined;
-  const historyKey = userId ? `quartet:fileDirectoryJumpHistory:${userId}${environmentId && environmentId !== 'local' ? ':' + environmentId : ''}` : undefined;
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<string>();
+  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
+  const [environmentError, setEnvironmentError] = useState('');
+  const [environmentRefresh, setEnvironmentRefresh] = useState(0);
+  const environmentId = selectedEnvironmentId ?? initialEnvironmentId;
+  const currentEnvironmentId = environmentId || 'local';
+  const currentEnvironment = environments.find((item) => item.id === currentEnvironmentId);
+  const canSwitchEnvironment = !!allowEnvironmentSwitch && !jobId && !onFileSelect;
+  const needsEnvironmentList = canSwitchEnvironment || currentEnvironmentId !== 'local';
+  const switchableEnvironments = environments.filter(item => item.id === 'local' || item.id === currentEnvironmentId
+    || (item.status !== 'revoked' && item.roots?.length));
+  const authorizedRoots = currentEnvironment?.roots ?? [];
+  const rootPath = currentEnvironmentId === (initialEnvironmentId || 'local') ? initialRootPath : '';
+  const browseByDirectory = remembersHomeDirectory || selectedEnvironmentId !== undefined;
+  const environmentSuffix = currentEnvironmentId === 'local' ? '' : `:${currentEnvironmentId}`;
+  const homeDirectoryKey = userId ? `quartet:lastHomeFileDirectory:${userId}${environmentSuffix}` : undefined;
+  const historyKey = userId ? `quartet:fileDirectoryJumpHistory:${userId}${environmentSuffix}` : undefined;
   const historyId = useId();
   const [root, setRoot] = useState<DirNode | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
@@ -187,6 +207,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
   const [historyOpen, setHistoryOpen] = useState(false);
   const [showHiddenOverride, setShowHiddenOverride] = useState<boolean>();
   const directoryRequests = useRef<AbortController | null>(null);
+  const downloadRequest = useRef<Promise<void> | null>(null);
   const historyStorageFailed = useRef(false);
   const pathFieldRef = useRef<HTMLDivElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
@@ -204,6 +225,19 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
   useLayoutEffect(() => {
     if (!previewing) previewTriggerRef.current?.focus({ preventScroll: true });
   }, [previewing]);
+
+  useEffect(() => {
+    if (!needsEnvironmentList) return;
+    const controller = new AbortController();
+    void listExecutionEnvironments(controller.signal).then((items) => {
+      if (controller.signal.aborted) return;
+      setEnvironments(items);
+      setEnvironmentError('');
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted && canSwitchEnvironment) setEnvironmentError(errorDetail(reason));
+    });
+    return () => controller.abort();
+  }, [needsEnvironmentList, canSwitchEnvironment, environmentRefresh]);
 
   const loadTree = useCallback(async (path: string, previous: DirNode | null, fallbackPath?: string) => {
     directoryRequests.current?.abort();
@@ -240,10 +274,10 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
     const lastHomeDirectory = storedDirectory(homeDirectoryKey);
     historyStorageFailed.current = false;
     setPathHistory(storedDirectoryHistory(historyKey) ?? (lastHomeDirectory ? [lastHomeDirectory] : []));
-    const remembered = remembersHomeDirectory ? lastHomeDirectory : undefined;
+    const remembered = browseByDirectory ? lastHomeDirectory : undefined;
     void loadTree(remembered ?? rootPath, null, remembered && remembered !== rootPath ? rootPath : undefined);
     return () => directoryRequests.current?.abort();
-  }, [rootPath, remembersHomeDirectory, homeDirectoryKey, historyKey, loadTree]);
+  }, [rootPath, browseByDirectory, homeDirectoryKey, historyKey, loadTree]);
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -350,11 +384,29 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
     if (downloadingPath) return;
     setDownloadingPath(filePath);
     setError('');
-    void downloadAgentFile(filePath, fileName, environmentId, jobId).catch((reason: unknown) => {
-      setError(errorDetail(reason));
+    const request = downloadAgentFile(filePath, fileName, environmentId, jobId);
+    downloadRequest.current = request;
+    void request.catch((reason: unknown) => {
+      if (downloadRequest.current === request) setError(errorDetail(reason));
     }).finally(() => {
-      setDownloadingPath((current) => (current === filePath ? '' : current));
+      if (downloadRequest.current !== request) return;
+      downloadRequest.current = null;
+      setDownloadingPath('');
     });
+  };
+
+  const switchEnvironment = (nextEnvironmentId: string) => {
+    if (nextEnvironmentId === currentEnvironmentId) return;
+    directoryRequests.current?.abort();
+    downloadRequest.current = null;
+    setDownloadingPath('');
+    setRoot(null);
+    setError('');
+    setLoadingTree(true);
+    setPathDraft(null);
+    setHistoryOpen(false);
+    if (treeRef.current) treeRef.current.scrollTop = 0;
+    setSelectedEnvironmentId(nextEnvironmentId);
   };
 
   const navigate = async (path: string, { focusList = false, recordJump = false } = {}) => {
@@ -379,7 +431,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
         }
       }
     }
-    if (remembersHomeDirectory && homeDirectoryKey) {
+    if (browseByDirectory && homeDirectoryKey) {
       try {
         localStorage.setItem(homeDirectoryKey, tree.path);
       } catch { /* Keep browsing if storage is unavailable. */ }
@@ -410,7 +462,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
         {dirs.map((dir) => (
           <li key={dir.path}>
             <div className="fb-tree-item" style={rowInset}>
-              {remembersHomeDirectory && (
+              {browseByDirectory && (
                 <button
                   type="button"
                   className="fb-icon-button fb-disclosure"
@@ -425,11 +477,11 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
               <button
                 type="button"
                 className="fb-row-label"
-                aria-expanded={remembersHomeDirectory ? undefined : dir.expanded}
+                aria-expanded={browseByDirectory ? undefined : dir.expanded}
                 disabled={loadingTree}
-                onClick={() => remembersHomeDirectory ? void navigate(dir.path, { focusList: true }) : void toggleDir(dir)}
+                onClick={() => browseByDirectory ? void navigate(dir.path, { focusList: true }) : void toggleDir(dir)}
               >
-                {!remembersHomeDirectory && <span className="fb-disclosure"><DirectoryChevron expanded={dir.expanded} /></span>}
+                {!browseByDirectory && <span className="fb-disclosure"><DirectoryChevron expanded={dir.expanded} /></span>}
                 <span className="fb-folder-icon"><FolderIcon /></span>
                 <span className="fb-name" title={dir.path}>{dir.name}</span>
               </button>
@@ -504,13 +556,28 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
           loading={loadingTree}
           disabled={loadingTree}
           onClick={() => {
-            if (!loadingTree) void loadTree(directoryPath, root);
+            if (needsEnvironmentList) setEnvironmentRefresh((refresh) => refresh + 1);
+            void loadTree(directoryPath, root);
           }}
         />
       )}
     >
       <div className="filebrowser-content" hidden={previewing}>
-        {environmentId && <div className="filebrowser-environment">{environmentName}</div>}
+        {(canSwitchEnvironment || environmentId) && (
+          <div className="filebrowser-environment">
+            {canSwitchEnvironment && (switchableEnvironments.some(item => item.id !== 'local') || currentEnvironmentId !== 'local') ? (
+              <ExecutionEnvironmentPicker environments={switchableEnvironments} value={currentEnvironmentId}
+                onChange={switchEnvironment} compact />
+            ) : <ExecutionEnvironmentLabel id={currentEnvironmentId} environment={currentEnvironment} />}
+            {canSwitchEnvironment && authorizedRoots.length > 1 && (
+              <select className="form-control fb-environment-select" aria-label={t('fileBrowser.authorizedRoots')}
+                value="" onChange={(event) => void navigate(event.target.value, { recordJump: true })}>
+                <option value="" disabled>{t('fileBrowser.authorizedRoots')}</option>
+                {authorizedRoots.map((path) => <option value={path} key={path}>{path}</option>)}
+              </select>
+            )}
+          </div>
+        )}
         <form
           className="filebrowser-path"
           onSubmit={(event) => {
@@ -614,6 +681,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, j
         </div>
         <div className="filebrowser-tree" ref={treeRef} tabIndex={-1} role="group"
           aria-label={t('fileBrowser.files')} aria-busy={loadingTree}>
+          {environmentError && <pre className="fb-tree-error" role="alert">{environmentError}</pre>}
           {error && <pre className="fb-tree-error" role="alert">{error}</pre>}
           {!root && !error && <p className="fb-tree-message" role="status">{t('common.loading')}</p>}
           {root && !loadingTree && !error && !hasVisibleEntries && (

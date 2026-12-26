@@ -1266,13 +1266,13 @@ final class AppModel: ObservableObject {
         try await managedAIProviderDirectory().items
     }
 
-    func managedAIProviderDirectory() async throws -> AIProviderManagedDirectory {
+    func managedAIProviderDirectory(environmentID: String? = nil) async throws -> AIProviderManagedDirectory {
 #if DEBUG
         if isRunningUITests {
             return AIProviderManagedDirectory(items: try uiTestManagedAIProviderCatalogItems(), accounts: [])
         }
 #endif
-        let client = try makeClient()
+        let client = try makeClient().forAIProviderSettings(in: environmentID)
         async let active = client.aiProviderCatalogItems()
         async let deleted = client.deletedAIProviderCatalogItems()
         let (activeResponse, deletedResponse) = try await (active, deleted)
@@ -1282,11 +1282,11 @@ final class AppModel: ObservableObject {
         )
     }
 
-    func managedAIProviderVersions(force: Bool) async throws -> AIProviderVersionCheckResponse {
+    func managedAIProviderVersions(force: Bool, environmentID: String? = nil) async throws -> AIProviderVersionCheckResponse {
 #if DEBUG
         if isRunningUITests { return try uiTestManagedAIProviderVersions() }
 #endif
-        return try await makeClient().aiProviderVersionCheck(force: force)
+        return try await makeClient().forAIProviderSettings(in: environmentID).aiProviderVersionCheck(force: force)
     }
 
     func upgradeManagedAIProvider(aiProviderID: String, component: String? = nil, client: APIClient? = nil) async throws -> AIProviderInstallResponse {
@@ -1701,28 +1701,28 @@ final class AppModel: ObservableObject {
         return ConversationHomeAccount(serverAddress: server, userID: userID)
     }
 
-    var lastHomeFileDirectory: String? {
+    func lastHomeFileDirectory(environmentID: String?) -> String? {
         guard let account = conversationHomePreferencesAccount,
-              let path = defaults.string(forKey: StorageKey.homeFileDirectory(for: account)),
+              let path = defaults.string(forKey: StorageKey.homeFileDirectory(for: account, environmentID: environmentID)),
               path.hasPrefix("/") else { return nil }
         return path
     }
 
-    func rememberHomeFileDirectory(_ path: String) {
+    func rememberHomeFileDirectory(_ path: String, environmentID: String?) {
         guard let account = conversationHomePreferencesAccount else { return }
-        defaults.set(path, forKey: StorageKey.homeFileDirectory(for: account))
+        defaults.set(path, forKey: StorageKey.homeFileDirectory(for: account, environmentID: environmentID))
     }
 
-    var directoryJumpHistory: [String] {
+    func directoryJumpHistory(environmentID: String?) -> [String] {
         guard let account = conversationHomeAccount else { return [] }
-        return defaults.stringArray(forKey: StorageKey.directoryJumpHistory(for: account))
-            ?? lastHomeFileDirectory.map { [$0] } ?? []
+        return defaults.stringArray(forKey: StorageKey.directoryJumpHistory(for: account, environmentID: environmentID))
+            ?? lastHomeFileDirectory(environmentID: environmentID).map { [$0] } ?? []
     }
 
-    func rememberDirectoryJump(_ path: String) {
+    func rememberDirectoryJump(_ path: String, environmentID: String?) {
         guard let account = conversationHomeAccount else { return }
-        let history = [path] + directoryJumpHistory.filter { $0 != path }
-        defaults.set(Array(history.prefix(20)), forKey: StorageKey.directoryJumpHistory(for: account))
+        let history = [path] + directoryJumpHistory(environmentID: environmentID).filter { $0 != path }
+        defaults.set(Array(history.prefix(20)), forKey: StorageKey.directoryJumpHistory(for: account, environmentID: environmentID))
     }
 
     var importedChatAttachments: [PendingUpload] {
@@ -2019,6 +2019,21 @@ final class AppModel: ObservableObject {
 
     func apiClient() throws -> APIClient {
         try makeClient()
+    }
+
+    func executionEnvironments() async throws -> [ExecutionEnvironmentInfo] {
+#if DEBUG
+        if isRunningUITests {
+            return [ExecutionEnvironmentInfo(
+                id: "local", name: "本机", hostname: "sophia.local", peerIp: nil, os: "darwin", arch: "arm64",
+                user: nil, version: "embedded", status: "online", lastSeen: nil, roots: nil, capabilities: nil
+            )]
+        }
+#endif
+        let generation = currentConnectionGeneration
+        let environments = try await makeClient().executionEnvironments()
+        guard !Task.isCancelled, generation == currentConnectionGeneration else { throw CancellationError() }
+        return environments
     }
 
     var mainAgentLogoRequest: ChatImageLoader.IconRequest? {
@@ -3821,13 +3836,19 @@ final class AppModel: ObservableObject {
             return "\(key).\(Data(agentID.utf8).base64EncodedString())"
         }
 
-        static func homeFileDirectory(for account: ConversationHomeAccount) -> String {
+        static func homeFileDirectory(for account: ConversationHomeAccount, environmentID: String?) -> String {
             let scope = "\(account.serverAddress)|\(account.userID)"
-            return "quartet.lastHomeFileDirectory.\(Data(scope.utf8).base64EncodedString())"
+            let key = "quartet.lastHomeFileDirectory.\(Data(scope.utf8).base64EncodedString())"
+            return fileDirectoryKey(key, environmentID: environmentID)
         }
 
-        static func directoryJumpHistory(for account: ConversationHomeAccount) -> String {
-            "\(conversationHome(for: account)).directoryJumpHistory"
+        static func directoryJumpHistory(for account: ConversationHomeAccount, environmentID: String?) -> String {
+            fileDirectoryKey("\(conversationHome(for: account)).directoryJumpHistory", environmentID: environmentID)
+        }
+
+        private static func fileDirectoryKey(_ key: String, environmentID: String?) -> String {
+            guard let environmentID, !environmentID.isEmpty, environmentID != "local" else { return key }
+            return "\(key).\(environmentID)"
         }
 
         static func lastSentMessageAgentID(for serverAddress: String) -> String {

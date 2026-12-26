@@ -759,6 +759,7 @@ struct ExecutionEnvironmentInfo: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let hostname: String?
+    let peerIp: String?
     let os: String?
     let arch: String?
     let user: String?
@@ -769,6 +770,16 @@ struct ExecutionEnvironmentInfo: Decodable, Identifiable, Hashable, Sendable {
     let capabilities: [String]?
 
     var displayName: String { id == "local" ? "本机".localizedForApp : name }
+
+    var displayStatus: String {
+        switch status {
+        case "online": "在线".localizedForApp
+        case "offline": "离线".localizedForApp
+        case "disabled": "已停用".localizedForApp
+        case "revoked": "已撤销".localizedForApp
+        default: status
+        }
+    }
 }
 
 struct ExecutionEnvironmentsResponse: Decodable, Sendable {
@@ -4046,26 +4057,10 @@ struct RemoteProviderInventory: Decodable, Sendable {
 }
 
 struct RemoteProviderChange: Encodable, Sendable {
-    struct Account: Encodable, Sendable {
-        let action: String
-        let revision: Int64
-        var accountId: String? = nil
-        var name: String? = nil
-        var enabled: Bool? = nil
-
-        enum CodingKeys: String, CodingKey {
-            case action, revision, name, enabled
-            case accountId = "account_id"
-        }
-    }
-
     let action: String
-    var id: String? = nil
     var environment: [String: String]? = nil
     var proxy: String? = nil
     var managedProxy: Bool? = nil
-    var codex: CodexAccountMutation? = nil
-    var account: Account? = nil
     var force: Bool? = nil
 }
 
@@ -4073,10 +4068,4 @@ struct RemoteProviderManagement: Decodable, Sendable {
     let environmentKeys: [String]?
     let proxyConfigured: Bool
     let managedProxy: Bool?
-    let autoSwitch: Bool?
-    let accountSettingsRevision: Int64?
-    let codex: CodexAccountsResponse?
-    let account: AIProviderAccountSnapshot?
-    let login: CodexAccountLogin?
-    let install: AIProviderInstallResult?
 }

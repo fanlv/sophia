@@ -1,6 +1,6 @@
 ---
 name: sophia-job
-description: "在 Sophia Agent 下创建对话、发送或追问消息、等待指定轮次、读取 Session 历史，以及查找、停止、继续队列或删除 Job。适用于通过 Sophia 启动一次对话任务，或处理已有 Job。"
+description: "仅在请求需要查看或操作 Sophia 中的 Agent 对话任务（Job）时使用。可查询任务列表、状态、队列和对话历史，也可按要求启动任务、追问、等待结果、停止、恢复队列或删除。咨询或修改设置页面等 Sophia 产品功能时，直接处理该功能。"
 metadata:
   requires:
     bins: ["sophia-cli"]

@@ -98,8 +98,7 @@ struct GraphWorkflowLaunchView: View {
         .task { await load() }
         .task(id: executionTarget) {
             guard let target = executionTarget else { return }
-            let client = try? appModel.apiClient()
-            if let items = try? await client?.executionEnvironments(), !Task.isCancelled {
+            if let items = try? await appModel.executionEnvironments(), !Task.isCancelled {
                 environments = items
             }
             guard appModel.can("file.read"), !Task.isCancelled else { return }
@@ -239,8 +238,7 @@ struct GraphWorkflowLaunchView: View {
     }
     private func executionSummary(_ target: GraphExecutionTarget) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(environments.first { $0.id == target.environmentID }?.displayName
-                 ?? (target.environmentID == "local" ? "本机".localizedForApp : target.environmentID))
+            ExecutionEnvironmentLabel(id: target.environmentID, environment: environments.first { $0.id == target.environmentID })
             Text(target.workdir).font(.sophia(.detail, design: .monospaced))
             if inspectedTarget == target {
                 if let conventionError {

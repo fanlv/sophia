@@ -12,7 +12,7 @@ import { LarkSettings } from './LarkSettings';
 import { WeChatSettings } from './WeChatSettings';
 import { AgentsSettings } from './AgentsSettings';
 import { ProjectConventionsSettings } from './ProjectConventionsSettings';
-import { EnvironmentScopedProviders } from './RemoteProviderSettings';
+import { EnvironmentScopedProviders, RemoteProviderSettings } from './RemoteProviderSettings';
 import { ExecutionEnvironmentSettings } from './ExecutionEnvironmentSettings';
 import { LogsSettings } from './LogsSettings';
 import { DataManagementSettings } from './DataManagementSettings';
@@ -58,9 +58,15 @@ export function SettingsPanel({
     case 'skill':
       return <SkillSettings agentId={agentId} />;
     case 'aiProviders':
-      return <EnvironmentScopedProviders view="manage"><AIProviderInstallSettings onSettingsChanged={onSettingsChanged} /></EnvironmentScopedProviders>;
+      return <EnvironmentScopedProviders>{environment =>
+        <AIProviderInstallSettings key={environment?.id ?? 'local'} environmentId={environment?.id}
+          environmentName={environment?.name} onSettingsChanged={onSettingsChanged} />}
+      </EnvironmentScopedProviders>;
     case 'ai-provider-env':
-      return <EnvironmentScopedProviders view="env"><ACPSettings /></EnvironmentScopedProviders>;
+      return <EnvironmentScopedProviders>{environment => environment
+        ? <RemoteProviderSettings key={environment.id} environmentId={environment.id} view="env" />
+        : <ACPSettings />}
+      </EnvironmentScopedProviders>;
     case 'ai-provider-roles':
       return <AIProviderRoleSettings />;
     case 'lark':
@@ -70,7 +76,10 @@ export function SettingsPanel({
     case 'storage':
       return <DataManagementSettings onHistoryChanged={onSettingsChanged} />;
     case 'proxy':
-      return <EnvironmentScopedProviders view="proxy"><AIProviderProxySettings /></EnvironmentScopedProviders>;
+      return <EnvironmentScopedProviders>{environment => environment ? <div key={environment.id}>
+        <AIProviderProxySettings environmentId={environment.id} />
+        <RemoteProviderSettings environmentId={environment.id} view="proxy" />
+      </div> : <AIProviderProxySettings />}</EnvironmentScopedProviders>;
     case 'apns':
       return <APNSSettings />;
     case 'shell-notifications':

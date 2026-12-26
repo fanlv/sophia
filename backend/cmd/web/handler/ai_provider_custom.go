@@ -12,10 +12,12 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -424,6 +426,11 @@ func (h *Handler) RevalidateAIProvider(ctx context.Context, c *app.RequestContex
 			httputil.BadRequest(c, "invalid request: "+err.Error())
 			return
 		}
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage,
+			daemon.Request{Provider: aiProviderID, Query: "revalidate", Version: req.Revision}, nil)
+		return
 	}
 	entry, found, err := h.aiProviderCatalog.Find(ctx, aiProviderID)
 	if err != nil || !found {
@@ -1369,8 +1376,15 @@ func (h *Handler) aiProviderDeleteImpact(ctx context.Context, aiProviderID strin
 }
 
 func (h *Handler) blockingJobsForAIProvider(ctx context.Context, aiProviderID string) ([]string, error) {
+	return h.blockingJobsForAIProviderInEnvironment(ctx, aiProviderID, "")
+}
+
+func (h *Handler) blockingJobsForAIProviderInEnvironment(ctx context.Context, aiProviderID, environment string) ([]string, error) {
 	var blocking []string
 	for _, job := range h.jobService.List() {
+		if environment != "" && model.ExecutionEnvironmentID(job.EnvironmentID) != environment {
+			continue
+		}
 		if job.Status != model.JobStatusPending && job.Status != model.JobStatusRunning {
 			continue
 		}

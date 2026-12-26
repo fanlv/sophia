@@ -303,6 +303,14 @@ button.model-dropdown-item:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.choice-picker-check:empty {
+  display: none;
+}
+
+.choice-picker-check {
+  display: flex;
+}
+
 .model-dropdown-check {
   width: 14px;
   height: 14px;

@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
+	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -227,4 +228,78 @@ func secondsTimestamp(value int64) int64 {
 		return value / 1000
 	}
 	return value
+}
+
+// Usage reads quota and identity information on the host that holds the credentials.
+func (s *Service) Usage(ctx context.Context, runtime usage.Service, provider, profile string) (model.AIProviderAccountUsageResponse, error) {
+	var result model.AIProviderAccountUsageResponse
+	var err error
+	if profile != "" && provider != "claude" {
+		return result, fmt.Errorf("%w: usage by saved profile is available for Claude", ErrInvalid)
+	}
+	switch provider {
+	case "codex", "claude", "cursor-agent":
+		result, err = s.runtimeUsage(ctx, runtime, provider, profile)
+	case "agy":
+		result, err = s.AntigravityUsage(ctx)
+	case "copilot":
+		result, err = s.CopilotUsage()
+	case "grok":
+		result, err = s.GrokUsage(ctx)
+	default:
+		result, err = s.SubscriptionUsage(ctx, provider)
+	}
+	return result, err
+}
+
+func (s *Service) runtimeUsage(ctx context.Context, runtime usage.Service, provider, profile string) (model.AIProviderAccountUsageResponse, error) {
+	result := model.AIProviderAccountUsageResponse{
+		Windows: []model.AIProviderAccountUsageWindow{}, CheckedAt: time.Now().UnixMilli(),
+	}
+	switch provider {
+	case "codex":
+		snapshot, err := runtime.CodexUsage(ctx)
+		if err != nil {
+			return result, err
+		}
+		result.Identity.Email, result.Identity.Plan = snapshot.Email, snapshot.PlanType
+		result.SpendLimit = snapshot.SpendLimit
+		result.AddWindow("", snapshot.PrimaryWindow)
+		result.AddWindow("", snapshot.SecondaryWindow)
+	case "claude":
+		var snapshot *model.ClaudeUsage
+		var err error
+		if profile == "" {
+			snapshot, err = runtime.ClaudeUsage(ctx)
+		} else {
+			dir, lookupErr := s.SavedClaudeProfileDirectory(profile)
+			if lookupErr != nil {
+				return result, lookupErr
+			}
+			snapshot, err = runtime.ClaudeUsageForProfile(ctx, dir)
+		}
+		if err != nil {
+			return result, err
+		}
+		result.Identity.Plan = snapshot.PlanType
+		result.ClaudeExtra = snapshot.ExtraUsage
+		result.AddWindow("", snapshot.FiveHour)
+		result.AddWindow("", snapshot.SevenDay)
+		result.AddWindow("Opus", snapshot.SevenDayOpus)
+		for _, scoped := range snapshot.WeeklyScoped {
+			result.AddWindow(scoped.Label, &scoped.UsageWindow)
+		}
+	case "cursor-agent":
+		snapshot, err := runtime.CursorUsage(ctx)
+		if err != nil {
+			return result, err
+		}
+		result.Identity.Plan = snapshot.MembershipType
+		result.AddWindow("Total", snapshot.PrimaryWindow)
+		result.AddWindow("Auto", snapshot.SecondaryWindow)
+		result.AddWindow("API", snapshot.TertiaryWindow)
+		result.AddWindow("Grok Bot", snapshot.GrokBotWindow)
+	}
+	result.Identity.Plan = strings.TrimSpace(result.Identity.Plan)
+	return result, nil
 }

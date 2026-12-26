@@ -132,7 +132,8 @@ export function HomeHeader({
           rootPath={fileTarget.path}
           environmentId={fileTarget.environmentId}
           jobId={fileTarget.jobId}
-          remembersHomeDirectory={homeFileBrowserRoot !== undefined}
+          allowEnvironmentSwitch={!fileTarget.jobId}
+          remembersHomeDirectory={homeFileBrowserRoot !== undefined && !fileTarget.jobId}
           onClose={() => setFileTarget(undefined)}
         />,
         document.body,

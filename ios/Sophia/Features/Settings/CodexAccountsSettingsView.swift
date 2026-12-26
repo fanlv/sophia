@@ -5,6 +5,7 @@ import UIKit
 @MainActor
 struct CodexAccountsSettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.aiProviderSettingsEnvironment) private var environment
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -561,7 +562,7 @@ struct CodexAccountsSettingsView: View {
                 detailField("config.toml", value: (current.hasConfig ? "已存在" : "缺失").localizedForApp)
             }
             AIProviderSettingsMonoRow(label: "目录", value: current.home)
-            aiProviderSettingsHint("账号库由此 Sophia 后端共享。切换影响后续 Codex 执行；请先退出使用同一目录的外部 Codex CLI 或 IDE 会话。")
+            aiProviderSettingsHint("账号保存在所选执行环境。切换影响该环境后续的 Codex 执行。请先退出使用同一目录的外部 Codex CLI 或 IDE 会话。")
         }
     }
 
@@ -909,7 +910,7 @@ struct CodexAccountsSettingsView: View {
         guard !Task.isCancelled, request == usageRequest(for: request.target) else { return }
         var read = UsageRead(request: request)
         do {
-            let client = try model.apiClient()
+            let client = try model.apiClient().forAIProviderSettings(in: environment?.id)
             switch request.target {
             case .current:
                 read.response = try await client.codexAccountUsage(liveRevision: request.revision)
@@ -935,7 +936,7 @@ struct CodexAccountsSettingsView: View {
         let operationGeneration = generation
         message = nil
         do {
-            let result = try await model.apiClient().redeemCodexReset(CodexAccountResetRequest(
+            let result = try await model.apiClient().forAIProviderSettings(in: environment?.id).redeemCodexReset(CodexAccountResetRequest(
                 liveRevision: intent.liveRevision,
                 creditId: intent.card.id,
                 operationId: intent.operationId
@@ -974,7 +975,7 @@ struct CodexAccountsSettingsView: View {
         let requestGeneration = generation
         let server = model.serverAddress
         do {
-            let result = try await model.apiClient().codexAccounts()
+            let result = try await model.apiClient().forAIProviderSettings(in: environment?.id).codexAccounts()
             guard requestGeneration == generation, server == model.serverAddress, !Task.isCancelled else { return }
             if let activeLogin = result.activeLogin { login = activeLogin }
             snapshot = result; isLoading = false
@@ -1000,7 +1001,7 @@ struct CodexAccountsSettingsView: View {
             removeConfig: removeConfig, applyConfig: action == "activate" && applyConfig
         )
         do {
-            let result = try await model.apiClient().mutateCodexAccount(action: action, accountID: account?.id, body: body)
+            let result = try await model.apiClient().forAIProviderSettings(in: environment?.id).mutateCodexAccount(action: action, accountID: account?.id, body: body)
             guard server == model.serverAddress, operationGeneration == generation else { return }
             self.snapshot = result
             if action == "activate" || action == "restore" || action == "update" && snapshot.current.managedId == account?.id && (authText != nil || configText != nil || removeConfig) {
@@ -1054,7 +1055,7 @@ struct CodexAccountsSettingsView: View {
         let server = model.serverAddress
         isBusy = true
         do {
-            let result = try await model.apiClient().startCodexAccountLogin(CodexAccountMutation(name: name, note: note))
+            let result = try await model.apiClient().forAIProviderSettings(in: environment?.id).startCodexAccountLogin(CodexAccountMutation(name: name, note: note))
             guard server == model.serverAddress else { return }
             login = result.login
             if page != nil { page = .login }
@@ -1073,7 +1074,7 @@ struct CodexAccountsSettingsView: View {
             do {
                 try await Task.sleep(for: .seconds(1.2))
                 guard scenePhase == .active else { continue }
-                let result = try await model.apiClient().codexAccountLogin(id: id)
+                let result = try await model.apiClient().forAIProviderSettings(in: environment?.id).codexAccountLogin(id: id)
                 guard server == model.serverAddress, !Task.isCancelled else { return }
                 login = result.login
                 if result.login.status == "saved" {
@@ -1092,7 +1093,7 @@ struct CodexAccountsSettingsView: View {
     private func cancelLogin() async {
         guard let login, !isBusy else { return }
         let server = model.serverAddress
-        do { try await model.apiClient().cancelCodexAccountLogin(id: login.id) }
+        do { try await model.apiClient().forAIProviderSettings(in: environment?.id).cancelCodexAccountLogin(id: login.id) }
         catch {
             guard server == model.serverAddress else { return }
             showError((error as? APIError)?.detail ?? String(describing: error))
@@ -1128,6 +1129,7 @@ struct CodexAccountsSettingsView: View {
         switch value {
         case "available": "可用"
         case "validating": "检查中"
+        case "not_installed": "未安装"
         case "needs_authentication": "需要登录"
         case "unavailable": "不可用"
         default: "待检查"

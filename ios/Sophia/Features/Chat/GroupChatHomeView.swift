@@ -1454,28 +1454,27 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                 size: preview ? 18 : 24)
                 Group {
                     if preview {
-                        VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .lastTextBaseline, spacing: 6) {
                             titleLabel
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(verbatim: agentName)
                                 .font(.sophia(.compact))
                                 .foregroundStyle(SophiaTheme.secondaryText)
+                                .lineLimit(1)
+                            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
+                                    .font(.sophia(.compact))
+                                    .monospacedDigit()
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                                    .fixedSize()
+                            }
                         }
-                        .lineLimit(1)
                     } else {
                         titleLabel.fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                if preview {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
-                            .font(.sophia(.compact))
-                            .monospacedDigit()
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .fixedSize()
-                    }
-                }
             }
             .padding(.horizontal, preview ? 8 : 14)
             .padding(.vertical, preview ? 0 : 10)

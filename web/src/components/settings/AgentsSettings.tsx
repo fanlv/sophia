@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { DirPicker } from '../DirPicker';
 import { fetchAIProviderList } from '../../api/aiProviders';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
+import { ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
 import type { AIProviderInfo, AgentRecord } from '../../types';
 import {
@@ -530,23 +531,15 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
           </div>
           <div className="ws-form-field">
             <label htmlFor="agent-environment">{t('executionEnvironments.title')}</label>
-            <select id="agent-environment" className="form-control" value={environmentId} onChange={event => {
-              setEnvironmentId(event.target.value);
-              setWorkdir('');
-              setPrefs({});
-              setThoughtLevel('');
-              setError('');
-            }}>
-              <option value="local">{t('executionEnvironments.local')}</option>
-              {environments.filter(item => item.id !== 'local').map(item => (
-                <option value={item.id} key={item.id} disabled={item.status !== 'online' && item.id !== environmentId}>
-                  {item.name} · {t(`executionEnvironments.status.${item.status}`)}
-                </option>
-              ))}
-              {environmentId !== 'local' && !environments.some(item => item.id === environmentId) && (
-                <option value={environmentId}>{environmentId}</option>
-              )}
-            </select>
+            <ExecutionEnvironmentPicker id="agent-environment" environments={environments} value={environmentId}
+              canSelect={item => item.id === 'local' || item.status === 'online'}
+              onChange={nextEnvironment => {
+                setEnvironmentId(nextEnvironment);
+                setWorkdir('');
+                setPrefs({});
+                setThoughtLevel('');
+                setError('');
+              }} />
           </div>
           <div className="ws-form-field">
             <label htmlFor="agent-workdir">{t('settings.agent.formWorkdir')}</label>

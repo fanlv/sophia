@@ -61,6 +61,10 @@ func (h *Handler) AIProviderInstall(ctx context.Context, c *app.RequestContext) 
 		httputil.BadRequest(c, "ai_provider_id is required")
 		return
 	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderInstall(ctx, c, env, req.AIProviderID, "install", req.Component, false)
+		return
+	}
 	release, ok := h.acquireAIProviderSettingWrite(c, req.AIProviderID)
 	if !ok {
 		return
@@ -94,6 +98,10 @@ func (h *Handler) AIProviderInstall(ctx context.Context, c *app.RequestContext) 
 func (h *Handler) AIProviderUninstallPreview(ctx context.Context, c *app.RequestContext) {
 	c.Header("Cache-Control", "no-store")
 	aiProviderID := c.Param("aiProviderId")
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteUninstallPreview(ctx, c, env, aiProviderID, c.Query("component"))
+		return
+	}
 	steps, err := h.acpProbeCache.UninstallPlan(ctx, aiProviderID, c.Query("component"))
 	response := model.AIProviderUninstallPreview{Commands: []string{}, BlockingJobIDs: []string{}}
 	if errors.Is(err, probe.ErrNotUninstallable) {
@@ -109,7 +117,7 @@ func (h *Handler) AIProviderUninstallPreview(ctx context.Context, c *app.Request
 		response.Commands = append(response.Commands, step.Display)
 	}
 	if len(steps) > 0 && c.Query("component") != "cli" {
-		blocking, err := h.blockingJobsForAIProvider(ctx, aiProviderID)
+		blocking, err := h.blockingJobsForAIProviderInEnvironment(ctx, aiProviderID, model.LocalEnvironmentID)
 		if err != nil {
 			httputil.InternalErrorLog(ctx, c, "aiProvider.uninstall.preview", err)
 			return
@@ -127,6 +135,10 @@ func (h *Handler) AIProviderUninstall(ctx context.Context, c *app.RequestContext
 			httputil.BadRequest(c, "invalid uninstall request: "+err.Error())
 			return
 		}
+	}
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderInstall(ctx, c, env, aiProviderID, "uninstall", req.Component, req.Force)
+		return
 	}
 	steps, err := h.acpProbeCache.UninstallPlan(ctx, aiProviderID, req.Component)
 	if err != nil {
@@ -160,7 +172,7 @@ func (h *Handler) AIProviderUninstall(ctx context.Context, c *app.RequestContext
 			return
 		}
 	}
-	blocking, err := h.blockingJobsForAIProvider(ctx, aiProviderID)
+	blocking, err := h.blockingJobsForAIProviderInEnvironment(ctx, aiProviderID, model.LocalEnvironmentID)
 	if err != nil {
 		httputil.InternalErrorLog(ctx, c, "aiProvider.uninstall.jobs", err)
 		return

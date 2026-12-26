@@ -28,6 +28,7 @@ interface AuthInfo {
 }
 
 interface Props {
+  environmentName?: string;
   aiProviderId: string;
   name: string;
   request: (url: string, init?: RequestInit) => Promise<Record<string, unknown>>;
@@ -87,7 +88,7 @@ function hasLocalCallback(url: string) {
   catch { return false; }
 }
 
-export function AIProviderAuthenticationPanel({ aiProviderId, name, request, onChanged, onClose }: Props) {
+export function AIProviderAuthenticationPanel({ aiProviderId, name, environmentName, request, onChanged, onClose }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -309,7 +310,7 @@ export function AIProviderAuthenticationPanel({ aiProviderId, name, request, onC
             {link.message && <p>{link.message}</p>}
             <a href={link.url} title={link.url} target="_blank" rel="noopener noreferrer"><span>{t('settings.aiProviders.auth.openLink')}</span><span aria-hidden="true">↗</span></a>
           </div>)}</div>}
-        {active && loginLinks.some((link) => hasLocalCallback(link.url)) && <p className="ai-provider-auth-note">{t('settings.aiProviders.auth.localCallback')}</p>}
+        {active && loginLinks.some((link) => hasLocalCallback(link.url)) && <p className="ai-provider-auth-note">{environmentName ? t('settings.aiProviders.auth.remoteCallback', { environment: environmentName }) : t('settings.aiProviders.auth.localCallback')}</p>}
         {(error || attempt?.error) && <pre className="ai-provider-auth-output error" role="alert">{[error, attempt?.error].filter(Boolean).join('\n\n')}</pre>}
         {notice && <pre className="ai-provider-auth-output">{notice}</pre>}
         {attempt?.output && <details className="ai-provider-auth-log" open={active || attempt.status === 'error'}><summary>{t('settings.aiProviders.auth.output')}</summary><AuthenticationOutput output={attempt.output} /></details>}

@@ -106,6 +106,11 @@ func NewCacheService(aiProviderEnv AIProviderEnvProvider) (*CacheService, error)
 	return &CacheService{repo: repo, aiProviderEnv: aiProviderEnv}, nil
 }
 
+// NewMemoryCacheService keeps the probe cache in memory on execution daemons.
+func NewMemoryCacheService(aiProviderEnv AIProviderEnvProvider) *CacheService {
+	return &CacheService{aiProviderEnv: aiProviderEnv}
+}
+
 // LoadPersisted reads the disk snapshot for the current request. Missing
 // in-memory entries are seeded from it so a later live refresh merges rather
 // than discards the last known-good value when an AI Provider is temporarily down.
@@ -211,6 +216,9 @@ func (s *CacheService) persistIfDue(ctx context.Context, force bool) error {
 }
 
 func (s *CacheService) persistLocked(ctx context.Context, force bool) error {
+	if s.repo == nil {
+		return nil
+	}
 	persisted, err := s.repo.Load(ctx)
 	if err != nil {
 		s.persistPending.Store(true)
