@@ -556,7 +556,6 @@
   "remoteProviders": {
     "codexAccounts": "Codex accounts",
     "autoSwitch": "Automatically switch Codex accounts",
-    "roundAccount": "Account {{id}}",
     "useMihomo": "Use this environment’s Mihomo",
     "title": "Provider settings",
     "force": "Allow active provider processes on this host to stop",

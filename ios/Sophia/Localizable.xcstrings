@@ -351,11 +351,6 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatically switch Codex accounts" } }
       }
     },
-    "账号 %@" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Account %@" } }
-      }
-    },
     "使用执行环境的 Mihomo" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Use this environment’s Mihomo" } }
@@ -27613,6 +27608,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "任务提醒"
+          }
+        }
+      }
+    },
+    "正在登记…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registering…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在登记…"
+          }
+        }
+      }
+    },
+    "需要通知权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notification permission needed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要通知权限"
+          }
+        }
+      }
+    },
+    "仅本地提醒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local notifications only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅本地提醒"
+          }
+        }
+      }
+    },
+    "推送已登记": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push registered"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推送已登记"
+          }
+        }
+      }
+    },
+    "已登记 · 最近一次推送失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registered · latest push failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登记 · 最近一次推送失败"
+          }
+        }
+      }
+    },
+    "无法确认登记状态": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registration status unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认登记状态"
+          }
+        }
+      }
+    },
+    "推送未登记": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push not registered"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推送未登记"
+          }
+        }
+      }
+    },
+    "正在撤销登记…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removing registration…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在撤销登记…"
           }
         }
       }

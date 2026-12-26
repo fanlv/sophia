@@ -223,6 +223,7 @@ final class SophiaUITests: XCTestCase {
         let taskPush = app.descendants(matching: .any).matching(identifier: "settings-task-push-toggle").firstMatch
         let pushMessages = app.buttons["settings-push-messages"]
         XCTAssertTrue(taskPush.exists, app.debugDescription)
+        XCTAssertTrue(taskPush.label.contains("已停用"))
         XCTAssertEqual(taskPush.frame.height, pushMessages.frame.height, accuracy: 1)
         pushMessages.tap()
         XCTAssertTrue(app.navigationBars["推送消息"].waitForExistence(timeout: 3))

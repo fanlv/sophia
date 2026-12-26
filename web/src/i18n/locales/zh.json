@@ -539,7 +539,6 @@
   "remoteProviders": {
     "codexAccounts": "Codex 账号",
     "autoSwitch": "自动切换 Codex 账号",
-    "roundAccount": "账号 {{id}}",
     "useMihomo": "使用此执行环境的 Mihomo",
     "title": "提供商设置",
     "force": "允许停止该环境中此提供商的进程",

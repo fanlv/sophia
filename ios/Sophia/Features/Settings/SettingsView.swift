@@ -511,15 +511,48 @@ private var settingsDivider: some View {
 private struct TaskPushSettingsRows: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var push: TaskPushController
 
+    private var checksRegistration: Bool {
+        scenePhase == .active && push.canRefreshRegistrationStatus
+    }
+
+    private var statusLabel: LocalizedStringKey {
+        switch push.state {
+        case .off: "已停用"
+        case .synchronizing: "正在登记…"
+        case .permission: "需要通知权限"
+        case .local: "仅本地提醒"
+        case .registered: push.error == nil ? "推送已登记" : "已登记 · 最近一次推送失败"
+        case .statusUnavailable: "无法确认登记状态"
+        case .failed: "推送未登记"
+        case .revocationPending: push.error == nil ? "正在撤销登记…" : "通知撤销待同步"
+        }
+    }
+
     var body: some View {
+        let title = Text("任务提醒")
+        let status = Text(statusLabel)
+            .font(.sophia(.detail))
+            .foregroundStyle(push.error == nil ? SophiaTheme.secondaryText : SophiaTheme.failed)
+
         Toggle(isOn: Binding(get: { push.isEnabled }, set: { enabled in push.setEnabled(enabled) })) {
             HStack(spacing: 14) {
                 Image(systemName: "bell")
                     .frame(width: 22)
                     .accessibilityHidden(true)
-                Text("任务提醒")
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        title
+                        status
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 2) {
+                        title
+                        status
+                    }
+                }
             }
             .font(.sophia(.regular))
             .foregroundStyle(SophiaTheme.primaryText)
@@ -529,6 +562,17 @@ private struct TaskPushSettingsRows: View {
         .toggleStyle(SophiaCheckmarkToggleStyle())
         .accessibilityIdentifier("settings-task-push-toggle")
         .padding(.horizontal, 16)
+        .task(id: checksRegistration) { [checksRegistration] in
+            guard checksRegistration else { return }
+            while !Task.isCancelled {
+                await push.refreshRegistrationStatus()
+                do {
+                    try await Task.sleep(for: .seconds(10))
+                } catch {
+                    return
+                }
+            }
+        }
 
         if push.state == .permission, let url = URL(string: UIApplication.openSettingsURLString) {
             settingsDivider

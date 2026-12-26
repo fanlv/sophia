@@ -96,6 +96,7 @@ final class TaskPushController: ObservableObject {
         case permission
         case local
         case registered
+        case statusUnavailable
         case failed
         case revocationPending
     }
@@ -140,6 +141,10 @@ final class TaskPushController: ObservableObject {
     var localNotificationSource: String? {
         guard isEnabled, state == .local, let connection else { return nil }
         return subscription(for: connection)?.localID
+    }
+
+    var canRefreshRegistrationStatus: Bool {
+        state == .registered || state == .statusUnavailable
     }
 
     func source(for bindingID: String) -> TaskPushSubscription? {
@@ -190,7 +195,32 @@ final class TaskPushController: ObservableObject {
         state = source.revocationPending ? .revocationPending : enabled ? .synchronizing : .off
         error = nil
         promptForPermission = enabled
+        if enabled {
+            token = nil
+            requestedToken = false
+        }
         synchronize()
+    }
+
+    func refreshRegistrationStatus() async {
+        let revision = generation
+        await syncTask?.value
+        guard !Task.isCancelled, generation == revision, canRefreshRegistrationStatus,
+              let connection, let source = subscription(for: connection) else { return }
+        do {
+            let status = try await availableRegistrationStatus(client: connection.client, installationID: installationID())
+            guard !Task.isCancelled, generation == revision else { return }
+            if let status {
+                applyRegistrationStatus(status, to: source)
+            } else {
+                state = .local
+                error = nil
+            }
+        } catch {
+            guard !Task.isCancelled, generation == revision else { return }
+            state = .statusUnavailable
+            self.error = error as? APIError ?? APIError(summary: "无法确认登记状态", detail: String(reflecting: error))
+        }
     }
 
     func setLanguage(_ language: String) {
@@ -303,20 +333,9 @@ final class TaskPushController: ObservableObject {
                 return
             }
             let installationID = try installationID()
-            let remoteStatus: TaskPushRegistrationStatus
-            do {
-                remoteStatus = try await context.client.taskPushStatus(installationID: installationID)
-            } catch let apiError as APIError where apiError.httpStatusCode == 404 {
-                guard generation == revision else { return }
-                state = .local
-                error = nil
-                return
-            }
+            let remoteStatus = try await availableRegistrationStatus(client: context.client, installationID: installationID)
             guard generation == revision else { return }
-            if let detail = remoteStatus.configurationError {
-                throw APIError(summary: "APNs 配置错误", detail: detail)
-            }
-            guard remoteStatus.available else {
+            guard remoteStatus != nil else {
                 state = .local
                 error = nil
                 return
@@ -341,17 +360,40 @@ final class TaskPushController: ObservableObject {
             )
             let updated = try await context.client.registerTaskPush(installationID: installationID, registration: registration)
             guard generation == revision else { return }
-            guard let bindingID = updated.bindingId else {
-                throw APIError(summary: "无法登记任务提醒", detail: "服务端未返回推送绑定标识。".localizedForApp)
-            }
-            current.bindingID = bindingID
-            store(current)
-            state = .registered
-            error = updated.deliveryError.map { APIError(summary: "最近一次推送失败", detail: $0) }
+            applyRegistrationStatus(updated, to: current)
         } catch {
             guard generation == revision else { return }
             state = .failed
             self.error = error as? APIError ?? APIError(summary: "无法登记任务提醒", detail: String(reflecting: error))
+        }
+    }
+
+    private func availableRegistrationStatus(client: APIClient, installationID: String) async throws -> TaskPushRegistrationStatus? {
+        do {
+            let status = try await client.taskPushStatus(installationID: installationID)
+            if let detail = status.configurationError {
+                throw APIError(summary: "APNs 配置错误", detail: detail)
+            }
+            return status.available ? status : nil
+        } catch let error as APIError where error.httpStatusCode == 404 {
+            return nil
+        }
+    }
+
+    private func applyRegistrationStatus(_ status: TaskPushRegistrationStatus, to source: TaskPushSubscription) {
+        guard let bindingID = status.bindingId else {
+            state = .failed
+            error = APIError(summary: "无法登记任务提醒", detail: "服务端未返回推送绑定标识。".localizedForApp)
+            return
+        }
+        if source.bindingID != bindingID {
+            var updated = source
+            updated.bindingID = bindingID
+            store(updated)
+        }
+        if state != .registered || error?.detail != status.deliveryError {
+            state = .registered
+            error = status.deliveryError.map { APIError(summary: "最近一次推送失败", detail: $0) }
         }
     }
 

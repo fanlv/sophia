@@ -589,11 +589,6 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
           })}
         </span>
       )}
-      {usage?.providerAccountId && (
-        <span className="message-round-tokens" title={usage.providerAccountId}>
-          {t('remoteProviders.roundAccount', { id: usage.providerAccountId })}
-        </span>
-      )}
       {(hasCopyActions || footerActions) && (
         <div className="message-footer-actions">
           {hasCopyActions && <>
