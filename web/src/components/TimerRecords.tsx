@@ -11,6 +11,7 @@ export interface TimerExecution {
   kind: string;
   workflowId?: string;
   agentId?: string;
+  environmentId?: string;
   trigger: string;
   status: string;
   jobId?: string;

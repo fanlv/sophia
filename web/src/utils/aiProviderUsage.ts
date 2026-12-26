@@ -256,12 +256,14 @@ async function readJSONResponse(response: Response, operation: string): Promise<
   return data;
 }
 
-export async function fetchAIProviderUsage(provider: AIProviderUsageProvider, signal?: AbortSignal): Promise<AIProviderUsagePayload> {
+export async function fetchAIProviderUsage(provider: AIProviderUsageProvider, signal?: AbortSignal, environmentId?: string): Promise<AIProviderUsagePayload> {
   // `cache: 'no-store'` is required: this quota reading changes continuously
   // (Codex windows especially), so a browser/intermediary HTTP-cache hit
   // would serve an old snapshot and — since the result is re-written to the
   // localStorage cache — make the stale value stick across refreshes.
-  const url = `/api/v1/ai-provider/usage?type=${provider}`;
+  const params = new URLSearchParams({ type: provider });
+  if (environmentId && environmentId !== 'local') params.set('environmentId', environmentId);
+  const url = `/api/v1/ai-provider/usage?${params}`;
   const operation = `GET ${new URL(url, window.location.href).toString()}`;
   let res: Response;
   try {

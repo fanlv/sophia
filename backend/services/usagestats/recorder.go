@@ -92,7 +92,7 @@ type DailyAggregate struct {
 type Service interface {
 	Recorder
 	Reader
-	GetDashboard(ctx context.Context, from, to time.Time, agentID string, pastDay bool) (UsageDashboard, error)
+	GetDashboard(ctx context.Context, from, to time.Time, agentID, environmentID string, pastDay bool) (UsageDashboard, error)
 	GetActivity(ctx context.Context, query ActivityQuery) (ActivityReport, error)
 
 	// BackfillAgentNames persists names for legacy daily buckets that only
@@ -238,13 +238,14 @@ func (s *service) Record(snap Snapshot) {
 	activity := &turnActivity{Tools: maps.Clone(snap.Tools)}
 	applySnapshotToBucket(snap, &activity.SectionTotals)
 	entry := turnUsage{
-		FinishedAtMs: snap.FinishedAtMs,
-		SessionID:    snap.SessionID,
-		AIProviderID: snap.AIProviderID,
-		ModelID:      snap.ModelID,
-		Tokens:       snap.Tokens.Total,
-		Models:       snap.modelUsage,
-		Activity:     activity,
+		EnvironmentID: snap.EnvironmentID,
+		FinishedAtMs:  snap.FinishedAtMs,
+		SessionID:     snap.SessionID,
+		AIProviderID:  snap.AIProviderID,
+		ModelID:       snap.ModelID,
+		Tokens:        snap.Tokens.Total,
+		Models:        snap.modelUsage,
+		Activity:      activity,
 	}
 	if snap.Breakdown.total() > 0 {
 		b := snap.Breakdown

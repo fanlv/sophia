@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from
 import { useTranslation } from 'react-i18next';
 import './FileBrowser.css';
 import { useAuthPrincipal } from '../auth';
+import { useExecutionEnvironmentName } from '../hooks/useExecutionEnvironmentName';
 import { useFileViewer } from '../hooks/useFileViewer';
 import { copyToClipboard } from '../utils/clipboard';
 import { downloadAgentFile, formatFileSize } from '../utils/file';
@@ -88,6 +89,7 @@ function updateNode(root: DirNode, targetPath: string, updater: (n: DirNode) => 
 
 interface FileBrowserProps {
   rootPath: string;
+  environmentId?: string;
   remembersHomeDirectory?: boolean;
   jobId?: string;
   onClose: () => void;
@@ -115,9 +117,11 @@ function storedDirectoryHistory(key: string | undefined): string[] | undefined {
   } catch { /* Storage can be unavailable. */ }
 }
 
-async function fetchDirContents(path: string, signal: AbortSignal): Promise<DirContents> {
+async function fetchDirContents(path: string, signal: AbortSignal, environmentId?: string, jobId?: string): Promise<DirContents> {
   const params = new URLSearchParams({ showFiles: 'true', includeAncestors: 'true' });
   if (path) params.set('path', path);
+  if (environmentId) params.set('environmentId', environmentId);
+  if (jobId) params.set('jobId', jobId);
   const endpoint = `/api/v1/list-dir?${params}`;
   const res = await fetch(endpoint, { cache: 'no-store', signal });
   const rawBody = await res.text();
@@ -146,8 +150,10 @@ async function loadDirectoryTree(
   signal: AbortSignal,
   previous: DirNode | null,
   errors: unknown[],
+  environmentId?: string,
+  jobId?: string,
 ): Promise<DirNode> {
-  const data = await fetchDirContents(path, signal);
+  const data = await fetchDirContents(path, signal, environmentId, jobId);
   const node = directoryNode(previous?.path ?? data.current, data);
   const expanded = new Map(previous?.dirs.filter((dir) => dir.expanded).map((dir) => [dir.path, dir]));
   if (expanded.size === 0) return node;
@@ -156,7 +162,7 @@ async function loadDirectoryTree(
     const openDir = expanded.get(dir.path);
     if (!openDir) return dir;
     try {
-      return await loadDirectoryTree(dir.path, signal, openDir, errors);
+      return await loadDirectoryTree(dir.path, signal, openDir, errors, environmentId, jobId);
     } catch (reason) {
       errors.push(reason);
       return openDir;
@@ -165,11 +171,12 @@ async function loadDirectoryTree(
   return node;
 }
 
-export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, onFileSelect, selectedPath }: FileBrowserProps) {
+export function FileBrowser({ rootPath, remembersHomeDirectory, environmentId, jobId, onClose, onFileSelect, selectedPath }: FileBrowserProps) {
   const { t } = useTranslation();
   const userId = useAuthPrincipal()?.user.id;
-  const homeDirectoryKey = userId ? `quartet:lastHomeFileDirectory:${userId}` : undefined;
-  const historyKey = userId ? `quartet:fileDirectoryJumpHistory:${userId}` : undefined;
+  const environmentName = useExecutionEnvironmentName(environmentId);
+  const homeDirectoryKey = userId ? `quartet:lastHomeFileDirectory:${userId}${environmentId && environmentId !== 'local' ? ':' + environmentId : ''}` : undefined;
+  const historyKey = userId ? `quartet:fileDirectoryJumpHistory:${userId}${environmentId && environmentId !== 'local' ? ':' + environmentId : ''}` : undefined;
   const historyId = useId();
   const [root, setRoot] = useState<DirNode | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
@@ -186,7 +193,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
   const treeRef = useRef<HTMLDivElement>(null);
   const selectedFileRef = useRef<HTMLLIElement>(null);
   const previewTriggerRef = useRef<HTMLButtonElement>(null);
-  const { file: viewingFile, open: openViewer, close: closeViewer } = useFileViewer(jobId);
+  const { file: viewingFile, open: openViewer, close: closeViewer } = useFileViewer(jobId, environmentId);
   const [downloadingPath, setDownloadingPath] = useState('');
   const previewing = viewingFile !== null;
   const directoryPath = root?.path || rootPath;
@@ -209,11 +216,11 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
     try {
       let tree: DirNode;
       try {
-        tree = await loadDirectoryTree(path, signal, previous, errors);
+        tree = await loadDirectoryTree(path, signal, previous, errors, environmentId, jobId);
       } catch (reason) {
         if (signal.aborted || fallbackPath === undefined) throw reason;
         errors.push(reason);
-        tree = await loadDirectoryTree(fallbackPath, signal, null, errors);
+        tree = await loadDirectoryTree(fallbackPath, signal, null, errors, environmentId, jobId);
       }
       if (signal.aborted) return;
       setRoot(tree);
@@ -224,7 +231,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
     } finally {
       if (!signal.aborted) setLoadingTree(false);
     }
-  }, []);
+  }, [environmentId, jobId]);
 
   useEffect(() => {
     setRoot(null);
@@ -272,7 +279,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
       }
       if (!dir.loaded) {
         const controller = new AbortController();
-        void fetchDirContents(dir.path, controller.signal).then((data) => {
+        void fetchDirContents(dir.path, controller.signal, environmentId, jobId).then((data) => {
           if (controller.signal.aborted || signal.aborted) return;
           setRoot((current) => current ? updateNode(current, dir.path, (child) => (
             child.loaded ? { ...child, expanded: true } : directoryNode(dir.path, data)
@@ -293,7 +300,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
 
     selectedFileRef.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
     setLocatingPath(undefined);
-  }, [root, locatingPath, selectedPath, loadingTree]);
+  }, [root, locatingPath, selectedPath, loadingTree, environmentId, jobId]);
 
   const toggleDir = useCallback(async (node: DirNode) => {
     const signal = directoryRequests.current?.signal;
@@ -306,7 +313,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
     if (!node.loaded) {
       setError('');
       try {
-        const data = await fetchDirContents(node.path, signal);
+        const data = await fetchDirContents(node.path, signal, environmentId, jobId);
         if (signal.aborted) return;
         setRoot((r) => r ? updateNode(r, node.path, (n) => (
           n.loaded ? { ...n, expanded: true } : directoryNode(node.path, data)
@@ -318,7 +325,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
       }
     }
     setRoot((r) => r ? updateNode(r, node.path, (n) => ({ ...n, expanded: true })) : r);
-  }, [loadingTree]);
+  }, [loadingTree, environmentId, jobId]);
 
   // Images vs text, stale-response guarding and blob lifecycle all live in
   // useFileViewer, shared with the chat message viewer.
@@ -343,7 +350,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
     if (downloadingPath) return;
     setDownloadingPath(filePath);
     setError('');
-    void downloadAgentFile(filePath, fileName).catch((reason: unknown) => {
+    void downloadAgentFile(filePath, fileName, environmentId, jobId).catch((reason: unknown) => {
       setError(errorDetail(reason));
     }).finally(() => {
       setDownloadingPath((current) => (current === filePath ? '' : current));
@@ -503,6 +510,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
       )}
     >
       <div className="filebrowser-content" hidden={previewing}>
+        {environmentId && <div className="filebrowser-environment">{environmentName}</div>}
         <form
           className="filebrowser-path"
           onSubmit={(event) => {
@@ -615,7 +623,7 @@ export function FileBrowser({ rootPath, remembersHomeDirectory, jobId, onClose, 
         </div>
       </div>
       {viewingFile && (
-        <FileViewer key={viewingFile.path} file={viewingFile} jobId={jobId} className="filebrowser-viewer" onBack={closeViewer} />
+        <FileViewer key={viewingFile.path} file={viewingFile} jobId={jobId} environmentId={environmentId} className="filebrowser-viewer" onBack={closeViewer} />
       )}
     </PanelDialog>
   );

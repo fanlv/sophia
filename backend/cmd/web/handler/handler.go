@@ -26,6 +26,8 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/config"
+	"github.com/fanlv/sophia/backend/services/conventions"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/filecomments"
 	"github.com/fanlv/sophia/backend/services/fileshare"
 	"github.com/fanlv/sophia/backend/services/graph"
@@ -124,7 +126,6 @@ type Handler struct {
 	aiProviderAuthentication *authentication.Service
 	aiProviderAccounts       *accounts.Service
 	codexAccounts            *codexaccounts.Service
-	codexAutoSwitch          sync.Mutex
 	settingsService          config.SettingsService
 	aiProviderProxy          *aiproviderproxy.Service
 	promptService            prompt.Service
@@ -138,6 +139,9 @@ type Handler struct {
 	transcriptStore          session.TranscriptStore
 	sessionFavorites         *session.Favorites
 	agentService             agent.Catalog
+	environments             *environments.Service
+	projectConventions       *conventions.Service
+	projectConventionFilesMu sync.Mutex
 	agents                   *agent.Service
 	scheduleDefinitions      repository.ScheduleRepo
 	timers                   *schedule.TimerManager
@@ -221,7 +225,15 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	agents, err := agent.NewService(ctx, func(ctx context.Context, id string) (string, error) {
+	environmentService, err := environments.New("embedded")
+	if err != nil {
+		return nil, fmt.Errorf("initialize execution environments: %w", err)
+	}
+	projectConventions, err := conventions.New()
+	if err != nil {
+		return nil, err
+	}
+	agents, err := agent.NewServiceWithDirectoryValidation(ctx, func(ctx context.Context, id string) (string, error) {
 		provider, found, err := aiProviderCatalog.Resolve(ctx, id)
 		if err != nil {
 			return "", err
@@ -230,6 +242,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 			return "", fmt.Errorf("unknown AI Provider %q", id)
 		}
 		return provider.AIProviderID, nil
+	}, func(id, dir string) error {
+		return environmentService.ValidateDirectory(ctx, id, dir)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize Agents: %w", err)
@@ -306,7 +320,15 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	}
 	acp.InitEnvProvider(accountService.Environment)
 
-	gs, err := graph.NewService()
+	var h *Handler
+	gs, err := graph.NewService(graph.Execution{
+		ValidateScope: func(ctx context.Context, id, root, workdir string) error {
+			return h.validateExecutionScope(ctx, id, root, workdir)
+		},
+		Shell:    environmentService.RunShell,
+		Hook:     environmentService.RunHook,
+		Snapshot: func(ctx context.Context, job *model.Job) error { return h.captureJobInstructions(ctx, job) },
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +370,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if !startupCheck {
 		skillsSvc = skills.NewService(ctx)
 	}
-	h := &Handler{
+	h = &Handler{
 		rootCtx:              ctx,
 		sessionServices:      make(map[string]*sessionEntry),
 		acpAIProviderService: acp.NewACPService(),
@@ -369,6 +391,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		sessionFavorites:     sessionFavorites,
 		agentService:         agents,
 		agents:               agents,
+		environments:         environmentService,
+		projectConventions:   projectConventions,
 		scheduleDefinitions:  scheduleDefinitions,
 		usageStats:           usageStats,
 		systemStats:          systemstats.NewService(ctx),
@@ -389,6 +413,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		return nil, err
 	}
 	if !startupCheck {
+		go h.projectConventionFileWorker(ctx)
 		if err := h.codexAccounts.Initialize(ctx); err != nil {
 			logger.Errorf(ctx, "[codex.accounts] recover interrupted account switch: %v", err)
 		}
@@ -438,6 +463,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		return job.EndHookPolicy{
 			Script:          s.EndHookScript,
 			SkipWhenWatched: s.EndHookSkipsWatchedJob(),
+			Run:             environmentService.RunHook,
 		}
 	})
 
@@ -494,6 +520,11 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	}
 	if queueService, ok := js.(job.MessageQueueService); ok {
 		queueService.SetMessageQueueDispatcher(h.prepareQueuedJobDispatch)
+		if queue, ok := queueService.(interface {
+			ResumeEnvironmentQueues(context.Context, func(string) bool)
+		}); ok {
+			go h.resumeEnvironmentQueues(ctx, queue)
+		}
 	}
 
 	// Register job completion callback to update schedule status and release resources.

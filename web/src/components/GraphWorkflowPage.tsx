@@ -62,6 +62,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { RefreshButton } from './RefreshButton';
 import { useAuthPrincipal } from '../auth';
 import { fetchAgentList } from '../api/agents';
+import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
+import { getConventionTarget, type ConventionSnapshot } from '../api/projectConventions';
 import './GraphWorkflowPage.css';
 
 interface GraphWorkflowPageProps {
@@ -579,6 +581,9 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   const canWriteWorkflows = principal?.permissions.includes('workflow.write') ?? false;
   const canExecuteWorkflows = principal?.permissions.includes('workflow.execute') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
+  const canReadFiles = principal?.permissions.includes('file.read') ?? false;
+  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
+  const [convention, setConvention] = useState<{ target: string; value?: ConventionSnapshot; error?: string }>();
   const isMobile = useIsMobile();
   const [workflows, setWorkflows] = useState<GraphWorkflowSummary[]>([]);
   // Which library tab is active: 'user' = workflows authored in this UI,
@@ -962,6 +967,29 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
     () => flowToConfig(nodes, edges, { nodes: [], edges: [], ...meta }),
     [nodes, edges, meta],
   );
+
+  const launchAgent = agents.find(agent => agent.id === firstSessionPrompt(inspectorConfig)?.config?.agentId?.trim());
+  const environmentId = viewingRun ? selectedRun?.environmentId : launchAgent?.environmentId || 'local';
+  const directory = viewingRun ? inspectorConfig.workdir : inspectorConfig.workdir?.trim() || launchAgent?.workdir;
+  const conventionTarget = JSON.stringify([environmentId, directory, launchAgent?.bindingVersion]);
+  const currentConvention = convention?.target === conventionTarget ? convention : undefined;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (viewingRun || !launchAgent?.id || !directory || !canReadFiles) return;
+    const controller = new AbortController();
+    void getConventionTarget(directory, environmentId, undefined, controller.signal)
+      .then(result => setConvention({ target: conventionTarget, value: result.current }))
+      .catch(err => {
+        if (!controller.signal.aborted) setConvention({ target: conventionTarget, error: String(err) });
+      });
+    return () => controller.abort();
+  }, [canReadFiles, conventionTarget, directory, environmentId, launchAgent?.id, viewingRun]);
 
   // ---- Data loading ----
   const loadWorkflows = useCallback(async (options?: { preserveMessage?: boolean; keepSelected?: boolean }) => {
@@ -1459,12 +1487,16 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
         body: JSON.stringify({
           workflowId: selectedId || undefined,
           workflowUpdatedAt: selectedId ? workflowUpdatedAt : undefined,
-          // Older backends use this Agent to resolve the launch directory.
           agentId,
+          bindingVersion: agents.find(agent => agent.id === agentId)?.bindingVersion,
           config,
         }),
       });
-      if (!res.ok) throw new Error(await readError(res));
+      if (!res.ok) {
+        const error = await readError(res);
+        if (res.status === 409) void fetchAgentList().then(setAgents).catch(() => {});
+        throw new Error(error);
+      }
       const data = (await res.json()) as { run?: GraphRun };
       // A run binds a Graph-type Job; jump into the Chat page for it like the
       // normal Graph run flow does, instead of showing the run inline on the canvas.
@@ -1478,7 +1510,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
     } finally {
       setStartingRun(false);
     }
-  }, [canWriteWorkflows, dirty, onRunStarted, save, selectedId, selectedWorkflowUpdatedAt, startingRun, t, validate]);
+  }, [agents, canWriteWorkflows, dirty, onRunStarted, save, selectedId, selectedWorkflowUpdatedAt, startingRun, t, validate]);
 
   // ---- Run-time version editing (§4 运行配置与版本化编辑) ----
   // Enter an editable canvas seeded from the selected run's current effective
@@ -2325,6 +2357,17 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
             </div>
           </div>
 
+          {!viewingRun && launchAgent && directory && (
+            <div className="graph-run-strip" data-testid="graph-run-target">
+              <span>{environments.find(item => item.id === environmentId && item.id !== 'local')?.name || (environmentId === 'local' ? t('executionEnvironments.local') : environmentId)}</span>
+              <code>{directory}</code>
+              {currentConvention?.value?.version ? (
+                <span>{t('executionEnvironments.conventionVersion', { version: currentConvention.value.version })}</span>
+              ) : currentConvention?.error ? (
+                <span className="graph-run-strip-error">{currentConvention.error}</span>
+              ) : currentConvention && <span>{t('executionEnvironments.noConvention')}</span>}
+            </div>
+          )}
           {viewingRun && (
             <div className="graph-run-strip">
               <span className={`graph-run-status status-${selectedRun?.status}`} data-testid="graph-run-strip-status">{selectedRun?.status ? t(`graph.status.${selectedRun.status}`) : ''}</span>
@@ -2399,6 +2442,8 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
                     node={selectedGraphNode}
                     config={inspectorConfig}
                     agents={agents}
+                    environmentId={environmentId}
+                    directory={directory}
                     readOnly={!canWriteWorkflows || editingLocked}
                     drawerOpen={!isMobile || inspectorDrawerOpen}
                     frozenNodeIds={frozenRunNodeIds}

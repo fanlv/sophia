@@ -52,8 +52,12 @@ func NewService(env func(string) map[string]string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	return NewServiceAt(filepath.Join(stateDir, "ai-provider-accounts"), env)
+}
+
+func NewServiceAt(dir string, env func(string) map[string]string) (*Service, error) {
 	s := &Service{
-		root: filepath.Join(stateDir, "ai-provider-accounts"),
+		root: dir,
 		env:  env, records: make(map[string]record),
 	}
 	raw, err := os.ReadFile(s.stateFile())
@@ -119,6 +123,10 @@ func (s *Service) snapshot(id string) record {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.records[id]
+}
+
+func (s *Service) ActiveProfileID(provider string) string {
+	return s.snapshot(provider).ActiveID
 }
 
 func (s *Service) CodexAutoSwitchSetting() (bool, int64) {

@@ -1,5 +1,6 @@
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
 import { useAuthPrincipal } from '../auth';
 import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -197,12 +198,22 @@ function SidebarFavorites({ collapsed, expandSidebar, closeDrawer, favorites, on
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
+  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
+  const [environmentId, setEnvironmentId] = useState('');
   const [actionError, setActionError] = useState('');
   const listId = useId();
   const visible = expanded && !collapsed;
   const label = t('sessionFavorites.title');
   const removeLabel = t('sessionFavorites.remove');
   const error = actionError || favorites.error;
+  const containsRemote = favorites.items?.some(item => item.environmentId && item.environmentId !== 'local');
+  const items = favorites.items?.filter(item => !environmentId || (item.environmentId || 'local') === environmentId);
+  useEffect(() => {
+    if (!visible || !containsRemote) return;
+    const controller = new AbortController();
+    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
+    return () => controller.abort();
+  }, [containsRemote, visible]);
 
   return (
     <section className="app-sidebar-favorites" aria-label={label}>
@@ -217,9 +228,18 @@ function SidebarFavorites({ collapsed, expandSidebar, closeDrawer, favorites, on
           <pre>{error}</pre>
           <button type="button" onClick={() => { setActionError(''); void favorites.refresh(); }}>{t('common.retry')}</button>
         </div>}
-        {favorites.items?.length ? (
+        {(environments.length > 1 || environmentId) && (
+          <select className="form-control app-sidebar-favorites-environment" aria-label={t('executionEnvironments.title')}
+            value={environmentId} onChange={event => setEnvironmentId(event.target.value)}>
+            <option value="">{t('executionEnvironments.all')}</option>
+            {environments.map(item => <option key={item.id} value={item.id}>
+              {item.id === 'local' ? t('executionEnvironments.local') : item.name}
+            </option>)}
+          </select>
+        )}
+        {items?.length ? (
           <ul className="app-sidebar-favorites-list">
-            {favorites.items.map(favorite => {
+            {items.map(favorite => {
               const title = favorite.title.trim() || t('groupChat.runningSessions.untitled');
               const sessionId = favorite.mode === 'graph' ? favorite.sessionId : undefined;
               return (

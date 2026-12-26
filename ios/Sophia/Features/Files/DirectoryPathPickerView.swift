@@ -15,6 +15,7 @@ struct DirectoryPathPickerView: View {
     var navigationTitle: String? = nil
     let rootLabel: String
     var accessibilityIdentifierPrefix = "graph-path-picker"
+    var environmentID: String? = nil
     let onSelect: (String) -> Void
 
     @State private var currentPath = ""
@@ -270,7 +271,7 @@ struct DirectoryPathPickerView: View {
         do {
             let client = try appModel.apiClient()
             do {
-                let listing = try await client.listDirectory(path: path, showFiles: allowsFileSelection)
+                let listing = try await client.listDirectory(path: path, showFiles: allowsFileSelection, environmentID: environmentID)
                 apply(listing, generation: generation)
             } catch {
                 let parent = Self.parent(of: path)
@@ -279,7 +280,7 @@ struct DirectoryPathPickerView: View {
                       isAllowed(parent) else {
                     throw error
                 }
-                let listing = try await client.listDirectory(path: parent, showFiles: allowsFileSelection)
+                let listing = try await client.listDirectory(path: parent, showFiles: allowsFileSelection, environmentID: environmentID)
                 apply(listing, generation: generation)
             }
         } catch is CancellationError {

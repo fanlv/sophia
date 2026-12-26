@@ -13,18 +13,20 @@ interface JobAgentControlProps {
   agentId?: string;
   name: string;
   workdir: string;
+  environmentId?: string;
+  jobId?: string;
   canReadFiles: boolean;
   agents: AgentSummary[];
   onSwitchAgent?: (agent: AgentSummary) => void;
 }
 
-export function JobAgentControl({ agent, agentId, name, workdir, canReadFiles, agents, onSwitchAgent }: JobAgentControlProps) {
+export function JobAgentControl({ agent, agentId, name, workdir, environmentId, jobId, canReadFiles, agents, onSwitchAgent }: JobAgentControlProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const gitBranch = useGitBranch(workdir, canReadFiles);
+  const gitBranch = useGitBranch(workdir, canReadFiles, environmentId, jobId);
   const canSwitchAgent = !!onSwitchAgent && agents.length > 0;
   const label = agent?.deleted ? `${name} · ${t('settings.agent.deletedBadge')}` : name;
 

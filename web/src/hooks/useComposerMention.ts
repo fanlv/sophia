@@ -20,12 +20,13 @@ interface ComposerEdit {
 const composerEditLimit = 32;
 
 export function useComposerMention({
-  source, setSource, textareaRef, workdir = '', includeAgents = false, allowAgentSearch = includeAgents,
+  source, setSource, textareaRef, workdir = '', environmentId = 'local', includeAgents = false, allowAgentSearch = includeAgents,
 }: {
   source: string;
   setSource: (text: string) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   workdir?: string;
+  environmentId?: string;
   includeAgents?: boolean;
   allowAgentSearch?: boolean;
 }) {
@@ -49,7 +50,7 @@ export function useComposerMention({
   useEffect(() => {
     editHistory.current = null;
     close();
-  }, [workdir, close]);
+  }, [workdir, environmentId, close]);
 
   const searchAt = (nextSource: string, next: typeof projection, caret: number, inputType?: string) => {
     const match = /(?:^|\s)(#[^\s#]*|@[^\s@]*)$/.exec(next.text.slice(0, caret));
@@ -115,7 +116,7 @@ export function useComposerMention({
     replace(open.start, open.end, reference + ' ');
   };
 
-  const select = (file: FileResult) => selectMention(createFileMention(file.path));
+  const select = (file: FileResult) => selectMention(createFileMention(file.path, environmentId));
 
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const { key, shiftKey, altKey, metaKey, ctrlKey } = event;

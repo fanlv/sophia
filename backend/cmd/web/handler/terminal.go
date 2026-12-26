@@ -3,20 +3,23 @@ package handler
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/adaptor"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
 
-func (h *Handler) TerminalPrepare(_ context.Context, c *app.RequestContext) {
+func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 	var req model.TerminalPrepareRequest
 	if err := c.BindAndValidate(&req); err != nil {
 		httputil.BadRequest(c, fmt.Sprintf("invalid terminal request: %v", err))
@@ -26,38 +29,48 @@ func (h *Handler) TerminalPrepare(_ context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "terminal size must be between 2 and 512 columns and between 1 and 256 rows")
 		return
 	}
-	dir, err := h.terminalWorkdir(req)
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{JobID: req.JobID, AgentID: req.AgentID}, environments.Terminal)
+	if !ok {
+		return
+	}
+	dir, scope, err := h.terminalWorkdir(ctx, environmentID, req)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
 	principal, _ := CurrentPrincipal(c)
 	session := sha256.Sum256(c.Cookie(auth.CookieName))
-	id, err := h.terminalService.Prepare(principal.User.ID, session, dir, req.TerminalSize)
+	id, err := h.terminalService.PrepareForEnvironment(principal.User.ID, session, dir, environmentID, scope, req.TerminalSize)
 	if err != nil {
 		c.JSON(http.StatusTooManyRequests, httputil.ErrResponse{Code: -1, Msg: err.Error()})
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusCreated, model.TerminalPrepareResponse{ID: id, Workdir: dir})
+	c.JSON(http.StatusCreated, model.TerminalPrepareResponse{ID: id, Workdir: dir, EnvironmentID: environmentID})
 }
 
-func (h *Handler) terminalWorkdir(req model.TerminalPrepareRequest) (string, error) {
+func (h *Handler) terminalWorkdir(ctx context.Context, environmentID string, req model.TerminalPrepareRequest) (string, string, error) {
 	var dir, agentRoot string
 	switch {
 	case req.JobID != "" && req.AgentID == "" && req.Workdir == "":
 		job, ok := h.jobService.Get(req.JobID)
 		if !ok || job.Deleted {
-			return "", fmt.Errorf("job %q not found", req.JobID)
+			return "", "", fmt.Errorf("job %q not found", req.JobID)
+		}
+		if model.ExecutionEnvironmentID(job.EnvironmentID) != environmentID {
+			return "", "", fmt.Errorf("Job %q execution environment changed", job.ID)
 		}
 		dir = job.Workdir
 		if dir == "" {
-			return "", fmt.Errorf("Job %q has no recorded working directory", job.ID)
+			return "", "", fmt.Errorf("Job %q has no recorded working directory", job.ID)
 		}
 	case req.JobID == "" && req.AgentID != "":
 		ws, ok := h.agentService.Find(req.AgentID)
 		if !ok {
-			return "", fmt.Errorf("agent %q not found", req.AgentID)
+			return "", "", fmt.Errorf("agent %q not found", req.AgentID)
+		}
+		if model.ExecutionEnvironmentID(ws.EnvironmentID) != environmentID {
+			return "", "", fmt.Errorf("Agent %q execution environment changed; reopen its terminal", req.AgentID)
 		}
 		agentRoot = ws.Workdir
 		dir = req.Workdir
@@ -65,23 +78,30 @@ func (h *Handler) terminalWorkdir(req model.TerminalPrepareRequest) (string, err
 			dir = agentRoot
 		}
 	default:
-		return "", fmt.Errorf("specify jobId or agentId with an optional workdir")
+		return "", "", fmt.Errorf("specify jobId or agentId with an optional workdir")
 	}
 	if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("terminal working directory must be absolute: %q", dir)
+		return "", "", fmt.Errorf("terminal working directory must be absolute: %q", dir)
 	}
-	if err := validateWorkdir(dir); err != nil {
-		return "", err
+	if err := h.validateExecutionDirectory(ctx, environmentID, dir); err != nil {
+		return "", "", err
+	}
+	if environmentID != model.LocalEnvironmentID {
+		if agentRoot == "" {
+			agentRoot = dir
+		}
+		return dir, agentRoot, nil
 	}
 	if req.Workdir != "" {
 		if !filepath.IsAbs(agentRoot) {
-			return "", fmt.Errorf("agent working directory must be absolute: %q", agentRoot)
+			return "", "", fmt.Errorf("agent working directory must be absolute: %q", agentRoot)
 		}
 		if err := ensureWorkdirWithinAgent(dir, agentRoot); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
-	return resolveForContainment(dir)
+	resolved, err := resolveForContainment(dir)
+	return resolved, "", err
 }
 
 func (h *Handler) TerminalConnect(ctx context.Context, c *app.RequestContext) {
@@ -94,7 +114,7 @@ func (h *Handler) TerminalConnect(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("terminalId")
 	cookie := string(c.Cookie(auth.CookieName))
 	session := sha256.Sum256([]byte(cookie))
-	authorize := func() error {
+	authorize := func(environmentID string) error {
 		principal, err := h.authService.Authenticate(cookie)
 		if err != nil {
 			return err
@@ -102,7 +122,21 @@ func (h *Handler) TerminalConnect(ctx context.Context, c *app.RequestContext) {
 		if principal.User.MustChangePassword || !h.authService.HasPermission(principal, auth.PermissionTerminalOpen) {
 			return fmt.Errorf("permission denied: %s is required", auth.PermissionTerminalOpen)
 		}
+		if environmentID != model.LocalEnvironmentID && !h.environments.Can(environmentID, principal.User.ID, environments.Terminal,
+			h.authService.HasPermission(principal, auth.PermissionSystemManage)) {
+			return fmt.Errorf("%w: terminal on %q", errEnvironmentForbidden, environmentID)
+		}
 		return nil
+	}
+	openRemote := func(ctx context.Context, id, dir, scope string, size model.TerminalSize) (*websocket.Conn, func(), error) {
+		payload, _ := json.Marshal(size)
+		stream, err := h.environments.Open(ctx, id, daemon.Request{
+			Operation: daemon.OpTerminal, Path: dir, Scope: scope, Data: payload,
+		}, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		return stream.Conn, func() { _ = stream.Close() }, nil
 	}
 	adaptor.HertzHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The upgrader checks the browser's Origin against Host. The ticket
@@ -113,6 +147,6 @@ func (h *Handler) TerminalConnect(ctx context.Context, c *app.RequestContext) {
 			logger.Debugf(ctx, "[terminal] upgrade failed: %v", err)
 			return
 		}
-		h.terminalService.Serve(h.rootCtx, conn, id, session, authorize)
+		h.terminalService.Serve(h.rootCtx, conn, id, session, authorize, openRemote)
 	}))(ctx, c)
 }

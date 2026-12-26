@@ -44,5 +44,8 @@ func (s *serviceImpl) recordUsageSnapshot(job *model.Job, handler *aiProviderEve
 	snap := handler.usage.SnapshotWithEventID(handler.usageEventID, wsID, modelID, finishedAtMs, durationMs)
 	snap.AIProviderID = aiProviderID
 	snap.SessionID = handler.sessionID
+	if job != nil {
+		snap.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
+	}
 	recorder.Record(snap)
 }

@@ -56,21 +56,21 @@ export interface ProxyAction {
   node_id?: string;
 }
 
-const systemProxyPath = '/api/v1/system/ai-provider-proxy';
+const systemProxyPath = (id?: string) => id ? `/api/v1/execution-environments/${encodeURIComponent(id)}/proxy` : '/api/v1/system/ai-provider-proxy';
 const bindingPath = (aiProviderID: string) => '/api/v1/config/settings/ai-provider/' + encodeURIComponent(aiProviderID) + '/proxy';
 
-export async function fetchAIProviderProxy(signal: AbortSignal) {
-  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath, { signal, cache: 'no-cache' }));
+export async function fetchAIProviderProxy(signal: AbortSignal, environmentId?: string) {
+  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath(environmentId), { signal, cache: 'no-cache' }));
 }
 
-export async function startProxyOperation(action: ProxyAction, signal: AbortSignal) {
-  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath + '/operations', {
+export async function startProxyOperation(action: ProxyAction, signal: AbortSignal, environmentId?: string) {
+  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath(environmentId) + '/operations', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal,
   }));
 }
 
-export async function deleteProxySubscription(id: string, signal: AbortSignal) {
-  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath + '/subscriptions/' + encodeURIComponent(id), {
+export async function deleteProxySubscription(id: string, signal: AbortSignal, environmentId?: string) {
+  return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath(environmentId) + '/subscriptions/' + encodeURIComponent(id), {
     method: 'DELETE', signal,
   }));
 }

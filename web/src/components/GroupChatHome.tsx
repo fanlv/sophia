@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
 import { requestJSON } from '../api/requestJSON';
+import { useDiscardConfirmation } from '../contexts/Confirmation';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
@@ -14,10 +15,10 @@ import { usePendingAttachments, uploadChatAttachment } from '../hooks/usePending
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 import { sessionFavoriteKey, type SessionFavorites } from '../hooks/useSessionFavorites';
 import { useTaskList } from '../hooks/useTaskList';
-import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type AgentSummary } from '../types';
+import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type AgentSummary, type FileAttachment } from '../types';
 import { aiProviderConfigurationLabels } from '../utils/aiProviderDisplay';
 import { jobListEntryUrl } from '../utils/appRoute';
-import { createAgentMention, projectComposerMentions, projectFileMentions, removeAgentMentions } from '../utils/fileMentions';
+import { createAgentMention, fileMentionPrompt, projectComposerMentions, projectFileMentions, removeAgentMentions } from '../utils/fileMentions';
 import { isImeComposing } from '../utils/keyboard';
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
@@ -60,6 +61,7 @@ function groupPage({ before, revision, runningJobId, signal }: {
   return requestJSON<GroupChatPage>(`/api/v1/job/group-chat?${params}`, { signal });
 }
 
+const emptyProviders: AIProviderInfo[] = [];
 const providerID = (provider: AIProviderInfo) => provider.ai_provider_id || provider.type;
 
 interface ConfigurationChoices {
@@ -88,6 +90,7 @@ interface SendIntent {
   id: string;
   timestamp: number;
   accepted: boolean;
+  copiedFiles?: Map<string, FileAttachment>;
 }
 
 type LocalMessage = GroupMessage & { deliveryStatus: 'sending' | 'sent' };
@@ -100,6 +103,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   sessionFavorites: SessionFavorites;
 }) {
   const { t } = useTranslation();
+  const confirm = useDiscardConfirmation();
   const principal = useAuthPrincipal();
   const { status: connectionStatus } = useConnectionStatus();
   const isMobile = useIsMobile();
@@ -113,13 +117,17 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const attachments = usePendingAttachments(uploadChatAttachment);
   const taskList = useTaskList(canRead && active, { refreshKey });
   const [agentList, setAgentList] = useState<{ agents: AgentSummary[]; refreshKey?: number }>();
-  const [providerCatalog, setProviderCatalog] = useState<AIProviderInfo[]>([]);
-  const providers = useMemo(() => providerCatalog.filter(item => item.available !== false), [providerCatalog]);
+  const [localProviderCatalog, setProviderCatalog] = useState<AIProviderInfo[]>([]);
+  const [remoteProviderCatalogs, setRemoteProviderCatalogs] = useState<Record<string, AIProviderInfo[]>>({});
   const [jobEnabled, setJobEnabled] = useState(false);
   const [draft, setDraft] = useState('');
   const [restoredAttachments, setRestoredAttachments] = useState<Pick<SentMessageHistoryItem, 'imageUrls' | 'fileAttachments'>>({});
   const [reply, setReply] = useState<GroupMessage>();
-  const [configurationChoices, setConfigurationChoices] = useState<ConfigurationChoices>();
+  const [choicesByAgent, setChoicesByAgent] = useState<Record<string, ConfigurationChoices>>({});
+  const [toolAgentId, setToolAgentId] = useState('');
+  function setConfigurationChoices(choices: ConfigurationChoices) {
+    setChoicesByAgent(current => ({ ...current, [choices.primaryId]: choices }));
+  }
   const [replyConfigurationChoices, setReplyConfigurationChoices] = useState<{
     replyId: string; aiProviderId?: string; modelId?: string; thoughtLevel?: string;
   }>();
@@ -155,9 +163,15 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const mainAgent = findMainAgent(agents);
   const projection = useMemo(() => projectComposerMentions(draft, !reply), [draft, reply]);
   const mentionedIds = reply ? [] : [...new Set(projection.mentions.flatMap(item => item.kind === 'agent' ? [item.agentId] : []))];
-  const primaryId = mentionedIds[0] ?? '';
-  const target = primaryId ? agents.find(agent => agent.id === primaryId) : mainAgent;
-  const messageContent = removeAgentMentions(draft, projection).trim();
+  const needsToolAgent = mentionedIds.length > 1;
+  const primaryId = (needsToolAgent ? mentionedIds.find(id => id === toolAgentId) : mentionedIds[0]) ?? '';
+  const target = primaryId ? agents.find(agent => agent.id === primaryId) : needsToolAgent ? undefined : mainAgent;
+  const targetEnvironmentId = reply ? reply.environmentId || 'local' : target?.environmentId || 'local';
+  const providerCatalog = targetEnvironmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[targetEnvironmentId] ?? emptyProviders;
+  const providers = providerCatalog.filter(item => item.available !== false);
+  const withoutAgents = removeAgentMentions(draft, projection);
+  const fileReferences = projectFileMentions(withoutAgents).mentions.filter(mention => mention.kind === 'file');
+  const messageContent = fileMentionPrompt(withoutAgents, fileReferences).trim();
   const workdir = reply?.workdir ?? target?.workdir ?? '';
   const instructionsWorkdir = reply || agentList?.refreshKey === refreshKey ? workdir : '';
   const terminalTarget = reply ? { jobId: reply.jobId } : target && { agentId: target.id };
@@ -178,9 +192,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     },
     textareaRef: textarea,
     workdir: canReadFiles && !sending ? workdir : '',
+    environmentId: targetEnvironmentId,
     includeAgents: !reply, allowAgentSearch: !reply && !sending,
   });
-  const choices = configurationChoices?.primaryId === primaryId ? configurationChoices : undefined;
+  const choices = choicesByAgent[primaryId];
   const { provider, models, modelId, levels, thoughtLevel } = agentConfiguration(target, providers, choices);
   const activeReplyChoices = reply && replyConfigurationChoices?.replyId === reply.id ? replyConfigurationChoices : undefined;
   const originalReplyProvider = reply && providerCatalog.find(item =>
@@ -223,6 +238,24 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     return () => { cancelled = true; };
   }, [active, canExecute, canReadAgents, canReadAIProviders, refreshKey]);
 
+  useEffect(() => {
+    if (!active || !canReadAIProviders) return;
+    const ids = new Set([targetEnvironmentId, ...(agentList?.agents ?? []).map(agent => agent.environmentId || 'local')]);
+    ids.delete('local');
+    let cancelled = false;
+    for (const id of ids) {
+      void fetchAIProviderList(id)
+        .then(value => { if (!cancelled) setRemoteProviderCatalogs(previous => ({ ...previous, [id]: value.aiProviders })); })
+        .catch(reason => {
+          if (!cancelled) {
+            setRemoteProviderCatalogs(previous => ({ ...previous, [id]: [] }));
+            if (targetEnvironmentId === id) setError(String(reason));
+          }
+        });
+    }
+    return () => { cancelled = true; };
+  }, [active, agentList, canReadAIProviders, refreshKey, targetEnvironmentId]);
+
   const quotaProviderId = quotaProvider ? providerID(quotaProvider) : quotaProviderType;
   const usageRefreshKey = head?.messages.reduce<number | undefined>((last, row) => {
     const matchesProvider = row.aiProviderId && (row.aiProviderId === quotaProviderId || row.aiProviderId === quotaProviderType);
@@ -235,14 +268,11 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const showTimelineStatus = active && !timelineRows.length && !hasEarlier && !loadError;
   useMessageListScrollbarGutter(timeline, active);
 
-  useEffect(() => {
-    setConfigurationChoices(current => current?.primaryId === primaryId ? current : undefined);
-  }, [primaryId]);
-
   const resetTarget = useCallback(() => {
     setReply(undefined);
     setReplyConfigurationChoices(undefined);
-    setConfigurationChoices(undefined);
+    setChoicesByAgent({});
+    setToolAgentId('');
   }, []);
 
   const startReply = useCallback((row: GroupMessage) => {
@@ -279,10 +309,16 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const nextPrimaryId = firstMention?.agentId ?? '';
     const hasConfiguration = hasMessagePresetConfiguration(preset);
     if (!hasConfiguration && nextPrimaryId === primaryId) return;
-    const currentProvider = reply ? quotaProvider : provider;
-    const currentModel = reply ? replyModelId : modelId;
-    const currentThought = reply ? replyThoughtLevel : thoughtLevel;
-    const selected = preset.aiProviderId ? findMessagePresetAIProvider(providers, preset.aiProviderId) : currentProvider;
+    const nextAgent = nextPrimaryId ? agents.find(agent => agent.id === nextPrimaryId) : mainAgent;
+    const nextEnvironmentId = nextAgent?.environmentId || 'local';
+    const nextCatalog = reply ? providers
+      : (nextEnvironmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[nextEnvironmentId] ?? [])
+        .filter(item => item.available !== false);
+    const next = agentConfiguration(nextAgent, nextCatalog, choicesByAgent[nextPrimaryId]);
+    const currentProvider = reply ? quotaProvider : next.provider;
+    const currentModel = reply ? replyModelId : next.modelId;
+    const currentThought = reply ? replyThoughtLevel : next.thoughtLevel;
+    const selected = preset.aiProviderId ? findMessagePresetAIProvider(nextCatalog, preset.aiProviderId) : currentProvider;
     if (!selected || selected.available === false) {
       if (hasConfiguration) setError(t('chat.presetProviderUnavailable', { id: preset.aiProviderId || t('groupChat.provider') }));
       return;
@@ -325,25 +361,28 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       setError(quotaProvider?.error || t('chat.aiProviderUnavailableName', { name: replyProviderOverride }));
       return;
     }
-    if (!reply && !target && !primaryId) {
+    if (!reply && !target && !mentionedIds.length) {
       setError(t('groupChat.selectMainAgent'));
       return;
     }
     const destinations = reply
       ? [{
-        id: reply.agentId, agent: reply.agent, workdir, jobId: reply.jobId,
+        id: reply.agentId, agent: reply.agent, workdir, environmentId: targetEnvironmentId, jobId: reply.jobId,
         sessionId: replyProviderOverride ? undefined : reply.sessionId,
       }]
       : (mentionedIds.length ? mentionedIds : [target?.id ?? '']).map(id => {
         const agent = agents.find(item => item.id === id);
-        const config = agent === target ? { provider, modelId, thoughtLevel } : agentConfiguration(agent, providers);
+        const environmentId = agent?.environmentId || 'local';
+        const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[environmentId] ?? [];
+        const config = agentConfiguration(agent, catalog.filter(item => item.available !== false),
+          choicesByAgent[mentionedIds.length ? id : '']);
         const create = agent?.workdir && config.provider && jobEnabled ? {
-          groupChat: true, agentId: id, mode: 'interactive', workdir: agent.workdir, aiProviderType: providerID(config.provider),
+          groupChat: true, agentId: id, mode: 'interactive', bindingVersion: agent.bindingVersion, aiProviderType: providerID(config.provider),
           modelId: config.modelId, acpThoughtLevel: config.thoughtLevel,
         } : undefined;
         return {
           id, agent: { id, name: agent?.title || id, avatarUrl: agent?.avatarUrl, color: agent?.color },
-          workdir: agent?.workdir ?? '', create,
+          workdir: agent?.workdir ?? '', environmentId, create,
         };
       });
     const unavailable = destinations.filter(destination => !('jobId' in destination) && !destination.create);
@@ -351,9 +390,12 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       setError(unavailable.map(({ agent }) => agent.name + '\n' + t('groupChat.unavailableAgent')).join('\n\n'));
       return;
     }
-    if (projection.mentions.some(item => item.kind === 'file' && !destinations.some(({ workdir }) =>
-      workdir && item.path.startsWith(workdir.replace(/\/$/, '') + '/')))) {
-      setError(t('groupChat.fileOutsideDirectory', { workdir }));
+    const requiresCopy = (file: typeof fileReferences[number], destination: typeof destinations[number]) =>
+      (file.environmentId || 'local') !== destination.environmentId ||
+      !destination.workdir || !file.path.startsWith(destination.workdir.replace(/\/$/, '') + '/');
+    const copyTargets = destinations.filter(destination => fileReferences.some(file => requiresCopy(file, destination)));
+    if (copyTargets.length && (!canReadFiles || !principal?.permissions.includes('file.write'))) {
+      setError(t('executionEnvironments.foreignReference'));
       return;
     }
 
@@ -375,6 +417,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     setError('');
     setSendError('');
     try {
+      if (copyTargets.length > 0 && !await confirm(t('executionEnvironments.confirmCopyReferences', {
+        agents: copyTargets.map(({ agent }) => agent.name).join(', '),
+      }))) return;
       const deliveries = destinations.map(destination => {
         const create = 'create' in destination ? destination.create : undefined;
         const existingJob = 'jobId' in destination ? destination.jobId : undefined;
@@ -386,7 +431,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           acpThoughtLevel: create?.acpThoughtLevel ?? (reply ? replyThoughtLevel || undefined : undefined),
         };
         const address = JSON.stringify([destination.id, existingJob, sessionId]);
-        const key = JSON.stringify([create, message, execution]);
+        const copied = fileReferences.filter(file => requiresCopy(file, destination));
+        const content = fileMentionPrompt(withoutAgents, fileReferences, file => requiresCopy(file, destination)).trim();
+        const key = JSON.stringify([create, message, execution, copied.map(item => [item.environmentId, item.path])]);
         let intent = intents.current.get(address);
         if (intent?.key !== key) {
           const timestamp = Date.now();
@@ -394,25 +441,44 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           intent = { key, id, timestamp, accepted: false };
           intents.current.set(address, intent);
         }
-        return { destination, create, existingJob, execution, intent };
+        return { destination, create, existingJob, execution, intent, copied, content };
       });
       const pending = deliveries.filter(({ intent }) => !intent.accepted);
-      const previews: LocalMessage[] = pending.map(({ destination, existingJob, intent }) => ({
-        ...message, role: MessageRoleEnum.USER, deliveryStatus: 'sending',
+      const previews: LocalMessage[] = pending.map(({ destination, existingJob, intent, content }) => ({
+        ...message, content, role: MessageRoleEnum.USER, deliveryStatus: 'sending',
         id: intent.id, timestamp: intent.timestamp, jobId: existingJob ?? '', sessionId: reply?.sessionId ?? '',
-        agent: destination.agent, agentId: destination.id, workdir: destination.workdir, title: reply?.title ?? '',
+        agent: destination.agent, agentId: destination.id, workdir: destination.workdir, environmentId: destination.environmentId, title: reply?.title ?? '',
       }));
       follow();
       setLocalMessages(current => [...current, ...previews.filter(row => !confirmedIds.has(row.id))]);
 
-      const results = await Promise.allSettled(pending.map(async ({ create, existingJob, execution, intent }) => {
+      const results = await Promise.allSettled(pending.map(async ({ create, existingJob, execution, intent, copied, content }) => {
         const { id, timestamp } = intent;
         try {
           const jobId = existingJob || (await sendPost<{ jobId: string }>('/api/v1/job/create', { ...create, clientMessageId: id }))?.jobId;
           if (!jobId) throw new Error('POST /api/v1/job/create returned an empty jobId');
+          const files = [...message.fileAttachments];
+          if (copied.length > 0) {
+            const snapshots = intent.copiedFiles ??= new Map();
+            const used = new Set<string>();
+            for (const reference of copied) {
+              const sourceEnvironmentId = reference.environmentId || 'local';
+              const key = JSON.stringify([sourceEnvironmentId, reference.path]);
+              if (used.has(key)) continue;
+              used.add(key);
+              let file = snapshots.get(key);
+              if (!file) {
+                file = await sendPost<FileAttachment>('/api/v1/execution-environments/copy-attachment', {
+                  sourceEnvironmentId, path: reference.path, jobId,
+                });
+                snapshots.set(key, file);
+              }
+              files.push(file);
+            }
+          }
           const endpoint = '/api/v1/job/' + encodeURIComponent(jobId) + '/message';
           const receipt = await sendPost<{ clientMessageId?: string; messageState?: string }>(endpoint, {
-            ...execution, messages: [{ ...message, id, timestamp }], clientMessageId: id, bypassCommand: true,
+            ...execution, messages: [{ ...message, content, fileAttachments: files, id, timestamp }], clientMessageId: id, bypassCommand: true,
           });
           if (receipt?.clientMessageId !== id || receipt.messageState === 'deleted') {
             throw new Error('POST ' + endpoint + '\n' + JSON.stringify(receipt));
@@ -531,7 +597,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           <GroupChatReply row={row} footerActions={footerActions} onBrowse={beginBrowsing} />
         ) : (
           <MessageItem message={{ ...row, role: MessageRoleEnum.USER, createdAt: row.timestamp, status: MessageStatusEnum.Finished }}
-            jobId={row.jobId || undefined} workdir={row.workdir} footerActions={local ? undefined : footerActions} />
+            jobId={row.jobId || undefined} workdir={row.workdir} environmentId={row.environmentId} footerActions={local ? undefined : footerActions} />
         )}
         {row.error && <details className="group-chat-disclosure"><summary>{t('groupChat.errorDetails')}</summary>
           <pre className="group-chat-error-detail">{row.error}</pre>
@@ -551,7 +617,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     <section className="group-chat-home" aria-label={t('groupChat.title')} data-testid="group-chat-home">
       <HomeHeader
         showTitle={false}
-        homeFileBrowserRoot={agentList || (!canExecute && !canReadAgents) ? mainAgent?.workdir ?? '' : null}
+        homeFileBrowserRoot={needsToolAgent && !target ? null : agentList || reply || (!canExecute && !canReadAgents) ? workdir : null}
+        environmentId={targetEnvironmentId}
         instructionsWorkdir={instructionsWorkdir}
         terminalTarget={terminalTarget}
         jobListCache={taskList.cache}
@@ -644,7 +711,17 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               <button className="chat-btn upload-btn group-chat-dismiss" type="button" disabled={sending} aria-label={t('common.close')}
                 onClick={resetTarget}>×</button>
             </div>}
-            {composer.open?.kind === 'file' && <FileMention listId={composer.listId} keyword={composer.open.keyword} workdir={composer.open.workdir}
+            {needsToolAgent && (
+              <label className="group-chat-target">
+                <span>{t('executionEnvironments.toolAgent')}</span>
+                <select value={primaryId} className="form-control" disabled={sending}
+                  onChange={event => { setToolAgentId(event.target.value); composer.close(); }}>
+                  <option value="">{t('executionEnvironments.selectToolAgent')}</option>
+                  {mentionedIds.map(id => <option key={id} value={id}>{agents.find(agent => agent.id === id)?.title || id}</option>)}
+                </select>
+              </label>
+            )}
+            {composer.open?.kind === 'file' && (target || reply) && <FileMention listId={composer.listId} keyword={composer.open.keyword} workdir={composer.open.workdir} environmentId={targetEnvironmentId}
               activeIndex={composer.activeIndex} onActiveIndexChange={composer.setActiveIndex} onClose={composer.close} onSelect={composer.select} />}
             {composer.open?.kind === 'agent' && <MentionPicker listId={composer.listId} trigger="@" title={t('groupChat.mentionAgent')}
               activeIndex={composer.activeIndex} onActiveIndexChange={composer.setActiveIndex} onClose={composer.close}
@@ -674,7 +751,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               composing={composing}
               disabled={sending}
               aria-label={t('groupChat.message')}
-              placeholder={t(reply ? 'groupChat.messagePlaceholder' : primaryId ? 'groupChat.mentionPlaceholder' : 'groupChat.placeholder')}
+              placeholder={t(reply ? 'groupChat.messagePlaceholder' : mentionedIds.length ? 'groupChat.mentionPlaceholder' : 'groupChat.placeholder')}
               onChange={event => {
                 const { value, selectionStart } = event.currentTarget;
                 composer.update(value, selectionStart, (event.nativeEvent as InputEvent).inputType);
@@ -733,6 +810,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               canReadStats={canReadStats}
               usage={{
                 aiProviderType: canReadAIProviders ? quotaProviderType : undefined,
+                environmentId: targetEnvironmentId,
                 displayName: quotaProvider?.display_name,
                 refreshKey: usageRefreshKey,
                 canSwitchCodexAccount: principal?.permissions.includes('ai-provider.manage'),

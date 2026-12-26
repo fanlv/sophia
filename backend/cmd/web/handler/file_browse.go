@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -9,10 +10,13 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/fileserver"
 	fsmodel "github.com/fanlv/sophia/backend/pkg/fileserver/model"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/environments"
+	"github.com/fanlv/sophia/backend/types/model"
 )
 
 // defaultBrowseRoot is the root we use when the client asks for a directory
@@ -55,6 +59,24 @@ func directoryBrowsePaths() map[string]bool {
 
 // ListDir lists a directory for file browsing or path selection.
 func (h *Handler) ListDir(ctx context.Context, c *app.RequestContext) {
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		var listing daemon.Listing
+		if err := h.environments.Call(ctx, environmentID, daemon.Request{
+			Operation: daemon.OpList, Path: string(c.Query("path")),
+		}, &listing); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		if !strings.EqualFold(string(c.Query("showFiles")), "true") {
+			listing.Files = []daemon.FileInfo{}
+		}
+		c.JSON(http.StatusOK, listing)
+		return
+	}
 	includeAncestors := strings.EqualFold(strings.TrimSpace(string(c.Query("includeAncestors"))), "true")
 	dirPath := string(c.Query("path"))
 	if !includeAncestors || !filepath.IsAbs(dirPath) {
@@ -164,6 +186,7 @@ func (h *Handler) MkDir(ctx context.Context, c *app.RequestContext) {
 	var req struct {
 		Parent string `json:"parent"`
 		Name   string `json:"name"`
+		fileExecutionTarget
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request")
@@ -186,6 +209,18 @@ func (h *Handler) MkDir(ctx context.Context, c *app.RequestContext) {
 	}
 
 	dirPath := filepath.Join(filepath.Clean(req.Parent), req.Name)
+	environmentID, ok := h.fileEnvironment(c, req.fileExecutionTarget, environments.FileWrite)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		if err := h.environments.Call(ctx, environmentID, daemon.Request{Operation: daemon.OpMkdir, Path: dirPath}, nil); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, map[string]any{"code": 0, "path": dirPath})
+		return
+	}
 	if !isPathInAllowedRegion(dirPath) {
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "access denied: path is outside allowed directories"})
 		return
@@ -209,6 +244,20 @@ func (h *Handler) FileExists(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	cleaned := filepath.Clean(p)
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		var info daemon.FileInfo
+		err := h.environments.Call(ctx, environmentID, daemon.Request{Operation: daemon.OpStat, Path: cleaned}, &info)
+		if errors.Is(err, environments.ErrOffline) || errors.Is(err, environments.ErrInactive) {
+			writeRemoteFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, map[string]any{"code": 0, "exists": err == nil && !info.Dir})
+		return
+	}
 	sb := fileReaderForPath(cleaned, true)
 	if sb == nil {
 		// Refuse to leak existence of files outside the whitelist. Returning
@@ -226,6 +275,21 @@ func (h *Handler) FileExists(ctx context.Context, c *app.RequestContext) {
 func (h *Handler) SearchFiles(ctx context.Context, c *app.RequestContext) {
 	keyword := strings.TrimSpace(string(c.Query("keyword")))
 	dirPath := strings.TrimSpace(string(c.Query("dir")))
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		var files []daemon.SearchResult
+		if err := h.environments.Call(ctx, environmentID, daemon.Request{
+			Operation: daemon.OpSearch, Path: dirPath, Query: keyword,
+		}, &files); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, map[string]any{"code": 0, "files": files})
+		return
+	}
 
 	if dirPath == "" {
 		root, err := defaultBrowseRoot()
@@ -347,6 +411,19 @@ func (h *Handler) SearchFiles(ctx context.Context, c *app.RequestContext) {
 
 // GetRecentDirs returns the list of recently used directories.
 func (h *Handler) GetRecentDirs(ctx context.Context, c *app.RequestContext) {
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		record, err := h.environments.Details(environmentID)
+		if err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, map[string]any{"code": 0, "dirs": append([]string{}, record.RecentDirs...)})
+		return
+	}
 	dirs, err := h.recentDirsService.List()
 	if err != nil {
 		httputil.InternalErrorLog(ctx, c, "GetRecentDirs", err)
@@ -359,6 +436,7 @@ func (h *Handler) GetRecentDirs(ctx context.Context, c *app.RequestContext) {
 func (h *Handler) AddRecentDir(ctx context.Context, c *app.RequestContext) {
 	var req struct {
 		Dir string `json:"dir"`
+		fileExecutionTarget
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request")
@@ -374,6 +452,22 @@ func (h *Handler) AddRecentDir(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	req.Dir = filepath.Clean(req.Dir)
+	environmentID, ok := h.fileEnvironment(c, req.fileExecutionTarget, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		if err := h.validateExecutionDirectory(ctx, environmentID, req.Dir); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		if err := h.environments.RememberDirectory(environmentID, req.Dir); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, map[string]any{"code": 0})
+		return
+	}
 
 	sb := fileReaderForPath(req.Dir, true)
 	if sb == nil {

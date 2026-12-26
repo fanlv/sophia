@@ -4,12 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { readFile, writeFile } from '../utils/file';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FileTypeIcon } from './FileTypeIcon';
+import { ProjectConventionsSettings } from './settings/ProjectConventionsSettings';
 import { PanelDialog } from './PanelDialog';
 import './AgentInstructionsEditor.css';
 
 interface AgentInstructionsEditorProps {
   workdir: string;
   jobId?: string;
+  environmentId?: string;
   file?: InstructionsFile;
   onClose: () => void;
 }
@@ -18,8 +20,9 @@ type InstructionsFile = 'AGENTS.local.md' | 'AGENTS.md';
 
 const INSTRUCTIONS_FILES: InstructionsFile[] = ['AGENTS.local.md', 'AGENTS.md'];
 
-export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: AgentInstructionsEditorProps) {
+export function AgentInstructionsEditor({ workdir, jobId, environmentId, file, onClose }: AgentInstructionsEditorProps) {
   const { t } = useTranslation();
+  const [showShared, setShowShared] = useState(false);
   const [selectedFile, setSelectedFile] = useState<InstructionsFile>();
   const [defaultFile, setDefaultFile] = useState<InstructionsFile>('AGENTS.md');
   const requestedFile = file ?? selectedFile;
@@ -27,6 +30,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
   const directory = workdir.replace(/\/$/, '');
   const filePath = `${directory}/${target}`;
   const [content, setContent] = useState('');
+  const [version, setVersion] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -44,7 +48,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const read = (name: InstructionsFile) => readFile(`${directory}/${name}`, jobId, { missingAsEmpty: true, signal });
+    const read = (name: InstructionsFile) => readFile(`${directory}/${name}`, jobId, { missingAsEmpty: true, signal, environmentId });
     const load = async () => {
       let name = requestedFile ?? 'AGENTS.local.md';
       setLoading(true);
@@ -63,6 +67,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
         if (data.binary || data.truncated) throw new Error(data.content);
         contentRef.current = data.content;
         setContent(data.content);
+        setVersion(data.version);
       } catch (reason) {
         if (!signal.aborted) {
           setLoadError(reason instanceof Error ? reason.message : String(reason));
@@ -76,7 +81,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
     };
     void load();
     return () => controller.abort();
-  }, [directory, jobId, requestedFile]);
+  }, [directory, environmentId, jobId, requestedFile]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = e.target.value;
@@ -98,7 +103,11 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
     setSaving(true);
     setSaveError('');
     try {
-      await writeFile(filePath, saved, jobId);
+      await writeFile(filePath, saved, jobId, { environmentId, version });
+      if (environmentId && environmentId !== 'local') {
+        const updated = await readFile(filePath, jobId, { environmentId });
+        setVersion(updated.content === saved ? updated.version : undefined);
+      }
       // Record the successful save independently of the post-save draft
       // state. If the user typed during the await, the status line still
       // shows "Saved at HH:MM:SS · unsaved changes" so they can tell the
@@ -112,7 +121,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
     } finally {
       setSaving(false);
     }
-  }, [filePath, content, jobId]);
+  }, [filePath, content, environmentId, jobId, version]);
 
   const changeTarget = (next: InstructionsFile) => {
     setLoading(true);
@@ -126,6 +135,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
   };
 
   const requestClose = () => {
+    if (showShared) { setShowShared(false); return; }
     if (dirty) setDiscardIntent('close');
     else onClose();
   };
@@ -141,13 +151,17 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
             </div>
           ) : (
             <div className="instructions-editor-target-tabs">
+              <button type="button" className="instructions-editor-target-tab" aria-pressed={showShared}
+                disabled={saving || loading} onClick={() => {
+                  setShowShared(true);
+                }}>{t('projectConventions.title')}</button>
               {INSTRUCTIONS_FILES.map((opt) => (
                 <button
                   key={opt}
                   type="button"
                   className="instructions-editor-target-tab"
-                  aria-pressed={target === opt}
-                  onClick={() => handleTargetChange(opt)}
+                  aria-pressed={!showShared && target === opt}
+                  onClick={() => { setShowShared(false); handleTargetChange(opt); }}
                   disabled={saving || loading}
                 >
                   {opt}
@@ -156,7 +170,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
             </div>
           )}
         </div>
-        {loading ? (
+        {showShared ? <ProjectConventionsSettings workdir={workdir} jobId={jobId} environmentId={environmentId} /> : loading ? (
           <div className="instructions-editor-loading" role="status">{t('common.loading')}</div>
         ) : loadError ? (
           <div className="instructions-editor-load-error" role="alert">
@@ -171,12 +185,12 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
             spellCheck={false}
           />
         )}
-        {saveError && (
+        {!showShared && saveError && (
           <div className="instructions-editor-error" role="alert">
             {t('common.saveFailed')}{'\n'}{saveError}
           </div>
         )}
-        <footer className="instructions-editor-footer">
+        {!showShared && <footer className="instructions-editor-footer">
           <div className="instructions-editor-status" role="status">
             {saving ? t('common.saving') : (
               <>
@@ -193,7 +207,7 @@ export function AgentInstructionsEditor({ workdir, jobId, file, onClose }: Agent
           >
             {t(saving ? 'common.saving' : 'common.save')}
           </button>
-        </footer>
+        </footer>}
       </PanelDialog>
       {discardIntent && (
         <ConfirmDialog

@@ -14,6 +14,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/agent"
 	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -44,6 +45,9 @@ func (h *Handler) writeAgentList(c *app.RequestContext) {
 	}
 	infos := make([]model.AgentSummary, 0, len(entries))
 	for _, entry := range entries {
+		if h.checkEnvironment(h.withEnvironmentPrincipal(context.Background(), c), entry.Directory.EnvironmentID, environments.View) != nil {
+			continue
+		}
 		infos = append(infos, entry.Summary())
 	}
 	c.JSON(http.StatusOK, model.ListAgentsResponse{Agents: infos, Warnings: warnings})
@@ -59,6 +63,9 @@ func (h *Handler) AgentGet(_ context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) writeAgentSettings(c *app.RequestContext, entry agent.Entry) {
+	if !h.requireEnvironment(c, entry.Directory.EnvironmentID, environments.View) {
+		return
+	}
 	instructions, err := h.agents.Instructions(entry.Config.ID, entry.Config.InstructionsAsset)
 	if err != nil {
 		httputil.MapError(c, err, agentErrorMappings)
@@ -104,6 +111,13 @@ func (h *Handler) saveAgent(ctx context.Context, c *app.RequestContext, id strin
 	}
 	provider := current.Config.DefaultAIProvider
 	modelID := current.Config.DefaultModel
+	environmentID := model.ExecutionEnvironmentID(current.Directory.EnvironmentID)
+	if req.EnvironmentID != nil {
+		environmentID = model.ExecutionEnvironmentID(strings.TrimSpace(*req.EnvironmentID))
+	}
+	if !h.requireEnvironment(c, environmentID, environments.Execute) {
+		return
+	}
 	if req.DefaultAIProvider != nil && strings.TrimSpace(*req.DefaultAIProvider) != provider {
 		provider = strings.TrimSpace(*req.DefaultAIProvider)
 		modelID = ""
@@ -111,13 +125,13 @@ func (h *Handler) saveAgent(ctx context.Context, c *app.RequestContext, id strin
 	if req.DefaultModel != nil {
 		modelID = strings.TrimSpace(*req.DefaultModel)
 	}
-	if provider != current.Config.DefaultAIProvider || modelID != current.Config.DefaultModel {
+	if provider != current.Config.DefaultAIProvider || modelID != current.Config.DefaultModel || environmentID != model.ExecutionEnvironmentID(current.Directory.EnvironmentID) {
 		release, acquired := h.acquireAIProviderSettingWrite(c, provider)
 		if !acquired {
 			return
 		}
 		defer release()
-		if err := h.validateAgentDefaults(ctx, provider, modelID); err != nil {
+		if err := h.validateAgentDefaultsForEnvironment(ctx, environmentID, provider, modelID); err != nil {
 			httputil.BadRequest(c, err.Error())
 			return
 		}

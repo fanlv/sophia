@@ -62,7 +62,9 @@ struct GraphRunView: View {
                             agentTitle: "运行目录".localizedForApp,
                             agentRoot: runDirectory,
                             identifier: "graph-run-files",
-                            directoryAccessibilityLabel: "运行目录".localizedForApp
+                            directoryAccessibilityLabel: "运行目录".localizedForApp,
+                            environmentID: run?.environmentId ?? summary.environmentId,
+                            jobID: summary.id
                         )
                     }
 
@@ -103,6 +105,7 @@ struct GraphRunView: View {
                 GraphRunConfigurationEditorView(
                     jobID: summary.id,
                     runID: run.id,
+                    environmentID: run.environmentId ?? summary.environmentId,
                     version: run.currentVersion,
                     initialConfig: configurationDraft,
                     instances: instancesList
@@ -408,6 +411,7 @@ private struct GraphRunConfigurationEditorView: View {
 
     let jobID: String
     let runID: String
+    let environmentID: String?
     let version: Int
     let initialConfig: GraphConfig
     let instances: [GraphInstanceSummary]
@@ -422,6 +426,7 @@ private struct GraphRunConfigurationEditorView: View {
     init(
         jobID: String,
         runID: String,
+        environmentID: String?,
         version: Int,
         initialConfig: GraphConfig,
         instances: [GraphInstanceSummary],
@@ -429,6 +434,7 @@ private struct GraphRunConfigurationEditorView: View {
     ) {
         self.jobID = jobID
         self.runID = runID
+        self.environmentID = environmentID
         self.version = version
         self.initialConfig = initialConfig
         self.instances = instances
@@ -491,7 +497,8 @@ private struct GraphRunConfigurationEditorView: View {
                 GraphGlobalConfigurationView(
                     config: $config,
                     locksExecutionLimits: true,
-                    directoryRoot: config.workdir
+                    directoryRoot: config.workdir,
+                    environmentID: environmentID
                 )
                     .sophiaSheetStyle()
             }

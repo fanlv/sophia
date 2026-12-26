@@ -202,7 +202,7 @@ func (s *acpService) DeleteByAIProviderIdentifiers(identifiers []string) int {
 		return 0
 	}
 	return s.cache.DeleteWhere(func(_ string, aiProvider *ACPAIProvider) bool {
-		if aiProvider == nil {
+		if aiProvider == nil || model.ExecutionEnvironmentID(aiProvider.environmentID) != model.LocalEnvironmentID {
 			return false
 		}
 		if exact[aiProvider.aiProviderType] {

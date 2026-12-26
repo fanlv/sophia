@@ -14,8 +14,9 @@ interface AIProviderList {
   jobEnable: boolean;
 }
 
-export async function fetchAIProviderList(): Promise<AIProviderList> {
-  const response = await fetch('/api/v1/ai-provider/list');
+export async function fetchAIProviderList(environmentId?: string): Promise<AIProviderList> {
+  const suffix = environmentId && environmentId !== 'local' ? `?environmentId=${encodeURIComponent(environmentId)}` : '';
+  const response = await fetch(`/api/v1/ai-provider/list${suffix}`);
   const data = await readAPIResponse<AIProviderListResponse>(response);
   if (!Array.isArray(data.ai_provider_list)) {
     throw new Error('GET /api/v1/ai-provider/list: response is missing ai_provider_list');
@@ -27,7 +28,7 @@ export async function fetchAIProviderList(): Promise<AIProviderList> {
   };
 }
 
-export async function fetchAvailableAIProviderList(): Promise<AIProviderList> {
-  const list = await fetchAIProviderList();
+export async function fetchAvailableAIProviderList(environmentId?: string): Promise<AIProviderList> {
+  const list = await fetchAIProviderList(environmentId);
   return { ...list, aiProviders: list.aiProviders.filter((aiProvider) => aiProvider.available !== false) };
 }

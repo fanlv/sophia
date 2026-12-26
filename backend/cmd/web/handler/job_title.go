@@ -306,6 +306,11 @@ func (h *Handler) doUpdateJobTitle(ctx context.Context, jobID string, input jobT
 	logger.Debugf(ctx, "[title] calling generateText: jobId=%s aiProviderId=%s modelId=%s thought=%s",
 		jobID, titleAIProvider.AIProviderID, titleAIProvider.ModelID, titleAIProvider.ACPThoughtLevel)
 	start := time.Now()
+	if h.jobService != nil {
+		if job, ok := h.jobService.Get(jobID); ok {
+			ctx = h.withExecutionEnvironment(ctx, job.EnvironmentID)
+		}
+	}
 	title, err := h.generateText(ctx, *titleAIProvider, input.systemPrompt, input.userMessage)
 	if err != nil {
 		return fmt.Errorf("generate title failed (aiProviderId=%s elapsed=%s): %w", titleAIProvider.AIProviderID, time.Since(start).Round(time.Millisecond), err)

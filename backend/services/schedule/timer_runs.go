@@ -13,7 +13,7 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-func (m *TimerManager) Run(ctx context.Context, id, submission string, permitted func(string) bool) (model.TimerExecution, error) {
+func (m *TimerManager) Run(ctx context.Context, id, submission, expectedApproval string, permitted func(string) bool) (model.TimerExecution, error) {
 	submission = strings.TrimSpace(submission)
 	if submission == "" || len(submission) > 200 {
 		return model.TimerExecution{}, fmt.Errorf("%w: clientRequestId must contain 1 to 200 bytes", ErrTimerInvalid)
@@ -37,12 +37,15 @@ func (m *TimerManager) Run(ctx context.Context, id, submission string, permitted
 			return m.executionRecord(entry), nil
 		}
 	}
-	target, _, err := m.inspect(ctx, task, ledger)
+	target, preview, err := m.inspect(ctx, task, ledger)
 	if err != nil {
 		return model.TimerExecution{}, err
 	}
 	if ledger.PendingReason != "" {
 		return model.TimerExecution{}, fmt.Errorf("%w: %s", ErrTimerConflict, ledger.PendingReason)
+	}
+	if expectedApproval != "" && (preview == nil || expectedApproval != preview.ApprovalPreview) {
+		return model.TimerExecution{}, fmt.Errorf("%w: execution target changed since confirmation", ErrTimerConflict)
 	}
 	if reason := timerEndReason(task, ledger, now); reason != "" {
 		return model.TimerExecution{}, fmt.Errorf("%w: %s", ErrTimerConflict, reason)
@@ -83,6 +86,10 @@ func (m *TimerManager) admit(ctx context.Context, ledger *model.TimerLedger, tas
 		entry.Configuration = &snapshot
 	} else {
 		entry.AgentID = target.Task.AgentID
+		entry.EnvironmentID = model.ExecutionEnvironmentID(target.Task.EnvironmentID)
+		if entry.ActorID == "" && ledger.ApprovedTarget != nil {
+			entry.ActorID = ledger.ApprovedTarget.ApprovedBy
+		}
 	}
 	ledger.Entries = append(ledger.Entries, entry)
 	return entry
@@ -417,10 +424,15 @@ func (m *TimerManager) executionRecord(entry model.TimerEntry) model.TimerExecut
 	out := entry.TimerExecution
 	if entry.Target != nil {
 		cfg := entry.Target.Task
+		cfg.ProjectConventionVersion = entry.Target.ProjectConvention.Version
+		cfg.ProviderRevision = entry.Target.AIProviderRevision
 		if entry.Target.Workflow != nil {
 			cfg.WorkflowVersion = entry.Target.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)
 		}
 		out.Configuration = &cfg
+	}
+	if out.Configuration != nil {
+		out.EnvironmentID = model.ExecutionEnvironmentID(out.Configuration.EnvironmentID)
 	}
 	if out.JobID == "" {
 		return out
@@ -438,6 +450,7 @@ func (m *TimerManager) executionRecord(entry model.TimerEntry) model.TimerExecut
 }
 
 func observeTimerJob(out *model.TimerExecution, job *model.Job) {
+	out.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
 	started, finished := job.StartedAt, job.FinishedAt
 	if out.Status == model.TimerLaunched {
 		out.Status = string(job.Status)

@@ -8,10 +8,13 @@ import (
 )
 
 type ScheduledTask struct {
-	PlanState       string `json:"planState,omitempty"`
-	StateReason     string `json:"stateReason,omitempty"`
-	WorkflowVersion string `json:"workflowVersion,omitempty"`
-	ApprovalPreview string `json:"approvalPreview,omitempty"`
+	PlanState                string `json:"planState,omitempty"`
+	StateReason              string `json:"stateReason,omitempty"`
+	WorkflowVersion          string `json:"workflowVersion,omitempty"`
+	ApprovalPreview          string `json:"approvalPreview,omitempty"`
+	EnvironmentID            string `json:"environmentId,omitempty"`
+	ProjectConventionVersion uint64 `json:"projectConventionVersion,omitempty"`
+	ProviderRevision         string `json:"providerRevision,omitempty"`
 	TimerSpec
 	ID   string `json:"id"`
 	Name string `json:"name"`

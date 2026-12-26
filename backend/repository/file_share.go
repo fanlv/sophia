@@ -20,6 +20,7 @@ type FileShareRepo interface {
 	GetByTarget(target model.FileShareTarget) (*model.FileShare, bool)
 	Delete(token string) error
 	DeleteUserPushShares(userID string) error
+	CountByEnvironment(id string) int
 }
 
 type fileShareRepo struct {
@@ -109,6 +110,18 @@ func (r *fileShareRepo) Delete(token string) error {
 		return err
 	}
 	return nil
+}
+
+func (r *fileShareRepo) CountByEnvironment(id string) int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	count := 0
+	for _, share := range r.shares {
+		if share.Path != "" && model.ExecutionEnvironmentID(share.EnvironmentID) == id {
+			count++
+		}
+	}
+	return count
 }
 
 func (r *fileShareRepo) DeleteUserPushShares(userID string) error {

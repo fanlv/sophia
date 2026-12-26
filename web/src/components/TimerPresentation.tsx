@@ -61,10 +61,11 @@ export function TimerField({ label, children, wide }: { label: string; children?
   );
 }
 
-export function TimerConfiguration({ timer, agentName, workflowName, children }: {
+export function TimerConfiguration({ timer, agentName, workflowName, environmentName, children }: {
   timer: ScheduleInfo;
   agentName?: string;
   workflowName?: string;
+  environmentName?: string;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -80,6 +81,9 @@ export function TimerConfiguration({ timer, agentName, workflowName, children }:
       {cron && <TimerField label={t('timers.cron')}><code>{cron}</code></TimerField>}
       <TimerField label={t('timers.zone')}>{timer.timeZone || undefined}</TimerField>
       <TimerField label={t('timers.agent')}>{agentName || timer.agentId || undefined}</TimerField>
+      {timer.environmentId && <TimerField label={t('executionEnvironments.title')}>{environmentName || (timer.environmentId === 'local' ? t('executionEnvironments.local') : timer.environmentId)}</TimerField>}
+      {timer.projectConventionVersion ? <TimerField label={t('projectConventions.title')}>{t('projectConventions.current', { version: timer.projectConventionVersion })}</TimerField> : null}
+      {timer.providerRevision && <TimerField label={t('timers.providerRevision')}><code>{timer.providerRevision}</code></TimerField>}
       {timer.workflowVersion && <TimerField label={t('timers.version')}><code>{timer.workflowVersion}</code></TimerField>}
       {timer.aiProviderId && <TimerField label={t('timers.aiProvider')}>{timer.aiProviderId}</TimerField>}
       {timer.modelId && <TimerField label={t('timers.model')}>{timer.modelId}</TimerField>}

@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/textgen"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -43,6 +45,17 @@ func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleCon
 	}
 
 	role.AIProviderID = binding.AIProviderID
+	if id := executionEnvironment(ctx); id != model.LocalEnvironmentID {
+		data, err := json.Marshal(daemon.GenerateTextInput{Role: role, Prompt: prompt, Content: content})
+		if err != nil {
+			return "", err
+		}
+		var text string
+		err = h.environments.RunCommand(ctx, id, daemon.Request{
+			Operation: daemon.OpGenerateText, Provider: role.AIProviderID, Data: data,
+		}, &text)
+		return text, err
+	}
 	switch role.AIProviderID {
 	case "codex":
 		trackedCtx, release, err := pkgacp.TrackRuntimeOperation(ctx, role.AIProviderID)

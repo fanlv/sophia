@@ -1,8 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AIProviderInfo, ScheduleInfo, AgentSummary } from '../types';
 import { formatDateTimeInput } from '../utils/time';
 import { timerFetch } from '../utils/timers';
+import { fetchAIProviderList } from '../api/aiProviders';
+import { findMainAgent } from '../utils/agent';
+import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import { AIProviderPicker, ModelPicker } from './AIProviderModelPicker';
 import { FormDialog } from './FormDialog';
 import { ScheduleDateTimeInput } from './ScheduleDateTimeInput';
@@ -13,6 +16,7 @@ export interface TimerOptions {
   agents: AgentSummary[];
   workflows: { id: string; name: string }[];
   aiProviders: AIProviderInfo[];
+  environments?: ExecutionEnvironment[];
 }
 
 interface TimerAIProviderSelection {
@@ -86,8 +90,25 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<{ preview: ScheduleInfo; body: object; path: string } | null>(null);
   const canEnable = permissions.includes(kind === 'prompt' ? 'job.execute' : 'workflow.execute');
-  const aiProviders = options.aiProviders.filter(aiProvider =>
+  const targetAgent = agent ? options.agents.find(item => item.id === agent) : findMainAgent(options.agents);
+  const environmentId = targetAgent?.environmentId || 'local';
+  const [remoteCatalog, setRemoteCatalog] = useState<{ id: string; providers: AIProviderInfo[]; error?: string }>();
+  const remote = environmentId === 'local' ? undefined : environmentId;
+  useEffect(() => {
+    if (!remote || kind !== 'prompt') return;
+    let stale = false;
+    void fetchAIProviderList(remote).then(result => {
+      if (!stale) setRemoteCatalog({ id: remote, providers: result.aiProviders });
+    }).catch(error => {
+      if (!stale) setRemoteCatalog({ id: remote, providers: [], error: String(error) });
+    });
+    return () => { stale = true; };
+  }, [kind, remote]);
+  const catalog = remoteCatalog?.id === remote ? remoteCatalog : undefined;
+  const aiProviders = (remote ? catalog?.providers ?? [] : options.aiProviders).filter(aiProvider =>
     aiProvider.available !== false && aiProvider.models?.availableModels?.length);
+  const environmentName = (id?: string) => options.environments?.find(item => item.id === id && id !== 'local')?.name
+    ?? (!id || id === 'local' ? t('executionEnvironments.local') : id);
   // Keep the saved target when editing a timer whose AI Provider or model is no longer listed.
   const selectedAIProvider = aiProviders.find(aiProvider => aiProvider.ai_provider_id === selection.aiProviderId)
     ?? (schedule && selection.aiProviderId ? undefined : aiProviders[0]);
@@ -114,7 +135,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
-    if (!confirmation && kind === 'prompt' && (!aiProviderId || !modelId)) {
+    if (!confirmation && kind === 'prompt' && (!aiProviderId || !modelId || (remote && (!catalog || catalog.error)))) {
       setError(t('timers.aiProviderModelUnavailable'));
       return;
     }
@@ -183,6 +204,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
         </>
       }
     >
+      {!preview && kind === 'prompt' && catalog?.error && <pre role="alert" className="timer-feedback timer-feedback-error">{catalog.error}</pre>}
       {error && <pre role="alert" className="timer-feedback timer-feedback-error">{error}</pre>}
       {optionsError && <pre role="alert" className="timer-feedback timer-feedback-error" data-testid="schedule-graph-workflow-warnings">{optionsError}</pre>}
       {preview ? (
@@ -190,6 +212,7 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
           <h3 className="timer-preview-title">{preview.name}</h3>
           <TimerConfiguration
             timer={preview}
+            environmentName={environmentName(preview.environmentId)}
             agentName={options.agents.find(item => item.id === preview.agentId)?.title}
             workflowName={options.workflows.find(item => item.id === preview.graphWorkflowId)?.name}
           />
@@ -233,15 +256,19 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
             <div className="form-fields">
               <label>
                 {t('timers.agent')}
-                <select className="form-control" value={agent} onChange={event => { setAgent(event.target.value); setWorkdir(''); }}>
+                <select className="form-control" value={agent} onChange={event => { setAgent(event.target.value); setWorkdir(''); setSelection({ aiProviderId: '', modelId: '' }); }}>
                   <option value="">{t('timers.backendDefault')}</option>
                   {agent && !availableAgent && <option value={agent}>{agent}</option>}
                   {options.agents.map(item => <option key={item.id} value={item.id}>{item.title || item.id}</option>)}
                 </select>
               </label>
               <label>
+                {t('executionEnvironments.title')}
+                <input className="form-control" value={environmentName(environmentId)} readOnly />
+              </label>
+              <label>
                 {t('timers.workdir')}
-                <input className="form-control" value={workdir} onChange={event => setWorkdir(event.target.value)} placeholder={t('timers.agentDefaults')} />
+                <input className="form-control" value={workdir} onChange={event => setWorkdir(event.target.value)} placeholder={targetAgent?.workdir || t('timers.agentDefaults')} />
               </label>
               {kind === 'prompt' && (
                 <div className="form-picker-fields timer-field-wide">

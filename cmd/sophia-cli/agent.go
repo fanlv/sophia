@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+
+	"github.com/fanlv/sophia/backend/types/model"
 )
 
 const agentUsage = "Usage: sophia-cli agent list [--json]\n"
@@ -29,7 +31,7 @@ func runAgentGroup(args []string) error {
 func cmdAgentList(args []string) error {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print the Agent list as JSON")
-	fs.Usage = usageFor("agent", fs, "list [--json]", "List Agents and their local working directories.")
+	fs.Usage = usageFor("agent", fs, "list [--json]", "List Agents, execution environments, and working directories.")
 	if err := parseFlagsNoArgs(fs, args); err != nil {
 		return err
 	}
@@ -48,7 +50,7 @@ func cmdAgentList(args []string) error {
 		if agent.IsMain {
 			role = "\tmain"
 		}
-		fmt.Printf("%s\t%s\t%s%s\n", agent.ID, agent.Title, agent.Workdir, role)
+		fmt.Printf("%s\t%s\t%s\t%s%s\n", agent.ID, agent.Title, model.ExecutionEnvironmentID(agent.EnvironmentID), agent.Workdir, role)
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/types/model"
+	"github.com/fanlv/sophia/backend/types/msgextra"
 	typepath "github.com/fanlv/sophia/backend/types/path"
 )
 
@@ -50,8 +52,8 @@ func (h *Handler) PublicGetSessionMessages(ctx context.Context, c *app.RequestCo
 	h.GetSessionMessages(ctx, c)
 }
 
-// PublicServeFile serves files for a shared job, restricted to the job's session directory
-// and the global uploads directory (for user-uploaded attachments).
+// PublicServeFile serves files in a shared Job's session directory and the
+// uploads referenced in its transcript.
 func (h *Handler) PublicServeFile(ctx context.Context, c *app.RequestContext) {
 	job, ok := getPublicJob(c)
 	if !ok {
@@ -98,17 +100,50 @@ func (h *Handler) PublicServeFile(ctx context.Context, c *app.RequestContext) {
 			if r, err2 := sb.FileEvalSymlinks(&fsmodel.FileEvalSymlinksRequest{Path: filepath.Clean(uploadsDir)}); err2 == nil {
 				realUploadsDir = r.ResolvedPath
 			}
-			if realPath == realUploadsDir || strings.HasPrefix(realPath, realUploadsDir+string(filepath.Separator)) {
-				allowed = true
+			if strings.HasPrefix(realPath, realUploadsDir+string(filepath.Separator)) {
+				allowed = h.jobReferencesUpload(ctx, job, filePath)
 			}
 		}
 	}
 
 	if !allowed {
-		logger.Debugf(ctx, "[public-serve-file] access denied: path=%s jobId=%s (not under sessions or uploads dir)", filePath, job.ID)
+		logger.Debugf(ctx, "[public-serve-file] access denied: path=%s jobId=%s (file is outside the shared Job)", filePath, job.ID)
 		c.JSON(http.StatusForbidden, map[string]string{"error": "access denied: path is outside job directory"})
 		return
 	}
 
 	h.serveFile(ctx, c, filePath, true)
+}
+
+func (h *Handler) jobReferencesUpload(ctx context.Context, job *model.Job, path string) bool {
+	if h.transcriptStore == nil {
+		return false
+	}
+	same := func(candidate string) bool { return filepath.IsAbs(candidate) && filepath.Clean(candidate) == path }
+	for _, id := range jobAllSessionIDs(job) {
+		messages, err := h.transcriptStore.Load(ctx, job.AgentID, job.ID, id)
+		if err != nil {
+			continue
+		}
+		for _, message := range messages {
+			if message == nil {
+				continue
+			}
+			var files []model.FileAttachment
+			if data, err := json.Marshal(message.Extra[msgextra.KeyFileAttachments]); err == nil && json.Unmarshal(data, &files) == nil {
+				for _, file := range files {
+					if same(file.Path) {
+						return true
+					}
+				}
+			}
+			parts, _ := splitMediaReplyParts(message.Content)
+			for _, part := range parts {
+				if same(part.media.Path) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

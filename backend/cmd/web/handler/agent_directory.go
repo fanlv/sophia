@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/agent"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -21,10 +23,18 @@ func (h *Handler) GitBranch(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "path is required")
 		return
 	}
-	c.JSON(http.StatusOK, map[string]any{
-		"code":   0,
-		"branch": agent.GitBranch(dir),
-	})
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.FileRead)
+	if !ok {
+		return
+	}
+	branch := ""
+	if environmentID == model.LocalEnvironmentID {
+		branch = agent.GitBranch(dir)
+	} else if err := h.environments.Call(ctx, environmentID, daemon.Request{Operation: daemon.OpGit, Path: dir}, &branch); err != nil {
+		writeRemoteFileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, map[string]any{"code": 0, "branch": branch})
 }
 
 // AgentDefaultWorkdir returns the path the new-agent dialog should

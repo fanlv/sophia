@@ -20,11 +20,13 @@ const (
 )
 
 type ticket struct {
-	userID  string
-	session [32]byte
-	workdir string
-	size    model.TerminalSize
-	expires time.Time
+	userID      string
+	session     [32]byte
+	workdir     string
+	environment string
+	scope       string
+	size        model.TerminalSize
+	expires     time.Time
 }
 
 // Service limits pending and connected terminals. A ticket is single-use and
@@ -35,6 +37,10 @@ type Service struct {
 }
 
 func (s *Service) Prepare(userID string, session [32]byte, workdir string, size model.TerminalSize) (string, error) {
+	return s.PrepareForEnvironment(userID, session, workdir, model.LocalEnvironmentID, "", size)
+}
+
+func (s *Service) PrepareForEnvironment(userID string, session [32]byte, workdir, environment, scope string, size model.TerminalSize) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -57,7 +63,7 @@ func (s *Service) Prepare(userID string, session [32]byte, workdir string, size 
 		s.tickets = make(map[string]ticket)
 	}
 	id := uuid.NewString()
-	s.tickets[id] = ticket{userID: userID, session: session, workdir: workdir, size: size, expires: now.Add(ticketLifetime)}
+	s.tickets[id] = ticket{userID: userID, session: session, workdir: workdir, environment: environment, scope: scope, size: size, expires: now.Add(ticketLifetime)}
 	return id, nil
 }
 
@@ -79,7 +85,9 @@ func (s *Service) release(id string) {
 	delete(s.tickets, id)
 }
 
-func (s *Service) Serve(ctx context.Context, conn *websocket.Conn, id string, session [32]byte, authorize func() error) {
+type RemoteDialer func(context.Context, string, string, string, model.TerminalSize) (*websocket.Conn, func(), error)
+
+func (s *Service) Serve(ctx context.Context, conn *websocket.Conn, id string, session [32]byte, check func(string) error, open RemoteDialer) {
 	defer conn.Close()
 	t, err := s.claim(id, session)
 	if err != nil {
@@ -92,8 +100,21 @@ func (s *Service) Serve(ctx context.Context, conn *websocket.Conn, id string, se
 		sendError(conn, err)
 		return
 	}
+	authorize := func() error { return check(t.environment) }
 	if err := authorize(); err != nil {
 		sendError(conn, err)
+		return
+	}
+	if t.environment != model.LocalEnvironmentID {
+		remote, closeRemote, err := open(ctx, t.environment, t.workdir, t.scope, t.size)
+		if err != nil {
+			sendError(conn, err)
+			return
+		}
+		defer closeRemote()
+		if err := proxyTerminal(ctx, conn, remote, authorize); err != nil {
+			logger.Debugf(ctx, "[terminal] remote session ended user=%s environment=%s: %v", t.userID, t.environment, err)
+		}
 		return
 	}
 	p, err := startProcess(t.workdir, t.size)
@@ -107,4 +128,20 @@ func (s *Service) Serve(ctx context.Context, conn *websocket.Conn, id string, se
 	if err := relay(ctx, conn, p, t.workdir, authorize); err != nil {
 		logger.Debugf(ctx, "[terminal] session ended user=%s: %v", t.userID, err)
 	}
+}
+
+// ServePTY runs the same terminal protocol for a directly connected client or
+// a daemon transport. Callers authorize the working directory before opening it.
+func ServePTY(ctx context.Context, conn *websocket.Conn, workdir string, size model.TerminalSize, ready func(error) error, authorize func() error, env ...string) error {
+	p, err := startProcess(workdir, size, env...)
+	if err != nil {
+		return ready(err)
+	}
+	if err := ready(nil); err != nil {
+		p.close()
+		p.kill()
+		_, _ = p.wait()
+		return err
+	}
+	return relay(ctx, conn, p, workdir, authorize)
 }

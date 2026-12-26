@@ -86,6 +86,8 @@ func (m *TimerManager) resolve(ctx context.Context, task *model.ScheduledTask) (
 		return nil, nil, fmt.Errorf("%w: %w", ErrTimerInvalid, err)
 	}
 	preview := target.Task
+	preview.ProjectConventionVersion = target.ProjectConvention.Version
+	preview.ProviderRevision = target.AIProviderRevision
 	if target.Workflow != nil {
 		preview.WorkflowVersion = target.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
@@ -144,7 +146,7 @@ func (m *TimerManager) Create(ctx context.Context, req *model.CreateScheduleRequ
 		if err := m.checkApproval(preview, ledger, req.ExpectedApproval, now); err != nil {
 			return nil, err
 		}
-		if err := m.approve(&task, target, ledger, now); err != nil {
+		if err := m.approve(ctx, &task, target, ledger, now); err != nil {
 			return nil, err
 		}
 	}
@@ -157,7 +159,7 @@ func (m *TimerManager) Create(ctx context.Context, req *model.CreateScheduleRequ
 	return m.present(&task, ledger, preview, now), nil
 }
 
-func (m *TimerManager) approve(task *model.ScheduledTask, target *model.TimerTarget, ledger *model.TimerLedger, now time.Time) error {
+func (m *TimerManager) approve(ctx context.Context, task *model.ScheduledTask, target *model.TimerTarget, ledger *model.TimerLedger, now time.Time) error {
 	definition, err := timerDefinitionFingerprint(task)
 	if err != nil {
 		return err
@@ -166,6 +168,7 @@ func (m *TimerManager) approve(task *model.ScheduledTask, target *model.TimerTar
 	if err != nil {
 		return err
 	}
+	target.ApprovedBy = model.TaskPushActor(ctx)
 	ledger.Definition, ledger.Approval, ledger.ApprovedTarget = definition, approval, target
 	ledger.Enabled, ledger.PendingReason = true, ""
 	ledger.CheckedThrough = now.Truncate(time.Minute)
@@ -237,7 +240,7 @@ func (m *TimerManager) Update(ctx context.Context, id string, req *model.UpdateS
 			if err := m.checkApproval(preview, ledger, req.ExpectedApproval, now); err != nil {
 				return nil, err
 			}
-			if err := m.approve(task, target, ledger, now); err != nil {
+			if err := m.approve(ctx, task, target, ledger, now); err != nil {
 				return nil, err
 			}
 		}
@@ -380,7 +383,7 @@ func (m *TimerManager) loadLedger(ctx context.Context, task *model.ScheduledTask
 		}
 		if err != nil {
 			ledger.PendingReason = err.Error()
-		} else if err := m.approve(task, target, ledger, now); err != nil {
+		} else if err := m.approve(ctx, task, target, ledger, now); err != nil {
 			return nil, err
 		}
 	}
@@ -463,6 +466,32 @@ func useApprovedDefaults(task *model.ScheduledTask, approval model.ScheduledTask
 	task.AIProviderID, task.ModelID = approval.AIProviderID, approval.ModelID
 }
 
+// CountByEnvironment includes timers already approved for the environment and
+// timers awaiting their first approval for an Agent currently bound to it.
+func (m *TimerManager) CountByEnvironment(ctx context.Context, id string, boundEnvironment func(string) string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tasks, err := m.definitions.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, task := range tasks {
+		ledger, err := m.history.Load(task.ID)
+		if err != nil {
+			return 0, err
+		}
+		environmentID := boundEnvironment(task.AgentID)
+		if ledger != nil && ledger.ApprovedTarget != nil {
+			environmentID = model.ExecutionEnvironmentID(ledger.ApprovedTarget.Task.EnvironmentID)
+		}
+		if environmentID == id {
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (m *TimerManager) present(task *model.ScheduledTask, ledger *model.TimerLedger, preview *model.ScheduledTask, now time.Time) *model.ScheduledTask {
 	out := *task
 	if out.Kind == "" {
@@ -470,12 +499,18 @@ func (m *TimerManager) present(task *model.ScheduledTask, ledger *model.TimerLed
 	}
 	if preview != nil {
 		out.ApprovalPreview, out.WorkflowVersion = preview.ApprovalPreview, preview.WorkflowVersion
+		out.EnvironmentID = preview.EnvironmentID
+		out.ProjectConventionVersion = preview.ProjectConventionVersion
+		out.ProviderRevision = preview.ProviderRevision
 		out.AgentID, out.Workdir, out.AIProviderID, out.ModelID = preview.AgentID, preview.Workdir, preview.AIProviderID, preview.ModelID
 	} else if ledger.ApprovedTarget != nil && ledger.ApprovedTarget.Workflow != nil {
 		out.WorkflowVersion = ledger.ApprovedTarget.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	if ledger.ApprovedTarget != nil && ledger.Enabled && ledger.PendingReason == "" {
 		approved := ledger.ApprovedTarget.Task
+		out.EnvironmentID = approved.EnvironmentID
+		out.ProjectConventionVersion = ledger.ApprovedTarget.ProjectConvention.Version
+		out.ProviderRevision = ledger.ApprovedTarget.AIProviderRevision
 		out.AgentID, out.Workdir, out.AIProviderID, out.ModelID = approved.AgentID, approved.Workdir, approved.AIProviderID, approved.ModelID
 	}
 	out.Enabled, out.NextRunAt, out.PlanState = false, nil, model.TimerDisabled

@@ -156,6 +156,7 @@ final class ChatViewModel: ObservableObject {
     @Published var title = ""
     @Published private(set) var jobAgent: JobAgentIdentity?
     @Published private(set) var jobWorkdir: String?
+    @Published private(set) var environmentID: String?
     @Published private(set) var sessionWorkdir: String?
     @Published private(set) var authoritativeTitleVersion = 0
     @Published var status = "pending"
@@ -402,6 +403,7 @@ final class ChatViewModel: ObservableObject {
         self.client = client
         jobID = route.summary.id
         isGraph = route.summary.mode == "graph"
+        environmentID = route.summary.environmentId
         jobWorkdir = route.summary.workdir
         sessionWorkdir = nil
         title = route.summary.displayTitle
@@ -443,6 +445,7 @@ final class ChatViewModel: ObservableObject {
                 }
             }
             applyAuthoritativeTitle(detail.title)
+            environmentID = detail.environmentId
             jobWorkdir = detail.workdir
             status = detail.status
             applyInteractiveAccumulatedDuration(detail.totalTurnDurationMs)
@@ -1538,6 +1541,7 @@ final class ChatViewModel: ObservableObject {
         }
         applyAuthoritativeTitle(snapshot.title)
         jobAgent = snapshot.agent
+        environmentID = snapshot.environmentId
         jobWorkdir = snapshot.workdir
         status = snapshot.status
         applyInteractiveAccumulatedDuration(snapshot.totalTurnDurationMs)

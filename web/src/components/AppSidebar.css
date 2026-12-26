@@ -354,3 +354,8 @@
     animation: none;
   }
 }
+
+.app-sidebar-favorites-environment {
+  width: calc(100% - 16px);
+  margin: 0 8px 4px;
+}

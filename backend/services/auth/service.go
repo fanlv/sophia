@@ -597,6 +597,17 @@ func (s *Service) principalLocked(user *model.User, csrf string) (*model.AuthPri
 	return &model.AuthPrincipal{User: userView(user), Permissions: permissions, CSRFToken: csrf}, nil
 }
 
+// UserPrincipal returns the current permissions for a previously accepted operation.
+func (s *Service) UserPrincipal(id string) (*model.AuthPrincipal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	user := s.users[id]
+	if user == nil || user.Status != UserStatusActive {
+		return nil, ErrNotFound
+	}
+	return s.principalLocked(user, "")
+}
+
 func (s *Service) Permissions() []model.PermissionInfo { return permissions() }
 
 func (s *Service) HasPermission(principal *model.AuthPrincipal, permission Permission) bool {

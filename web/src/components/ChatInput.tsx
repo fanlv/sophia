@@ -67,6 +67,8 @@ interface ChatInputProps {
    *  Each value contributes a live delta on top of {@link totalDurationBaseMs}. */
   totalDurationRunningStartedAts?: number[];
   workdir?: string;
+  environmentId?: string;
+  jobId?: string;
   agentId?: string;
   canReadFiles?: boolean;
   jobEnable?: boolean;
@@ -108,6 +110,8 @@ export function ChatInput({
   totalDurationBaseMs,
   totalDurationRunningStartedAts,
   workdir,
+  environmentId,
+  jobId,
   agentId,
   canReadFiles = true,
   jobEnable = true,
@@ -181,7 +185,7 @@ export function ChatInput({
     skillNameSet,
     imeComposing,
     compositionHandlers,
-  } = useSlashCompletion({ setInput, textareaRef, agentId });
+  } = useSlashCompletion({ setInput, textareaRef, agentId, environmentId, jobId, workdir });
   const interactionDisabled = disabled || readOnly || !jobEnable;
   const controlsDisabled = readOnly || !jobEnable;
   // When the current run is in flight but we're in interactive mode, the user can still
@@ -480,6 +484,8 @@ export function ChatInput({
             listId={fileMention.listId}
             keyword={fileMention.open.keyword}
             workdir={fileMention.open.workdir}
+            environmentId={environmentId}
+            jobId={jobId}
             onSelect={fileMention.select}
             onClose={fileMention.close}
             activeIndex={fileMention.activeIndex}
@@ -592,7 +598,7 @@ export function ChatInput({
           )}
           canReadStats={canReadStats}
           usage={{
-            aiProviderType: usageAIProviderType,
+            aiProviderType: usageAIProviderType, environmentId,
             displayName: selectedAIProvider?.display_name,
             refreshKey: usageRefreshKey,
             canSwitchCodexAccount,

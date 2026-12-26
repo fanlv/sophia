@@ -15,6 +15,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/protocol/sse"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/environments"
 	graphsvc "github.com/fanlv/sophia/backend/services/graph"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/schedule"
@@ -198,6 +199,7 @@ func (h *Handler) StartGraphRun(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
+	ctx = h.withEnvironmentPrincipal(ctx, c)
 	unlock := h.lockGraphStart(req.ClientMessageID)
 	defer unlock()
 
@@ -215,6 +217,8 @@ func (h *Handler) StartGraphRun(ctx context.Context, c *app.RequestContext) {
 			}
 			httputil.MapError(c, err, []httputil.ErrorMapping{
 				{Err: job.ErrClientMessageIDConflict, Status: http.StatusConflict},
+				{Err: errEnvironmentForbidden, Status: http.StatusForbidden},
+				{Err: environments.ErrOffline, Status: http.StatusServiceUnavailable},
 				{Err: graphsvc.ErrWorkflowNotFound, Status: http.StatusNotFound},
 				{Err: graphsvc.ErrWorkflowConflict, Status: http.StatusConflict},
 				{Err: graphsvc.ErrWorkflowBadRequest, Status: http.StatusBadRequest},
@@ -246,9 +250,22 @@ func (h *Handler) StartGraphRun(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "agentId must match the existing Job's Agent")
 		return
 	}
+	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
+		return
+	}
 	req.AgentID = j.AgentID
+	req.EnvironmentID, req.AgentBindingVersion = j.EnvironmentID, j.AgentBindingVersion
+	req.ProjectConvention = j.ProjectConvention
 	if j.Workdir != "" {
 		req.Workdir = j.Workdir
+	}
+	if err := h.validateJobConvention(ctx, j.EnvironmentID, j.ProjectConvention); err != nil {
+		if freshJob {
+			_ = h.jobService.MarkDeleted(j.ID)
+			_ = h.jobService.Delete(j.ID)
+		}
+		httputil.MapError(c, err, conventionErrors)
+		return
 	}
 	runner := newJobRunner(h, j)
 	run, err := h.graphService.StartRun(h.taskPushContext(ctx, c), &req, runner, h.jobService)
@@ -354,6 +371,9 @@ func scrubPublicGraphRunStatus(resp *model.GraphRunStatusResponse) {
 		return
 	}
 	resp.Run.AgentID = ""
+	resp.Run.EnvironmentID = ""
+	resp.Run.AgentBindingVersion = 0
+	resp.Run.ProjectConvention = model.ProjectConventionSnapshot{}
 	scrubPublicGraphConfig(&resp.Run.BaseSnapshot.Config)
 	for i := range resp.Run.Versions {
 		scrubPublicGraphConfig(&resp.Run.Versions[i].Config)
@@ -744,6 +764,18 @@ func (h *Handler) ResumeJobGraphRun(ctx context.Context, c *app.RequestContext) 
 	if !ok {
 		return
 	}
+	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
+		return
+	}
+	if err := h.validateExecutionDirectory(ctx, j.EnvironmentID, j.Workdir); err != nil && model.ExecutionEnvironmentID(j.EnvironmentID) != model.LocalEnvironmentID {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	ctx = h.withEnvironmentPrincipal(ctx, c)
+	if err := h.validateJobConvention(ctx, j.EnvironmentID, j.ProjectConvention); err != nil {
+		httputil.MapError(c, err, conventionErrors)
+		return
+	}
 	runner := newJobRunner(h, j)
 	var run *model.GraphRun
 	resume := func() error {
@@ -771,6 +803,18 @@ func (h *Handler) ResumeJobGraphRun(ctx context.Context, c *app.RequestContext) 
 func (h *Handler) ContinueJobGraphRun(ctx context.Context, c *app.RequestContext) {
 	j, runID, ok := h.resolveJobGraphRun(ctx, c)
 	if !ok {
+		return
+	}
+	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
+		return
+	}
+	if err := h.validateExecutionDirectory(ctx, j.EnvironmentID, j.Workdir); err != nil && model.ExecutionEnvironmentID(j.EnvironmentID) != model.LocalEnvironmentID {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	ctx = h.withEnvironmentPrincipal(ctx, c)
+	if err := h.validateJobConvention(ctx, j.EnvironmentID, j.ProjectConvention); err != nil {
+		httputil.MapError(c, err, conventionErrors)
 		return
 	}
 	runner := newJobRunner(h, j)

@@ -143,6 +143,8 @@ enum MarkdownTextRole: String {
 
 extension EnvironmentValues {
     @Entry var chatMarkdownWorkdir: String? = nil
+    @Entry var chatMarkdownEnvironmentID: String? = nil
+    @Entry var chatMarkdownJobID: String? = nil
 }
 
 struct MarkdownMessageView: View {
@@ -225,6 +227,8 @@ struct MarkdownMessageView: View {
 
 struct MarkdownTextBlock: View {
     @Environment(\.chatMarkdownWorkdir) private var workdir
+    @Environment(\.chatMarkdownEnvironmentID) private var environmentID
+    @Environment(\.chatMarkdownJobID) private var jobID
     let text: String
     let tone: MarkdownTone
     var role: MarkdownTextRole = .body
@@ -249,7 +253,7 @@ struct MarkdownTextBlock: View {
                         case .text(let attributed):
                             styled(Text(attributed))
                         case .image(let path, let alt):
-                            AuthenticatedMessageImage(path: path, alt: alt)
+                            AuthenticatedMessageImage(path: path, alt: alt, environmentID: environmentID, jobID: jobID)
                                 .id(path)
                         }
                     }

@@ -20,6 +20,7 @@ interface HomeHeaderProps {
   workdir?: string;
   homeFileBrowserRoot?: string | null;
   instructionsWorkdir?: string;
+  environmentId?: string;
   terminalTarget?: TerminalTarget;
   refreshKey?: number;
   jobListCache?: JobListCache;
@@ -45,6 +46,7 @@ export function HomeHeader({
   workdir = '',
   homeFileBrowserRoot,
   instructionsWorkdir = workdir,
+  environmentId,
   terminalTarget,
   refreshKey,
   jobListCache,
@@ -60,14 +62,12 @@ export function HomeHeader({
   const { status: cacheStatus, lastError: cacheError } = jobListCache ?? {};
   const { t } = useTranslation();
   const [userAvatarUrl, setUserAvatarUrl] = useState('');
-  const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
-  const [instructionsTarget, setInstructionsTarget] = useState('');
+  const [fileTarget, setFileTarget] = useState<{ path: string; environmentId?: string; jobId?: string }>();
+  const [instructionsTarget, setInstructionsTarget] = useState<{ path: string; environmentId?: string; jobId?: string }>();
   const [openedTerminal, setOpenedTerminal] = useState<TerminalTarget | null>(null);
-  const terminalAgentId = terminalTarget?.agentId;
   const terminalJobId = terminalTarget?.jobId;
   const isHome = !viewTitle;
   const showUserAvatar = showTitle && isHome && !agentAvatarUrl && canReadConfig;
-  useEffect(() => setOpenedTerminal(null), [terminalAgentId, terminalJobId]);
 
   useEffect(() => {
     if (!setJobListCache || !cacheStatus) return;
@@ -111,36 +111,39 @@ export function HomeHeader({
         onOpenTaskList={onOpenTaskList}
         onOpenTerminal={canOpenTerminal && terminalTarget ? () => setOpenedTerminal(terminalTarget) : undefined}
         files={canReadFiles ? {
-          onClick: () => setFileBrowserOpen(open => !open),
-          open: fileBrowserOpen,
+          onClick: () => setFileTarget(target => target ? undefined : { path: homeFileBrowserRoot ?? workdir, environmentId, jobId: terminalJobId }),
+          open: !!fileTarget,
           disabled: homeFileBrowserRoot === null,
           title: t('fileBrowser.browseDirectory'),
         } : undefined}
         instructions={canWriteFiles ? {
-          onClick: () => setInstructionsTarget(instructionsWorkdir),
+          onClick: () => setInstructionsTarget({ path: instructionsWorkdir, environmentId, jobId: terminalJobId }),
           open: !!instructionsTarget,
           disabled: !instructionsWorkdir,
           title: t(instructionsWorkdir ? 'chat.headerActions.instructions' : 'settings.agent.noWorkdir'),
         } : undefined}
       />
 
-      {canOpenTerminal && openedTerminal &&
-        openedTerminal.agentId === terminalAgentId && openedTerminal.jobId === terminalJobId && (
+      {canOpenTerminal && openedTerminal && (
           <TerminalDialog target={openedTerminal} workdir={openedTerminal.workdir} onClose={() => setOpenedTerminal(null)} />
         )}
-      {canReadFiles && fileBrowserOpen && homeFileBrowserRoot !== null && createPortal(
+      {canReadFiles && fileTarget && createPortal(
         <FileBrowser
-          rootPath={homeFileBrowserRoot ?? workdir}
+          rootPath={fileTarget.path}
+          environmentId={fileTarget.environmentId}
+          jobId={fileTarget.jobId}
           remembersHomeDirectory={homeFileBrowserRoot !== undefined}
-          onClose={() => setFileBrowserOpen(false)}
+          onClose={() => setFileTarget(undefined)}
         />,
         document.body,
       )}
       {canWriteFiles && instructionsTarget && createPortal(
         <AgentInstructionsEditor
-          workdir={instructionsTarget}
+          workdir={instructionsTarget.path}
+          environmentId={instructionsTarget.environmentId}
+          jobId={instructionsTarget.jobId}
           file={isHome ? 'AGENTS.md' : undefined}
-          onClose={() => setInstructionsTarget('')}
+          onClose={() => setInstructionsTarget(undefined)}
         />,
         document.body,
       )}

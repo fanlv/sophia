@@ -618,6 +618,12 @@ struct AssistantMessageCard<FooterActions: View>: View {
                     .accessibilityLabel(AppLanguage.localizedFormat(label, count))
                     .accessibilityValue((usage.estimated ? "本地估算" : "厂商上报").localizedForApp)
                     .accessibilityIdentifier("chat-message-round-tokens")
+                if let account = usage.providerAccountId {
+                    Text(AppLanguage.localizedFormat("账号 %@", account))
+                        .font(.chat(.compact))
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                }
             }
             WrappingHStack(spacing: 1, rowAlignment: .center) {
                 if message.isFinished, !message.content.isEmpty {

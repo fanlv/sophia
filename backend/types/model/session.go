@@ -21,7 +21,8 @@ type Session struct {
 	AIProviderRevision         string                      `json:"ai_provider_revision,omitempty"`
 	AIProviderRuntimeKey       string                      `json:"ai_provider_runtime_key,omitempty"`
 	AIProviderDefinition       AIProviderRuntimeDefinition `json:"ai_provider_definition,omitempty"`
-	Workdir                    string                      `json:"workdir,omitempty"`  // working directory for ACP AI Providers
+	Workdir                    string                      `json:"workdir,omitempty"` // working directory for ACP AI Providers
+	EnvironmentID              string                      `json:"environmentId,omitempty"`
 	JobID                      string                      `json:"job_id,omitempty"`   // associated job
 	AgentID                    string                      `json:"agent_id,omitempty"` // associated agent
 	ACPSessionID               string                      `json:"acp_session_id,omitempty"`
@@ -61,10 +62,11 @@ type SessionFavoriteRef struct {
 
 type SessionFavorite struct {
 	SessionFavoriteRef
-	Title     string  `json:"title"`
-	AgentID   string  `json:"agentId"`
-	AgentName string  `json:"agentName"`
-	Mode      JobMode `json:"mode"`
+	EnvironmentID string  `json:"environmentId,omitempty"`
+	Title         string  `json:"title"`
+	AgentID       string  `json:"agentId"`
+	AgentName     string  `json:"agentName"`
+	Mode          JobMode `json:"mode"`
 }
 
 type SessionFavoritesResponse struct {

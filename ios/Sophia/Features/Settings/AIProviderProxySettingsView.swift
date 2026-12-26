@@ -43,6 +43,7 @@ private extension AIProviderProxyNode {
 
 @MainActor
 struct AIProviderProxySettingsView: View {
+    var environmentID: String? = nil
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
@@ -130,7 +131,7 @@ struct AIProviderProxySettingsView: View {
         ), presenting: deletion, confirmTitle: "删除订阅", tone: .destructive, identifier: "proxy-delete",
                             onConfirm: { subscription in
             guard canDelete else { return }
-            submit("delete") { try await $0.deleteAIProviderProxySubscription(id: subscription.id) }
+            submit("delete") { try await $0.deleteAIProviderProxySubscription(id: subscription.id, environmentID: environmentID) }
         }) { subscription in
             Text(AppLanguage.localizedFormat("删除「%@」及其全部节点和测速结果？", subscription.name))
         }
@@ -512,7 +513,7 @@ struct AIProviderProxySettingsView: View {
         requestVersion += 1
         let request = requestVersion
         do {
-            let (next, nextETag) = try await model.apiClient().pollAIProviderProxy(etag: etag)
+            let (next, nextETag) = try await model.apiClient().pollAIProviderProxy(etag: etag, environmentID: environmentID)
             guard !Task.isCancelled, connection == model.currentConnectionGeneration, request == requestVersion else { return }
             if let next { apply(next) }
             etag = nextETag
@@ -540,7 +541,7 @@ struct AIProviderProxySettingsView: View {
 
     private func perform(_ action: AIProviderProxyAction) {
         guard !busy else { return }
-        submit(action.kind) { try await $0.startAIProviderProxyOperation(action) }
+        submit(action.kind) { try await $0.startAIProviderProxyOperation(action, environmentID: environmentID) }
     }
 
     private func submit(_ kind: String, _ action: @escaping (APIClient) async throws -> AIProviderProxyStatus) {

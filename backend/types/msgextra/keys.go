@@ -53,6 +53,7 @@ const (
 	// KeyOriginalUserContent keeps the user's text separate from the
 	// ACP-compatible attachment and quote prefixes added to Message.Content.
 	KeyOriginalUserContent = "original_user_content"
+	KeyInputImagePaths     = "input_image_paths"
 	KeyReplyTo             = "reply_to"
 	KeyReplyToSessionID    = "reply_to_session_id"
 	KeyQuote               = "quote"

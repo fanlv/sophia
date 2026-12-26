@@ -6,7 +6,9 @@ import (
 	"net/http"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -19,6 +21,18 @@ func (h *Handler) AIProviderUsage(ctx context.Context, c *app.RequestContext) {
 	// (e.g. an old Codex 5h percentage) after a refresh.
 	c.Header("Cache-Control", "no-store")
 	typ := string(c.Query("type"))
+	if id := c.Query("environmentId"); model.ExecutionEnvironmentID(id) != model.LocalEnvironmentID {
+		if !h.requireEnvironment(c, id, environments.Execute) {
+			return
+		}
+		var response model.AIProviderUsageResponse
+		if err := h.environments.RunCommand(ctx, id, daemon.Request{Operation: daemon.OpProviderUsage, Provider: typ}, &response); err != nil {
+			httputil.MapError(c, err, environmentErrors)
+			return
+		}
+		c.JSON(http.StatusOK, response)
+		return
+	}
 	switch typ {
 	case "codex":
 		u, err := h.usageService.CodexUsage(ctx)
@@ -88,6 +102,18 @@ func (h *Handler) AIProviderVersion(ctx context.Context, c *app.RequestContext) 
 	command := string(c.Query("command"))
 	if command == "" {
 		httputil.BadRequest(c, "command is required")
+		return
+	}
+	if id := c.Query("environmentId"); model.ExecutionEnvironmentID(id) != model.LocalEnvironmentID {
+		if !h.requireEnvironment(c, id, environments.View) {
+			return
+		}
+		var version string
+		if err := h.environments.RunCommand(ctx, id, daemon.Request{Operation: daemon.OpProviderVersion, Provider: command}, &version); err != nil {
+			httputil.MapError(c, err, environmentErrors)
+			return
+		}
+		c.JSON(http.StatusOK, model.AIProviderVersionResponse{Version: version})
 		return
 	}
 	v, err := h.usageService.AIProviderVersion(ctx, command)

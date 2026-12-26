@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"github.com/fanlv/sophia/backend/types/model"
 )
 
 type UsageBreakdown struct {
@@ -146,7 +148,7 @@ func bucketFor[K comparable](buckets map[K]*usageBucket, key K) *usageBucket {
 	return buckets[key]
 }
 
-func (s *service) GetDashboard(ctx context.Context, from, to time.Time, agentID string, pastDay bool) (UsageDashboard, error) {
+func (s *service) GetDashboard(ctx context.Context, from, to time.Time, agentID, environmentID string, pastDay bool) (UsageDashboard, error) {
 	now := s.nowFn()
 	cutoff := now.Add(-24 * time.Hour)
 	if pastDay {
@@ -170,7 +172,7 @@ func (s *service) GetDashboard(ctx context.Context, from, to time.Time, agentID 
 	var loadedRates bool
 	var legacy legacyUsageAttribution
 	var readErr error
-	if !pastDay {
+	if !pastDay && (environmentID == "" || environmentID == model.LocalEnvironmentID) {
 		legacy, readErr = readLegacyUsageAttribution()
 	}
 	add := func(at int64, entry turnUsage, reportedUSD float64) {
@@ -249,7 +251,7 @@ func (s *service) GetDashboard(ctx context.Context, from, to time.Time, agentID 
 				}
 				dayStart := start.UnixMilli()
 				for _, entry := range day.Usage {
-					if entry.AIProviderID == "" || entry.SessionID == "" {
+					if entry.AIProviderID == "" || entry.SessionID == "" || !usageEnvironmentMatches(entry, environmentID) {
 						continue
 					}
 					at := dayStart

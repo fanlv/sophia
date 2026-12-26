@@ -10,6 +10,12 @@
   display: none;
 }
 
+.filebrowser-environment {
+  padding: 2px var(--panel-gutter);
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
 .filebrowser-path {
   display: flex;
   flex: none;

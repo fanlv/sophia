@@ -16,7 +16,7 @@ export interface OpenFileOptions {
 // serve-file blobs, stale-response guarding when the user clicks another
 // file mid-flight, and object-URL revocation. Every viewer surface shares
 // it so behaviour can't drift between them.
-export function useFileViewer(jobId?: string) {
+export function useFileViewer(jobId?: string, environmentId?: string) {
   const [file, setFile] = useState<FileViewerFile | null>(null);
   const requestedPathRef = useRef<string>('');
   const imageUrlRef = useRef<string | null>(null);
@@ -67,7 +67,7 @@ export function useFileViewer(jobId?: string) {
 
     if (isImage) {
       try {
-        const url = await fetchFileAsBlobUrl(path);
+        const url = await fetchFileAsBlobUrl(path, undefined, environmentId, jobId);
         if (!commit({ imageUrl: url })) {
           URL.revokeObjectURL(url);
           return;
@@ -80,7 +80,7 @@ export function useFileViewer(jobId?: string) {
     }
 
     try {
-      const data = await readFile(path, jobId, { preview: true });
+      const data = await readFile(path, jobId, { preview: true, environmentId });
       commit({
         content: data.content,
         size: data.size || size,
@@ -89,12 +89,12 @@ export function useFileViewer(jobId?: string) {
         loading: false,
         // read-file only validates existence/size for PDFs (it reports them
         // as binary); the bytes come from serve-file for the inline viewer.
-        pdfUrl: isPdf ? buildServeFileUrl(path) : null,
+        pdfUrl: isPdf ? buildServeFileUrl(path, environmentId, jobId) : null,
       });
     } catch (error) {
       commit({ loading: false, error: error instanceof Error ? error.message : String(error) });
     }
-  }, [jobId, revokeImageUrl]);
+  }, [environmentId, jobId, revokeImageUrl]);
 
   return { file, open, close };
 }

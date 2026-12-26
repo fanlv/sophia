@@ -15,6 +15,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/command"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -52,6 +53,9 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 	j, ok := h.jobService.Get(jobID)
 	if !ok {
 		httputil.NotFound(c, "job not found")
+		return
+	}
+	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
 		return
 	}
 
@@ -402,7 +406,13 @@ func (h *Handler) prepareJobSend(ctx context.Context, j *model.Job, req *model.J
 	if j.Status == model.JobStatusRunning {
 		return nil, nil, job.ErrJobRunning
 	}
+	if environmentID := model.ExecutionEnvironmentID(j.EnvironmentID); environmentID != model.LocalEnvironmentID {
+		if err := h.environments.Ready(environmentID); err != nil {
+			return nil, nil, err
+		}
+	}
 
+	ctx = h.withExecutionEnvironment(ctx, j.EnvironmentID)
 	opts, err := h.prepareJobMessage(req)
 	if err != nil {
 		return nil, nil, err
@@ -414,7 +424,7 @@ func (h *Handler) prepareJobSend(ctx context.Context, j *model.Job, req *model.J
 
 	runner := newJobRunner(h, j)
 	if binding := opts.AIProviderBinding; binding != nil {
-		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
+		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(j.EnvironmentID, binding.AIProviderID))
 		if !acquired {
 			return nil, nil, fmt.Errorf(
 				"AIProviderID %q revision %q cannot start an interactive run: AI Provider deletion is in progress",

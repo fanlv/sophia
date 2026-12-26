@@ -10,6 +10,7 @@ export interface TerminalSize {
 export interface TerminalTicket {
   id: string;
   workdir: string;
+  environmentId?: string;
 }
 
 export type TerminalServerMessage =

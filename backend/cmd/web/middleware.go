@@ -308,7 +308,9 @@ func loggerMiddleware() app.HandlerFunc {
 		// ({"code":-1,"msg":"..."}) and auth middlewares emit
 		// {"error":"..."} — both shapes are covered by extractErrMsg.
 		var errMsg string
-		if status >= 400 {
+		remoteProviderOperation := strings.HasPrefix(reqPath, "/api/v1/execution-environments/") &&
+			(strings.Contains(reqPath, "/providers/") || strings.Contains(reqPath, "/proxy"))
+		if status >= 400 && !remoteProviderOperation {
 			errMsg = extractErrMsg(c.Response.Body())
 		}
 
@@ -325,6 +327,7 @@ func loggerMiddleware() app.HandlerFunc {
 
 		var reqBody, respBody string
 		if strings.HasPrefix(reqPath, "/api/v1/auth/") || strings.HasPrefix(reqPath, "/api/v1/push/") ||
+			strings.HasPrefix(reqPath, "/api/v1/execution/") || strings.HasPrefix(reqPath, "/api/v1/execution-environments/") ||
 			strings.HasPrefix(reqPath, "/api/v1/system/ai-provider-proxy") ||
 			strings.HasPrefix(reqPath, "/api/v1/system/apns") || (strings.HasPrefix(reqPath, "/api/v1/ai-provider/") && strings.Contains(reqPath, "/account")) ||
 			reqPath == "/api/v1/users" || strings.HasSuffix(reqPath, "/reset-password") {

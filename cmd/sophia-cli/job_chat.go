@@ -24,16 +24,15 @@ type jobSubmission struct {
 func cmdJobStart(args []string) error {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
 	agentID := fs.String("agent", "", "Agent ID for the new Job")
-	workdir := fs.String("workdir", "", "working directory within the Agent (defaults to the Agent directory)")
 	var message model.JobMessageRequest
 	prompt := addJobMessageFlags(fs, &message)
-	fs.Usage = usageFor("job", fs, "start --agent <agentId> --ai-provider <id> --text <text|-> [flags]",
+	fs.Usage = usageFor("job", fs, "start --agent <agentId> --text <text|-> [flags]",
 		"Create an interactive Job and submit its first message.")
 	if err := parseFlagsNoArgs(fs, args); err != nil {
 		return err
 	}
-	if strings.TrimSpace(*agentID) == "" || strings.TrimSpace(message.AIProviderType) == "" {
-		return fmt.Errorf("--agent and --ai-provider are required")
+	if strings.TrimSpace(*agentID) == "" {
+		return fmt.Errorf("--agent is required")
 	}
 	if err := prepareJobMessage(&message, *prompt); err != nil {
 		return err
@@ -41,8 +40,18 @@ func cmdJobStart(args []string) error {
 
 	ctx := context.Background()
 	c := newClient()
+	agents, err := c.listAgents(ctx)
+	if err != nil {
+		return err
+	}
+	id := strings.TrimSpace(*agentID)
+	index := slices.IndexFunc(agents.Agents, func(agent model.AgentSummary) bool { return agent.ID == id })
+	if index < 0 {
+		return fmt.Errorf("Agent %q is unavailable", id)
+	}
+	target := agents.Agents[index]
 	created, err := c.createJob(ctx, &model.CreateJobRequest{
-		AgentID: strings.TrimSpace(*agentID), Workdir: *workdir,
+		AgentID: id, BindingVersion: &target.BindingVersion,
 		AIProviderType: message.AIProviderType, ModelID: message.ModelID,
 		ClientMessageID: message.ClientMessageID,
 	})

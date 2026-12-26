@@ -1202,3 +1202,69 @@ func matchesWholeWord(s, word string) bool {
 func isAlnum(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
+
+// DiscoverSession reads provider capabilities without mutating any shared selector cache.
+func DiscoverSession(ctx context.Context, runtime, dir string) (*model.SessionModelState, *model.SessionThoughtLevelState, error) {
+	conn, err := pkgacp.NewProbeConn(ctx, runtime, dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer conn.Close()
+	resp, err := conn.NewSession(ctx, dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return modelsFromSessionResponse(resp), thoughtLevelsFromSessionResponse(resp), nil
+}
+
+// PreviewSessionConfiguration applies a pending selection to a disposable session.
+func PreviewSessionConfiguration(ctx context.Context, runtime, dir string, selection model.SetACPConfigRequest) (*model.ACPConfigState, error) {
+	conn, err := pkgacp.NewProbeConn(ctx, runtime, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	resp, err := conn.ProbeSession(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	id := pkgacp.SessionID(resp.SessionID)
+	if selection.Model != "" && selection.Model != currentModelID(modelsFromSessionResponse(resp)) {
+		linked, err := conn.SetSessionModel(ctx, id, selection.Model)
+		if err != nil {
+			return nil, err
+		}
+		if len(linked.ConfigOptions) > 0 {
+			resp.ConfigOptions = linked.ConfigOptions
+		}
+	}
+	state := acpstate.ConfigState(resp)
+	if state.Models != nil && selection.Model != "" {
+		state.Models.CurrentModelId = selection.Model
+	}
+	switch selection.Target {
+	case model.ACPConfigTargetModel:
+		return state, nil
+	case model.ACPConfigTargetThoughtLevel:
+		if option := resp.ThoughtLevelConfigSelect(); option != nil {
+			next, err := conn.SetSessionThoughtLevel(ctx, id, option.ConfigID, selection.ThoughtLevel)
+			if err != nil {
+				return nil, err
+			}
+			return acpstate.ConfigState(next), nil
+		}
+		return nil, fmt.Errorf("the selected model has no thought level selector")
+	case model.ACPConfigTargetMode:
+		modeOption := ""
+		if option := resp.ModeConfigSelect(); option != nil {
+			modeOption = option.ConfigID
+		}
+		_, err := conn.SetSessionMode(ctx, id, selection.Mode, modeOption)
+		if err == nil && state.Modes != nil {
+			state.Modes.CurrentModeId = selection.Mode
+		}
+		return state, err
+	default:
+		return nil, fmt.Errorf("unknown ACP config target %q", selection.Target)
+	}
+}

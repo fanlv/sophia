@@ -37,9 +37,9 @@ const GraphRunProgress = lazy(() =>
 // Must match the backend limit in backend/cmd/web/handler/job.go (jobTitleMaxLen).
 const JOB_TITLE_MAX_LEN = 200;
 
-async function loadAIProviderList(): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean; error?: string }> {
+async function loadAIProviderList(environmentId?: string): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean; error?: string }> {
   try {
-    return await fetchAIProviderList();
+    return await fetchAIProviderList(environmentId);
   } catch (err) {
     console.error('Failed to fetch AI Provider list:', err);
     return {
@@ -68,6 +68,7 @@ interface JobChatProps {
   initialImageUrls?: string[];
   initialFileAttachments?: FileAttachment[];
   initialWorkdir?: string;
+  initialEnvironmentId?: string;
   initialSessionId?: string;
   initialModelId?: string;
   initialAIProviderType?: string;
@@ -91,7 +92,7 @@ interface JobChatProps {
 }
 
 export function JobChat(props: JobChatProps) {
-  const { existingJobId, initialMessage, initialMessageClientId, initialImageUrls, initialFileAttachments, initialWorkdir, initialSessionId, initialModelId, initialAIProviderType, initialAcpThoughtLevel, agentId, agentTitle, shareToken, isReadonly, onBack, onJobLoaded, onInitialMessageAccepted, onSelectJob, onDeleteJob, onStartNewChat, onSwitchAgentChat, onJobNotFound } = props;
+  const { existingJobId, initialMessage, initialMessageClientId, initialImageUrls, initialFileAttachments, initialWorkdir, initialEnvironmentId, initialSessionId, initialModelId, initialAIProviderType, initialAcpThoughtLevel, agentId, agentTitle, shareToken, isReadonly, onBack, onJobLoaded, onInitialMessageAccepted, onSelectJob, onDeleteJob, onStartNewChat, onSwitchAgentChat, onJobNotFound } = props;
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
   const canOpenTaskList = !isReadonly && !!onSelectJob && (principal?.permissions.includes('job.read') ?? false);
@@ -155,6 +156,7 @@ export function JobChat(props: JobChatProps) {
     roundFinishedAt,
     lastJobFinishedAt,
     sessionWorkdir,
+    jobEnvironmentId: loadedEnvironmentId,
     isGraph,
     graphRunId,
     graphRunStatusSnapshot,
@@ -191,6 +193,7 @@ export function JobChat(props: JobChatProps) {
   const [draftAIProviderId, setDraftAIProviderId] = useState<string | null>(null);
   const [aiProviderListLoaded, setAIProviderListLoaded] = useState(false);
   const [workdir, setWorkdir] = useState(initialWorkdir || '');
+  const jobEnvironmentId = loadedEnvironmentId || initialEnvironmentId;
   const [hasUserSelected, setHasUserSelected] = useState(false);
   const [hasUserSelectedThoughtLevel, setHasUserSelectedThoughtLevel] = useState(false);
   const [acpConfigError, setAcpConfigError] = useState<string | null>(null);
@@ -363,7 +366,8 @@ export function JobChat(props: JobChatProps) {
       return;
     }
     let cancelled = false;
-    void loadAIProviderList().then(({ aiProviders: list, jobEnable: je, error: listError }) => {
+    if (!jobEnvironmentId && existingJobId) return;
+    void loadAIProviderList(jobEnvironmentId).then(({ aiProviders: list, jobEnable: je, error: listError }) => {
       if (cancelled) return;
       setAIProviderListLoaded(true);
       setInitialAIProviderRefreshPending(false);
@@ -408,7 +412,7 @@ export function JobChat(props: JobChatProps) {
         : finalList.find((a) => a.available !== false && !!initialModelId && matchesAIProviderModel(a, initialModelId))
           ?? finalList.find((a) => a.available !== false);
       const selectedModelId = selected?.models?.currentModelId;
-      if (!selected || selected.available === false || !selectedModelId) return;
+      if (!selected || selected.available === false || !selectedModelId || (jobEnvironmentId && jobEnvironmentId !== 'local')) return;
 
       const refreshKey = `${selected.type}::${selectedModelId}`;
       refreshedAIProviderModelsRef.current.add(refreshKey);
@@ -436,7 +440,7 @@ export function JobChat(props: JobChatProps) {
     return () => {
       cancelled = true;
     };
-  }, [canReadAIProviders, existingJobId, initialMessage, initialAIProviderType, initialModelId, initialAcpThoughtLevel]);
+  }, [canReadAIProviders, existingJobId, initialMessage, initialAIProviderType, initialModelId, initialAcpThoughtLevel, jobEnvironmentId]);
 
   useEffect(() => {
     if (sessionWorkdir) setWorkdir(sessionWorkdir);
@@ -486,7 +490,7 @@ export function JobChat(props: JobChatProps) {
     if (refreshedAIProviderModelsRef.current.has(refreshKey)) return;
 
     let cancelled = false;
-    void relinkACPThoughtLevels(selectedAIProvider.type, modelId).then((state) => {
+    void relinkACPThoughtLevels(selectedAIProvider.type, modelId, jobEnvironmentId).then((state) => {
       if (cancelled) return;
       refreshedAIProviderModelsRef.current.add(refreshKey);
       const preferred = hasUserSelectedThoughtLevel
@@ -518,6 +522,7 @@ export function JobChat(props: JobChatProps) {
     hasUserSelectedThoughtLevel,
     initialAcpThoughtLevel,
     initialMessage,
+    jobEnvironmentId,
     isLoadingHistory,
     canExecuteJobs,
     changingACPConfiguration,
@@ -725,6 +730,7 @@ export function JobChat(props: JobChatProps) {
         const state: ACPConfigState = await setACPConfig({
           target,
           sessionId: configurationSessionId,
+          environmentId: jobEnvironmentId,
           aiProviderType: configurationSessionId ? undefined : aiProvider.type,
           model: change.model ?? aiProvider.models?.currentModelId,
           thoughtLevel: target === 'model' ? undefined : change.thoughtLevel ?? aiProvider.thoughtLevels?.currentThoughtLevelId,
@@ -747,7 +753,7 @@ export function JobChat(props: JobChatProps) {
         setChangingACPConfiguration(false);
       }
     },
-    [aiProviders, selectedAIProviderIndex, configurationSessionId],
+    [aiProviders, selectedAIProviderIndex, configurationSessionId, jobEnvironmentId],
   );
 
   const handleSelectModel = useCallback((modelId: string) => {
@@ -1054,6 +1060,8 @@ export function JobChat(props: JobChatProps) {
                 agentId={jobAgent?.id || agentId}
                 name={jobAgent?.name || agentTitle || agentId || '—'}
                 workdir={workdir}
+                environmentId={jobEnvironmentId}
+                jobId={jobId || existingJobId}
                 canReadFiles={canReadFiles}
                 agents={allAgents}
                 onSwitchAgent={canExecuteJobs && !initialDispatchPending ? onSwitchAgentChat : undefined}
@@ -1389,6 +1397,7 @@ export function JobChat(props: JobChatProps) {
             resolveHandoffProvider={resolveHandoffProvider}
             agent={jobAgent}
             jobId={jobId || undefined}
+            environmentId={jobEnvironmentId}
             workdir={workdir || undefined}
             shareToken={shareToken}
             followBottom={shouldFollowMessageListBottom}
@@ -1478,6 +1487,8 @@ export function JobChat(props: JobChatProps) {
             aiProviderLabel={aiProviderLabel}
             onSelectAIProvider={canSwitchAIProvider ? handleSelectAIProvider : undefined}
             workdir={workdir}
+            environmentId={jobEnvironmentId}
+            jobId={jobId || existingJobId}
             canReadFiles={canReadFiles}
             agentId={agentId}
             jobEnable={jobEnable}
@@ -1518,6 +1529,7 @@ export function JobChat(props: JobChatProps) {
         {canReadFiles && fileBrowserOpen && createPortal(
           <FileBrowser
             rootPath={workdir}
+            environmentId={jobEnvironmentId}
             jobId={jobId || undefined}
             onClose={() => setFileBrowserOpen(false)}
           />,
@@ -1527,6 +1539,7 @@ export function JobChat(props: JobChatProps) {
         {canWriteFiles && instructionsEditorOpen && workdir && createPortal(
           <AgentInstructionsEditor
             workdir={workdir}
+            environmentId={jobEnvironmentId}
             jobId={jobId || undefined}
             onClose={() => setInstructionsEditorOpen(false)}
           />,

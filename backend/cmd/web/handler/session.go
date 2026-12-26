@@ -16,6 +16,8 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/tokenizer"
 	"github.com/fanlv/sophia/backend/repository"
+	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
@@ -288,12 +290,23 @@ func (h *Handler) projectMessageHistory(
 ) []model.HistoryMessage {
 	messages := make([]model.HistoryMessage, 0, len(chatMessages))
 	_, isPublic := getPublicJob(c)
+	principal, _ := CurrentPrincipal(c)
+	canReadAccounts := !isPublic && h.authService != nil && h.authService.HasPermission(principal, auth.PermissionAIProviderManage)
+	if canReadAccounts && s != nil {
+		p := h.environmentPrincipal(c)
+		id := h.sessionEnvironment(s)
+		canReadAccounts = id == model.LocalEnvironmentID || h.environments != nil && h.environments.Can(id, p.id, environments.ProviderManage, p.admin)
+	}
 	for i, msg := range chatMessages {
 		if usage := msg.RoundUsage; usage != nil {
 			if !isPublic {
+				record := *usage
+				if !canReadAccounts {
+					record.ProviderAccountID = ""
+				}
 				messages = append(messages, model.HistoryMessage{
 					ID: usage.ID, Role: model.MessageRoleAssistant,
-					StartedAt: usage.FinishedAt, RoundUsage: usage,
+					StartedAt: usage.FinishedAt, RoundUsage: &record,
 				})
 			}
 			continue

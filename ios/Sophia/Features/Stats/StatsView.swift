@@ -10,6 +10,8 @@ struct StatsView: View {
     @State private var mode: StatsDisplayMode = .cost
     @State private var agentMetric: StatsDisplayMode = .turns
     @State private var agentId = ""
+    @State private var environmentID = ""
+    @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var aiProviderId = ""
     @State private var customFrom = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
     @State private var customTo = Date()
@@ -94,10 +96,16 @@ struct StatsView: View {
         }
         .onChange(of: model.connectionRevision) { _, _ in
             agentId = ""
+            environmentID = ""
             aiProviderId = ""
             availableAgents = []
             knownAIProviders = [:]
             errorDetail = nil
+        }
+        .task(id: model.connectionRevision) {
+            if let result = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
+                environments = result
+            }
         }
         .task(id: loadKey) {
             await loadStats()
@@ -116,6 +124,7 @@ struct StatsView: View {
             }
             filterRow {
                 agentFilter
+                if environments.count > 1 { environmentFilter }
                 if !aiProviderOptions.isEmpty {
                     aiProviderFilter
                 }
@@ -159,6 +168,18 @@ struct StatsView: View {
         .accessibilityValue(mode.title.localized(in: locale))
         .accessibilityIdentifier("stats-mode")
         .onChange(of: mode) { _, _ in errorDetail = nil }
+    }
+
+    private var environmentFilter: some View {
+        Menu {
+            Picker("执行环境", selection: $environmentID) {
+                Text("全部环境").tag("")
+                ForEach(environments) { Text($0.displayName).tag($0.id) }
+            }
+        } label: {
+            filterLabel(environments.first(where: { $0.id == environmentID })?.displayName ?? "全部环境".localizedForApp)
+        }
+        .accessibilityIdentifier("stats-environment")
     }
 
     private var agentFilter: some View {
@@ -301,7 +322,7 @@ struct StatsView: View {
         let from = preset == .custom ? StatsFormat.dateKey(customFrom) : ""
         let to = preset == .custom ? StatsFormat.dateKey(customTo) : ""
         let scope = mode == .cost ? "cost" : "activity|\(aiProviderId)"
-        return "\(scope)|\(preset.rawValue)|\(from)|\(to)|\(agentId)|\(model.connectionRevision)"
+        return "\(scope)|\(preset.rawValue)|\(from)|\(to)|\(agentId)|\(environmentID)|\(model.connectionRevision)"
     }
 
     private var loadKey: String {
@@ -324,7 +345,7 @@ struct StatsView: View {
                 compareWithPrevious: mode != .cost && preset != .allTime,
                 dashboard: mode == .cost,
                 agentId: agentId, aiProviderId: aiProviderId,
-                pastDay: preset == .pastDay
+                pastDay: preset == .pastDay, environmentID: environmentID
             )
             guard !Task.isCancelled, sequence == requestSequence, selection == selectionKey else { return }
             loadedReport = loaded

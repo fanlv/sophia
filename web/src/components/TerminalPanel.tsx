@@ -1,5 +1,6 @@
 import { useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useExecutionEnvironmentName } from '../hooks/useExecutionEnvironmentName';
 import { useTerminal } from '../hooks/useTerminal';
 import type { TerminalTarget } from '../types/terminal';
 import { TerminalIcon } from './TerminalIcon';
@@ -28,6 +29,7 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
   const { host, terminal, state, size, restart } = useTerminal(target, fontSize, screenReaderMode);
   const [clipboardError, setClipboardError] = useState('');
   const directory = state.workdir || workdir;
+  const environmentName = useExecutionEnvironmentName(state.environmentId);
   const pathSplit = directory ? Math.max(directory.lastIndexOf('/'), directory.lastIndexOf('\\')) + 1 : 0;
   const directoryName = directory?.slice(pathSplit);
   const connected = state.phase === 'ready';
@@ -59,6 +61,7 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
         <span className="terminal-mark"><TerminalIcon /></span>
         <div className="terminal-location">
           {!embedded && <h2>{t('terminal.title')}</h2>}
+          {state.environmentId && <span>{environmentName}</span>}
           {directory && (
             <code title={directory} dir="ltr">
               <span>{directoryName ? directory.slice(0, pathSplit) : directory}</span>

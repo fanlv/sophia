@@ -7,6 +7,7 @@ import (
 	"time"
 
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/strutil"
 	"github.com/fanlv/sophia/backend/repository"
@@ -41,11 +42,15 @@ func (h *Handler) tryUpdateSessionTitleFromUserContent(ctx context.Context, s *m
 
 // runACPInternal executes the ACP AI Provider for a Job turn.
 func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler, releasePreparedExecution func()) (runErr error) {
+	environmentID := h.sessionEnvironment(s)
+	ctx = h.withExecutionEnvironment(ctx, environmentID)
 	var codexState *model.CodexAccountResponse
+	var remoteCodex daemon.TurnAccount
 	defer func() {
 		// The Job may hold a separate lease from session preparation.
 		releasePreparedExecution()
-		if codexState != nil && h.checkCodexAutomaticSwitch(ctx, codexState, runErr) {
+		if codexState != nil && h.checkCodexAutomaticSwitch(ctx, codexState, runErr) ||
+			remoteCodex.AutoSwitch && h.checkRemoteCodexAutomaticSwitch(ctx, environmentID, remoteCodex, runErr) {
 			runErr = fmt.Errorf("%w\nSophia switched to another saved Codex account for subsequent messages.", runErr)
 		}
 	}()
@@ -67,7 +72,27 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 			return errors.Join(loadErr, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
 		}
 	}
+	if j, ok := h.jobService.Get(s.JobID); ok && j.ProjectConvention.ID != "" && h.projectConventions != nil {
+		if err := h.validateJobConvention(ctx, environmentID, j.ProjectConvention); err != nil {
+			return errors.Join(err, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
+		}
+		var body string
+		if j.ProjectConvention.FileDirectory == "" {
+			body, err = h.projectConventions.Body(&j.ProjectConvention)
+		}
+		if err != nil {
+			return errors.Join(err, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
+		}
+		if body != "" {
+			instructions = "## Shared project conventions\n\n" + body + "\n\n" + instructions
+		}
+	}
 	var conversationHandoff acp.Handoff
+	if environmentID != model.LocalEnvironmentID {
+		conversationHandoff.TransformPrompt = func(ctx context.Context, prompt string, messages []*chatmessage.Message) (string, error) {
+			return h.stagePromptAttachments(ctx, environmentID, s.JobID, prompt, messages)
+		}
+	}
 	if s.CarryConversationContext {
 		conversationHandoff.LoadPrompt = func(ctx context.Context) (string, error) {
 			job, ok := h.jobService.Get(s.JobID)
@@ -108,8 +133,27 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 			err,
 		)
 	}
-	if binding.AIProviderID == "codex" {
-		defer func() { codexState = h.saveCodexCredentials(ctx) }()
+	if environmentID == model.LocalEnvironmentID {
+		if binding.AIProviderID == "codex" {
+			if current := h.saveCodexCredentials(ctx); current != nil {
+				conversationHandoff.ProviderAccountID = current.Current.ManagedID
+				if conversationHandoff.ProviderAccountID == "" && current.Current.Account != nil {
+					conversationHandoff.ProviderAccountID = current.Current.Account.AccountID
+				}
+			}
+			defer func() { codexState = h.saveCodexCredentials(ctx) }()
+		} else if h.aiProviderAccounts != nil {
+			conversationHandoff.ProviderAccountID = h.aiProviderAccounts.ActiveProfileID(binding.AIProviderID)
+		}
+	} else {
+		var account daemon.TurnAccount
+		accountCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_ = h.environments.Call(accountCtx, environmentID, daemon.Request{Operation: daemon.OpProviderAccount, Provider: binding.AIProviderID}, &account)
+		cancel()
+		conversationHandoff.ProviderAccountID = account.ID
+		if binding.AIProviderID == "codex" {
+			remoteCodex = account
+		}
 	}
 
 	// Transient phase reporter: surfaces the "silent" preparation window
@@ -156,7 +200,11 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	// AI Provider under us via concurrent eviction or Delete.
 	defer lease.Release()
 
-	return lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationHandoff, report)
+	runErr = lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationHandoff, report)
+	if runErr != nil && environmentID != model.LocalEnvironmentID && ctx.Err() == nil && !lease.Value.ConnectionAlive() {
+		return fmt.Errorf("%w on environment %q; review the previous run before retrying: %v", model.ErrExecutionUnconfirmed, environmentID, runErr)
+	}
+	return runErr
 }
 
 func (h *Handler) acquireSessionExecution(
@@ -188,7 +236,7 @@ func (h *Handler) acquireSessionExecution(
 		aiProviderID = binding.AIProviderID
 		revision = binding.Revision
 	}
-	release, acquired := h.aiProviderExecutions.acquireExecution(aiProviderID)
+	release, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(h.sessionEnvironment(s), aiProviderID))
 	if !acquired {
 		return nil, fmt.Errorf(
 			"AIProviderID %q revision %q cannot execute: AI Provider deletion or credential update is in progress",
@@ -347,6 +395,9 @@ func registerAIProviderRuntimeBinding(binding model.AIProviderRuntimeBinding) er
 }
 
 func (h *Handler) ensureBindingAvailable(ctx context.Context, binding model.AIProviderRuntimeBinding) error {
+	if environmentID := executionEnvironment(ctx); environmentID != model.LocalEnvironmentID {
+		return h.checkRemoteProvider(ctx, environmentID, binding.AIProviderID)
+	}
 	installed := (aiproviderinstall.Checker{}).Check(aiproviderinstall.Definition{
 		Bin:        binding.Definition.Bin,
 		ACPProgram: binding.Definition.ACPProgram,

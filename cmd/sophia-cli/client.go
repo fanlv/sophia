@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/types/consts"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -25,6 +26,7 @@ var localBackendURLs = []string{"https://127.0.0.1:443", "http://127.0.0.1:8090"
 // client talks to the Sophia web backend's API.
 type client struct {
 	baseURL       string
+	requestURL    string
 	sessionCookie string
 	csrfToken     string
 	initErr       error
@@ -57,6 +59,18 @@ func newAnonymousClient() *client {
 		http:    &http.Client{Timeout: 30 * time.Second},
 	}
 	if c.baseURL != "" {
+		if installation := os.Getenv("SOPHIA_PAIRED_INSTALLATION"); installation != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			config := daemon.ClientConfig{Server: c.baseURL, TrustedHosts: strings.Split(os.Getenv("SOPHIA_PAIRED_TRUSTED_HOSTS"), ","),
+				Pairing: daemon.Pairing{Installation: installation}}
+			resolved, err := (daemon.Client{HTTP: c.http}).ResolvePairedEndpoint(ctx, config)
+			c.initErr = err
+			if err == nil {
+				c.requestURL = strings.TrimRight(resolved.String(), "/")
+				c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			}
+		}
 		return c
 	}
 
@@ -71,6 +85,13 @@ func newAnonymousClient() *client {
 	}
 	c.baseURL, c.initErr = discoverLocalBackend(c.http)
 	return c
+}
+
+func (c *client) endpoint(path string) string {
+	if c.requestURL != "" {
+		return c.requestURL + path
+	}
+	return c.baseURL + path
 }
 
 func discoverLocalBackend(httpClient *http.Client) (string, error) {
@@ -129,7 +150,7 @@ func (c *client) do(ctx context.Context, method, path string, body any) ([]byte,
 		reader = bytes.NewReader(raw)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint(path), reader)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +166,7 @@ func (c *client) do(ctx context.Context, method, path string, body any) ([]byte,
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request %s %s failed: %w", method, c.baseURL+path, err)
+		return nil, fmt.Errorf("request %s %s failed: %w", method, c.endpoint(path), err)
 	}
 	defer resp.Body.Close()
 

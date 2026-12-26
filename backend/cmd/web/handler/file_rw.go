@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -17,10 +18,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/fileserver"
 	fsmodel "github.com/fanlv/sophia/backend/pkg/fileserver/model"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/environments"
+	"github.com/fanlv/sophia/backend/types/model"
 	typepath "github.com/fanlv/sophia/backend/types/path"
 )
 
@@ -44,6 +48,7 @@ func (h *Handler) ReadFile(ctx context.Context, c *app.RequestContext) {
 		Path    string `json:"path"`
 		JobID   string `json:"job_id"`
 		Preview bool   `json:"preview"`
+		fileExecutionTarget
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request")
@@ -67,6 +72,15 @@ func (h *Handler) ReadFile(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	filePath := filepath.Clean(req.Path)
+	req.fileExecutionTarget.JobID = firstNonEmptyString(req.JobID, req.fileExecutionTarget.JobID)
+	environmentID, ok := h.fileEnvironment(c, req.fileExecutionTarget, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		h.remoteReadFile(ctx, c, environmentID, filePath, req.Preview)
+		return
+	}
 	sb := fileReaderForPath(filePath, true)
 	if sb == nil {
 		filePathForbidden(c)
@@ -137,29 +151,27 @@ func (h *Handler) ReadFile(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	n := len(data)
+	writeFileReadResponse(c, data, stat.Size, "")
+}
 
-	sample := data[:min(n, binaryDetectSampleSize)]
+func writeFileReadResponse(c *app.RequestContext, data []byte, size int64, version string) {
+	response := map[string]any{"code": 0, "size": size}
+	if version != "" {
+		response["version"] = version
+	}
+	sample := data[:min(len(data), binaryDetectSampleSize)]
 	sampleOrigLen := len(sample)
 	for len(sample) > 0 && !utf8.Valid(sample) {
 		sample = sample[:len(sample)-1]
 	}
 	if (sampleOrigLen > 0 && len(sample) == 0) || !utf8.Valid(sample) || strings.ContainsRune(string(sample), 0) {
-		c.JSON(http.StatusOK, map[string]any{
-			"code":    0,
-			"content": "[Binary file — cannot display]",
-			"binary":  true,
-			"size":    stat.Size,
-		})
-		return
+		response["content"] = "[Binary file — cannot display]"
+		response["binary"] = true
+	} else {
+		response["content"] = string(data)
+		response["truncated"] = false
 	}
-
-	c.JSON(http.StatusOK, map[string]any{
-		"code":      0,
-		"content":   string(data),
-		"truncated": false,
-		"size":      stat.Size,
-	})
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *Handler) WriteFile(ctx context.Context, c *app.RequestContext) {
@@ -176,6 +188,8 @@ func (h *Handler) WriteFile(ctx context.Context, c *app.RequestContext) {
 		Content string `json:"content"`
 		Base64  bool   `json:"base64,omitempty"`
 		JobID   string `json:"job_id"`
+		Version string `json:"version,omitempty"`
+		fileExecutionTarget
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request")
@@ -229,6 +243,26 @@ func (h *Handler) WriteFile(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	req.Path = filepath.Clean(req.Path)
+	req.fileExecutionTarget.JobID = firstNonEmptyString(req.JobID, req.fileExecutionTarget.JobID)
+	environmentID, ok := h.fileEnvironment(c, req.fileExecutionTarget, environments.FileWrite)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		data := []byte(req.Content)
+		if req.Base64 {
+			data, _ = base64.StdEncoding.DecodeString(req.Content)
+		}
+		payload, _ := json.Marshal(data)
+		if err := h.environments.Call(ctx, environmentID, daemon.Request{
+			Operation: daemon.OpWrite, Path: req.Path, Version: req.Version, Data: payload,
+		}, nil); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, map[string]any{"code": 0})
+		return
+	}
 	if !isPathInAllowedRegion(req.Path) {
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "access denied: path is outside allowed directories"})
 		return
@@ -258,7 +292,16 @@ func (h *Handler) WriteFile(ctx context.Context, c *app.RequestContext) {
 
 // ServeFile returns raw file content with proper Content-Type for image preview etc.
 func (h *Handler) ServeFile(ctx context.Context, c *app.RequestContext) {
-	h.serveFile(ctx, c, strings.TrimSpace(string(c.Query("path"))), false)
+	filePath := strings.TrimSpace(string(c.Query("path")))
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.FileRead)
+	if !ok {
+		return
+	}
+	if environmentID != model.LocalEnvironmentID {
+		h.remoteServeFile(ctx, c, environmentID, filePath, "", false)
+		return
+	}
+	h.serveFile(ctx, c, filePath, false)
 }
 
 func (h *Handler) serveFile(ctx context.Context, c *app.RequestContext, filePath string, sharedPreview bool) {
@@ -334,7 +377,7 @@ func (h *Handler) serveFile(ctx context.Context, c *app.RequestContext, filePath
 	streamPreviewFile(c, filePath, reader, info.Size(), forceDownload)
 }
 
-func streamPreviewFile(c *app.RequestContext, filePath string, reader *os.File, size int64, forceDownload bool) {
+func streamPreviewFile(c *app.RequestContext, filePath string, reader io.ReadCloser, size int64, forceDownload bool) {
 	// Browser-native requests such as <img src> carry the same-origin session
 	// cookie. If we let the browser interpret the response as HTML or other
 	// active content, an attacker-controlled file under LOCAL_MEMORY

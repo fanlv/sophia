@@ -382,7 +382,93 @@ struct APIClient: @unchecked Sendable {
         let _: StatusResponse = try await request(path: "api/v1/agent/\(id)", method: "DELETE")
     }
 
-    func listDirectory(path: String, showFiles: Bool = true, includeAncestors: Bool = false) async throws -> DirectoryListingResponse {
+    func copyEnvironmentAttachment(path: String, sourceEnvironmentID: String, jobID: String) async throws -> FileAttachment {
+        try await request(
+            path: "api/v1/execution-environments/copy-attachment", method: "POST",
+            body: ["path": path, "sourceEnvironmentId": sourceEnvironmentID, "jobId": jobID]
+        )
+    }
+
+    func remoteProviderInventory(environmentID: String) async throws -> [RemoteProviderInfo] {
+        let result: RemoteProviderInventory = try await request(path: "api/v1/execution-environments/\(environmentID)/providers")
+        return result.providers
+    }
+
+    func manageRemoteProvider(environmentID: String, provider: String, change: RemoteProviderChange) async throws -> RemoteProviderManagement {
+        try await request(
+            path: "api/v1/execution-environments/\(environmentID)/providers/\(provider)", method: "POST", body: change
+        )
+    }
+
+    func projectConventions() async throws -> ProjectConventionsResponse {
+        try await request(path: "api/v1/project-conventions")
+    }
+
+    func conventionTarget(workdir: String, environmentID: String?, jobID: String?) async throws -> ProjectConventionTarget {
+        try await request(
+            path: "api/v1/project-conventions/target",
+            query: [URLQueryItem(name: "workdir", value: workdir)] + environmentQuery(environmentID: environmentID, jobID: jobID)
+        )
+    }
+
+    func publishConvention(id: String?, body: ProjectConventionPublish) async throws -> ProjectConventionInfo {
+        let path = "api/v1/project-conventions"
+        if let id {
+            return try await request(path: path + "/" + id, method: "PUT", body: body)
+        }
+        return try await request(path: path, method: "POST", body: body)
+    }
+
+    func linkConvention(id: String, body: ProjectConventionLinkEdit) async throws {
+        let _: ProjectConventionLinkInfo = try await request(path: "api/v1/project-conventions/\(id)/link", method: "PUT", body: body)
+    }
+
+    func previewConventionFile(id: String, change: ProjectConventionFileChange) async throws -> ProjectConventionFilePreview {
+        try await request(path: "api/v1/project-conventions/\(id)/file-preview", method: "POST", body: change)
+    }
+
+    func applyConventionFile(id: String, change: ProjectConventionFileChange) async throws {
+        let _: ProjectConventionLinkInfo = try await request(path: "api/v1/project-conventions/\(id)/file-mode", method: "PUT", body: change)
+    }
+
+    func executionEnvironmentMetrics(id: String) async throws -> SystemStatsReport {
+        try await request(path: "api/v1/execution-environments/\(id)/metrics")
+    }
+
+    func executionEnvironments() async throws -> [ExecutionEnvironmentInfo] {
+        let result: ExecutionEnvironmentsResponse = try await request(path: "api/v1/execution-environments")
+        return result.environments
+    }
+
+    func executionEnvironmentDetail(id: String) async throws -> ExecutionEnvironmentDetail {
+        try await request(path: "api/v1/execution-environments/\(id)")
+    }
+
+    func executionEnvironmentPairingCode(name: String) async throws -> ExecutionEnvironmentPairingCode {
+        try await request(path: "api/v1/execution-environments/pairing-code", method: "POST", body: ["name": name])
+    }
+
+    func updateExecutionEnvironment(id: String, update: ExecutionEnvironmentUpdate) async throws {
+        let _: ExecutionEnvironmentInfo = try await request(
+            path: "api/v1/execution-environments/\(id)", method: "PATCH", body: update
+        )
+    }
+
+    func revokeExecutionEnvironment(id: String) async throws {
+        let _: ExecutionEnvironmentInfo = try await request(path: "api/v1/execution-environments/\(id)", method: "DELETE")
+    }
+
+    private func environmentQuery(environmentID: String?, jobID: String? = nil) -> [URLQueryItem] {
+        var query: [URLQueryItem] = []
+        if let environmentID { query.append(URLQueryItem(name: "environmentId", value: environmentID)) }
+        if let jobID { query.append(URLQueryItem(name: "jobId", value: jobID)) }
+        return query
+    }
+
+    func listDirectory(
+        path: String, showFiles: Bool = true, includeAncestors: Bool = false,
+        environmentID: String? = nil, jobID: String? = nil
+    ) async throws -> DirectoryListingResponse {
         var query = [
             URLQueryItem(name: "path", value: path),
             URLQueryItem(name: "showFiles", value: showFiles ? "true" : "false")
@@ -392,25 +478,25 @@ struct APIClient: @unchecked Sendable {
         }
         return try await request(
             path: "api/v1/list-dir",
-            query: query,
+            query: query + environmentQuery(environmentID: environmentID, jobID: jobID),
             validate: { response in
                 response.code == 0 ? nil : "code must equal 0; received \(response.code)"
             }
         )
     }
 
-    func gitBranch(path: String) async throws -> GitBranchResponse {
+    func gitBranch(path: String, environmentID: String? = nil, jobID: String? = nil) async throws -> GitBranchResponse {
         try await request(
             path: "api/v1/git-branch",
-            query: [URLQueryItem(name: "path", value: path)]
+            query: [URLQueryItem(name: "path", value: path)] + environmentQuery(environmentID: environmentID, jobID: jobID)
         )
     }
 
-    func readFileContent(path: String) async throws -> FileContentResponse {
+    func readFileContent(path: String, environmentID: String? = nil, jobID: String? = nil) async throws -> FileContentResponse {
         try await request(
             path: "api/v1/read-file",
             method: "POST",
-            body: ReadFileRequest(path: path),
+            body: ReadFileRequest(path: path, environmentId: environmentID, jobId: jobID),
             validate: { response in
                 response.code == 0 ? nil : "code must equal 0; received \(response.code)"
             }
@@ -418,11 +504,11 @@ struct APIClient: @unchecked Sendable {
     }
 
     /// 覆盖写入文本文件。后端限制正文不超过 1MB，并且拒绝非 UTF-8 的请求体。
-    func writeFileContent(path: String, content: String) async throws {
+    func writeFileContent(path: String, content: String, environmentID: String? = nil, jobID: String? = nil, version: String? = nil) async throws {
         let _: WriteFileResponse = try await request(
             path: "api/v1/write-file",
             method: "POST",
-            body: WriteFileRequest(path: path, content: content),
+            body: WriteFileRequest(path: path, content: content, environmentId: environmentID, jobId: jobID, version: version),
             validate: { response in
                 response.code == 0 ? nil : "code must equal 0; received \(response.code)"
             }
@@ -441,7 +527,8 @@ struct APIClient: @unchecked Sendable {
         dashboard: Bool = false,
         agentId: String? = nil,
         aiProviderId: String? = nil,
-        pastDay: Bool = false
+        pastDay: Bool = false,
+        environmentID: String? = nil
     ) async throws -> UsageStatsReport {
         var query: [URLQueryItem] = []
         if let from, !from.isEmpty {
@@ -471,7 +558,7 @@ struct APIClient: @unchecked Sendable {
             query.append(URLQueryItem(name: "hours", value: "24"))
         }
 
-        let endpoint = endpointURL(path: "api/v1/stats/usage", query: query)
+        let endpoint = endpointURL(path: "api/v1/stats/usage", query: query + environmentQuery(environmentID: environmentID))
         var urlRequest = URLRequest(url: endpoint)
         urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -535,20 +622,24 @@ struct APIClient: @unchecked Sendable {
     }
 
     func aiProviders() async throws -> AIProviderListResponse {
-        try await request(path: "api/v1/ai-provider/list")
+        try await aiProviders(environmentID: nil)
     }
 
-    func aiProviderUsage(provider: String) async throws -> AIProviderUsageResponse {
+    func aiProviders(environmentID: String?) async throws -> AIProviderListResponse {
+        try await request(path: "api/v1/ai-provider/list", query: environmentQuery(environmentID: environmentID))
+    }
+
+    func aiProviderUsage(provider: String, environmentID: String? = nil) async throws -> AIProviderUsageResponse {
         try await request(
             path: "api/v1/ai-provider/usage",
-            query: [URLQueryItem(name: "type", value: provider)]
+            query: [URLQueryItem(name: "type", value: provider)] + environmentQuery(environmentID: environmentID)
         )
     }
 
-    func aiProviderVersion(command: String) async throws -> AIProviderVersionResponse {
+    func aiProviderVersion(command: String, environmentID: String? = nil) async throws -> AIProviderVersionResponse {
         try await request(
             path: "api/v1/ai-provider/version",
-            query: [URLQueryItem(name: "command", value: command)]
+            query: [URLQueryItem(name: "command", value: command)] + environmentQuery(environmentID: environmentID)
         )
     }
 
@@ -861,16 +952,20 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
-    func startAIProviderProxyOperation(_ body: AIProviderProxyAction) async throws -> AIProviderProxyStatus {
-        try await request(path: "api/v1/system/ai-provider-proxy/operations", method: "POST", body: body)
+    private func proxyPath(environmentID: String?) -> String {
+        environmentID.map { "api/v1/execution-environments/\($0)/proxy" } ?? "api/v1/system/ai-provider-proxy"
     }
 
-    func deleteAIProviderProxySubscription(id: String) async throws -> AIProviderProxyStatus {
-        try await request(path: "api/v1/system/ai-provider-proxy/subscriptions/\(id)", method: "DELETE")
+    func startAIProviderProxyOperation(_ body: AIProviderProxyAction, environmentID: String? = nil) async throws -> AIProviderProxyStatus {
+        try await request(path: proxyPath(environmentID: environmentID) + "/operations", method: "POST", body: body)
     }
 
-    func pollAIProviderProxy(etag: String?) async throws -> (AIProviderProxyStatus?, String?) {
-        let endpoint = endpointURL(path: "api/v1/system/ai-provider-proxy", query: [])
+    func deleteAIProviderProxySubscription(id: String, environmentID: String? = nil) async throws -> AIProviderProxyStatus {
+        try await request(path: proxyPath(environmentID: environmentID) + "/subscriptions/\(id)", method: "DELETE")
+    }
+
+    func pollAIProviderProxy(etag: String?, environmentID: String? = nil) async throws -> (AIProviderProxyStatus?, String?) {
+        let endpoint = endpointURL(path: proxyPath(environmentID: environmentID), query: [])
         var request = URLRequest(url: endpoint)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("ios", forHTTPHeaderField: "X-Sophia-Client")
@@ -966,19 +1061,20 @@ struct APIClient: @unchecked Sendable {
 
     /// 项目作用域必须带 agentId：AI 提供商以Agent目录为 cwd 启动，只有装在那里
     /// 的项目技能才加载得到，后端也会拒绝没有 agentId 的项目作用域请求。
-    func skills(global: Bool, agentID: String) async throws -> SkillListResponse {
+    func skills(global: Bool, agentID: String, environmentID: String? = nil) async throws -> SkillListResponse {
         var query = [URLQueryItem(name: "global", value: global ? "true" : "false")]
         if !global {
             query.append(URLQueryItem(name: "agentId", value: agentID))
         }
-        return try await request(path: "api/v1/skills/list", query: query)
+        return try await request(path: "api/v1/skills/list", query: query + environmentQuery(environmentID: environmentID))
     }
 
     func addSkill(
         package: String,
         global: Bool,
         agentID: String,
-        aiProviders: [String]
+        aiProviders: [String],
+        environmentID: String? = nil
     ) async throws -> SkillCommandResponse {
         try await request(
             path: "api/v1/skills/add",
@@ -987,27 +1083,28 @@ struct APIClient: @unchecked Sendable {
                 package: package,
                 global: global,
                 agentId: agentID,
-                aiProviders: aiProviders
+                aiProviders: aiProviders,
+                environmentId: environmentID
             ),
             timeout: 330
         )
     }
 
-    func removeSkill(name: String, global: Bool, agentID: String) async throws -> SkillCommandResponse {
+    func removeSkill(name: String, global: Bool, agentID: String, environmentID: String? = nil) async throws -> SkillCommandResponse {
         try await request(
             path: "api/v1/skills/remove",
             method: "POST",
-            body: SkillRemoveRequest(name: name, global: global, agentId: agentID),
+            body: SkillRemoveRequest(name: name, global: global, agentId: agentID, environmentId: environmentID),
             timeout: 150
         )
     }
 
     /// skills CLI 没有只读的检查更新命令，这个接口一定会改动已安装的技能。
-    func updateSkills(global: Bool, agentID: String) async throws -> SkillCommandResponse {
+    func updateSkills(global: Bool, agentID: String, environmentID: String? = nil) async throws -> SkillCommandResponse {
         try await request(
             path: "api/v1/skills/update",
             method: "POST",
-            body: SkillUpdateRequest(global: global, agentId: agentID),
+            body: SkillUpdateRequest(global: global, agentId: agentID, environmentId: environmentID),
             timeout: 630
         )
     }
@@ -1033,12 +1130,14 @@ struct APIClient: @unchecked Sendable {
         agentID: String?,
         cursor: String? = nil,
         limit: Int = 50,
-        excludeScheduled: Bool = false
+        excludeScheduled: Bool = false,
+        environmentID: String? = nil
     ) async throws -> JobsPage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let agentID, !agentID.isEmpty {
             query.append(URLQueryItem(name: "agentId", value: agentID))
         }
+        query += environmentQuery(environmentID: environmentID)
         if let cursor, !cursor.isEmpty {
             query.append(URLQueryItem(name: "cursor", value: cursor))
         }
@@ -1165,16 +1264,17 @@ struct APIClient: @unchecked Sendable {
         return try await request(path: "api/v1/schedule/\(id)", method: "PUT", body: body)
     }
 
-    func runSchedule(id: String, intent: String) async throws -> ScheduleRunResponse {
-        try await request(path: "api/v1/schedule/\(id)/run", method: "POST", body: TimerRunRequest(clientRequestId: intent))
+    func runSchedule(id: String, intent: String, expectedApproval: String? = nil) async throws -> ScheduleRunResponse {
+        try await request(path: "api/v1/schedule/\(id)/run", method: "POST", body: TimerRunRequest(clientRequestId: intent, expectedApproval: expectedApproval))
     }
 
     func timerExecutions(
-        scheduleId: String, agentId: String, status: String, cursor: String
+        scheduleId: String, agentId: String, status: String, cursor: String, environmentID: String = ""
     ) async throws -> TimerExecutionPage {
         try await request(path: "api/v1/schedule/executions", query: [
             URLQueryItem(name: "scheduleId", value: scheduleId),
             URLQueryItem(name: "agentId", value: agentId),
+            URLQueryItem(name: "environmentId", value: environmentID),
             URLQueryItem(name: "status", value: status),
             URLQueryItem(name: "cursor", value: cursor)
         ])
@@ -1298,11 +1398,11 @@ struct APIClient: @unchecked Sendable {
         return response.favorites
     }
 
-    func searchChatFiles(keyword: String, workdir: String) async throws -> [ChatFileMatch] {
+    func searchChatFiles(keyword: String, workdir: String, environmentID: String? = nil, jobID: String? = nil) async throws -> [ChatFileMatch] {
         let response: ChatFileSearchResponse = try await request(path: "api/v1/search-files", query: [
             URLQueryItem(name: "keyword", value: keyword),
             URLQueryItem(name: "dir", value: workdir),
-        ])
+        ] + environmentQuery(environmentID: environmentID, jobID: jobID))
         return response.files ?? []
     }
 
@@ -1564,7 +1664,7 @@ struct APIClient: @unchecked Sendable {
         return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
     }
 
-    func fileData(path: String, downloadName: String? = nil) async throws -> Data {
+    func fileData(path: String, downloadName: String? = nil, environmentID: String? = nil, jobID: String? = nil) async throws -> Data {
         if path.hasPrefix("data:"), let comma = path.firstIndex(of: ","), path[..<comma].contains(";base64") {
             let encoded = String(path[path.index(after: comma)...])
             guard let data = Data(base64Encoded: encoded) else {
@@ -1587,7 +1687,7 @@ struct APIClient: @unchecked Sendable {
             }
             endpoint = endpointURL(
                 path: "api/v1/serve-file",
-                query: query
+                query: query + environmentQuery(environmentID: environmentID, jobID: jobID)
             )
         }
         var request = URLRequest(url: endpoint)
@@ -1622,14 +1722,14 @@ struct APIClient: @unchecked Sendable {
     /// Streams an authenticated agent file to a temporary directory and
     /// returns the local file URL. The caller deletes the parent directory
     /// after the user finishes saving it.
-    func downloadAgentFile(path: String, fileName: String) async throws -> URL {
+    func downloadAgentFile(path: String, fileName: String, environmentID: String? = nil, jobID: String? = nil) async throws -> URL {
         let endpoint = endpointURL(
             path: "api/v1/serve-file",
             query: [
                 URLQueryItem(name: "path", value: path),
                 URLQueryItem(name: "download", value: "1"),
                 URLQueryItem(name: "name", value: fileName)
-            ]
+            ] + environmentQuery(environmentID: environmentID, jobID: jobID)
         )
         var request = URLRequest(url: endpoint)
         request.setValue("ios", forHTTPHeaderField: "X-Sophia-Client")
@@ -1986,7 +2086,27 @@ private struct JobTitleRequest: Encodable, Sendable { let title: String }
 private struct JobTitleResponse: Decodable, Sendable { let title: String }
 private struct JobPinRequest: Encodable, Sendable { let pinned: Bool }
 private struct JobPinResponse: Decodable, Sendable { let pinned: Bool; let pinnedAt: Int64; let updatedAt: Int64 }
-private struct ReadFileRequest: Encodable, Sendable { let path: String }
-private struct WriteFileRequest: Encodable, Sendable { let path: String; let content: String }
+private struct ReadFileRequest: Encodable, Sendable {
+    let path: String
+    let environmentId: String?
+    let jobId: String?
+    enum CodingKeys: String, CodingKey {
+        case path, environmentId
+        case jobId = "job_id"
+    }
+}
+
+private struct WriteFileRequest: Encodable, Sendable {
+    let path: String
+    let content: String
+    let environmentId: String?
+    let jobId: String?
+    let version: String?
+    enum CodingKeys: String, CodingKey {
+        case path, environmentId
+        case content, version
+        case jobId = "job_id"
+    }
+}
 private struct WriteFileResponse: Decodable, Sendable { let code: Int }
 private struct EmptyRequest: Encodable, Sendable {}

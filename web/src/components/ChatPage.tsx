@@ -7,7 +7,6 @@ import './ChatPage.css';
 import './JobChat.css';
 import './ChatInput.css';
 
-import { DirPicker } from './DirPicker';
 import { AgentAvatar } from './AgentAvatar';
 import { type AIProviderInfo, type FileAttachment, type AgentSummary } from '../types';
 import { FileMention } from './FileMention';
@@ -43,10 +42,11 @@ import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 
 interface ChatPageProps {
-  onStartChat: (message: string, modelId: string, type: string, workdir?: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string) => Promise<boolean>;
+  onStartChat: (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string) => Promise<boolean>;
   isInitializing?: boolean;
   refreshKey?: number;
   agentWorkdir?: string;
+  environmentId?: string;
   agentId?: string;
   agentTitle?: string;
   agentAvatarUrl?: string;
@@ -58,8 +58,8 @@ interface ChatPageProps {
   onOpenAIProviderSettings?: () => void;
 }
 
-async function fetchAIProviderList(): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean }> {
-  return fetchAvailableAIProviderList();
+async function fetchAIProviderList(environmentId?: string): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean }> {
+  return fetchAvailableAIProviderList(environmentId);
 }
 
 function withSelectedModel(aiProvider: AIProviderInfo, modelId?: string): AIProviderInfo {
@@ -125,7 +125,7 @@ async function migrateStoredAIProviderReferences(agentId?: string): Promise<void
   }
 }
 
-export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob, onOpenAIProviderSettings }: ChatPageProps) {
+export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, environmentId, agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob, onOpenAIProviderSettings }: ChatPageProps) {
   const principal = useAuthPrincipal();
   const canReadJobs = principal?.permissions.includes('job.read') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
@@ -167,7 +167,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
   const [applyingPresetConfiguration, setApplyingPresetConfiguration] = useState(false);
   const configurationRequest = useRef(0);
   const [workdir, setWorkdir] = useState('');
-  const [showDirPicker, setShowDirPicker] = useState(false);
   const [jobEnable, setJobEnable] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -269,7 +268,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
   const avatarUrl = activeAgent ? activeAgent.avatarUrl : agentAvatarUrl;
   const missingAgentDir = !!activeAgent && !activeAgent.workdir;
   // Current git branch of the home compose workdir, shown in the agent tag.
-  const gitBranch = useGitBranch(workdir, canReadFiles);
+  const gitBranch = useGitBranch(workdir, canReadFiles, environmentId);
 
   const composerLocked = isInitializing || !jobEnable || !connected;
   const fileMention = useComposerMention({
@@ -277,6 +276,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     setSource: setInput,
     textareaRef,
     workdir: canReadFiles && !composerLocked ? workdir : undefined,
+    environmentId,
   });
   useAutosizeTextarea(textareaRef, fileMention.text);
 
@@ -294,7 +294,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     skillNameSet,
     imeComposing,
     compositionHandlers,
-  } = useSlashCompletion({ setInput, textareaRef, includeCommands: false, agentId });
+  } = useSlashCompletion({ setInput, textareaRef, includeCommands: false, agentId, environmentId, workdir });
   const backdropRef = useRef<HTMLDivElement>(null);
   const handleImageSelect = useCallback(async (files: FileList | null) => {
     await addAttachments(files);
@@ -334,14 +334,14 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
       setJobEnable(false);
       return;
     }
-    const request = JSON.stringify([agentId, agentWorkdir, refreshKey]);
+    const request = JSON.stringify([agentId, agentWorkdir, environmentId, refreshKey]);
     if (!connected || loadedAIProviderRequest.current === request) return;
     let cancelled = false;
     const configuration = ++configurationRequest.current;
     setApplyingPresetConfiguration(false);
     setAIProvidersLoaded(false);
     void migrateStoredAIProviderReferences(agentId)
-      .then(fetchAIProviderList)
+      .then(() => fetchAIProviderList(environmentId))
       .then(({ aiProviders: list, workdir: wd, jobEnable: je }) => {
         if (cancelled) return;
         loadedAIProviderRequest.current = request;
@@ -378,7 +378,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         setAIProviders(list.map((item, index) => index === idx ? selected : item));
         setSelectedIndex(idx);
         if (selectedModelId) {
-          void relinkACPThoughtLevels(selected.type, selectedModelId).then((state) => {
+          void relinkACPThoughtLevels(selected.type, selectedModelId, environmentId).then((state) => {
             if (cancelled || configuration !== configurationRequest.current) return;
             const preferred = agentDefaults?.defaultThoughtLevel;
             const thoughtLevels = preferred && state.availableThoughtLevels.some(level => level.id === preferred)
@@ -410,7 +410,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     return () => {
       cancelled = true;
     };
-  }, [canExecuteJobs, canReadAIProviders, connected, refreshKey, agentWorkdir, agentId]);
+  }, [canExecuteJobs, canReadAIProviders, connected, refreshKey, agentWorkdir, agentId, environmentId]);
 
   const selectedAIProvider = aiProviders[selectedIndex] ?? null;
 
@@ -427,7 +427,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     if (!selectedModelId) return;
 
     setAcpConfigError(null);
-    void relinkACPThoughtLevels(selected.type, selectedModelId).then((thoughtLevels) => {
+    void relinkACPThoughtLevels(selected.type, selectedModelId, environmentId).then((thoughtLevels) => {
       if (request !== configurationRequest.current) return;
       setAIProviders((prev) => prev.map((a, i) =>
         i === idx && a.type === selected.type && a.models?.currentModelId === selectedModelId
@@ -495,6 +495,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         const state: ACPConfigState = await setACPConfig({
           target,
           aiProviderType: aiProvider.type,
+          environmentId,
           model: change.model ?? aiProvider.models?.currentModelId,
           thoughtLevel: target === 'model' ? undefined : change.thoughtLevel ?? aiProvider.thoughtLevels?.currentThoughtLevelId,
         });
@@ -516,7 +517,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         console.error(`[ChatPage] set ACP ${target} failed:`, err);
       }
     },
-    [aiProviders],
+    [aiProviders, environmentId],
   );
 
   const handleSelectModel = useCallback((modelId: string) => {
@@ -560,15 +561,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     });
   }, [aiProviders, selectedIndex, applyACPConfig]);
 
-  const handleSelectDir = () => {
-    setShowDirPicker(true);
-  };
-
-  const handleDirConfirm = (dir: string) => {
-    setWorkdir(dir);
-    setShowDirPicker(false);
-  };
-
   const submittingRef = useRef(false);
   const handleSubmit = async () => {
     const hasContent = input.trim() || pendingAttachments.length > 0 || pickedImageUrls.length > 0 || pickedFileAttachments.length > 0;
@@ -594,7 +586,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         contentToSend,
         selectedAIProvider.models?.currentModelId || selectedAIProvider.model_id,
         selectedAIProvider.type,
-        workdir || undefined,
         imageUrls.length > 0 ? imageUrls : undefined,
         fileAttachments.length > 0 ? fileAttachments : undefined,
         selectedAIProvider.thoughtLevels?.currentThoughtLevelId,
@@ -678,6 +669,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         workdir={workdir}
         instructionsWorkdir={agentWorkdir ?? ''}
         terminalTarget={agentId ? { agentId, workdir: workdir || undefined } : undefined}
+        environmentId={environmentId}
         refreshKey={refreshKey}
         jobListCache={taskList.cache}
         onOpenTaskList={canReadJobs ? taskList.open : undefined}
@@ -713,6 +705,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               listId={fileMention.listId}
               keyword={fileMention.open.keyword}
               workdir={fileMention.open.workdir}
+              environmentId={environmentId}
               onSelect={fileMention.select}
               onClose={fileMention.close}
               activeIndex={fileMention.activeIndex}
@@ -868,6 +861,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
             </div>
             {canReadStats && <SystemStatsRings />}
             <AIProviderUsageCard
+              environmentId={environmentId}
               aiProviderType={selectedAIProvider?.type}
               displayName={selectedAIProvider?.display_name}
               canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
@@ -905,15 +899,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               <AgentAvatar name={agentTitle || agentId || ''} avatarUrl={avatarUrl} color={agentColor(agentId)} size={20} />
               <span className="workdir-label">{agentTitle || agentId || '—'}</span>
               <span className="workdir-path-branch">
-                <code
-                  className={`workdir-path${!canSwitchAgentInFooter && jobEnable ? ' clickable' : ''}`}
-                  onClick={
-                    !canSwitchAgentInFooter && jobEnable
-                      ? (e) => { e.stopPropagation(); handleSelectDir(); }
-                      : undefined
-                  }
-                  style={!canSwitchAgentInFooter && jobEnable ? { cursor: 'pointer' } : undefined}
-                >
+                <code className="workdir-path">
                   {workdir || (missingAgentDir ? t('settings.agent.noWorkdir') : '—')}
                 </code>
                 {gitBranch && (
@@ -978,14 +964,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
         </div>
       </div>
 
-      {showDirPicker && (
-        <DirPicker
-          initialPath={workdir}
-          basePath={agentWorkdir}
-          onConfirm={handleDirConfirm}
-          onCancel={() => setShowDirPicker(false)}
-        />
-      )}
+
     </div>
   );
 }

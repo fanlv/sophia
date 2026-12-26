@@ -224,9 +224,10 @@ struct CodexAccountMutation: Encodable, Sendable {
     var configToml: String?
     var removeConfig: Bool = false
     var applyConfig: Bool = false
+    var force: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case revision, name, note
+        case revision, name, note, force
         case liveRevision = "live_revision", operationId = "operation_id"
         case authJson = "auth_json", configToml = "config_toml", removeConfig = "remove_config", applyConfig = "apply_config"
     }
@@ -744,12 +745,67 @@ struct AgentSummary: Codable, Identifiable, Hashable, Sendable {
     var defaultThoughtLevel: String?
     var avatarUrl: String?
     var isMain: Bool? = nil
+    var environmentId: String? = nil
+    var bindingVersion: UInt64? = nil
 
     var isMainAgent: Bool { isMain == true }
 
     var displayName: String {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? id : title
     }
+}
+
+struct ExecutionEnvironmentInfo: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let hostname: String?
+    let os: String?
+    let arch: String?
+    let user: String?
+    let version: String?
+    let status: String
+    let lastSeen: Int64?
+    let roots: [String]?
+    let capabilities: [String]?
+
+    var displayName: String { id == "local" ? "本机".localizedForApp : name }
+}
+
+struct ExecutionEnvironmentsResponse: Decodable, Sendable {
+    let environments: [ExecutionEnvironmentInfo]
+}
+
+struct ExecutionEnvironmentPairingCode: Decodable, Sendable {
+    let code: String
+    let expiresAt: Int64
+}
+
+struct ExecutionEnvironmentUpdate: Encodable, Sendable {
+    var name: String? = nil
+    var roots: [String]? = nil
+    var disabled: Bool? = nil
+    var grants: [String: [String]]? = nil
+}
+
+struct ExecutionEnvironmentDetail: Decodable, Sendable {
+    let environment: ExecutionEnvironmentInfo
+    let grants: [String: [String]]?
+    let agentIds: [String]
+    let runningJobs: Int?
+    let queuedMessages: Int?
+    let pendingCleanup: Int?
+    let timers: Int?
+    let fileShares: Int?
+    let operations: [String: Int]?
+    let conventionFiles: [String: Int]?
+    let timerError: String?
+    let conventionError: String?
+    let events: [ExecutionEnvironmentEvent]?
+}
+
+struct ExecutionEnvironmentEvent: Decodable, Sendable {
+    let at: Int64
+    let kind: String
 }
 
 struct AgentsResponse: Decodable, Sendable {
@@ -786,6 +842,7 @@ struct SaveAgentRequest: Encodable, Sendable {
     let defaultThoughtLevel: String
     let instructions: String
     let avatarBase64: String?
+    var environmentId: String? = nil
 }
 
 struct AgentFavoriteRequest: Encodable, Sendable {
@@ -847,6 +904,7 @@ struct FileContentResponse: Decodable, Sendable {
     let truncated: Bool?
     let binary: Bool?
     let tooLarge: Bool?
+    let version: String?
 
     /// `content` 是文件的完整 UTF-8 正文，可以安全地展示、编辑并原样写回。
     var isCompleteText: Bool {
@@ -877,6 +935,9 @@ struct ScheduleInfo: Codable, Identifiable, Hashable, Sendable {
     var stateReason: String?
     var workflowVersion: String?
     var approvalPreview: String?
+    var environmentId: String? = nil
+    var projectConventionVersion: UInt64? = nil
+    var providerRevision: String? = nil
     var graphWorkflowId: String?
     var agentId: String?
     var workdir: String?
@@ -928,6 +989,7 @@ struct TimerActivationRequest: Encodable, Sendable {
 
 struct TimerRunRequest: Encodable, Sendable {
     let clientRequestId: String
+    var expectedApproval: String? = nil
 }
 
 struct TimerExecution: Decodable, Identifiable, Hashable, Sendable {
@@ -935,6 +997,9 @@ struct TimerExecution: Decodable, Identifiable, Hashable, Sendable {
         let prompt: String?
         let graphWorkflowId: String?
         let workflowVersion: String?
+        var environmentId: String? = nil
+        var projectConventionVersion: UInt64? = nil
+        var providerRevision: String? = nil
         let workdir: String?
         let aiProviderId: String?
         let modelId: String?
@@ -951,6 +1016,7 @@ struct TimerExecution: Decodable, Identifiable, Hashable, Sendable {
     let kind: String
     let agentId: String?
     let jobId: String?
+    var environmentId: String? = nil
     let trigger: String
     let status: String
     let error: String?
@@ -1059,6 +1125,7 @@ enum ACPConfigTarget: String, Encodable, Equatable, Sendable {
 }
 
 struct SetACPConfigRequest: Encodable, Sendable {
+    let environmentId: String?
     let target: ACPConfigTarget
     let sessionId: String?
     let aiProviderType: String?
@@ -1070,8 +1137,10 @@ struct SetACPConfigRequest: Encodable, Sendable {
         sessionId: String? = nil,
         aiProviderType: String? = nil,
         model: String? = nil,
-        thoughtLevel: String? = nil
+        thoughtLevel: String? = nil,
+        environmentId: String? = nil
     ) {
+        self.environmentId = environmentId
         self.target = target
         self.sessionId = sessionId
         self.aiProviderType = aiProviderType
@@ -1683,17 +1752,20 @@ struct SkillAddRequest: Encodable, Sendable {
     let global: Bool
     let agentId: String
     let aiProviders: [String]
+    var environmentId: String? = nil
 }
 
 struct SkillRemoveRequest: Encodable, Sendable {
     let name: String
     let global: Bool
     let agentId: String
+    var environmentId: String? = nil
 }
 
 struct SkillUpdateRequest: Encodable, Sendable {
     let global: Bool
     let agentId: String
+    var environmentId: String? = nil
 }
 
 struct ProjectToolsInstallResult: Decodable, Hashable, Sendable {
@@ -1732,6 +1804,8 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
     let sessionCount: Int
     let scheduleId: String?
     let shareToken: String?
+    let environmentId: String?
+    let agentBindingVersion: UInt64?
 
     init(
         id: String,
@@ -1749,8 +1823,12 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
         shareToken: String?,
         aiProviderId: String? = nil,
         acpMode: String? = nil,
-        acpThoughtLevel: String? = nil
+        acpThoughtLevel: String? = nil,
+        environmentId: String? = nil,
+        agentBindingVersion: UInt64? = nil
     ) {
+        self.environmentId = environmentId
+        self.agentBindingVersion = agentBindingVersion
         self.id = id
         self.title = title
         self.modelId = modelId
@@ -1772,7 +1850,7 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, modelId, aiProviderId, acpMode, acpThoughtLevel, status, mode
         case agentId, workdir, createdAt, updatedAt, pinnedAt, sessionCount
-        case scheduleId, shareToken
+        case scheduleId, shareToken, environmentId, agentBindingVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -1793,6 +1871,8 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
         sessionCount = try values.decodeIfPresent(Int.self, forKey: .sessionCount) ?? 0
         scheduleId = try values.decodeIfPresent(String.self, forKey: .scheduleId)
         shareToken = try values.decodeIfPresent(String.self, forKey: .shareToken)
+        environmentId = try values.decodeIfPresent(String.self, forKey: .environmentId)
+        agentBindingVersion = try values.decodeIfPresent(UInt64.self, forKey: .agentBindingVersion)
     }
 
     var displayTitle: String {
@@ -1862,6 +1942,8 @@ struct JobDetail: Decodable, Identifiable, Sendable {
     let groupChat: Bool
     let agentId: String
     let workdir: String?
+    let environmentId: String?
+    let agentBindingVersion: UInt64?
     let scheduleId: String?
     let createdAt: String
     let updatedAt: String
@@ -1896,7 +1978,8 @@ struct JobDetail: Decodable, Identifiable, Sendable {
             agentId: agentId, workdir: workdir, createdAt: milliseconds(createdAt),
             updatedAt: milliseconds(updatedAt), pinnedAt: nil, sessionCount: sessionCount,
             scheduleId: scheduleId, shareToken: nil, aiProviderId: initialAIProviderId,
-            acpMode: initialAcpMode, acpThoughtLevel: initialAcpThoughtLevel
+            acpMode: initialAcpMode, acpThoughtLevel: initialAcpThoughtLevel,
+            environmentId: environmentId, agentBindingVersion: agentBindingVersion
         )
     }
 
@@ -1905,7 +1988,7 @@ struct JobDetail: Decodable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, status, mode, groupChat, agentId, workdir, scheduleId
+        case id, title, status, mode, groupChat, agentId, workdir, scheduleId, environmentId, agentBindingVersion
         case createdAt, updatedAt, startedAt, finishedAt, totalTurnDurationMs, serverTime, graphRunId
         case sessionIds, graphSessionIds, progress, lastRunOutcome, firstModelId
         case initialAIProviderId, initialAcpMode, initialAcpThoughtLevel, lastEventSeq, agent
@@ -1920,6 +2003,8 @@ struct JobDetail: Decodable, Identifiable, Sendable {
         groupChat = try values.decodeIfPresent(Bool.self, forKey: .groupChat) ?? false
         agentId = try values.decode(String.self, forKey: .agentId)
         workdir = try values.decodeIfPresent(String.self, forKey: .workdir)
+        environmentId = try values.decodeIfPresent(String.self, forKey: .environmentId)
+        agentBindingVersion = try values.decodeIfPresent(UInt64.self, forKey: .agentBindingVersion)
         scheduleId = try values.decodeIfPresent(String.self, forKey: .scheduleId)
         createdAt = try values.decode(String.self, forKey: .createdAt)
         updatedAt = try values.decode(String.self, forKey: .updatedAt)
@@ -1970,6 +2055,7 @@ struct TokenUsage: Decodable, Equatable, Sendable {
 }
 
 struct RoundUsage: Decodable, Hashable, Sendable {
+    var providerAccountId: String? = nil
     let id: String
     let startedAt: Int64?
     let finishedAt: Int64?
@@ -2302,6 +2388,7 @@ struct CreateJobRequest: Encodable, Sendable {
     let agentId: String
     let clientMessageId: String?
     let groupChat: Bool?
+    let bindingVersion: UInt64?
 
     init(
         modelId: String,
@@ -2310,8 +2397,10 @@ struct CreateJobRequest: Encodable, Sendable {
         workdir: String?,
         agentId: String,
         clientMessageId: String? = nil,
-        groupChat: Bool? = nil
+        groupChat: Bool? = nil,
+        bindingVersion: UInt64? = nil
     ) {
+        self.bindingVersion = bindingVersion
         self.modelId = modelId
         self.aiProviderType = aiProviderType
         self.acpThoughtLevel = acpThoughtLevel
@@ -2390,6 +2479,7 @@ struct SendMessageResponse: Decodable, Sendable {
 }
 
 struct SessionFavorite: Decodable, Equatable, Identifiable, Sendable {
+    var environmentId: String? = nil
     let jobId: String
     let sessionId: String
     let title: String
@@ -2446,6 +2536,7 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
     let sessionId: String
     let agentId: String
     let workdir: String
+    let environmentId: String?
     let title: String
     let agent: JobAgentIdentity
     let timestamp: Int64
@@ -2477,7 +2568,7 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case messageID = "id"
-        case jobId, sessionId, agentId, workdir, title, agent, timestamp, role, content
+        case jobId, sessionId, agentId, workdir, environmentId, title, agent, timestamp, role, content
         case questionId, question, replyTo, replyToSessionId, quote, state, error, imageUrls, fileAttachments
         case aiProviderId, modelId, thoughtLevel, startedAt, finishedAt, roundUsage, tokenUsage, replying, activity, references
         case handoffPrompt
@@ -2747,6 +2838,7 @@ struct StartGraphRunRequest: Encodable, Sendable {
     let clientMessageId: String
     let agentId: String
     let config: GraphConfig
+    var bindingVersion: UInt64? = nil
 }
 
 struct StartGraphRunResponse: Decodable, Sendable {
@@ -2824,6 +2916,8 @@ struct GraphRunSummary: Decodable, Sendable {
     let workflowId: String?
     let jobId: String
     let agentId: String?
+    var environmentId: String? = nil
+    var agentBindingVersion: UInt64? = nil
     let status: String
     let baseSnapshot: GraphRunSnapshot?
     let versions: [GraphRunVersion]?
@@ -3866,4 +3960,121 @@ struct AIProviderRoleConfigResponse: Decodable, Sendable {
         case code
         case config
     }
+}
+
+struct ProjectConventionVersionInfo: Decodable, Identifiable, Hashable, Sendable {
+    let number: UInt64
+    let body: String
+    let created: Int64
+    var id: UInt64 { number }
+}
+
+struct ProjectConventionInfo: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let versions: [ProjectConventionVersionInfo]
+    var latest: ProjectConventionVersionInfo? { versions.last }
+}
+
+struct ProjectConventionLinkInfo: Decodable, Identifiable, Hashable, Sendable {
+    let conventionId: String
+    let environmentId: String
+    let directory: String
+    let path: String?
+    let fileMode: Bool?
+    let fileBranch: String?
+    let appliedVersion: UInt64?
+    let status: String?
+    let error: String?
+    var id: String { environmentId + ":" + directory }
+}
+
+struct ProjectConventionsResponse: Decodable, Sendable {
+    let conventions: [ProjectConventionInfo]
+    let links: [ProjectConventionLinkInfo]
+}
+
+struct ProjectConventionSnapshot: Decodable, Sendable {
+    let id: String?
+    let version: UInt64?
+}
+
+struct ProjectConventionTarget: Decodable, Sendable {
+    let current: ProjectConventionSnapshot
+    let adopted: ProjectConventionSnapshot
+}
+
+struct ProjectConventionPublish: Encodable, Sendable {
+    let name: String
+    let body: String
+    let expectedVersion: UInt64
+}
+
+struct ProjectConventionLinkEdit: Encodable, Sendable {
+    let environmentId: String
+    let directory: String
+    let remove: Bool
+}
+
+struct ProjectConventionFileChange: Encodable, Sendable {
+    let environmentId: String
+    let directory: String
+    let remove: Bool
+    let expectedVersion: UInt64
+    var preview: String? = nil
+}
+
+struct ProjectConventionFilePreview: Decodable, Sendable {
+    let directory: String
+    let branch: String
+    let token: String
+    let before: String?
+    let after: String?
+}
+
+struct RemoteProviderInfo: Decodable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let installed: Bool
+    let error: String?
+}
+
+struct RemoteProviderInventory: Decodable, Sendable {
+    let providers: [RemoteProviderInfo]
+}
+
+struct RemoteProviderChange: Encodable, Sendable {
+    struct Account: Encodable, Sendable {
+        let action: String
+        let revision: Int64
+        var accountId: String? = nil
+        var name: String? = nil
+        var enabled: Bool? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case action, revision, name, enabled
+            case accountId = "account_id"
+        }
+    }
+
+    let action: String
+    var id: String? = nil
+    var environment: [String: String]? = nil
+    var proxy: String? = nil
+    var managedProxy: Bool? = nil
+    var codex: CodexAccountMutation? = nil
+    var account: Account? = nil
+    var force: Bool? = nil
+}
+
+struct RemoteProviderManagement: Decodable, Sendable {
+    let environmentKeys: [String]?
+    let proxyConfigured: Bool
+    let managedProxy: Bool?
+    let autoSwitch: Bool?
+    let accountSettingsRevision: Int64?
+    let codex: CodexAccountsResponse?
+    let account: AIProviderAccountSnapshot?
+    let login: CodexAccountLogin?
+    let install: AIProviderInstallResult?
 }

@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func startProcess(workdir string, size model.TerminalSize) (*process, error) {
+func startProcess(workdir string, size model.TerminalSize, env ...string) (*process, error) {
 	if windows.RtlGetVersion().BuildNumber < 17763 {
 		return nil, fmt.Errorf("interactive terminals require Windows 10 version 1809 or later")
 	}
@@ -25,7 +25,11 @@ func startProcess(workdir string, size model.TerminalSize) (*process, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open Windows pseudo-console: %w", err)
 	}
-	pid, handle, err := device.Spawn(path, append([]string{path}, args...), &syscall.ProcAttr{Dir: workdir})
+	attr := &syscall.ProcAttr{Dir: workdir}
+	if len(env) > 0 {
+		attr.Env = append(os.Environ(), env...)
+	}
+	pid, handle, err := device.Spawn(path, append([]string{path}, args...), attr)
 	if err != nil {
 		_ = device.Close()
 		return nil, fmt.Errorf("start shell %q in %q: %w", path, workdir, err)

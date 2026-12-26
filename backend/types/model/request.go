@@ -25,13 +25,16 @@ type RequestMessage struct {
 
 func (m RequestMessage) ChatMessage() *chatmessage.Message {
 	message := chatmessage.UserMessage(m.AIProviderContent())
-	if len(m.FileAttachments) != 0 || m.ReplyTo != "" {
+	if len(m.FileAttachments) != 0 || len(m.ImageUrls) != 0 || m.ReplyTo != "" {
 		message.Extra = map[string]any{
 			msgextra.KeyOriginalUserContent: m.Content,
 		}
 	}
 	if len(m.FileAttachments) != 0 {
 		message.Extra[msgextra.KeyFileAttachments] = m.FileAttachments
+	}
+	if len(m.ImageUrls) > 0 {
+		message.Extra[msgextra.KeyInputImagePaths] = m.ImageUrls
 	}
 	if m.ReplyTo != "" {
 		message.Extra[msgextra.KeyReplyTo] = m.ReplyTo
@@ -117,6 +120,7 @@ type CreateJobRequest struct {
 	Mode            JobMode `json:"mode,omitempty"`
 	Workdir         string  `json:"workdir,omitempty"`
 	AgentID         string  `json:"agentId"`
+	BindingVersion  *uint64 `json:"bindingVersion,omitempty"`
 	GroupChat       bool    `json:"groupChat,omitempty"`
 }
 
@@ -164,6 +168,7 @@ const (
 // Model / Mode / ThoughtLevel carry the current selection. For the session
 // path only the Target's value is applied to the live AI Provider.
 type SetACPConfigRequest struct {
+	EnvironmentID  string          `json:"environmentId,omitempty"`
 	SessionID      string          `json:"sessionId,omitempty"`
 	AIProviderType string          `json:"aiProviderType,omitempty"`
 	Target         ACPConfigTarget `json:"target"`

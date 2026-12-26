@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/strutil"
 	typepath "github.com/fanlv/sophia/backend/types/path"
@@ -87,7 +88,7 @@ type Request struct {
 	// terminal path (success or any failure), so a configured hook always
 	// produces a signal, never silence. Invoked from the calling goroutine of
 	// Run — the caller must ensure the closure is safe there.
-	Emit func(Outcome)
+	Emit func(Outcome) `json:"-"`
 }
 
 // Run executes a hook script as a pure side effect. It never returns an error:
@@ -97,6 +98,14 @@ type Request struct {
 // cancel (hard stop, run timeout, worker cancel) cannot kill a side effect that
 // has already been triggered by finished work.
 func Run(parent context.Context, req Request) {
+	run(context.WithoutCancel(parent), req, scriptDir)
+}
+
+func RunIn(ctx context.Context, req Request, directory string) {
+	run(ctx, req, func() (string, error) { return directory, nil })
+}
+
+func run(parent context.Context, req Request, temporaryDirectory func() (string, error)) {
 	script := strings.TrimSpace(req.Script)
 	if script == "" {
 		return
@@ -115,10 +124,10 @@ func Run(parent context.Context, req Request) {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	ctx, cancel := context.WithTimeout(parent, Timeout)
 	defer cancel()
 
-	dir, err := scriptDir()
+	dir, err := temporaryDirectory()
 	if err != nil {
 		emitFailure("mkdir failed", err)
 		return
@@ -141,10 +150,12 @@ func Run(parent context.Context, req Request) {
 	}
 
 	cmd := exec.CommandContext(ctx, "bash", scriptPath)
+	executil.ConfigureProcessTreeCancellation(cmd)
 	if req.Workdir != "" {
 		cmd.Dir = req.Workdir
 	}
 	cmd.Env = buildEnv(req)
+	cmd.WaitDelay = 3 * time.Second
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

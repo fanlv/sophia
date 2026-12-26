@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os/exec"
 	"strings"
@@ -53,6 +54,7 @@ type Conn struct {
 	// --- Process lifecycle ---
 	cmd       *exec.Cmd
 	stderrBuf *syncBuffer
+	transport io.ReadWriteCloser
 
 	// processDone is closed by exactly one goroutine that owns cmd.Wait().
 	// Relying on platform probes (kill(pid, 0), tasklist, etc.) is not enough:
@@ -128,6 +130,9 @@ func (c *Conn) IsAlive() bool {
 // exit. It intentionally does not shell out to platform-specific process
 // listing tools: Wait is the only authoritative state for our own child.
 func (c *Conn) isAlive() bool {
+	if c != nil && c.transport != nil {
+		return c.conn != nil && c.conn.Err() == nil
+	}
 	if c == nil || c.cmd == nil || c.cmd.Process == nil || c.processDone == nil {
 		return false
 	}
@@ -172,7 +177,11 @@ func (c *Conn) Close() {
 	if c.conn != nil {
 		_ = c.conn.Close()
 	}
-	c.terminate()
+	if c.transport != nil {
+		_ = c.transport.Close()
+	} else {
+		c.terminate()
+	}
 	runtimeMaintenance.Lock()
 	delete(runtimeMaintenance.conns, c)
 	runtimeMaintenance.Unlock()
@@ -402,73 +411,39 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 		program = parts[0]
 		args = parts[1:]
 	}
-	cmd := executil.Command(program, args...)
+	definition := RuntimeDefinition{Program: program, Args: args, EnvKey: envKey, Env: runtimeEnv, OverrideEnv: overrideEnv}
+	target, remote := ctx.Value(processDialerKey{}).(processTarget)
+	if remote {
+		envKey = target.environment + "/" + envKey
+	}
 	ctx, releaseCreation, err := TrackRuntimeOperation(ctx, envKey)
 	if err != nil {
 		return nil, err
 	}
 	defer releaseCreation()
-	cmd.Env = append(executil.AIProviderEnv(cmd, nil), ACPChildMarkerEnv+"="+ACPChildMarkerValue)
-	cmd.SysProcAttr = sysProcAttr()
 
-	extras := runtimeEnv
-	if !overrideEnv {
-		extras = resolveExtraEnv(envKey)
-	}
-	if len(extras) > 0 {
-		var count int
-		for _, e := range extras {
-			if e.Key == "" {
-				continue
-			}
-			cmd.Env = append(cmd.Env, e.Key+"="+e.Value)
-			count++
+	var c *Conn
+	var stdin io.WriteCloser
+	var stdout io.ReadCloser
+	if remote {
+		transport, err := target.dial(ctx, definition, workdir, options.noBrowser)
+		if err != nil {
+			return nil, err
 		}
-		if count > 0 {
-			logger.Debugf(ctx, "[ACP] injecting %d env vars for AI Provider %s", count, aiProviderType)
+		c = &Conn{runtimeKey: envKey, program: program, stderrBuf: &syncBuffer{}, transport: transport,
+			lastUsedAt: time.Now(), promptSem: make(chan struct{}, 1)}
+		stdin, stdout = transport, transport
+	} else {
+		c, stdin, stdout, err = startProcess(ctx, definition, workdir, options)
+		if err != nil {
+			return nil, err
 		}
-	}
-
-	if workdir != "" {
-		cmd.Dir = workdir
-	}
-	if options.noBrowser {
-		cmd.Env = append(cmd.Env, consts.EnvKeyNoBrowser+"=1", consts.EnvKeyBrowser+"="+nonInteractiveBrowser())
-	}
-
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("stdin pipe: %w", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		stdin.Close()
-		return nil, fmt.Errorf("stdout pipe: %w", err)
-	}
-	stderrBuf := syncBuffer{onWrite: options.onOutput}
-	cmd.Stderr = &stderrBuf
-
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return nil, fmt.Errorf("failed to start acp AI Provider: %w", err)
-	}
-
-	c := &Conn{
-		runtimeKey:  envKey,
-		program:     program,
-		cmd:         cmd,
-		stderrBuf:   &stderrBuf,
-		processDone: make(chan struct{}),
-		lastUsedAt:  time.Now(),
-		promptSem:   make(chan struct{}, 1),
 	}
 	c.client = &sdkClient{
 		onAuthLink: options.onAuthLink,
 		onActivity: c.TouchLastUsed,
 		handlers:   make(map[SessionID]*registeredHandler),
 	}
-	c.startProcessMonitor()
 
 	// Keep the frame limit large enough for tool results containing files.
 	const maxACPFrameSize = 64 * 1024 * 1024
@@ -481,7 +456,7 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 		_ = stdin.Close()
 		_ = stdout.Close()
 		c.Close()
-		return nil, fmt.Errorf("acp start failed: %w, stderr: %s", err, stderrBuf.String())
+		return nil, fmt.Errorf("acp start failed: %w, stderr: %s", err, c.Stderr())
 	}
 
 	initRequest := struct {
@@ -501,7 +476,7 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 	initResp, err := acpsdk.SendRequest[initializeResponse](c.conn, ctx, acpsdk.AgentMethodInitialize, initRequest)
 	if err != nil {
 		c.Close()
-		return nil, fmt.Errorf("acp initialize failed: %w, stderr: %s", err, stderrBuf.String())
+		return nil, fmt.Errorf("acp initialize failed: %w, stderr: %s", err, c.Stderr())
 	}
 	logger.Debugf(ctx, "[ACP] connected to aiProviderType=%s initResp=%s", aiProviderType, json.String(initResp))
 	c.authMethods = initResp.AuthMethods
@@ -527,6 +502,67 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 	runtimeMaintenance.conns[c] = options.noBrowser
 	runtimeMaintenance.Unlock()
 	return c, nil
+}
+
+func startProcess(ctx context.Context, definition RuntimeDefinition, workdir string, options connOptions) (*Conn, io.WriteCloser, io.ReadCloser, error) {
+	cmd := executil.Command(definition.Program, definition.Args...)
+	cmd.Env = append(executil.AIProviderEnv(cmd, nil), ACPChildMarkerEnv+"="+ACPChildMarkerValue)
+	cmd.SysProcAttr = sysProcAttr()
+
+	extras := definition.Env
+	if !definition.OverrideEnv {
+		extras = resolveExtraEnv(definition.EnvKey)
+	}
+	if len(extras) > 0 {
+		var count int
+		for _, e := range extras {
+			if e.Key == "" {
+				continue
+			}
+			cmd.Env = append(cmd.Env, e.Key+"="+e.Value)
+			count++
+		}
+		if count > 0 {
+			logger.Debugf(ctx, "[ACP] injecting %d env vars for AI Provider %s", count, definition.EnvKey)
+		}
+	}
+
+	if workdir != "" {
+		cmd.Dir = workdir
+	}
+	if options.noBrowser {
+		cmd.Env = append(cmd.Env, consts.EnvKeyNoBrowser+"=1", consts.EnvKeyBrowser+"="+nonInteractiveBrowser())
+	}
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("stdin pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		stdin.Close()
+		return nil, nil, nil, fmt.Errorf("stdout pipe: %w", err)
+	}
+	stderrBuf := syncBuffer{onWrite: options.onOutput}
+	cmd.Stderr = &stderrBuf
+
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
+		return nil, nil, nil, fmt.Errorf("failed to start acp AI Provider: %w", err)
+	}
+
+	c := &Conn{
+		runtimeKey:  definition.EnvKey,
+		program:     definition.Program,
+		cmd:         cmd,
+		stderrBuf:   &stderrBuf,
+		processDone: make(chan struct{}),
+		lastUsedAt:  time.Now(),
+		promptSem:   make(chan struct{}, 1),
+	}
+	c.startProcessMonitor()
+	return c, stdin, stdout, nil
 }
 
 type initializeResponse struct {

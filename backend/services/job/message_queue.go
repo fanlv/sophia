@@ -14,6 +14,8 @@ import (
 
 const messageQueueLimit = 100
 
+var ErrQueueEnvironmentWaiting = errors.New("waiting for execution environment")
+
 func (s *serviceImpl) SetMessageQueueDispatcher(fn MessageQueueDispatcher) {
 	s.messageQueueDispatcherMu.Lock()
 	s.messageQueueDispatcher = fn
@@ -280,6 +282,10 @@ func (s *serviceImpl) DeleteQueuedMessage(ctx context.Context, jobID, clientMess
 }
 
 func (s *serviceImpl) ContinueMessageQueue(ctx context.Context, jobID string) (model.MessageQueueSnapshot, error) {
+	return s.continueMessageQueue(ctx, jobID, "")
+}
+
+func (s *serviceImpl) continueMessageQueue(ctx context.Context, jobID, onlyReason string) (model.MessageQueueSnapshot, error) {
 	lock := s.persistLock(jobID)
 	lock.Lock()
 	s.mu.Lock()
@@ -301,7 +307,7 @@ func (s *serviceImpl) ContinueMessageQueue(ctx context.Context, jobID string) (m
 		lock.Unlock()
 		return model.MessageQueueSnapshot{}, fmt.Errorf("%w: %s", ErrMessageQueueBlocked, detail)
 	}
-	if !job.MessageQueuePaused {
+	if !job.MessageQueuePaused || onlyReason != "" && onlyReason != job.MessageQueuePauseReason {
 		snapshot := messageQueueSnapshotLocked(job)
 		s.mu.Unlock()
 		lock.Unlock()
@@ -501,6 +507,28 @@ func (s *serviceImpl) dispatchMessageQueueHead(jobID string) bool {
 	return result.Started()
 }
 
+func (s *serviceImpl) ResumeEnvironmentQueues(ctx context.Context, ready func(string) bool) {
+	s.mu.RLock()
+	targets := make(map[string]string)
+	for _, current := range s.jobs {
+		if !current.Deleted && current.MessageQueuePauseReason == model.MessageQueuePauseEnvironment {
+			targets[current.ID] = current.EnvironmentID
+		}
+	}
+	s.mu.RUnlock()
+	for jobID, environmentID := range targets {
+		if ctx.Err() != nil {
+			return
+		}
+		if ready(environmentID) {
+			_, err := s.continueMessageQueue(ctx, jobID, model.MessageQueuePauseEnvironment)
+			if err != nil {
+				logger.Warnf(ctx, "[job.queue] resume environment queue jobId=%s: %v", jobID, err)
+			}
+		}
+	}
+}
+
 func (s *serviceImpl) blockMessageQueueHead(jobID, clientMessageID string, cause error) {
 	lock := s.persistLock(jobID)
 	lock.Lock()
@@ -516,16 +544,20 @@ func (s *serviceImpl) blockMessageQueueHead(jobID, clientMessageID string, cause
 		return
 	}
 	previous := job.DeepCopy()
-	job.MessageQueue[firstWaiting].State = model.QueuedMessageStateBlocked
 	job.MessageQueue[firstWaiting].Error = cause.Error()
 	job.MessageQueue[firstWaiting].UpdatedAt = s.nowMillis()
 	job.MessageQueuePaused = true
-	job.MessageQueuePauseReason = model.MessageQueuePauseBlocked
 	job.MessageQueueVersion++
-	if receipt, ok := job.ClientMessageReceipts[clientMessageID]; ok {
-		receipt.State = model.ClientMessageStateBlocked
-		receipt.Error = cause.Error()
-		job.ClientMessageReceipts[clientMessageID] = receipt
+	if errors.Is(cause, ErrQueueEnvironmentWaiting) {
+		job.MessageQueuePauseReason = model.MessageQueuePauseEnvironment
+	} else {
+		job.MessageQueuePauseReason = model.MessageQueuePauseBlocked
+		job.MessageQueue[firstWaiting].State = model.QueuedMessageStateBlocked
+		if receipt, ok := job.ClientMessageReceipts[clientMessageID]; ok {
+			receipt.State = model.ClientMessageStateBlocked
+			receipt.Error = cause.Error()
+			job.ClientMessageReceipts[clientMessageID] = receipt
+		}
 	}
 	s.mu.Unlock()
 	if err := s.saveJobWithRetryUnderPersistLock(context.Background(), job, "message_queue_block"); err != nil {

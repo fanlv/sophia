@@ -6,6 +6,8 @@ import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from '../AIProvider
 import { AgentAvatar } from '../AgentAvatar';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { DirPicker } from '../DirPicker';
+import { fetchAIProviderList } from '../../api/aiProviders';
+import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
 import { FormDialog } from '../FormDialog';
 import type { AIProviderInfo, AgentRecord } from '../../types';
 import {
@@ -321,8 +323,12 @@ interface FormProps {
   onSaved: () => void;
 }
 
-function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved }: FormProps) {
+function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, onClose, onSaved }: FormProps) {
   const { t } = useTranslation();
+  const [environmentId, setEnvironmentId] = useState(initial?.environmentId || 'local');
+  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
+  const [remoteProviders, setRemoteProviders] = useState<{ id: string; items: AIProviderInfo[] }>();
+  const aiProviders = environmentId === 'local' ? localProviders : remoteProviders?.id === environmentId ? remoteProviders.items : [];
   const [title, setTitle] = useState(initial?.title || '');
   const [description, setDescription] = useState(initial?.description || '');
   const [workdir, setWorkdir] = useState(initial?.workdir || '');
@@ -342,12 +348,27 @@ function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (environmentId === 'local') return;
+    let cancelled = false;
+    void fetchAIProviderList(environmentId)
+      .then(value => { if (!cancelled) setRemoteProviders({ id: environmentId, items: value.aiProviders }); })
+      .catch(reason => { if (!cancelled) setError(String(reason)); });
+    return () => { cancelled = true; };
+  }, [environmentId]);
+
   // Prefill the workdir picker for new agents with the backend's
   // canonical default (FileManager UserHomeDir → $HOME → temp dir). Skipped in
   // edit mode and skipped if the user has already typed something before
   // the request resolves.
   useEffect(() => {
-    if (mode !== 'create') return;
+    if (mode !== 'create' || environmentId !== 'local') return;
     let cancelled = false;
     fetch('/api/v1/agent/default-workdir')
       .then((res) => (res.ok ? res.json() : null))
@@ -362,11 +383,12 @@ function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved
     return () => {
       cancelled = true;
     };
-  }, [mode]);
+  }, [mode, environmentId]);
 
   const isDirty =
     title !== (initial?.title || '') ||
     description !== (initial?.description || '') ||
+    environmentId !== (initial?.environmentId || 'local') ||
     workdir !== baselineWorkdir ||
     (prefs.defaultAIProvider || '') !== (initial?.defaultAIProvider || '') ||
     (prefs.defaultModel || '') !== (initial?.defaultModel || '') ||
@@ -391,11 +413,11 @@ function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved
   const thought = useACPThoughtLevels(
     selectedAIProviderInfo?.type || '',
     prefs.defaultModel || selectedAIProviderInfo?.models?.currentModelId || selectedAIProviderInfo?.model_id || '',
-    canWrite,
+    canWrite && environmentId === 'local',
   );
-  const thoughtOptions = thought.state?.availableThoughtLevels ?? [];
+  const thoughtOptions = (environmentId === 'local' ? thought.state : selectedAIProviderInfo?.thoughtLevels)?.availableThoughtLevels ?? [];
 
-  const canSave = canWrite && title.trim() && !saving && !readingAvatar;
+  const canSave = canWrite && title.trim() && (environmentId === 'local' || workdir.trim()) && !saving && !readingAvatar;
   const avatarUrl = avatarDataUrl ?? initial?.avatarUrl;
 
   const readAvatar = (file: File | undefined) => {
@@ -422,6 +444,7 @@ function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved
       const body = {
         title: title.trim(),
         description: description.trim(),
+        environmentId,
         workdir: workdir.trim(),
         defaultAIProvider: prefs.defaultAIProvider || '',
         defaultModel: prefs.defaultModel || '',
@@ -506,6 +529,26 @@ function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved
             <textarea className="form-control" id="agent-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('settings.agent.formDescPlaceholder')} rows={2} />
           </div>
           <div className="ws-form-field">
+            <label htmlFor="agent-environment">{t('executionEnvironments.title')}</label>
+            <select id="agent-environment" className="form-control" value={environmentId} onChange={event => {
+              setEnvironmentId(event.target.value);
+              setWorkdir('');
+              setPrefs({});
+              setThoughtLevel('');
+              setError('');
+            }}>
+              <option value="local">{t('executionEnvironments.local')}</option>
+              {environments.filter(item => item.id !== 'local').map(item => (
+                <option value={item.id} key={item.id} disabled={item.status !== 'online' && item.id !== environmentId}>
+                  {item.name} · {t(`executionEnvironments.status.${item.status}`)}
+                </option>
+              ))}
+              {environmentId !== 'local' && !environments.some(item => item.id === environmentId) && (
+                <option value={environmentId}>{environmentId}</option>
+              )}
+            </select>
+          </div>
+          <div className="ws-form-field">
             <label htmlFor="agent-workdir">{t('settings.agent.formWorkdir')}</label>
             <div className="ws-form-workdir">
               <input className="form-control" id="agent-workdir" aria-describedby="agent-workdir-hint" value={workdir} onChange={(e) => setWorkdir(e.target.value)} placeholder={t('settings.agent.formWorkdirPlaceholder')} />
@@ -587,7 +630,9 @@ function AgentFormModal({ mode, initial, aiProviders, canWrite, onClose, onSaved
       )}
       {showDirPicker && (
         <DirPicker
-          initialPath={workdir || '/'}
+          key={environmentId}
+          initialPath={workdir || (environmentId === 'local' ? '/' : '')}
+          environmentId={environmentId === 'local' ? undefined : environmentId}
           onConfirm={(dir) => { setWorkdir(dir); setShowDirPicker(false); }}
           onCancel={() => setShowDirPicker(false)}
         />

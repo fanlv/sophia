@@ -3,6 +3,8 @@ export interface AgentSummary {
   title: string;
   description: string;
   workdir: string;
+  environmentId?: string;
+  bindingVersion?: number;
   defaultAIProvider?: string;
   defaultModel?: string;
   defaultThoughtLevel?: string;

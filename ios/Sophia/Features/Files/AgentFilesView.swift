@@ -9,6 +9,8 @@ struct AgentDirectoryToolbarButton: View {
     var width: CGFloat = 30
     var directoryAccessibilityLabel: String? = nil
     var remembersHomeDirectory = false
+    var environmentID: String? = nil
+    var jobID: String? = nil
 
     @State private var presentsDirectory = false
 
@@ -30,9 +32,10 @@ struct AgentDirectoryToolbarButton: View {
             AgentDirectoryBrowserView(
                 agentTitle: agentTitle,
                 agentRoot: agentRoot ?? "",
-                remembersHomeDirectory: remembersHomeDirectory
+                remembersHomeDirectory: remembersHomeDirectory && (environmentID ?? "local") == "local",
+                environmentID: environmentID, jobID: jobID
             )
-            .id(agentRoot)
+            .id([agentRoot, environmentID, jobID])
         }
     }
 }
@@ -45,11 +48,14 @@ struct AgentDirectoryBrowserView: View {
     let agentTitle: String
     let agentRoot: String
     var remembersHomeDirectory = false
+    var environmentID: String? = nil
+    var jobID: String? = nil
 
     @State private var routes: [AgentDirectoryRoute] = []
     @State private var listedRoot: String?
     @State private var fileDestination: AgentFileDestination?
     @State private var showsHiddenItems = false
+    @State private var showsConventions = false
     /// 文件保存成功后 +1，触发已经打开的目录列表重新读取。
     @State private var directoryReloadToken = 0
 
@@ -67,6 +73,18 @@ struct AgentDirectoryBrowserView: View {
                         Button("关闭") { dismiss() }
                     }
                     .sharedBackgroundVisibility(.hidden)
+                    if !normalizedRoot.isEmpty && model.can("file.read") {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                Button("共享项目约定".localizedForApp) { showsConventions = true }
+                                Button("AGENTS.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.md")) }
+                                Button("AGENTS.local.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.local.md")) }
+                            } label: {
+                                Image(systemName: "doc.text")
+                            }
+                            .accessibilityLabel("项目约定".localizedForApp)
+                        }
+                    }
                 }
                 .navigationDestination(for: AgentDirectoryRoute.self) { route in
                     directoryView(route)
@@ -76,6 +94,11 @@ struct AgentDirectoryBrowserView: View {
         }
         .sophiaCenteredDialog()
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
+        .sheet(isPresented: $showsConventions) {
+            NavigationStack {
+                ProjectConventionsView(workdir: normalizedRoot, environmentID: environmentID, jobID: jobID)
+            }
+        }
         .fullScreenCover(item: $fileDestination) { destination in
             AgentFilePage(
                 destination: destination,
@@ -114,12 +137,13 @@ struct AgentDirectoryBrowserView: View {
             directory: route?.path ?? normalizedRoot,
             initialListing: route?.listing,
             restoresHomeDirectory: remembersHomeDirectory && route == nil,
+            environmentID: environmentID, jobID: jobID,
             showsHiddenItems: $showsHiddenItems,
             onOpenFile: openFile,
             onOpenParent: { openParent($0, from: route) },
             onJump: { listing, currentPath in
                 guard routes.last == route else { return }
-                model.rememberDirectoryJump(listing.current)
+                if (environmentID ?? "local") == "local" { model.rememberDirectoryJump(listing.current) }
                 if listing.current != currentPath {
                     routes.append(AgentDirectoryRoute(path: listing.current, listing: listing))
                 }
@@ -142,16 +166,20 @@ struct AgentDirectoryBrowserView: View {
         }
     }
 
+    private static func instructionsPath(_ root: String, _ file: String) -> String {
+        root.hasSuffix("/") ? root + file : root + "/" + file
+    }
+
     private func openFile(_ filePath: String) {
         do {
             let baseURL = try model.apiClient().baseURL
-            guard let previewURL = ChatLinkTarget.filePreviewURL(baseURL: baseURL, path: filePath) else {
+            guard let previewURL = ChatLinkTarget.filePreviewURL(baseURL: baseURL, path: filePath, jobID: jobID ?? "", environmentID: environmentID) else {
                 throw APIError(
                     summary: "无法生成文件 URL",
                     detail: "Sophia 服务地址或文件预览 URL 无效。\n服务地址：\n\(baseURL.absoluteString)\n文件路径：\n\(filePath)"
                 )
             }
-            fileDestination = AgentFileDestination(path: filePath, previewURL: previewURL)
+            fileDestination = AgentFileDestination(path: filePath, previewURL: previewURL, environmentID: environmentID, jobID: jobID)
         } catch {
             model.present(error)
         }
@@ -193,6 +221,8 @@ private struct AgentDirectoryView: View {
     let directory: String
     let initialListing: DirectoryListingResponse?
     let restoresHomeDirectory: Bool
+    let environmentID: String?
+    let jobID: String?
     @Binding var showsHiddenItems: Bool
     let onOpenFile: (String) -> Void
     let onOpenParent: (String) -> Void
@@ -200,6 +230,7 @@ private struct AgentDirectoryView: View {
     let onVisit: (String, Bool) -> Void
 
     @State private var listedPath: String?
+    @State private var environmentName: String?
     @State private var pathDraft: String?
     @State private var parentPath: String?
     @State private var directories: [String] = []
@@ -251,6 +282,12 @@ private struct AgentDirectoryView: View {
         }
         .onAppear {
             if let listedPath { onVisit(listedPath, true) }
+        }
+        .task(id: environmentID) {
+            guard let id = environmentID, id != "local" else { return }
+            let list = try? await model.apiClient().executionEnvironments()
+            guard !Task.isCancelled else { return }
+            environmentName = list?.first { $0.id == id }?.displayName
         }
         .task(id: directory) {
             if let initialListing, listedPath == nil {
@@ -304,7 +341,8 @@ private struct AgentDirectoryView: View {
     private var locationHeader: some View {
         AgentBrowserLocationHeader(
             path: currentPath,
-            detail: failure == nil && !isLoading ? entryCountSummary : nil,
+            detail: [environmentID.map { $0 == "local" ? "本机".localizedForApp : environmentName ?? $0 },
+                     failure == nil && !isLoading ? entryCountSummary : nil].compactMap { $0 }.joined(separator: " · "),
             pathInput: Binding(get: { pathDraft ?? currentPath }, set: { pathDraft = $0 }),
             onSubmitPath: submitPath,
             pathHistory: (read: { model.directoryJumpHistory }, onSelect: jumpToPath),
@@ -380,7 +418,7 @@ private struct AgentDirectoryView: View {
         downloadingPath = path
         defer { downloadingPath = nil }
         do {
-            let url = try await model.apiClient().downloadAgentFile(path: path, fileName: name)
+            let url = try await model.apiClient().downloadAgentFile(path: path, fileName: name, environmentID: environmentID, jobID: jobID)
             exportRequest = AgentFileExport(url: url)
         } catch {
             model.present(error)
@@ -421,13 +459,13 @@ private struct AgentDirectoryView: View {
             let client = try model.apiClient()
             let listing: DirectoryListingResponse
             do {
-                listing = try await client.listDirectory(path: requestedPath, includeAncestors: true)
+                listing = try await client.listDirectory(path: requestedPath, includeAncestors: true, environmentID: environmentID, jobID: jobID)
             } catch let caught where requestedPath != destination && !(caught is CancellationError) {
                 guard generation == requestGeneration,
                       connectionGeneration == model.currentConnectionGeneration,
                       !Task.isCancelled else { return }
                 failures.append(caught)
-                listing = try await client.listDirectory(path: destination, includeAncestors: true)
+                listing = try await client.listDirectory(path: destination, includeAncestors: true, environmentID: environmentID, jobID: jobID)
             }
             guard generation == requestGeneration,
                   connectionGeneration == model.currentConnectionGeneration,
@@ -921,7 +959,7 @@ struct AgentPathCopyButton: View {
 
     var body: some View {
         Button(action: copyPath) {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            Image(systemName: copied ? "checkmark" : "list.bullet.indent")
                 .font(.sophia(.detail, weight: .semibold))
                 .foregroundStyle(copied ? SophiaTheme.running : SophiaTheme.secondaryText)
                 .frame(width: 44, height: 44)

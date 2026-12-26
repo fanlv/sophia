@@ -12,11 +12,15 @@ export interface FileResult {
 interface FileMentionProps extends MentionPickerControls {
   keyword: string;
   workdir: string;
+  environmentId?: string;
+  jobId?: string;
   onSelect: (file: FileResult) => void;
 }
 
-async function searchFiles(keyword: string, workdir: string, signal: AbortSignal): Promise<FileResult[]> {
+async function searchFiles(keyword: string, workdir: string, signal: AbortSignal, environmentId?: string, jobId?: string): Promise<FileResult[]> {
   const params = new URLSearchParams({ keyword, dir: workdir });
+  if (environmentId) params.set('environmentId', environmentId);
+  if (jobId) params.set('jobId', jobId);
   const endpoint = `/api/v1/search-files?${params}`;
   const response = await fetch(endpoint, { signal });
   const body = await response.text();
@@ -32,34 +36,36 @@ async function searchFiles(keyword: string, workdir: string, signal: AbortSignal
 }
 
 interface SearchResult {
+  jobId?: string;
   keyword: string;
   workdir: string;
+  environmentId?: string;
   files: FileResult[];
   error?: string;
 }
 
 const noFiles: FileResult[] = [];
 
-export function FileMention({ keyword, workdir, onSelect, ...controls }: FileMentionProps) {
+export function FileMention({ keyword, workdir, environmentId, jobId, onSelect, ...controls }: FileMentionProps) {
   const { t } = useTranslation();
   const [result, setResult] = useState<SearchResult | null>(null);
-  const current = result?.keyword === keyword && result.workdir === workdir ? result : null;
+  const current = result?.keyword === keyword && result.workdir === workdir && result.environmentId === environmentId && result.jobId === jobId ? result : null;
   const files = current?.files ?? noFiles;
   useEffect(() => {
     const request = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const files = await searchFiles(keyword, workdir, request.signal);
-        if (!request.signal.aborted) setResult({ keyword, workdir, files });
+        const files = await searchFiles(keyword, workdir, request.signal, environmentId, jobId);
+        if (!request.signal.aborted) setResult({ keyword, workdir, environmentId, jobId, files });
       } catch (error) {
-        if (!request.signal.aborted) setResult({ keyword, workdir, files: noFiles, error: String(error) });
+        if (!request.signal.aborted) setResult({ keyword, workdir, environmentId, jobId, files: noFiles, error: String(error) });
       }
     }, 200);
     return () => {
       window.clearTimeout(timer);
       request.abort();
     };
-  }, [keyword, workdir]);
+  }, [keyword, workdir, environmentId, jobId]);
 
   return (
     <MentionPicker {...controls} trigger="#" title={t('chat.fileMention.title')} busy={!current}

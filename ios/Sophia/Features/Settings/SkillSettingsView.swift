@@ -85,6 +85,8 @@ struct SkillSettingsView: View {
     @EnvironmentObject private var model: AppModel
 
     @State private var scopeKey = SkillScope.global.key
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var globalEnvironmentID = "local"
     @State private var skills: [SkillInfo] = []
     @State private var isLoading = true
     @State private var loadError = ""
@@ -114,6 +116,18 @@ struct SkillSettingsView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 scopeCard
+                if activeScope.isGlobal {
+                    AIProviderSettingsCard("执行环境", systemImage: "desktopcomputer") {
+                        if environments.count > 1 {
+                            Picker("执行环境", selection: $globalEnvironmentID) {
+                                ForEach(environments) { Text($0.displayName).tag($0.id) }
+                            }
+                            .disabled(isMutating)
+                        } else {
+                            Text("本机")
+                        }
+                    }
+                }
                 actionsCard
                 if !loadError.isEmpty {
                     AIProviderSettingsCard("读取失败", systemImage: "exclamationmark.triangle") {
@@ -142,6 +156,15 @@ struct SkillSettingsView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(SophiaTheme.canvas)
         .task { await load() }
+        .task(id: model.connectionRevision) {
+            if let result = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
+                environments = result
+            }
+        }
+        .onChange(of: globalEnvironmentID) { _, _ in
+            message = nil
+            Task { await load() }
+        }
         .onChange(of: scopeKey) { _, _ in
             message = nil
             Task { await load() }
@@ -528,6 +551,7 @@ struct SkillSettingsView: View {
         loadSequence += 1
         let sequence = loadSequence
         let scope = activeScope
+        let environmentID = scope.isGlobal ? globalEnvironmentID : nil
         isLoading = true
         loadError = ""
 
@@ -535,7 +559,8 @@ struct SkillSettingsView: View {
             do {
                 let response = try await model.skills(
                     global: scope.isGlobal,
-                    agentID: scope.agentID
+                    agentID: scope.agentID,
+                    environmentID: environmentID
                 )
                 guard sequence == loadSequence else { return }
                 // ready=false 表示后端还在跑首次 `skills ls`，此时的空列表不是
@@ -570,6 +595,7 @@ struct SkillSettingsView: View {
         guard canManage, !trimmed.isEmpty, !isMutating else { return }
         let scope = activeScope
         let aiProviders = installAIProviders
+        let environmentID = scope.isGlobal ? globalEnvironmentID : nil
         run(
             title: AppLanguage.localizedFormat("安装 %@", trimmed),
             success: AppLanguage.localizedFormat("已安装 %@", trimmed),
@@ -578,7 +604,8 @@ struct SkillSettingsView: View {
                     package: trimmed,
                     global: scope.isGlobal,
                     agentID: scope.agentID,
-                    aiProviders: aiProviders
+                    aiProviders: aiProviders,
+                    environmentID: environmentID
                 )
             },
             onSuccess: {
@@ -594,6 +621,7 @@ struct SkillSettingsView: View {
         guard canManage, !isMutating else { return }
         // 按技能自己回报的作用域卸载，而不是当前选中的作用域。
         let agentID = skill.isGlobal ? "" : activeScope.agentID
+        let environmentID = skill.isGlobal ? globalEnvironmentID : nil
         run(
             title: AppLanguage.localizedFormat("卸载 %@", skill.name),
             success: AppLanguage.localizedFormat("已卸载 %@", skill.name),
@@ -601,7 +629,8 @@ struct SkillSettingsView: View {
                 try await model.removeSkill(
                     name: skill.name,
                     global: skill.isGlobal,
-                    agentID: agentID
+                    agentID: agentID,
+                    environmentID: environmentID
                 )
             }
         )
@@ -610,11 +639,12 @@ struct SkillSettingsView: View {
     private func updateAll() {
         guard canManage, !isMutating else { return }
         let scope = activeScope
+        let environmentID = scope.isGlobal ? globalEnvironmentID : nil
         run(
             title: "更新全部技能",
             success: "所有技能已更新到最新版本",
             operation: {
-                try await model.updateSkills(global: scope.isGlobal, agentID: scope.agentID)
+                try await model.updateSkills(global: scope.isGlobal, agentID: scope.agentID, environmentID: environmentID)
             }
         )
     }

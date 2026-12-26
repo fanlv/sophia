@@ -38,6 +38,8 @@ struct ChatComposerInput: View {
     @Binding var focus: Bool
     var identifier = "chat-composer"
     var workdir: String?
+    var environmentID: String? = nil
+    var jobID: String? = nil
     var agents: [AgentSummary]?
     @State private var selection: NSRange?
     @State private var results: [ChatFileMatch] = []
@@ -54,6 +56,8 @@ struct ChatComposerInput: View {
     private struct FileSearch: Equatable {
         let source: String
         let workdir: String
+        let environmentID: String?
+        let jobID: String?
         let query: MentionQuery
         let generation: UInt64
     }
@@ -74,7 +78,7 @@ struct ChatComposerInput: View {
     private func fileSearch(in projection: ChatComposerReferences) -> FileSearch? {
         guard focus, appModel.can("file.read"), let workdir, !workdir.isEmpty,
               let query = query(for: "#", in: projection) else { return nil }
-        return FileSearch(source: text, workdir: workdir, query: query, generation: appModel.currentConnectionGeneration)
+        return FileSearch(source: text, workdir: workdir, environmentID: environmentID, jobID: jobID, query: query, generation: appModel.currentConnectionGeneration)
     }
 
     var body: some View {
@@ -120,7 +124,7 @@ struct ChatComposerInput: View {
                                     .frame(width: 26)
                                     .accessibilityHidden(true)
                             } action: {
-                                insert(ChatComposerReferences.fileLink(file), at: search.query.range, in: projection)
+                                insert(ChatComposerReferences.fileLink(file, environmentID: search.environmentID), at: search.query.range, in: projection)
                             }
                             .accessibilityIdentifier("\(identifier)-file-\(file.path)")
                         }
@@ -134,7 +138,7 @@ struct ChatComposerInput: View {
             guard let search else { return }
             do {
                 try await Task.sleep(for: .milliseconds(200))
-                let files = try await appModel.apiClient().searchChatFiles(keyword: search.query.keyword, workdir: search.workdir)
+                let files = try await appModel.apiClient().searchChatFiles(keyword: search.query.keyword, workdir: search.workdir, environmentID: search.environmentID, jobID: search.jobID)
                 guard !Task.isCancelled, fileSearch(in: ChatComposerReferences(text, includeAgents: agents != nil)) == search else { return }
                 results = files
                 searchError = nil
@@ -348,7 +352,7 @@ private struct ChatComposerEditor: UIViewRepresentable {
 @MainActor
 struct ChatComposerReferences: Equatable {
     enum Target: Equatable {
-        case file(String)
+        case file(String, environmentID: String?)
         case agent(String)
     }
 
@@ -376,9 +380,11 @@ struct ChatComposerReferences: Equatable {
             let trigger: String
             if match.2.hasPrefix("file://") {
                 let rawPath = String(match.2.dropFirst("file://".count))
-                let path = rawPath.removingPercentEncoding ?? rawPath
+                let parts = rawPath.components(separatedBy: "?sophiaEnvironment=")
+                let path = parts[0].removingPercentEncoding ?? parts[0]
+                let environment = parts.count == 2 ? parts[1].removingPercentEncoding : nil
                 guard !path.hasPrefix("//") else { continue }
-                target = .file(path)
+                target = .file(path, environmentID: environment)
                 trigger = "#"
             } else {
                 guard includesAgents, match.1.first == "@", !label.isEmpty else { continue }
@@ -401,11 +407,12 @@ struct ChatComposerReferences: Equatable {
             .replacingOccurrences(of: #"([\\`*_[\]<>~&])"#, with: #"\\$1"#, options: .regularExpression)
     }
 
-    static func fileLink(_ file: ChatFileMatch) -> String {
+    static func fileLink(_ file: ChatFileMatch, environmentID: String? = nil) -> String {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "%()#?")
         let path = file.path.addingPercentEncoding(withAllowedCharacters: allowed) ?? file.path
-        return "[#\(escapeLabel(file.name))](file://\(path))"
+        let scope = environmentID == nil || environmentID == "local" ? "" : "?sophiaEnvironment=\(environmentID ?? "")"
+        return "[#\(escapeLabel(file.name))](file://\(path)\(scope))"
     }
 
     static func agentLink(_ agent: AgentSummary) -> String {
@@ -413,9 +420,21 @@ struct ChatComposerReferences: Equatable {
         return "[@\(escapeLabel(agent.displayName))](quartet-agent:\(id))"
     }
 
-    var paths: [String] {
-        references.compactMap { if case .file(let path) = $0.target { path } else { nil } }
+    struct ScopedFile: Hashable, Sendable {
+        let path: String
+        let environmentID: String
     }
+
+    var files: [ScopedFile] {
+        var seen: Set<ScopedFile> = []
+        return references.compactMap {
+            guard case .file(let path, let id) = $0.target else { return nil }
+            let file = ScopedFile(path: path, environmentID: id ?? "local")
+            return seen.insert(file).inserted ? file : nil
+        }
+    }
+
+    var paths: [String] { files.map(\.path) }
 
     var agentIDs: [String] {
         var seen: Set<String> = []
@@ -425,16 +444,27 @@ struct ChatComposerReferences: Equatable {
         }
     }
 
-    var withoutAgents: String {
+    var withoutAgents: String { prompt(asAttachments: [], keepScopes: true) }
+
+    func prompt(asAttachments: Set<ScopedFile> = [], keepScopes: Bool = false) -> String {
         let original = source as NSString
         var output = ""
         var offset = 0
         for reference in references {
-            guard case .agent = reference.target else { continue }
             output += original.substring(with: NSRange(location: offset, length: reference.sourceRange.location - offset))
             offset = NSMaxRange(reference.sourceRange)
-            if output.last?.isWhitespace != false, offset < original.length, original.character(at: offset) == 32 {
-                offset += 1
+            switch reference.target {
+            case .agent:
+                if output.last?.isWhitespace != false, offset < original.length, original.character(at: offset) == 32 {
+                    offset += 1
+                }
+            case .file(let path, let id):
+                if asAttachments.contains(ScopedFile(path: path, environmentID: id ?? "local")) {
+                    output += Self.escapeLabel(URL(fileURLWithPath: path).lastPathComponent)
+                } else {
+                    let link = original.substring(with: reference.sourceRange)
+                    output += keepScopes || id == nil ? link : (link.components(separatedBy: "?sophiaEnvironment=").first ?? link) + ")"
+                }
             }
         }
         return output + original.substring(from: offset)
@@ -1514,19 +1544,21 @@ struct AIProviderUsageStrip: View {
     var showsPercentages = false
     var refreshKey: Int64? = nil
     var allowsCodexAccountSwitch = false
+    var environmentID: String? = nil
 
     @State private var usage: AIProviderUsageResponse?
     @State private var loading = false
     @State private var requestError: APIError?
     @State private var detail: AIProviderUsageDetail?
     @State private var showsCodexAccountSwitcher = false
+    @State private var remoteCodexEnvironment: ExecutionEnvironmentInfo?
 
     private var provider: AIProviderUsageProvider? {
         AIProviderUsageProvider.resolve(command: command, displayName: displayName)
     }
 
     private var identity: String {
-        "\(appModel.serverAddress):\(command):\(provider == .codex ? appModel.codexAccountGeneration : 0):\(refreshKey ?? 0)"
+        "\(appModel.serverAddress):\(environmentID ?? "local"):\(command):\(provider == .codex ? appModel.codexAccountGeneration : 0):\(refreshKey ?? 0)"
     }
 
     var body: some View {
@@ -1561,7 +1593,7 @@ struct AIProviderUsageStrip: View {
         }
         .task(id: identity) {
             requestError = nil
-            usage = AIProviderUsageCache.usage(provider: provider, namespace: appModel.serverAddress)
+            usage = (environmentID ?? "local") == "local" ? AIProviderUsageCache.usage(provider: provider, namespace: appModel.serverAddress) : nil
             guard !appModel.isRunningUITests else { return }
             await refresh(provider)
         }
@@ -1569,6 +1601,15 @@ struct AIProviderUsageStrip: View {
             CodexAccountSwitchSheet()
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
+        }
+        .sheet(item: $remoteCodexEnvironment, onDismiss: {
+            Task { await refresh(.codex) }
+        }) { environment in
+            NavigationStack {
+                RemoteProviderSettingsView(environment: environment, mode: .manage, initialProvider: "codex")
+            }
+            .presentationDetents([.large])
+            .sophiaSheetStyle()
         }
         .popover(item: $detail, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { value in
             VStack(alignment: .leading, spacing: 6) {
@@ -1627,7 +1668,17 @@ struct AIProviderUsageStrip: View {
         let plan = AIProviderUsageFormat.codexPlan(planType, locale: locale)
         if allowsCodexAccountSwitch, appModel.can("ai-provider.manage") {
             Button {
-                showsCodexAccountSwitcher = true
+                if let id = environmentID, id != "local" {
+                    Task {
+                        do {
+                            let list = try await appModel.apiClient().executionEnvironments()
+                            guard environmentID == id else { return }
+                            remoteCodexEnvironment = list.first { $0.id == id }
+                        } catch { appModel.present(error) }
+                    }
+                } else {
+                    showsCodexAccountSwitcher = true
+                }
             } label: {
                 planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
                     .frame(minWidth: 30, minHeight: 30)
@@ -1973,11 +2024,13 @@ struct AIProviderUsageStrip: View {
         defer { if requestIdentity == identity { loading = false } }
 
         do {
-            let response = try await appModel.apiClient().aiProviderUsage(provider: provider.rawValue)
+            let response = try await appModel.apiClient().aiProviderUsage(provider: provider.rawValue, environmentID: environmentID)
             try Task.checkCancellation()
             guard requestIdentity == identity else { return }
             usage = response
-            AIProviderUsageCache.setUsage(response, provider: provider, namespace: appModel.serverAddress)
+            if (environmentID ?? "local") == "local" {
+                AIProviderUsageCache.setUsage(response, provider: provider, namespace: appModel.serverAddress)
+            }
         } catch is CancellationError {
             return
         } catch {

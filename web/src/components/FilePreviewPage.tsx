@@ -296,7 +296,7 @@ function HtmlPreviewDocument({ content, title }: { content: string; title: strin
   );
 }
 
-function MarkdownPreviewImage({ basePath, src, alt, fileShareToken }: { basePath: string; src: string; alt: string; fileShareToken: string }) {
+function MarkdownPreviewImage({ basePath, src, alt, fileShareToken, environmentId, jobId }: { basePath: string; src: string; alt: string; fileShareToken: string; environmentId?: string; jobId?: string }) {
   const external = externalResourceUrlPattern.test(src);
   const [blobUrl, setBlobUrl] = useState('');
   const [failed, setFailed] = useState(false);
@@ -310,7 +310,7 @@ function MarkdownPreviewImage({ basePath, src, alt, fileShareToken }: { basePath
     let objectUrl = '';
     const serveUrl = fileShareToken
       ? buildSharedFileServeUrl(fileShareToken, decodeLocalTarget(src))
-      : buildServeFileUrl(normalizeLocalPath(basePath, src));
+      : buildServeFileUrl(normalizeLocalPath(basePath, src), environmentId, jobId);
     void fetch(serveUrl, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) {
@@ -334,7 +334,7 @@ function MarkdownPreviewImage({ basePath, src, alt, fileShareToken }: { basePath
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [basePath, external, fileShareToken, src]);
+  }, [basePath, external, fileShareToken, src, environmentId, jobId]);
 
   if (!src) return null;
   if (failed) return <span className="file-preview-image-error">图片加载失败：{alt || (fileShareToken && !external ? fileNameFromPath(src) : src)}</span>;
@@ -400,16 +400,20 @@ export function FilePreviewPage() {
   const { t } = useTranslation();
   const discard = useDiscardConfirmation();
   const principal = useAuthPrincipal();
-  const [{ jobId, agentId, jobShareToken }] = useState(() => {
+  const [{ jobId, agentId, jobShareToken, urlEnvironmentId }] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return {
       jobId: params.get('jobId')?.trim() || '',
+      urlEnvironmentId: params.get('environmentId')?.trim() || undefined,
       agentId: params.get('agentId')?.trim() || '',
       jobShareToken: params.get('shareToken') || '',
     };
   });
   const [{ requestedPath, fileShareToken }, setTarget] = useState(filePreviewTarget);
   const [resolvedPath, setResolvedPath] = useState('');
+  const [resolvedEnvironmentId, setResolvedEnvironmentId] = useState<string>();
+  const environmentId = resolvedEnvironmentId || urlEnvironmentId;
+  const [browserEnvironmentId, setBrowserEnvironmentId] = useState<string>();
   const [data, setData] = useState<PreviewContent | null>(null);
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const isPublic = !!fileShareToken && (!canReadFiles || data?.readOnly === true);
@@ -625,7 +629,10 @@ export function FilePreviewPage() {
       const agent = selected || findMainAgent(agents);
       if (!agent) throw new Error(t('settings.agent.selectMain'));
       if (!agent.workdir?.trim()) throw new Error(t('filePreview.agentDirectoryMissing', { id: agent.id }));
-      if (!controller.signal.aborted) setBrowserFallbackPath(agent.workdir);
+      if (!controller.signal.aborted) {
+        setBrowserFallbackPath(agent.workdir);
+        setBrowserEnvironmentId(agent.environmentId);
+      }
     };
     void loadWorkingDirectory().catch((reason: unknown) => {
       if (controller.signal.aborted) return;
@@ -640,7 +647,7 @@ export function FilePreviewPage() {
     if (target.requestedPath === requestedPath && target.fileShareToken === fileShareToken) return true;
     if (savingRef.current || shareLoading || (dirty && !(await discard(t('filePreview.discardChanges'), signal)))) return false;
     if (signal?.aborted) return false;
-    if (updateHistory) window.history.pushState(window.history.state, '', buildFilePreviewUrl(target.requestedPath));
+    if (updateHistory) window.history.pushState(window.history.state, '', buildFilePreviewUrl(target.requestedPath, jobId, undefined, environmentId || browserEnvironmentId));
     if (fullscreen) changeFullscreen(false);
     setTarget(target);
     setResolvedPath('');
@@ -670,7 +677,7 @@ export function FilePreviewPage() {
     cancelReadingScrollRef.current = null;
     stageRef.current?.scrollTo({ top: 0, left: 0 });
     return true;
-  }, [requestedPath, fileShareToken, shareLoading, dirty, discard, fullscreen, changeFullscreen, t]);
+  }, [requestedPath, fileShareToken, shareLoading, dirty, discard, fullscreen, changeFullscreen, t, jobId, environmentId, browserEnvironmentId]);
 
   useEffect(() => {
     if (isSharedLink) return;
@@ -681,7 +688,7 @@ export function FilePreviewPage() {
       pendingNavigation = controller;
       const proceeded = await handleFileSelect(filePreviewTarget(), false, controller.signal);
       if (!controller.signal.aborted && !proceeded) {
-        const currentUrl = fileShareToken ? buildFileShareUrl(fileShareToken) : buildFilePreviewUrl(path);
+        const currentUrl = fileShareToken ? buildFileShareUrl(fileShareToken) : buildFilePreviewUrl(path, jobId, undefined, environmentId);
         window.history.pushState(window.history.state, '', currentUrl);
       }
     };
@@ -690,7 +697,7 @@ export function FilePreviewPage() {
       pendingNavigation?.abort();
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [handleFileSelect, isSharedLink, path, fileShareToken]);
+  }, [handleFileSelect, isSharedLink, path, fileShareToken, jobId, environmentId]);
 
   useEffect(() => {
     if (!dirty && !saving) return;
@@ -725,14 +732,14 @@ export function FilePreviewPage() {
     setSaveError('');
     setSaved(false);
     try {
-      await writeFile(path, draft, jobId);
+      await writeFile(path, draft, jobId, { environmentId, version: data?.version });
       // Commit the successful write before refreshing, so a read failure cannot
       // leave the user believing their changes were not saved.
       setData({ content: draft, size: new TextEncoder().encode(draft).length, binary: false, truncated: false });
       setEditing(false);
       setSaved(true);
       try {
-        const latest = await readFile(path, jobId, { preview: true });
+        const latest = await readFile(path, jobId, { preview: true, environmentId });
         setData(latest);
       } catch (reason: unknown) {
         const detail = reason instanceof Error ? reason.stack || reason.message : String(reason);
@@ -745,7 +752,7 @@ export function FilePreviewPage() {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [canEdit, editing, dirty, data, path, draft, jobId, t]);
+  }, [canEdit, editing, dirty, data, path, draft, jobId, environmentId, t]);
 
   useEffect(() => {
     if (!editing) return;
@@ -762,7 +769,10 @@ export function FilePreviewPage() {
   useEffect(() => {
     if (!canShareFiles || !path) return;
     const controller = new AbortController();
-    void fetch(`/api/v1/file-share/get?path=${encodeURIComponent(path)}`, { signal: controller.signal })
+    const params = new URLSearchParams({ path });
+    if (jobId) params.set('jobId', jobId);
+    if (environmentId) params.set('environmentId', environmentId);
+    void fetch(`/api/v1/file-share/get?${params}`, { signal: controller.signal })
       .then(async (res) => {
         const data = await res.json() as { shared?: boolean; token?: string };
         if (!res.ok || controller.signal.aborted) return;
@@ -770,7 +780,7 @@ export function FilePreviewPage() {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [canShareFiles, path]);
+  }, [canShareFiles, path, jobId, environmentId]);
 
   useEffect(() => {
     document.title = name ? `${name} · 文件预览` : '文件预览';
@@ -789,12 +799,14 @@ export function FilePreviewPage() {
     setError('');
     const loadFile = async () => {
       let filePath = requestedPath;
+      let sourceEnvironmentId = new URLSearchParams(window.location.search).get("environmentId") || urlEnvironmentId;
       if (fileShareToken && canReadFiles) {
         const endpoint = `/api/v1/file-share/resolve?fileShareToken=${encodeURIComponent(fileShareToken)}`;
-        const resolved = await requestPreviewJSON<{ path: string; readOnly?: false } | { readOnly: true }>(endpoint, { signal });
+        const resolved = await requestPreviewJSON<{ path: string; environmentId?: string; readOnly?: false } | { readOnly: true }>(endpoint, { signal });
         if (signal.aborted) return;
         if (!resolved.readOnly) {
           filePath = resolved.path;
+          sourceEnvironmentId = resolved.environmentId;
           setResolvedPath(filePath);
           setShowSource(defaultSourceView(filePath, filePreviewLines().line));
         }
@@ -807,8 +819,11 @@ export function FilePreviewPage() {
         return;
       }
 
-      const result = await readFile(filePath, jobId, { preview: true, signal });
-      if (!signal.aborted) setData(result);
+      const result = await readFile(filePath, jobId, { preview: true, signal, environmentId: sourceEnvironmentId });
+      if (!signal.aborted) {
+        setResolvedEnvironmentId(sourceEnvironmentId);
+        setData(result);
+      }
     };
     void loadFile()
       .catch((reason: unknown) => {
@@ -820,7 +835,7 @@ export function FilePreviewPage() {
         if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [jobId, requestedPath, fileShareToken, canReadFiles]);
+  }, [jobId, requestedPath, fileShareToken, canReadFiles, urlEnvironmentId]);
 
   useLayoutEffect(() => {
     if (!markdownReady || showSource) return;
@@ -914,9 +929,10 @@ export function FilePreviewPage() {
     if (url.searchParams.has('fileShareToken')) {
       url.searchParams.delete('fileShareToken');
       url.searchParams.set('path', displayPath);
+      if (environmentId) url.searchParams.set('environmentId', environmentId);
     }
     void copyLink(buildConfiguredFileLink(url), setLinkCopied);
-  }, [copyLink, displayPath]);
+  }, [copyLink, displayPath, environmentId]);
 
   const handleShare = useCallback(async () => {
     if (!path || !canShareFiles || shareLoading) return;
@@ -927,7 +943,7 @@ export function FilePreviewPage() {
       const data = await requestPreviewJSON<{ token?: string }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path }),
+        body: JSON.stringify({ path, environmentId, jobId }),
       });
       if (!data.token) throw new Error(`POST ${endpoint} returned no token\n${JSON.stringify(data)}`);
       setShareToken(data.token);
@@ -938,7 +954,7 @@ export function FilePreviewPage() {
     } finally {
       setShareLoading(false);
     }
-  }, [path, canShareFiles, shareLoading, copyLink]);
+  }, [path, canShareFiles, shareLoading, copyLink, environmentId, jobId]);
 
   const handleCopyShareLink = useCallback(() => {
     if (!shareToken) return;
@@ -961,6 +977,7 @@ export function FilePreviewPage() {
         const url = new URL(window.location.href);
         url.searchParams.delete('fileShareToken');
         url.searchParams.set('path', path);
+        if (environmentId) url.searchParams.set('environmentId', environmentId);
         window.history.replaceState(window.history.state, '', url);
         setTarget({ requestedPath: path, fileShareToken: '' });
         setResolvedPath('');
@@ -970,7 +987,7 @@ export function FilePreviewPage() {
     } finally {
       setShareLoading(false);
     }
-  }, [fileShareToken, path, shareToken, shareLoading]);
+  }, [fileShareToken, path, shareToken, shareLoading, environmentId]);
 
   const handleOutlineSelect = useCallback((id?: string) => {
     const article = markdownArticleRef.current;
@@ -1021,14 +1038,14 @@ export function FilePreviewPage() {
       }
       if (isPublic) return <>{children}</>;
       const localPath = normalizeLocalPath(path, target);
-      return <a href={buildFilePreviewUrl(localPath)} target="_blank" rel="noopener noreferrer">{children}</a>;
+      return <a href={buildFilePreviewUrl(localPath, jobId, undefined, environmentId)} target="_blank" rel="noopener noreferrer">{children}</a>;
     },
     img: ({ src, alt }) => {
       const target = typeof src === 'string' ? src : '';
-      return <MarkdownPreviewImage basePath={path} src={target} alt={alt || ''} fileShareToken={isPublic ? fileShareToken : ''} />;
+      return <MarkdownPreviewImage basePath={path} src={target} alt={alt || ''} fileShareToken={isPublic ? fileShareToken : ''} environmentId={environmentId} jobId={jobId} />;
     },
     table: ({ children }) => <div className="reader-table"><table>{children}</table></div>,
-  }), [path, fileShareToken, isPublic]);
+  }), [path, fileShareToken, isPublic, environmentId, jobId]);
   const markdownBody = useMemo(() => {
     const components: Components = {
       ...markdownComponents,
@@ -1045,7 +1062,7 @@ export function FilePreviewPage() {
     );
   }, [markdownComponents, appearance, previewContent]);
 
-  const serveUrl = isPublic ? buildSharedFileServeUrl(fileShareToken) : buildServeFileUrl(path);
+  const serveUrl = isPublic ? buildSharedFileServeUrl(fileShareToken) : buildServeFileUrl(path, environmentId, jobId);
 
   const sourceLabel = t(showSource ? 'pushMessages.returnToReading' : 'pushMessages.viewSource');
   const fullscreenLabel = t(fullscreen ? 'pushMessages.exitFullscreen' : 'pushMessages.fullscreen');
@@ -1152,14 +1169,14 @@ export function FilePreviewPage() {
         />
       )}
       {data && displayPath && !isSharedLink && (
-        <button type="button" className={fileActionClass} onClick={handleCopyLink} {...fileActionLabel('copyLink', 'clipboard', linkCopied ? 'copied' : undefined)} />
+        <button type="button" className={fileActionClass} onClick={handleCopyLink} {...fileActionLabel('copyLink', 'link', linkCopied ? 'copied' : undefined)} />
       )}
       {canShareFiles && data && !shareToken && (
         <button type="button" className={fileActionClass} onClick={handleShare} disabled={shareLoading} {...fileActionLabel('share', 'share', shareLoading ? 'sharing' : undefined)} />
       )}
       {canShareFiles && shareToken && (
         <>
-          <button type="button" className={fileActionClass} onClick={handleCopyShareLink} disabled={shareLoading} {...fileActionLabel('copyShareLink', 'link', shareCopied ? 'copied' : undefined)} />
+          <button type="button" className={fileActionClass} onClick={handleCopyShareLink} disabled={shareLoading} {...fileActionLabel('copyShareLink', 'share', shareCopied ? 'copied' : undefined)} />
           <button type="button" className={fileActionClass} onClick={handleUnshare} disabled={shareLoading} {...fileActionLabel('stopSharing', 'unlink')} />
         </>
       )}
@@ -1316,6 +1333,7 @@ export function FilePreviewPage() {
           <FileBrowser
             rootPath={browserRootPath}
             jobId={jobId}
+            environmentId={environmentId || browserEnvironmentId}
             selectedPath={browserFilePath}
             onFileSelect={async (nextPath) => {
               if (nextPath === browserFilePath || await handleFileSelect({ requestedPath: nextPath, fileShareToken: '' })) setFileBrowserOpen(false);
@@ -1427,7 +1445,7 @@ export function FilePreviewPage() {
           )}
         </main>
         {commentsAvailable && principal && (
-          <FilePreviewComments key={`${principal.user.id}:${path}`} id={commentsId} path={path}
+          <FilePreviewComments key={`${principal.user.id}:${environmentId || jobId}:${path}`} id={commentsId} path={path} environmentId={environmentId} jobId={jobId}
             userId={principal.user.id} canWrite={canWriteFiles} open={openPanel === 'comments'}
             anchored={(!openPanel || openPanel === 'comments') && (showSource || markdownReady)}
             readingAppearance={markdownReady && !showSource ? appearance : undefined} stageRef={stageRef} lines={sourceLines}

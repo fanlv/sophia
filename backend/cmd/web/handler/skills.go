@@ -2,13 +2,17 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/skills"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -18,9 +22,16 @@ import (
 // backend's own working directory: ACP AI Providers run with the agent workdir as
 // their cwd, so that directory is the only one whose project skills an AI Provider can
 // actually load.
-func (h *Handler) resolveSkillScope(global bool, agentID string) (skills.Scope, error) {
+func (h *Handler) resolveSkillScope(global bool, agentID, jobID string) (skills.Scope, error) {
 	if global {
 		return skills.Scope{Global: true}, nil
+	}
+	if jobID != "" && h.jobService != nil {
+		j, ok := h.jobService.Get(jobID)
+		if !ok || j.Deleted {
+			return skills.Scope{}, fmt.Errorf("job %q not found", jobID)
+		}
+		return skills.Scope{Dir: j.Workdir}, nil
 	}
 	agentID = strings.TrimSpace(agentID)
 	if agentID == "" {
@@ -38,14 +49,61 @@ func (h *Handler) resolveSkillScope(global bool, agentID string) (skills.Scope, 
 
 // SkillList returns installed skills for one scope from cache.
 func (h *Handler) SkillList(ctx context.Context, c *app.RequestContext) {
-	scope, err := h.resolveSkillScope(string(c.Query("global")) == "true", string(c.Query("agentId")))
+	global, agentID, jobID := c.Query("global") == "true", c.Query("agentId"), c.Query("jobId")
+	id, scope, ok := h.authorizeSkillScope(c, global, fileExecutionTarget{AgentID: agentID, JobID: jobID}, environments.FileRead)
+	if !ok {
+		return
+	}
+	if id != model.LocalEnvironmentID {
+		data, _ := json.Marshal(daemon.SkillsRequest{Action: "list", Global: scope.Global})
+		var result model.SkillListResponse
+		if err := h.environments.Call(ctx, id, daemon.Request{Operation: daemon.OpSkills, Path: scope.Dir, Data: data}, &result); err != nil {
+			httputil.MapError(c, err, environmentErrors)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+		return
+	}
+	items, ready, errText := h.skillsService.List(scope)
+	c.JSON(http.StatusOK, model.SkillListResponse{Code: 0, Skills: items, Ready: ready, Error: errText})
+}
+
+func (h *Handler) authorizeSkillScope(c *app.RequestContext, global bool, target fileExecutionTarget, permission string) (string, skills.Scope, bool) {
+	if firstNonEmptyString(target.JobID, c.Query("jobId")) != "" {
+		p, _ := CurrentPrincipal(c)
+		if !h.authService.HasPermission(p, auth.PermissionJobRead) {
+			c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "job.read is required"})
+			return "", skills.Scope{}, false
+		}
+	}
+	id, ok := h.fileEnvironment(c, target, permission)
+	if !ok {
+		return "", skills.Scope{}, false
+	}
+	scope, err := h.resolveSkillScope(global, target.AgentID, target.JobID)
+	if err != nil {
+		httputil.BadRequest(c, err.Error())
+		return "", skills.Scope{}, false
+	}
+	return id, scope, true
+}
+
+func (h *Handler) mutateRemoteSkills(ctx context.Context, c *app.RequestContext, id string, scope skills.Scope, request daemon.SkillsRequest) {
+	data, err := json.Marshal(request)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-
-	items, ready, errText := h.skillsService.List(scope)
-	c.JSON(http.StatusOK, model.SkillListResponse{Code: 0, Skills: items, Ready: ready, Error: errText})
+	var result model.SkillCommandResponse
+	if err := h.environments.RunCommand(ctx, id, daemon.Request{Operation: daemon.OpSkills, Path: scope.Dir, Data: data}, &result); err != nil {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	if result.Code != 0 {
+		c.JSON(http.StatusInternalServerError, result)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // SkillInstallProjectTools installs the sophia-cli binary and every skill
@@ -66,9 +124,14 @@ func (h *Handler) SkillAdd(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	scope, err := h.resolveSkillScope(req.Global, req.AgentID)
-	if err != nil {
-		httputil.BadRequest(c, err.Error())
+	id, scope, ok := h.authorizeSkillScope(c, req.Global, fileExecutionTarget{
+		EnvironmentID: req.EnvironmentID, AgentID: req.AgentID, JobID: req.JobID,
+	}, environments.FileWrite)
+	if !ok {
+		return
+	}
+	if id != model.LocalEnvironmentID {
+		h.mutateRemoteSkills(ctx, c, id, scope, daemon.SkillsRequest{Action: "add", Global: scope.Global, Add: req})
 		return
 	}
 
@@ -87,9 +150,14 @@ func (h *Handler) SkillRemove(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	scope, err := h.resolveSkillScope(req.Global, req.AgentID)
-	if err != nil {
-		httputil.BadRequest(c, err.Error())
+	id, scope, ok := h.authorizeSkillScope(c, req.Global, fileExecutionTarget{
+		EnvironmentID: req.EnvironmentID, AgentID: req.AgentID, JobID: req.JobID,
+	}, environments.FileWrite)
+	if !ok {
+		return
+	}
+	if id != model.LocalEnvironmentID {
+		h.mutateRemoteSkills(ctx, c, id, scope, daemon.SkillsRequest{Action: "remove", Global: scope.Global, Name: req.Name})
 		return
 	}
 
@@ -112,9 +180,14 @@ func (h *Handler) SkillUpdate(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	scope, err := h.resolveSkillScope(req.Global, req.AgentID)
-	if err != nil {
-		httputil.BadRequest(c, err.Error())
+	id, scope, ok := h.authorizeSkillScope(c, req.Global, fileExecutionTarget{
+		EnvironmentID: req.EnvironmentID, AgentID: req.AgentID, JobID: req.JobID,
+	}, environments.FileWrite)
+	if !ok {
+		return
+	}
+	if id != model.LocalEnvironmentID {
+		h.mutateRemoteSkills(ctx, c, id, scope, daemon.SkillsRequest{Action: "update", Global: scope.Global})
 		return
 	}
 

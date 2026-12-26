@@ -1,8 +1,9 @@
 package model
 
 type FileShareTarget struct {
-	Path        string                 `json:"path,omitempty"`
-	PushMessage PushMessageShareTarget `json:"pushMessage,omitzero"`
+	Path          string                 `json:"path,omitempty"`
+	EnvironmentID string                 `json:"environmentId,omitempty"`
+	PushMessage   PushMessageShareTarget `json:"pushMessage,omitzero"`
 }
 
 type PushMessageShareTarget struct {

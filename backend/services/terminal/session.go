@@ -46,6 +46,51 @@ func sendError(conn *websocket.Conn, err error) {
 	_ = writeJSON(conn, serverMessage{Type: "error", Message: err.Error()})
 }
 
+func proxyTerminal(ctx context.Context, browser, remote *websocket.Conn, authorize func() error) error {
+	browser.SetReadLimit(maxFrameSize)
+	remote.SetReadLimit(maxFrameSize)
+	_ = browser.SetReadDeadline(time.Now().Add(pongTimeout))
+	browser.SetPongHandler(func(string) error {
+		return browser.SetReadDeadline(time.Now().Add(pongTimeout))
+	})
+	done := make(chan error, 2)
+	forward := func(from, to *websocket.Conn, check func() error) {
+		for {
+			kind, data, err := from.ReadMessage()
+			if err == nil && check != nil {
+				err = check()
+			}
+			if err == nil {
+				_ = to.SetWriteDeadline(time.Now().Add(writeTimeout))
+				err = to.WriteMessage(kind, data)
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+	}
+	go forward(browser, remote, authorize)
+	go forward(remote, browser, nil)
+	ticker := time.NewTicker(pingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-done:
+			return err
+		case <-ticker.C:
+			if err := authorize(); err != nil {
+				return err
+			}
+			if err := browser.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeTimeout)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
 func relay(ctx context.Context, conn *websocket.Conn, p *process, workdir string, authorize func() error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	output := make(chan []byte, 1)

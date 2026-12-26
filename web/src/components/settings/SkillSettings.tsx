@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
 import { invalidateSkillsCache, type SkillInfo } from '../../utils/skills';
+import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
 import { useAuthPrincipal } from '../../auth';
 import '../TimerControls.css';
 import './SkillSettings.css';
@@ -97,6 +98,13 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
   const canManage = !!principal?.permissions.includes('skills.manage');
 
   const [scope, setScope] = useState<ScopeTab>('global');
+  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
+  const [environmentId, setEnvironmentId] = useState('local');
+  useEffect(() => {
+    const controller = new AbortController();
+    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
+    return () => controller.abort();
+  }, []);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -240,6 +248,7 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
     setError(null);
     const params = new URLSearchParams({ global: String(global) });
     if (!global) params.set('agentId', projectAgentId);
+    else if (environmentId !== 'local') params.set('environmentId', environmentId);
 
     // The backend builds its listing by shelling out to the skills CLI. Until
     // that first attempt finishes it answers ready=false, which must not be
@@ -271,7 +280,7 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
     }
     setLoading(false);
     setError(t('settings.skill.listNotReady'));
-  }, [scope, projectAgentId, agents.length, t]);
+  }, [scope, projectAgentId, agents.length, environmentId, t]);
 
   useEffect(() => {
     loadSkills();
@@ -287,10 +296,10 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
   /** Scope payload for the mutation endpoints, or null when project scope has
    *  no agent selected. */
   const scopePayload = useCallback((global: boolean) => {
-    if (global) return { global: true };
+    if (global) return { global: true, environmentId };
     if (!projectAgentId) return null;
     return { global: false, agentId: projectAgentId };
-  }, [projectAgentId]);
+  }, [environmentId, projectAgentId]);
 
   /** Read a mutation reply, raising the backend's full error text on failure. */
   const readCommandResult = async (resp: Response, fallbackKey: string) => {
@@ -527,6 +536,15 @@ export function SkillSettings({ agentId }: { agentId?: string }) {
           </div>
         </div>
 
+        {scope === 'global' && (
+          <label>
+            {t('executionEnvironments.title')}
+            {environments.length > 1 ? <select className="form-control" value={environmentId}
+              disabled={adding || updating} onChange={event => setEnvironmentId(event.target.value)}>
+              {environments.map(item => <option key={item.id} value={item.id}>{item.id === 'local' ? t('executionEnvironments.local') : item.name}</option>)}
+            </select> : <span> · {t('executionEnvironments.local')}</span>}
+          </label>
+        )}
         {scope === 'project' && (
           <div className="skill-agent-picker">
             <label className="skill-agent-label" htmlFor="skillProjectAgent">

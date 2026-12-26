@@ -734,6 +734,7 @@ func (sc *scheduler) fireHook(ctx context.Context, node model.GraphNode, key mod
 	// the hook goroutine does not violate the single-writer invariant.
 	svc := sc.svc
 	runID := sc.run.ID
+	environmentID := model.ExecutionEnvironmentID(sc.run.EnvironmentID)
 	nodeID := node.ID
 	nodeTitle := node.Title
 	nodeType := string(node.Type)
@@ -744,7 +745,13 @@ func (sc *scheduler) fireHook(ctx context.Context, node model.GraphNode, key mod
 	sc.hookWG.Add(1)
 	go func() {
 		defer sc.hookWG.Done()
-		shellhook.Run(logCtx, req)
+		if environmentID == model.LocalEnvironmentID {
+			shellhook.Run(logCtx, req)
+		} else if svc.execution.Hook != nil {
+			svc.execution.Hook(logCtx, environmentID, req)
+		} else {
+			req.Emit(shellhook.Outcome{ExitCode: -1, Message: "execution environment hook runner is unavailable", Failed: true})
+		}
 	}()
 }
 

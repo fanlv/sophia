@@ -5,16 +5,22 @@ import (
 	"net/http"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
 func (h *Handler) AIProviderList(ctx context.Context, c *app.RequestContext) {
+	if id := string(c.Query("environmentId")); id != "" && id != model.LocalEnvironmentID {
+		h.remoteAIProviderList(ctx, c, id)
+		return
+	}
 	_, err := h.acpProbeCache.LoadPersisted(ctx)
 	// Every list request attempts a live refresh. It never delays this response;
 	// concurrent requests coalesce into the refresh already in flight.
@@ -145,6 +151,31 @@ func (h *Handler) AIProviderList(ctx context.Context, c *app.RequestContext) {
 		Workdir:        workdir,
 		JobEnable:      jobEnable,
 	})
+}
+
+func (h *Handler) remoteAIProviderList(ctx context.Context, c *app.RequestContext, id string) {
+	if !h.requireEnvironment(c, id, environments.View) {
+		return
+	}
+	var inventory []daemon.ProviderInfo
+	if err := h.environments.Call(ctx, id, daemon.Request{Operation: daemon.OpProviders, Query: "capabilities"}, &inventory); err != nil {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	items := make([]model.AIProviderInfo, 0, len(inventory))
+	for _, info := range inventory {
+		builtin, found := catalog.FindBuiltinByID(info.ID)
+		if !found || !info.Installed {
+			continue
+		}
+		items = append(items, model.AIProviderInfo{AIProviderID: info.ID, Type: info.ID, DisplayName: info.Name,
+			Revision: catalog.BindingForBuiltin(builtin).Revision, Available: info.Error == "", Error: info.Error, Capabilities: []string{"acp"},
+			IconURL: IconCacheURL(builtin.IconURL), Models: info.Models, ThoughtLevels: info.ThoughtLevels})
+	}
+	principal, _ := CurrentPrincipal(c)
+	p := h.environmentPrincipal(c)
+	canExecute := h.authService.HasPermission(principal, auth.PermissionJobExecute) && h.environments.Can(id, p.id, environments.Execute, p.admin)
+	c.JSON(http.StatusOK, model.AIProviderListResponse{AIProviderList: items, JobEnable: canExecute})
 }
 
 func (h *Handler) refreshCustomAIProviderValidations(ctx context.Context) {

@@ -17,6 +17,7 @@ type TerminalPrepareRequest struct {
 }
 
 type TerminalPrepareResponse struct {
-	ID      string `json:"id"`
-	Workdir string `json:"workdir"`
+	ID            string `json:"id"`
+	Workdir       string `json:"workdir"`
+	EnvironmentID string `json:"environmentId,omitempty"`
 }

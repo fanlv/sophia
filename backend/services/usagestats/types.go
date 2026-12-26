@@ -119,6 +119,7 @@ type Snapshot struct {
 	// the same ID in its month is a no-op, which is what makes retries and
 	// crash-recovery replays safe. Snapshots without one are dropped.
 	EventID        string
+	EnvironmentID  string
 	AgentID        string
 	AgentName      string
 	ModelID        string
@@ -138,14 +139,15 @@ type Snapshot struct {
 // turnUsage stores only accounting data. It shares the monthly write and event
 // deduplication boundary with the existing counters.
 type turnUsage struct {
-	FinishedAtMs int64            `json:"at"`
-	SessionID    string           `json:"sessionId,omitempty"`
-	AIProviderID string           `json:"aiProviderId,omitempty"`
-	ModelID      string           `json:"modelId,omitempty"`
-	Tokens       int              `json:"tokens"`
-	Breakdown    *UsageBreakdown  `json:"breakdown,omitempty"`
-	Models       []turnModelUsage `json:"models,omitempty"`
-	Activity     *turnActivity    `json:"activity,omitempty"`
+	EnvironmentID string           `json:"environmentId,omitempty"`
+	FinishedAtMs  int64            `json:"at"`
+	SessionID     string           `json:"sessionId,omitempty"`
+	AIProviderID  string           `json:"aiProviderId,omitempty"`
+	ModelID       string           `json:"modelId,omitempty"`
+	Tokens        int              `json:"tokens"`
+	Breakdown     *UsageBreakdown  `json:"breakdown,omitempty"`
+	Models        []turnModelUsage `json:"models,omitempty"`
+	Activity      *turnActivity    `json:"activity,omitempty"`
 }
 
 // The recorder owns these values after appending the Turn. Month snapshots

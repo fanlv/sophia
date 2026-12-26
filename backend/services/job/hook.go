@@ -45,6 +45,7 @@ type EndHookPolicy struct {
 	// viewer (see viewer.go): the user is already looking at the output, so a
 	// "task finished" notification is noise. Graph node hooks are unaffected.
 	SkipWhenWatched bool
+	Run             func(context.Context, string, shellhook.Request)
 }
 
 // SetEndHookPolicyProvider wires the global default end-hook policy getter.
@@ -104,6 +105,7 @@ func (s *serviceImpl) fireEndHook(ctx context.Context, job *model.Job, round int
 	title := job.Title
 	mode := job.Mode
 	workdir := job.Workdir
+	environmentID := model.ExecutionEnvironmentID(job.EnvironmentID)
 	s.mu.RUnlock()
 	if queuedMessages > 0 {
 		logger.Infof(ctx, "[hook] skipped (job has queued messages): source=%s jobId=%s sessionId=%s queued=%d",
@@ -136,6 +138,10 @@ func (s *serviceImpl) fireEndHook(ctx context.Context, job *model.Job, round int
 	}
 	logCtx := context.WithoutCancel(ctx)
 	safe.Go(logCtx, func() {
-		shellhook.Run(logCtx, req)
+		if environmentID == model.LocalEnvironmentID {
+			shellhook.Run(logCtx, req)
+		} else if policy.Run != nil {
+			policy.Run(logCtx, environmentID, req)
+		}
 	})
 }

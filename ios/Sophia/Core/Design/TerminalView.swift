@@ -5,6 +5,7 @@ enum TerminalTarget {
     case job(id: String)
     case agent(id: String, workdir: String? = nil)
 
+    @MainActor
     func pageURL(baseURL: URL) throws -> URL {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         var query = [

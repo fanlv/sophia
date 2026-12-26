@@ -917,7 +917,7 @@ func (g *imGateway) sendQueuedJobMessage(ctx context.Context, task *imQueuedJobT
 		reply = "(AI 未生成回复)"
 	}
 
-	g.replyToMessage(ctx, task.msg.Platform, task.msg.MessageID, reply)
+	g.replyToMessage(g.h.withExecutionEnvironment(ctx, j.EnvironmentID), task.msg.Platform, task.msg.MessageID, reply)
 	return nil
 }
 
@@ -1269,6 +1269,11 @@ func (g *imGateway) handleGroupChat(ctx context.Context, msg *messaging.Message)
 
 	logger.Debugf(ctx, "[im] group chat prompt len=%d", len(prompt))
 
+	if id, agentErr := g.resolveAgentID(nil); agentErr == nil {
+		if ws, ok := g.h.agentService.Find(id); ok {
+			ctx = g.h.withExecutionEnvironment(ctx, ws.EnvironmentID)
+		}
+	}
 	reply, err := g.h.generateText(ctx, *replyAIProvider, prompt, msg.Content)
 	if err != nil {
 		logger.Errorf(ctx, "[im] group chat: generate reply failed: chat=%s err=%v", msg.ChatID, err)
@@ -1371,9 +1376,13 @@ func (g *imGateway) resolveJob(
 		ACPMode:         msgAIProvider.ACPMode,
 		ACPThoughtLevel: msgAIProvider.ACPThoughtLevel,
 		Mode:            model.JobModeInteractive,
-		Workdir:         ws.Workdir,
 		AgentID:         wsID,
 		ClientMessageID: imCreateJobClientMessageID(msg),
+	}
+	if model.ExecutionEnvironmentID(ws.EnvironmentID) == model.LocalEnvironmentID && ws.BindingVersion <= 1 {
+		req.Workdir = ws.Workdir
+	} else {
+		req.BindingVersion = &ws.BindingVersion
 	}
 
 	j, _, err := g.h.createJobIdempotent(ctx, req)
@@ -1511,6 +1520,15 @@ func (g *imGateway) replyMediaAware(ctx context.Context, r messaging.MediaReplie
 		if part.text != "" {
 			g.replyTextChunks(ctx, r, platform, messageID, part.text)
 			continue
+		}
+		if id := executionEnvironment(ctx); id != model.LocalEnvironmentID && part.media.Path != "" {
+			file, err := g.h.copyEnvironmentAttachment(ctx, id, part.media.Path)
+			if err != nil {
+				logger.Warnf(ctx, "[im] read remote output from %s: %v", id, err)
+				g.replyTextChunks(ctx, r, platform, messageID, part.fallback+"\n"+userReplyText(err))
+				continue
+			}
+			part.media.Path = file.Path
 		}
 		if err := r.ReplyMedia(ctx, messageID, part.media); err != nil {
 			logger.Errorf(ctx, "[im] media reply failed: platform=%s msg=%s fallback=%q err=%v",

@@ -19,6 +19,7 @@ import (
 type jobRunnerImpl struct {
 	h                        *Handler
 	workdir                  string
+	environmentID            string
 	wsID                     string
 	preparedExecutionOnce    sync.Once
 	preparedExecutionRelease func()
@@ -38,9 +39,10 @@ var _ job.JobRunner = (*jobRunnerImpl)(nil)
 // newJobRunner creates a jobRunnerImpl from a job's current fields.
 func newJobRunner(h *Handler, j *model.Job) *jobRunnerImpl {
 	return &jobRunnerImpl{
-		h:       h,
-		workdir: j.Workdir,
-		wsID:    j.AgentID,
+		h:             h,
+		workdir:       j.Workdir,
+		environmentID: model.ExecutionEnvironmentID(j.EnvironmentID),
+		wsID:          j.AgentID,
 	}
 }
 
@@ -98,6 +100,7 @@ func (r *jobRunnerImpl) PrepareAcceptedMessage(ctx context.Context, jobID, sessi
 }
 
 func (r *jobRunnerImpl) InitSession(ctx context.Context, jobID string, overrides *model.SessionOverrides) (string, error) {
+	ctx = r.h.withExecutionEnvironment(ctx, r.environmentID)
 	if overrides != nil && overrides.AIProviderBinding != nil && (r.checkNewSessionBinding || overrides.CarryConversationContext) {
 		if err := r.h.ensureBindingAvailable(ctx, *overrides.AIProviderBinding); err != nil {
 			r.ReleasePreparedExecution()
@@ -304,6 +307,7 @@ func (r *jobRunnerImpl) ResolveAIProviderSnapshotWithLease(
 	ctx context.Context,
 	identifier string,
 ) (model.GraphAIProviderSnapshot, func(), error) {
+	ctx = r.h.withExecutionEnvironment(ctx, r.environmentID)
 	resolved, found, err := r.h.aiProviderCatalog.Resolve(ctx, identifier)
 	if err != nil {
 		return model.GraphAIProviderSnapshot{}, nil, fmt.Errorf("resolve AI Provider %q failed: %w", identifier, err)
@@ -319,7 +323,7 @@ func (r *jobRunnerImpl) ResolveAIProviderSnapshotWithLease(
 			resolved.Lifecycle,
 		)
 	}
-	release, acquired := r.h.aiProviderExecutions.acquireExecution(resolved.AIProviderID)
+	release, acquired := r.h.aiProviderExecutions.acquireExecution(providerExecutionKey(r.environmentID, resolved.AIProviderID))
 	if !acquired {
 		return model.GraphAIProviderSnapshot{}, nil, fmt.Errorf(
 			"AIProviderID %q cannot be snapshotted for a new GraphRun: AI Provider deletion is in progress",
@@ -348,6 +352,7 @@ func (r *jobRunnerImpl) ValidateAIProviderBindingWithLease(
 	ctx context.Context,
 	binding model.AIProviderRuntimeBinding,
 ) (func(), error) {
+	ctx = r.h.withExecutionEnvironment(ctx, r.environmentID)
 	entry, found, err := r.h.aiProviderCatalog.Find(ctx, binding.AIProviderID)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -385,7 +390,7 @@ func (r *jobRunnerImpl) ValidateAIProviderBindingWithLease(
 			lifecycle,
 		)
 	}
-	release, acquired := r.h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
+	release, acquired := r.h.aiProviderExecutions.acquireExecution(providerExecutionKey(r.environmentID, binding.AIProviderID))
 	if !acquired {
 		return nil, fmt.Errorf(
 			"AIProviderID %q revision %q cannot execute Graph: AI Provider deletion is in progress",

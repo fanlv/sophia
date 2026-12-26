@@ -48,10 +48,19 @@ type Service struct {
 }
 
 func New(ctx context.Context, serve bool) *Service {
-	s := &Service{ctx: ctx}
-	s.repo, s.initError = repository.NewAIProviderProxyRepo()
+	repo, err := repository.NewAIProviderProxyRepo()
+	return newService(ctx, repo, err, serve, serve)
+}
+
+// NewAt starts a managed proxy using only the state in dir.
+func NewAt(ctx context.Context, dir string) *Service {
+	return newService(ctx, repository.AIProviderProxyRepo{Dir: dir}, nil, true, false)
+}
+
+func newService(ctx context.Context, repo repository.AIProviderProxyRepo, err error, serve, migrateLegacy bool) *Service {
+	s := &Service{ctx: ctx, repo: repo, initError: err}
 	if s.initError == nil {
-		s.state, s.initError = s.repo.Load(serve)
+		s.state, s.initError = s.repo.Load(migrateLegacy)
 	}
 	if s.initError != nil || !serve {
 		return s

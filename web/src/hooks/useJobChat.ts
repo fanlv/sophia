@@ -370,6 +370,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const [error, setError] = useState<string | null>(null);
   const [titleGenerationError, setTitleGenerationError] = useState<string | null>(null);
   const [sessionWorkdir, setSessionWorkdir] = useState<string | null>(null);
+  const [jobEnvironmentId, setJobEnvironmentId] = useState<string>();
   const [sessionModelId, setSessionModelId] = useState<string | null>(null);
   const [sessionType, setSessionType] = useState<string | null>(null);
   const [jobInitialAIProviderId, setJobInitialAIProviderId] = useState<string | null>(null);
@@ -2972,6 +2973,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         }
         // Hydrate base job metadata on refresh.
         if (job.workdir) setSessionWorkdir(job.workdir);
+        setJobEnvironmentId(job.environmentId || "local");
         // Model, AI Provider and thought level are per-session; they will
         // be hydrated from GetMessagesResponse when session history is loaded below.
 
@@ -3317,6 +3319,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     // on *_END events. Falls back to Date.now() before any event is seen.
     getServerNow: getServerNowEstimate,
     sessionWorkdir,
+    jobEnvironmentId,
     sessionModelId,
     sessionType,
     jobInitialAIProviderId,

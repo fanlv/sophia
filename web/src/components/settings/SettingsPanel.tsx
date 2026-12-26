@@ -11,6 +11,9 @@ import { AIProviderRoleSettings } from './AIProviderRoleSettings';
 import { LarkSettings } from './LarkSettings';
 import { WeChatSettings } from './WeChatSettings';
 import { AgentsSettings } from './AgentsSettings';
+import { ProjectConventionsSettings } from './ProjectConventionsSettings';
+import { EnvironmentScopedProviders } from './RemoteProviderSettings';
+import { ExecutionEnvironmentSettings } from './ExecutionEnvironmentSettings';
 import { LogsSettings } from './LogsSettings';
 import { DataManagementSettings } from './DataManagementSettings';
 import { APNSSettings } from './APNSSettings';
@@ -38,6 +41,10 @@ export function SettingsPanel({
       return <GeneralSettings onSettingsChanged={onSettingsChanged} />;
     case 'agent':
       return <AgentsSettings />;
+    case 'project-conventions':
+      return <ProjectConventionsSettings />;
+    case 'execution-environments':
+      return <ExecutionEnvironmentSettings />;
     case 'message-presets':
       return <MessagePresetSettings onDirtyChange={onMessagePresetsDirtyChange} />;
     case 'account':
@@ -51,9 +58,9 @@ export function SettingsPanel({
     case 'skill':
       return <SkillSettings agentId={agentId} />;
     case 'aiProviders':
-      return <AIProviderInstallSettings onSettingsChanged={onSettingsChanged} />;
+      return <EnvironmentScopedProviders view="manage"><AIProviderInstallSettings onSettingsChanged={onSettingsChanged} /></EnvironmentScopedProviders>;
     case 'ai-provider-env':
-      return <ACPSettings />;
+      return <EnvironmentScopedProviders view="env"><ACPSettings /></EnvironmentScopedProviders>;
     case 'ai-provider-roles':
       return <AIProviderRoleSettings />;
     case 'lark':
@@ -63,7 +70,7 @@ export function SettingsPanel({
     case 'storage':
       return <DataManagementSettings onHistoryChanged={onSettingsChanged} />;
     case 'proxy':
-      return <AIProviderProxySettings />;
+      return <EnvironmentScopedProviders view="proxy"><AIProviderProxySettings /></EnvironmentScopedProviders>;
     case 'apns':
       return <APNSSettings />;
     case 'shell-notifications':

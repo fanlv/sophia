@@ -14,9 +14,12 @@ export type FileCommentChange =
   | { method: 'PATCH'; id: string; content: string }
   | { method: 'DELETE'; id: string };
 
-export async function requestFileComments(path: string, signal: AbortSignal, change?: FileCommentChange): Promise<FileComment[]> {
+export async function requestFileComments(path: string, signal: AbortSignal, change?: FileCommentChange, environmentId?: string, jobId?: string): Promise<FileComment[]> {
   const id = change && change.method !== 'POST' ? `/${encodeURIComponent(change.id)}` : '';
-  const endpoint = `/api/v1/file-comments${id}?${new URLSearchParams({ path })}`;
+  const params = new URLSearchParams({ path });
+  if (environmentId) params.set('environmentId', environmentId);
+  if (jobId) params.set('jobId', jobId);
+  const endpoint = `/api/v1/file-comments${id}?${params}`;
   const body = change?.method === 'POST' ? { ...change.anchor, id: change.id, content: change.content }
     : change?.method === 'PATCH' ? { content: change.content } : undefined;
   const result = await requestPreviewJSON<{ comments: FileComment[] }>(endpoint, {

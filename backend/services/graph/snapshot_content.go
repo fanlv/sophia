@@ -36,7 +36,7 @@ func (s *serviceImpl) buildSnapshotContent(
 			continue
 		}
 		snapshot, inherited := inheritedAIProviders[node.ID]
-		if id := strings.TrimSpace(node.Config.AgentID); id == "" {
+		if id := strings.TrimSpace(node.Config.AgentID); id == "" && !inherited {
 			snapshot.AIProviderType = node.Config.AIProviderType
 			snapshot.ModelID = node.Config.ModelID
 			snapshot.ACPMode = node.Config.ACPMode

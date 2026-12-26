@@ -21,6 +21,7 @@ interface DirFileEntry {
 
 interface DirPickerProps {
   initialPath: string;
+  environmentId?: string;
   basePath?: string;
   // When true the picker also lists files: clicking a directory navigates into
   // it, clicking a file selects it, and Confirm returns the selected file (or
@@ -33,7 +34,7 @@ interface DirPickerProps {
   onCancel: () => void;
 }
 
-export function DirPicker({ initialPath, basePath, selectFile, title, onConfirm, onCancel }: DirPickerProps) {
+export function DirPicker({ initialPath, environmentId, basePath, selectFile, title, onConfirm, onCancel }: DirPickerProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const [currentPath, setCurrentPath] = useState(initialPath || '');
@@ -85,6 +86,7 @@ export function DirPicker({ initialPath, basePath, selectFile, title, onConfirm,
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         const query = new URLSearchParams();
+        if (environmentId) query.set('environmentId', environmentId);
         if (target) query.set('path', target);
         if (selectFile) query.set('showFiles', 'true');
         const params = query.toString() ? `?${query.toString()}` : '';
@@ -114,11 +116,11 @@ export function DirPicker({ initialPath, basePath, selectFile, title, onConfirm,
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [basePath, isWithinBase, selectFile]);
+  }, [basePath, environmentId, isWithinBase, selectFile]);
 
   const fetchRecentDirs = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/recent-dirs');
+      const res = await fetch(environmentId ? `/api/v1/recent-dirs?environmentId=${encodeURIComponent(environmentId)}` : '/api/v1/recent-dirs');
       const data = await res.json();
       if (data.code === 0 && Array.isArray(data.dirs)) {
         setRecentDirs(data.dirs);
@@ -126,14 +128,14 @@ export function DirPicker({ initialPath, basePath, selectFile, title, onConfirm,
     } catch {
       // ignore
     }
-  }, []);
+  }, [environmentId]);
 
   const saveRecentDir = async (dir: string) => {
     try {
       await fetch('/api/v1/recent-dirs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dir }),
+        body: JSON.stringify({ dir, environmentId }),
       });
     } catch {
       // ignore
@@ -158,7 +160,7 @@ export function DirPicker({ initialPath, basePath, selectFile, title, onConfirm,
       const res = await fetch('/api/v1/mkdir', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ parent: currentPath, name }),
+        body: JSON.stringify({ parent: currentPath, name, environmentId }),
       });
       const data = await res.json();
       if (data.code === 0) {

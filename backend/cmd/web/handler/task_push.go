@@ -17,10 +17,8 @@ import (
 var taskPushKeyPaths atomic.Pointer[[]string]
 
 func (h *Handler) taskPushContext(ctx context.Context, c *app.RequestContext) context.Context {
-	if h.taskPush != nil {
-		if principal, ok := CurrentPrincipal(c); ok {
-			return model.WithTaskPushActor(ctx, principal.User.ID)
-		}
+	if principal, ok := CurrentPrincipal(c); ok {
+		return model.WithTaskPushActor(ctx, principal.User.ID)
 	}
 	return ctx
 }

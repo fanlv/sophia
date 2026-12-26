@@ -143,7 +143,7 @@ enum ChatLinkTarget {
 
     /// `jobID` 只在从某个 Job 打开文件时才带上：文件浏览这类没有 Job 上下文的入口留空，
     /// 与 Web 端 `buildFilePreviewUrl` 的行为一致。
-    static func filePreviewURL(baseURL: URL, path: String, jobID: String = "", lineRange: (line: Int, endLine: Int?)? = nil) -> URL? {
+    static func filePreviewURL(baseURL: URL, path: String, jobID: String = "", lineRange: (line: Int, endLine: Int?)? = nil, environmentID: String? = nil) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             return nil
         }
@@ -154,6 +154,9 @@ enum ChatLinkTarget {
         ]
         if !jobID.isEmpty {
             items.append(URLQueryItem(name: "jobId", value: jobID))
+        }
+        if let environmentID {
+            items.append(URLQueryItem(name: "environmentId", value: environmentID))
         }
         if let lineRange {
             items.append(URLQueryItem(name: "line", value: String(lineRange.line)))
@@ -402,7 +405,7 @@ struct ChatWebViewPage: View {
                 Button { copyDestination() } label: {
                     Label(
                         copied ? "已复制" : destination.copyTarget.buttonTitle,
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
+                        systemImage: copied ? "checkmark" : "link"
                     )
                 }
                 .accessibilityLabel(copied ? destination.copyTarget.copiedAnnouncement : destination.copyTarget.buttonTitle)
@@ -450,7 +453,12 @@ struct ChatWebViewPage: View {
         defer { downloadingPath = nil }
         do {
             let fileName = URL(fileURLWithPath: path).lastPathComponent
-            let url = try await model.apiClient().downloadAgentFile(path: path, fileName: fileName)
+            let scope = URLComponents(url: destination.url, resolvingAgainstBaseURL: false)?.queryItems
+            let url = try await model.apiClient().downloadAgentFile(
+                path: path, fileName: fileName,
+                environmentID: scope?.first(where: { $0.name == "environmentId" })?.value,
+                jobID: scope?.first(where: { $0.name == "jobId" })?.value
+            )
             let file = AgentFileExport(url: url)
             if !Task.isCancelled {
                 exportRequest = file

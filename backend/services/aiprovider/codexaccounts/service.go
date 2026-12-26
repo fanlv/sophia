@@ -26,13 +26,15 @@ import (
 var ErrConflict = errors.New("Codex account state conflict")
 
 type Options struct {
-	Root        context.Context
-	Environment func() map[string]string
-	Acquire     func(ctx context.Context, force bool) (func(), error)
-	Invalidate  func(context.Context) error
+	Root           context.Context
+	RepositoryFile string
+	Environment    func() map[string]string
+	Acquire        func(ctx context.Context, force bool) (func(), error)
+	Invalidate     func(context.Context) error
 }
 
 type Service struct {
+	autoSwitchMu    sync.Mutex
 	mu              sync.Mutex
 	repo            *repository.CodexAccountRepo
 	options         Options
@@ -43,9 +45,15 @@ type Service struct {
 }
 
 func NewService(options Options) (*Service, error) {
-	repo, err := repository.NewCodexAccountRepo()
-	if err != nil {
-		return nil, err
+	var repo *repository.CodexAccountRepo
+	if options.RepositoryFile != "" {
+		repo = repository.NewCodexAccountRepoAt(options.RepositoryFile)
+	} else {
+		var err error
+		repo, err = repository.NewCodexAccountRepo()
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &Service{repo: repo, options: options, logins: map[string]*loginAttempt{}}, nil
 }

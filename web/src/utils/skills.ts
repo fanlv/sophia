@@ -29,6 +29,7 @@ export interface SkillScopeResult {
 
 const cachedSkills = new Map<string, SkillInfo[]>();
 const inflight = new Map<string, Promise<SkillInfo[]>>();
+let cacheVersion = 0;
 
 const READY_RETRY_DELAY_MS = 400;
 const READY_RETRY_ATTEMPTS = 25;
@@ -39,9 +40,11 @@ function sleep(ms: number): Promise<void> {
 
 /** One raw scope read. Pass agentId for the project scope; the backend
  *  rejects a project-scope request without it. */
-export async function fetchSkillScope(global: boolean, agentId?: string): Promise<SkillScopeResult> {
+export async function fetchSkillScope(global: boolean, agentId?: string, environmentId?: string, jobId?: string): Promise<SkillScopeResult> {
   const params = new URLSearchParams({ global: String(global) });
-  if (!global && agentId) params.set('agentId', agentId);
+  if (jobId) params.set('jobId', jobId);
+  else if (agentId) params.set('agentId', agentId);
+  if (environmentId) params.set('environmentId', environmentId);
   try {
     const res = await fetch(`/api/v1/skills/list?${params.toString()}`, { cache: 'no-store' });
     const data = await res.json();
@@ -71,31 +74,32 @@ function mergeScopes(global: SkillInfo[], project: SkillInfo[]): SkillInfo[] {
 /** Skills visible to an AI Provider running in agentId: global plus that
  *  agent's project skills. Without a agentId only global is returned —
  *  guessing a project directory would list skills the aiProvider cannot load. */
-export function fetchSkills(agentId?: string): Promise<SkillInfo[]> {
-  const key = agentId || '';
+export function fetchSkills(agentId?: string, environmentId?: string, jobId?: string, workdir?: string): Promise<SkillInfo[]> {
+  const key = JSON.stringify([agentId, environmentId, jobId, workdir]);
   const cached = cachedSkills.get(key);
   if (cached) return Promise.resolve(cached);
   const pending = inflight.get(key);
   if (pending) return pending;
 
-  const run = (async () => {
+  const version = cacheVersion;
+  const run: Promise<SkillInfo[]> = (async () => {
     for (let attempt = 0; attempt < READY_RETRY_ATTEMPTS; attempt++) {
       const [global, project] = await Promise.all([
-        fetchSkillScope(true),
-        agentId
-          ? fetchSkillScope(false, agentId)
+        fetchSkillScope(true, agentId, environmentId, jobId),
+        agentId || jobId
+          ? fetchSkillScope(false, agentId, environmentId, jobId)
           : Promise.resolve<SkillScopeResult>({ skills: [], ready: true, error: '' }),
       ]);
       if (global.ready && project.ready) {
         const merged = mergeScopes(global.skills, project.skills);
-        cachedSkills.set(key, merged);
+        if (!global.error && !project.error && version === cacheVersion) cachedSkills.set(key, merged);
         return merged;
       }
       await sleep(READY_RETRY_DELAY_MS);
     }
     throw new Error('skill list cache is not ready');
   })().finally(() => {
-    inflight.delete(key);
+    if (inflight.get(key) === run) inflight.delete(key);
   });
   inflight.set(key, run);
   return run;
@@ -103,12 +107,13 @@ export function fetchSkills(agentId?: string): Promise<SkillInfo[]> {
 
 /** Drop every cached scope. Call after any skill install / uninstall / update. */
 export function invalidateSkillsCache(): void {
+  cacheVersion++;
   cachedSkills.clear();
   inflight.clear();
 }
 
-export function prefetchSkills(agentId?: string): void {
-  void fetchSkills(agentId).catch(() => {
+export function prefetchSkills(agentId?: string, environmentId?: string, workdir?: string): void {
+  void fetchSkills(agentId, environmentId, undefined, workdir).catch(() => {
     // Best-effort warmup; interactive "/" completion will retry on demand.
   });
 }

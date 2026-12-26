@@ -280,9 +280,11 @@ type AIProviderListResponse struct {
 }
 
 type CreateJobResponse struct {
-	JobID     string `json:"jobId"`
-	CreatedAt int64  `json:"createdAt"`
-	Status    string `json:"status,omitempty"`
+	JobID         string `json:"jobId"`
+	EnvironmentID string `json:"environmentId,omitempty"`
+	CreatedAt     int64  `json:"createdAt"`
+	Status        string `json:"status,omitempty"`
+	Workdir       string `json:"workdir,omitempty"`
 }
 
 // JobMessageReceipt describes the execution of one accepted Job message.
@@ -301,22 +303,24 @@ type JobMessageReceipt struct {
 // stays cheap to serialize and transfer. Callers that need those fields must
 // hit the detail endpoint (GET /api/v1/job/:jobId) which returns the full Job.
 type JobSummary struct {
-	ID              string    `json:"id"`
-	Title           string    `json:"title"`
-	AIProviderID    string    `json:"aiProviderId,omitempty"`
-	ModelID         string    `json:"modelId,omitempty"`
-	ACPMode         string    `json:"acpMode,omitempty"`
-	ACPThoughtLevel string    `json:"acpThoughtLevel,omitempty"`
-	Status          JobStatus `json:"status"`
-	Mode            JobMode   `json:"mode"`
-	AgentID         string    `json:"agentId,omitempty"`
-	Workdir         string    `json:"workdir,omitempty"`
-	CreatedAt       int64     `json:"createdAt"`
-	UpdatedAt       int64     `json:"updatedAt"`
-	PinnedAt        int64     `json:"pinnedAt,omitempty"`
-	SessionCount    int       `json:"sessionCount"`
-	ScheduleID      string    `json:"scheduleId,omitempty"`
-	ShareToken      string    `json:"shareToken,omitempty"`
+	ID                  string    `json:"id"`
+	Title               string    `json:"title"`
+	AIProviderID        string    `json:"aiProviderId,omitempty"`
+	ModelID             string    `json:"modelId,omitempty"`
+	ACPMode             string    `json:"acpMode,omitempty"`
+	ACPThoughtLevel     string    `json:"acpThoughtLevel,omitempty"`
+	Status              JobStatus `json:"status"`
+	Mode                JobMode   `json:"mode"`
+	AgentID             string    `json:"agentId,omitempty"`
+	EnvironmentID       string    `json:"environmentId,omitempty"`
+	AgentBindingVersion uint64    `json:"agentBindingVersion,omitempty"`
+	Workdir             string    `json:"workdir,omitempty"`
+	CreatedAt           int64     `json:"createdAt"`
+	UpdatedAt           int64     `json:"updatedAt"`
+	PinnedAt            int64     `json:"pinnedAt,omitempty"`
+	SessionCount        int       `json:"sessionCount"`
+	ScheduleID          string    `json:"scheduleId,omitempty"`
+	ShareToken          string    `json:"shareToken,omitempty"`
 }
 
 type ListJobsResponse struct {
@@ -357,6 +361,8 @@ type AgentSummary struct {
 	Title             string `json:"title"`
 	Description       string `json:"description"`
 	Workdir           string `json:"workdir"`
+	EnvironmentID     string `json:"environmentId,omitempty"`
+	BindingVersion    uint64 `json:"bindingVersion"`
 	DefaultAIProvider string `json:"defaultAIProvider"`
 	DefaultModel      string `json:"defaultModel"`
 	Color             string `json:"color,omitempty"`
@@ -398,7 +404,10 @@ type ScheduleInfo struct {
 	UpdatedAt        int64     `json:"updatedAt"`
 
 	// LatestJob links to the most recent execution with a Job that still exists.
-	LatestJob *TimerJobReference `json:"latestJob,omitempty"`
+	LatestJob                *TimerJobReference `json:"latestJob,omitempty"`
+	EnvironmentID            string             `json:"environmentId,omitempty"`
+	ProjectConventionVersion uint64             `json:"projectConventionVersion,omitempty"`
+	ProviderRevision         string             `json:"providerRevision,omitempty"`
 }
 
 type CreateScheduleResponse struct {

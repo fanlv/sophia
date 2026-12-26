@@ -56,6 +56,11 @@ struct AgentAvatarView: View {
     }
 }
 
+private func imageNamespace(_ server: String, environmentID: String?, jobID: String?) -> String {
+    guard let environmentID, environmentID != "local" else { return server }
+    return [server, environmentID, jobID ?? ""].joined(separator: "|")
+}
+
 /// 消息图片的统一入口。时间线只加载 280pt 缩略图；进入查看器后再按原尺寸解码，
 /// 避免普通滚动为了少数会被打开的图片长期占用大块位图内存。
 struct AuthenticatedMessageImage: View {
@@ -76,6 +81,8 @@ struct AuthenticatedMessageImage: View {
     let path: String
     var alt = ""
     var typography: Typography = .chat
+    var environmentID: String? = nil
+    var jobID: String? = nil
 
     @State private var image: UIImage?
     @State private var error: String?
@@ -87,7 +94,7 @@ struct AuthenticatedMessageImage: View {
 
     var body: some View {
         // 服务地址取成局部常量，下面几处缓存查询共用。
-        let namespace = appModel.serverAddress
+        let namespace = imageNamespace(appModel.serverAddress, environmentID: environmentID, jobID: jobID)
         // 缓存命中就直接用真实图片渲染这一帧。异步等一帧再换，会让高度先按占位算一次
         // 再跳到实际值；这种跳动落在视口上方时就是「阅读位置被顶走」。
         let displayed = image ?? ChatImageLoader.shared.cachedImage(
@@ -130,7 +137,7 @@ struct AuthenticatedMessageImage: View {
                 .accessibilityLabel(alt.isEmpty ? "查看图片".localizedForApp : "\("查看图片".localizedForApp): \(alt)")
                 .accessibilityHint("打开支持缩放的图片查看器".localizedForApp)
                 .fullScreenCover(isPresented: $presentsViewer) {
-                    MessageImageViewer(path: path, thumbnail: displayed)
+                    MessageImageViewer(path: path, thumbnail: displayed, environmentID: environmentID, jobID: jobID)
                 }
             } else if let error {
                 Button {
@@ -154,7 +161,7 @@ struct AuthenticatedMessageImage: View {
                     .accessibilityLabel("正在加载图片".localizedForApp)
             }
         }
-        .task(id: path) {
+        .task(id: [path, namespace]) {
             image = nil
             error = nil
             do {
@@ -164,7 +171,7 @@ struct AuthenticatedMessageImage: View {
                     namespace: namespace,
                     maxPixelSize: Self.thumbnailMaxSize
                 ) {
-                    try await client.fileData(path: path)
+                    try await client.fileData(path: path, environmentID: environmentID, jobID: jobID)
                 }
             } catch let apiError as APIError {
                 error = apiError.detail
@@ -188,6 +195,8 @@ private struct MessageImageViewer: View {
 
     let path: String
     let thumbnail: UIImage
+    var environmentID: String? = nil
+    var jobID: String? = nil
 
     @State private var original: ChatImageLoader.LoadedImage?
     @State private var scale: CGFloat = 1
@@ -506,10 +515,10 @@ private struct MessageImageViewer: View {
             let client = try appModel.apiClient()
             let loadedImage = try await ChatImageLoader.shared.loadImage(
                 path: path,
-                namespace: appModel.serverAddress,
+                namespace: imageNamespace(appModel.serverAddress, environmentID: environmentID, jobID: jobID),
                 maxPixelSize: nil
             ) {
-                try await client.fileData(path: path)
+                try await client.fileData(path: path, environmentID: environmentID, jobID: jobID)
             }
             guard !Task.isCancelled else { return }
             original = loadedImage

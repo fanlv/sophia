@@ -1,3 +1,4 @@
+import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshButton } from '../RefreshButton';
@@ -46,6 +47,13 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
   const [mode, setMode] = useState<StatsMode>('cost');
   const [agentMetric, setAgentMetric] = useState<AgentMetric>('turns');
   const [agentId, setAgentId] = useState('');
+  const [environmentId, setEnvironmentId] = useState('');
+  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
+    return () => controller.abort();
+  }, []);
   const [aiProviderId, setAIProviderId] = useState('');
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [knownAIProviders, setKnownAIProviders] = useState<Record<string, UsageAIProvider>>({});
@@ -56,6 +64,7 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
   const activityFilters = !cost && mode !== 'tokens';
   const params = new URLSearchParams();
   if (agentId) params.set('agentId', agentId);
+  if (environmentId) params.set('environmentId', environmentId);
   if (preset === 'all') params.set('all', '1');
   else if (preset === '24h') params.set('hours', '24');
   else if (preset === 'custom') {
@@ -137,6 +146,13 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
             {RANGES.map((range) => <option key={range} value={range}>{rangeLabel(range)}</option>)}
           </select>
           <div className="usage-scopes">
+            {environments.length > 1 && <select aria-label={t('executionEnvironments.title')} value={environmentId}
+              onChange={event => setEnvironmentId(event.target.value)}>
+              <option value="">{t('executionEnvironments.all')}</option>
+              {environments.map(item => <option key={item.id} value={item.id}>
+                {item.id === 'local' ? t('executionEnvironments.local') : item.name}
+              </option>)}
+            </select>}
             <select aria-label={t('stats.kpi.agents')} value={agentId} onChange={(event) => setAgentId(event.target.value)}>
               <option value="">{t('stats.dashboard.allAgents')}</option>
               {scopes.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}

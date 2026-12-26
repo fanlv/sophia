@@ -1,20 +1,18 @@
 package graph
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/shellhook"
 	"github.com/fanlv/sophia/backend/pkg/tokenizer"
@@ -88,18 +86,27 @@ func (s *serviceImpl) StartRun(ctx context.Context, req *model.StartGraphRunRequ
 	if agentID == "" {
 		return nil, fmt.Errorf("agentId is required for the bound Graph Job")
 	}
+	environmentID := model.ExecutionEnvironmentID(req.EnvironmentID)
+	if s.execution.ValidateScope != nil && req.ApprovedAIProviders == nil {
+		if err := ValidateNodeBindings(s.agents, cfg, environmentID); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now()
-	models, aiProviders, releaseAIProviderLeases, err := s.buildSnapshotContent(ctx, cfg, runner, nil)
+	models, aiProviders, releaseAIProviderLeases, err := s.buildSnapshotContent(ctx, cfg, runner, req.ApprovedAIProviders)
 	if err != nil {
 		return nil, err
 	}
 	defer releaseAIProviderLeases()
 	run := &model.GraphRun{
-		ID:         model.NewGraphRunID(),
-		WorkflowID: "",
-		JobID:      jobID,
-		AgentID:    agentID,
-		Status:     model.GraphRunStatusPending,
+		ID:                  model.NewGraphRunID(),
+		WorkflowID:          "",
+		JobID:               jobID,
+		AgentID:             agentID,
+		EnvironmentID:       environmentID,
+		AgentBindingVersion: req.AgentBindingVersion,
+		ProjectConvention:   req.ProjectConvention,
+		Status:              model.GraphRunStatusPending,
 		// BaseSnapshot keeps only the run-level metadata (model/AI Provider content
 		// snapshots, capture time, workflow identity). Its Config is left empty:
 		// the executed config lives in Versions[0] (the "baseline" version) and
@@ -687,7 +694,7 @@ func (s *serviceImpl) runShellWithRetries(ctx context.Context, run *model.GraphR
 	var outcome nodeOutcome
 	attempt := func(ctx context.Context) error {
 		var err error
-		outcome, err = executeShellNode(ctx, run, node, vars, disabled, loopVars)
+		outcome, err = s.executeShellNode(ctx, run, node, vars, disabled, loopVars)
 		return err
 	}
 	retryCount, err := s.runWithRetries(ctx, run.ID, run.JobID, node.ID, attempt)
@@ -710,117 +717,52 @@ func shellSessionOutput(stdout, stderr string) string {
 	return stdout + "\n" + stderr
 }
 
-func executeShellNode(ctx context.Context, run *model.GraphRun, node model.GraphNode, vars map[string]string, disabled map[string]struct{}, loopVars map[string]string) (nodeOutcome, error) {
-	// Use the effective (current-version) config rather than BaseSnapshot, which
-	// matches every other config consumer (scheduler/run-control) and stays
-	// correct after a version edit. With CurrentVersion=1 this returns the same
-	// workdir as the baseline; it also lets BaseSnapshot.Config be dropped.
+func (s *serviceImpl) executeShellNode(ctx context.Context, run *model.GraphRun, node model.GraphNode, vars map[string]string, disabled map[string]struct{}, loopVars map[string]string) (nodeOutcome, error) {
 	workdir := effectiveConfig(run).Workdir
-	// displayScript is the user-authored script after variable substitution but
-	// without the injected helper preamble. The scheduler computes the same
-	// substitution at enqueue time to seed the shell display session's user
-	// message, so it is not carried back on the outcome. Loop iteration vars are
-	// overlaid so {{QUARTET_LOOP_INDEX}} & co. resolve inside a loop body.
 	displayScript := substituteVariables(node.Config.Script, mergeLoopVars(vars, loopVars), disabled)
-	script := graphShellHelpers + "\n" + displayScript
-	// Shell scripts and control files are process-owned artifacts, so keep them
-	// under Sophia's reconstructable temp directory instead of dirtying the
-	// workflow workdir when the backend exits before deferred cleanup runs.
-	tmpDir, err := typepath.ShellTempDir()
-	if err != nil {
-		tmpDir = os.TempDir()
-	}
-	if err := os.MkdirAll(tmpDir, 0755); err != nil {
-		return nodeOutcome{}, err
-	}
-	scriptFile, err := os.CreateTemp(tmpDir, ".quartet-graph-*.sh")
-	if err != nil {
-		return nodeOutcome{}, err
-	}
-	scriptPath := scriptFile.Name()
-	defer os.Remove(scriptPath)
-	if _, err := scriptFile.WriteString(script); err != nil {
-		_ = scriptFile.Close()
-		return nodeOutcome{}, err
-	}
-	if err := scriptFile.Close(); err != nil {
-		return nodeOutcome{}, err
-	}
-	ctrlFile, err := os.CreateTemp(tmpDir, ".quartet-graph-*.ctrl")
-	if err != nil {
-		return nodeOutcome{}, err
-	}
-	ctrlPath := ctrlFile.Name()
-	_ = ctrlFile.Close()
-	defer os.Remove(ctrlPath)
-
-	cmd := exec.CommandContext(ctx, "bash", scriptPath)
-	if workdir != "" {
-		cmd.Dir = workdir
-	}
-	// Inject the visible variable snapshot as environment variables so scripts
-	// can read them as $name in addition to the {{name}} text substitution
-	// above. Variable names are save-validated to [A-Za-z_][A-Za-z0-9_]*, which
-	// is exactly a legal shell identifier, so no name escaping is needed.
-	// Semantics mirror substituteVariables: a disabled variable renders to the
-	// empty string regardless of its stored value. QUARTET_CONTROL is appended
-	// last so a user variable of that name can never clobber the control file
-	// path (later entries win in cmd.Env).
-	env := os.Environ()
+	input := daemon.ShellInput{Script: graphShellHelpers + "\n" + displayScript}
 	for k, v := range vars {
-		if k == "SOPHIA_CONTROL" || k == "QUARTET_CONTROL" {
-			continue
-		}
 		if _, off := disabled[k]; off {
 			v = ""
 		}
-		env = append(env, k+"="+v)
+		input.Env = append(input.Env, k+"="+v)
 	}
 	for k := range disabled {
-		if k == "SOPHIA_CONTROL" || k == "QUARTET_CONTROL" {
-			continue
-		}
 		if _, ok := vars[k]; !ok {
-			env = append(env, k+"=")
+			input.Env = append(input.Env, k+"=")
 		}
 	}
-	// Inject the loop iteration context (QUARTET_LOOP_*) after the user vars so
-	// scripts in a loop body can read $QUARTET_LOOP_INDEX etc. These are an
-	// engine-owned, reserved namespace (isReservedVar), so no user variable can
-	// shadow them. Appended before QUARTET_CONTROL so control still wins last.
 	for k, v := range loopVars {
-		env = append(env, k+"="+v)
+		input.Env = append(input.Env, k+"="+v)
 	}
-	cmd.Env = append(env, "SOPHIA_CONTROL="+ctrlPath, "QUARTET_CONTROL="+ctrlPath)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	startedAt := time.Now().UnixMilli()
-	err = cmd.Run()
-	finishedAt := time.Now().UnixMilli()
-	control, readErr := os.ReadFile(filepath.Clean(ctrlPath))
-	if readErr != nil {
-		return nodeOutcome{output: stdout.String()}, fmt.Errorf("read shell control file failed: %w; stdout=%s stderr=%s", readErr, stdout.String(), stderr.String())
+
+	environmentID := model.ExecutionEnvironmentID(run.EnvironmentID)
+	var result daemon.ShellResult
+	var err error
+	if environmentID == model.LocalEnvironmentID {
+		tmpDir, tempErr := typepath.ShellTempDir()
+		if tempErr != nil {
+			tmpDir = os.TempDir()
+		}
+		result, err = daemon.RunShell(ctx, workdir, tmpDir, input, 0)
+	} else if s.execution.Shell == nil {
+		return nodeOutcome{}, fmt.Errorf("Shell runner for execution environment %q is unavailable", environmentID)
+	} else {
+		result, err = s.execution.Shell(ctx, environmentID, workdir, input)
 	}
+	outcome := nodeOutcome{output: result.Stdout, stderr: result.Stderr, startedAt: result.StartedAt, finishedAt: result.FinishedAt}
 	if err != nil {
-		return nodeOutcome{output: stdout.String()}, fmt.Errorf("shell failed: %v; stdout=%s stderr=%s control=%s", err, stdout.String(), stderr.String(), string(control))
+		return outcome, fmt.Errorf("%w; stdout=%s stderr=%s", err, result.Stdout, result.Stderr)
 	}
-	parsed, perr := ParseShellControl(string(control), node.Config.OutputVariables)
-	if perr != nil {
-		return nodeOutcome{output: stdout.String()}, fmt.Errorf("%w; stdout=%s stderr=%s control=%s", perr, stdout.String(), stderr.String(), string(control))
+	if result.Error != "" {
+		return outcome, fmt.Errorf("shell failed: %s; stdout=%s stderr=%s control=%s", result.Error, result.Stdout, result.Stderr, result.Control)
 	}
-	// STOP_LOOP / STOP_WORKFLOW are scope-dependent control signals; the
-	// scheduler applies them (STOP_LOOP only inside a loop container). They are
-	// returned here rather than treated as errors.
-	return nodeOutcome{
-		output:       stdout.String(),
-		produced:     parsed.Variables,
-		stopLoop:     parsed.StopLoop,
-		stopWorkflow: parsed.StopWorkflow,
-		stderr:       stderr.String(),
-		startedAt:    startedAt,
-		finishedAt:   finishedAt,
-	}, nil
+	parsed, parseErr := ParseShellControl(result.Control, node.Config.OutputVariables)
+	if parseErr != nil {
+		return outcome, fmt.Errorf("%w; stdout=%s stderr=%s control=%s", parseErr, result.Stdout, result.Stderr, result.Control)
+	}
+	outcome.produced, outcome.stopLoop, outcome.stopWorkflow = parsed.Variables, parsed.StopLoop, parsed.StopWorkflow
+	return outcome, nil
 }
 
 func initialGraphProgress(cfg model.GraphConfig) *model.GraphProgress {
@@ -1124,6 +1066,7 @@ func (s *serviceImpl) recordUsageSnapshot(run *model.GraphRun, key model.GraphIn
 	snap := outcome.usage.SnapshotWithEventID(eventID, agentID, outcome.modelID, finishedAtMs, durationMs)
 	snap.AIProviderID = outcome.aiProviderID
 	snap.SessionID = outcome.sessionID
+	snap.EnvironmentID = model.ExecutionEnvironmentID(run.EnvironmentID)
 	recorder.Record(snap)
 }
 

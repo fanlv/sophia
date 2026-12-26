@@ -18,6 +18,7 @@ struct ScheduledTasksView: View {
     let openExecution: (TimerExecution, String?) -> Void
     let openJob: (String) -> Void
 
+    @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var schedules: [ScheduleInfo] = []
     @State private var workflows: [GraphWorkflowSummary] = []
     @State private var warnings: [GraphWorkflowWarning] = []
@@ -41,6 +42,7 @@ struct ScheduledTasksView: View {
             case .executions:
                 TimerHistoryView(
                     schedules: schedules,
+                    environments: environments,
                     filters: $selection.executionFilters,
                     openExecution: { execution in
                         let timeZone = execution.configuration?.timeZone ?? schedules.first { $0.id == execution.scheduleId }?.timeZone
@@ -74,6 +76,11 @@ struct ScheduledTasksView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
+        .task(id: model.connectionRevision) {
+            if let result = try? await model.apiClient().executionEnvironments(), !Task.isCancelled {
+                environments = result
+            }
+        }
         .task(id: selection.tab) {
             if selection.tab == .plans { await load() }
         }
@@ -99,6 +106,7 @@ struct ScheduledTasksView: View {
         }) { schedule in
             ScheduleActionsSheet(
                 schedule: schedule,
+                environmentName: environmentName(schedule.environmentId),
                 canWrite: model.can("schedule.write"),
                 canRun: model.can("schedule.execute") && canExecute(schedule.kind) &&
                     schedule.planState != "ended" && schedule.planState != "pendingApproval",
@@ -139,7 +147,11 @@ struct ScheduledTasksView: View {
             ) {
                 Text(schedule.name).font(.sophia(.regular, weight: .semibold))
                 Text(schedule.prompt ?? [workflowName(for: schedule), schedule.workflowVersion].compactMap { $0 }.joined(separator: " · "))
-                Text([schedule.agentId, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
+                Text([environmentName(schedule.environmentId), schedule.agentId, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
+                if let version = schedule.projectConventionVersion {
+                    Text(AppLanguage.localizedFormat("共享约定 v%lld", Int64(version)))
+                }
+                if let revision = schedule.providerRevision { Text(revision) }
                 Text([schedule.runAt ?? schedule.cronExpr, schedule.timeZone, schedule.endDate].compactMap { $0 }.joined(separator: " · "))
             }
             .presentationDetents([.medium, .large])
@@ -246,6 +258,7 @@ struct ScheduledTasksView: View {
             schedule: schedule,
             workflows: workflows,
             warnings: warnings,
+            environments: environments,
             agents: model.agents,
             aiProviders: aiProviders,
             canExecute: canExecute,
@@ -309,12 +322,17 @@ struct ScheduledTasksView: View {
         }
     }
 
+    private func environmentName(_ id: String?) -> String {
+        guard let id, id != "local" else { return "本机".localizedForApp }
+        return environments.first { $0.id == id }?.displayName ?? id
+    }
+
     private func run(_ schedule: ScheduleInfo) {
         Task { @MainActor in
             do {
                 let intent = runIntents[schedule.id] ?? UUID().uuidString
                 runIntents[schedule.id] = intent
-                let response = try await model.apiClient().runSchedule(id: schedule.id, intent: intent)
+                let response = try await model.apiClient().runSchedule(id: schedule.id, intent: intent, expectedApproval: schedule.approvalPreview)
                 runIntents.removeValue(forKey: schedule.id)
                 operationMessage = response.jobId.map { "已触发“\(schedule.name)” · Job \($0)" } ?? "已触发“\(schedule.name)”"
                 let responseList = try await model.apiClient().schedules()
@@ -508,10 +526,12 @@ private struct TimerRecordIcon: View {
 private enum ScheduleActionContent {
     case actions
     case deleteConfirmation
+    case runConfirmation
 }
 
 private struct ScheduleActionsSheet: View {
     let schedule: ScheduleInfo
+    let environmentName: String
     let canWrite: Bool
     let canRun: Bool
     let canEnable: Bool
@@ -529,6 +549,7 @@ private struct ScheduleActionsSheet: View {
                     switch content {
                     case .actions: actions
                     case .deleteConfirmation: deleteConfirmation
+                    case .runConfirmation: runConfirmation
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -565,7 +586,13 @@ private struct ScheduleActionsSheet: View {
                         tint: SophiaTheme.accent,
                         identifier: "schedule-action-run",
                         showsDisclosure: false,
-                        action: onRun
+                        action: {
+                            if let id = schedule.environmentId, id != "local" {
+                                content = .runConfirmation
+                            } else {
+                                onRun()
+                            }
+                        }
                     )
                 }
                 if canWrite {
@@ -594,6 +621,14 @@ private struct ScheduleActionsSheet: View {
             }
             .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(SophiaTheme.divider.opacity(0.8)))
+
+            if let workdir = schedule.workdir {
+                Text([environmentName, workdir].joined(separator: " · "))
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
 
             DisclosureGroup("定时器详情") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -638,6 +673,20 @@ private struct ScheduleActionsSheet: View {
                 .background(SophiaTheme.failed.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(SophiaTheme.failed.opacity(0.18)))
             }
+        }
+    }
+
+    private var runConfirmation: some View {
+        SophiaConfirmationPanel(
+            title: Text("确认执行配置"), confirmTitle: Text("立即运行"),
+            confirmIdentifier: "schedule-run-confirm", cancelIdentifier: "schedule-run-cancel",
+            onCancel: { content = .actions }, onConfirm: onRun
+        ) {
+            Text([environmentName, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
+            if let version = schedule.projectConventionVersion {
+                Text(AppLanguage.localizedFormat("共享约定 v%lld", Int64(version)))
+            }
+            if let revision = schedule.providerRevision { Text(revision) }
         }
     }
 
@@ -700,10 +749,12 @@ private struct ScheduleActionsSheet: View {
 }
 
 private struct ScheduleEditorView: View {
+    @EnvironmentObject private var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
     let schedule: ScheduleInfo?
     let workflows: [GraphWorkflowSummary]
     let warnings: [GraphWorkflowWarning]
+    let environments: [ExecutionEnvironmentInfo]
     let agents: [AgentSummary]
     let aiProviders: [AIProviderSummary]
     let canExecute: (String?) -> Bool
@@ -733,11 +784,15 @@ private struct ScheduleEditorView: View {
     @State private var isSaving = false
     @State private var error: PresentedError?
     @State private var picker: SchedulePickerTarget?
+    @State private var remoteAIProviders: [AIProviderSummary] = []
+    @State private var loadedEnvironment: String?
+    @State private var providerError: String?
 
     init(
         schedule: ScheduleInfo?,
         workflows: [GraphWorkflowSummary],
         warnings: [GraphWorkflowWarning],
+        environments: [ExecutionEnvironmentInfo],
         agents: [AgentSummary],
         aiProviders: [AIProviderSummary],
         canExecute: @escaping (String?) -> Bool,
@@ -747,6 +802,7 @@ private struct ScheduleEditorView: View {
         self.schedule = schedule
         self.workflows = workflows
         self.warnings = warnings
+        self.environments = environments
         self.agents = agents
         self.aiProviders = aiProviders
         self.canExecute = canExecute
@@ -781,7 +837,11 @@ private struct ScheduleEditorView: View {
                         editorCard("确认执行配置", systemImage: "checkmark.circle") {
                             Text(preview.name)
                             Text(preview.prompt ?? [selectedWorkflow?.name ?? preview.graphWorkflowId, preview.workflowVersion].compactMap { $0 }.joined(separator: " · "))
-                            Text([preview.agentId, preview.workdir, preview.aiProviderId, preview.modelId].compactMap { $0 }.joined(separator: " · "))
+                            Text([environmentName(preview.environmentId), preview.agentId, preview.workdir, preview.aiProviderId, preview.modelId].compactMap { $0 }.joined(separator: " · "))
+                            if let version = preview.projectConventionVersion {
+                                Text(AppLanguage.localizedFormat("共享约定 v%lld", Int64(version)))
+                            }
+                            if let revision = preview.providerRevision { Text(revision) }
                             Text([timerPlan(preview), preview.timeZone, preview.endDate].compactMap { $0 }.joined(separator: " · "))
                             LabeledContent("最大并发", value: String(preview.maxConcurrent ?? 1))
                             LabeledContent("最大执行次数", value: String(preview.maxRuns ?? 0))
@@ -807,6 +867,9 @@ private struct ScheduleEditorView: View {
                                     .padding(12)
                                     .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
                                     .accessibilityIdentifier("schedule-prompt")
+                                if loadedEnvironment == executionEnvironment && executionEnvironment != "local", let providerError {
+                                    Text(providerError).foregroundStyle(SophiaTheme.failed)
+                                }
                                 selectionField(title: "提供商", value: selectedAIProvider?.displayName ?? (aiProviderId.isEmpty ? "Agent默认值" : aiProviderId),
                                                identifier: "schedule-ai-provider") { picker = .aiProvider }
                                 if selectedAIProvider?.models?.availableModels.isEmpty == false {
@@ -870,6 +933,7 @@ private struct ScheduleEditorView: View {
                             selectionField(title: "绑定Agent",
                                            value: selectedAgent?.displayName ?? "不绑定（使用默认Agent）",
                                            identifier: "schedule-agent-picker") { picker = .agent }
+                            LabeledContent("执行环境", value: environmentName(executionEnvironment))
                             editorTextField("工作目录（留空使用Agent目录）", text: $workdir, identifier: "schedule-workdir")
                         }
 
@@ -922,7 +986,27 @@ private struct ScheduleEditorView: View {
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
         }
-        .onChange(of: agentId) { _, _ in workdir = "" }
+        .task(id: kind == "prompt" ? executionEnvironment : nil) {
+            let environment = executionEnvironment
+            guard kind == "prompt", environment != "local" else { return }
+            do {
+                let result = try await appModel.apiClient().aiProviders(environmentID: environment)
+                guard !Task.isCancelled, executionEnvironment == environment else { return }
+                remoteAIProviders = result.aiProviderList.filter { $0.available != false }
+                providerError = nil
+                loadedEnvironment = environment
+            } catch {
+                guard !Task.isCancelled, executionEnvironment == environment else { return }
+                remoteAIProviders = []
+                providerError = String(describing: error)
+                loadedEnvironment = environment
+            }
+        }
+        .onChange(of: agentId) { _, _ in
+            workdir = ""
+            aiProviderId = ""
+            modelId = ""
+        }
         .onChange(of: kind) { _, newKind in
             if schedule == nil { enabled = canExecute(newKind) }
         }
@@ -932,7 +1016,7 @@ private struct ScheduleEditorView: View {
         .sheet(item: $picker) { target in
             switch target {
             case .aiProvider:
-                ScheduleChoiceSheet(title: "选择 AI 提供商", choices: defaultChoice + aiProviders.map {
+                ScheduleChoiceSheet(title: "选择 AI 提供商", choices: defaultChoice + executionProviders.map {
                     ScheduleChoice(id: $0.id, title: $0.displayName, detail: $0.id)
                 }, selection: $aiProviderId, accessibilityPrefix: "schedule-ai-provider-option")
                     .presentationDetents([.medium, .large]).sophiaSheetStyle()
@@ -966,7 +1050,21 @@ private struct ScheduleEditorView: View {
     private var defaultChoice: [ScheduleChoice] {
         [ScheduleChoice(id: "", title: "Agent默认值".localizedForApp, detail: nil)]
     }
-    private var selectedAIProvider: AIProviderSummary? { aiProviders.first { $0.id == aiProviderId } }
+    private var executionEnvironment: String {
+        (selectedAgent ?? agents.first(where: \.isMainAgent))?.environmentId ?? "local"
+    }
+
+    private var executionProviders: [AIProviderSummary] {
+        if executionEnvironment == "local" { return aiProviders }
+        return loadedEnvironment == executionEnvironment ? remoteAIProviders : []
+    }
+
+    private func environmentName(_ id: String?) -> String {
+        guard let id, id != "local" else { return "本机".localizedForApp }
+        return environments.first { $0.id == id }?.displayName ?? id
+    }
+
+    private var selectedAIProvider: AIProviderSummary? { executionProviders.first { $0.id == aiProviderId } }
     private var selectedWorkflow: GraphWorkflowSummary? { workflows.first { $0.id == graphWorkflowId } }
     private var selectedAgent: AgentSummary? { agents.first { $0.id == agentId } }
     private var scheduleTimeZone: TimeZone { TimeZone(identifier: timeZone) ?? .current }
@@ -1361,6 +1459,7 @@ private func timerPlanStatus(_ schedule: ScheduleInfo) -> String {
 struct TimerHistoryFilters: Equatable {
     var scheduleID = ""
     var agentID = ""
+    var environmentID = ""
     var status = ""
 }
 
@@ -1373,6 +1472,7 @@ private struct TimerHistoryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let schedules: [ScheduleInfo]
+    let environments: [ExecutionEnvironmentInfo]
     @Binding var filters: TimerHistoryFilters
     let openExecution: (TimerExecution) -> Void
     let openJob: (String) -> Void
@@ -1467,6 +1567,13 @@ private struct TimerHistoryView: View {
                     : model.agents.first { $0.id == filters.agentID }?.displayName ?? filters.agentID,
                 field: .agent, isActive: !filters.agentID.isEmpty
             )
+            if environments.count > 1 {
+                filterButton(
+                    filters.environmentID.isEmpty ? "全部环境".localizedForApp
+                        : environments.first { $0.id == filters.environmentID }?.displayName ?? filters.environmentID,
+                    field: .environment, isActive: !filters.environmentID.isEmpty
+                )
+            }
             filterButton(
                 filters.status.isEmpty ? "全部状态".localizedForApp : timerExecutionStatus(filters.status),
                 field: .status, isActive: !filters.status.isEmpty
@@ -1505,6 +1612,7 @@ private struct TimerHistoryView: View {
         switch field {
         case .schedule: return [all] + schedules.map { SophiaChoice(id: $0.id, title: $0.name) }
         case .agent: return [all] + model.agents.map { SophiaChoice(id: $0.id, title: $0.displayName) }
+        case .environment: return [all] + environments.map { SophiaChoice(id: $0.id, title: $0.displayName) }
         case .status:
             let values = [
                 "accepted", "dispatching", "pending", "running", "awaitingInput", "recovering",
@@ -1518,6 +1626,7 @@ private struct TimerHistoryView: View {
         switch field {
         case .schedule: return $filters.scheduleID
         case .agent: return $filters.agentID
+        case .environment: return $filters.environmentID
         case .status: return $filters.status
         }
     }
@@ -1553,7 +1662,8 @@ private struct TimerHistoryView: View {
             let client = try model.apiClient()
             let page = try await client.timerExecutions(
                 scheduleId: requestedQuery.filters.scheduleID, agentId: requestedQuery.filters.agentID,
-                status: requestedQuery.filters.status, cursor: reset ? "" : nextCursor
+                status: requestedQuery.filters.status, cursor: reset ? "" : nextCursor,
+                environmentID: requestedQuery.filters.environmentID
             )
             guard requestID == id, query == requestedQuery, !Task.isCancelled else { return }
             if reset {
@@ -1842,12 +1952,13 @@ private func formattedTimerDate(_ value: String, zone: String?, timeStyle: DateF
 }
 
 private enum TimerHistoryFilter: String, Identifiable {
-    case schedule, agent, status
+    case schedule, agent, environment, status
     var id: String { rawValue }
     var title: String {
         switch self {
         case .schedule: "选择定时器"
         case .agent: "选择运行空间"
+        case .environment: "执行环境"
         case .status: "选择执行状态"
         }
     }

@@ -191,6 +191,8 @@ export interface GraphRun {
   workflowId?: string;
   jobId: string;
   agentId?: string;
+  environmentId?: string;
+  agentBindingVersion?: number;
   status: GraphRunStatus;
   baseSnapshot: GraphRunSnapshot;
   versions?: GraphRunVersion[];

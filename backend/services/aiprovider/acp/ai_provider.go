@@ -91,6 +91,7 @@ type ACPAIProvider struct {
 
 	// Stored for reconnection when the underlying process dies.
 	aiProviderType string
+	environmentID  string
 	workdir        string
 
 	// sessionStore drives all session-metadata writes (ACPSessionID,
@@ -324,6 +325,7 @@ func NewACPAIProvider(ctx context.Context, store SessionStore, sessionID, aiProv
 		ctxManager:           ctxMgr,
 		builder:              round.New(),
 		aiProviderType:       aiProviderType,
+		environmentID:        pkgacp.ProcessEnvironment(ctx),
 		workdir:              workdir,
 		thoughtLevelConfigID: thoughtLevelConfigID,
 		modeConfigID:         modeConfigID,
@@ -459,6 +461,11 @@ func (a *ACPAIProvider) snapshotTransport() (*pkgacp.Conn, pkgacp.SessionID) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.conn, a.acpSession
+}
+
+func (a *ACPAIProvider) ConnectionAlive() bool {
+	conn, _ := a.snapshotTransport()
+	return conn != nil && conn.IsAlive()
 }
 
 func (a *ACPAIProvider) acquireSessionSetup(ctx context.Context) (func(), error) {
@@ -696,8 +703,10 @@ type PhaseReporter func(phase, detail string)
 
 // Handoff supplies the first prompt after a provider switch and optionally records it.
 type Handoff struct {
-	LoadPrompt   func(context.Context) (string, error)
-	RecordPrompt func(ctx context.Context, messageID, prompt string) error
+	ProviderAccountID string
+	TransformPrompt   func(context.Context, string, []*chatmessage.Message) (string, error)
+	LoadPrompt        func(context.Context) (string, error)
+	RecordPrompt      func(ctx context.Context, messageID, prompt string) error
 }
 
 func (a *ACPAIProvider) prepareInitialPrompt(
@@ -943,6 +952,12 @@ func (a *ACPAIProvider) Run(
 
 	// Resolve the handoff against the ACP session selected after reconnect and
 	// restore. BeginRun has already persisted the user's message at this point.
+	if handoff.TransformPrompt != nil {
+		prompt, err = handoff.TransformPrompt(runCtx, prompt, userMessages)
+		if err != nil {
+			return err
+		}
+	}
 	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, handoff.LoadPrompt)
 	if err != nil {
 		return err
@@ -1123,8 +1138,10 @@ func (a *ACPAIProvider) Run(
 		// the job publishes the terminal event.
 		if reporter, ok := handler.(agui.RoundUsageReporter); ok {
 			if usage := reporter.FinishRoundUsage(); usage != nil {
+				record := *usage
+				record.ProviderAccountID = handoff.ProviderAccountID
 				persistCtx, cancel := round.PersistContext(ctx)
-				err := ctxMgr.AppendMessages(persistCtx, &chatmessage.Message{Role: chatmessage.System, RoundUsage: usage})
+				err := ctxMgr.AppendMessages(persistCtx, &chatmessage.Message{Role: chatmessage.System, RoundUsage: &record})
 				cancel()
 				if err != nil {
 					persistErr.Record(fmt.Errorf("persist round usage: %w", err))

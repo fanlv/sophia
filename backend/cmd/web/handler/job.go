@@ -21,6 +21,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/agent"
 	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	jobsvc "github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -33,11 +34,15 @@ func (h *Handler) JobCreate(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	job, duplicate, err := h.createJobIdempotent(ctx, &req)
+	job, duplicate, err := h.createJobIdempotent(h.withEnvironmentPrincipal(ctx, c), &req)
 	if err != nil {
 		logger.Errorf(ctx, "[job] create failed: type=%s err=%v", req.AIProviderType, err)
-		if errors.Is(err, jobsvc.ErrClientMessageIDConflict) {
+		if errors.Is(err, jobsvc.ErrClientMessageIDConflict) || errors.Is(err, agent.ErrConflict) {
 			httputil.Conflict(c, err.Error())
+		} else if errors.Is(err, errEnvironmentForbidden) {
+			c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+		} else if errors.Is(err, environments.ErrOffline) || errors.Is(err, environments.ErrInactive) {
+			httputil.MapError(c, err, environmentErrors)
 		} else if errors.Is(err, errJobPersistFailed) {
 			httputil.InternalError(c, err.Error())
 		} else {
@@ -49,9 +54,11 @@ func (h *Handler) JobCreate(ctx context.Context, c *app.RequestContext) {
 	logger.Debugf(ctx, "[job] created: jobId=%s type=%s", job.ID, req.AIProviderType)
 
 	c.JSON(http.StatusOK, model.CreateJobResponse{
-		JobID:     job.ID,
-		CreatedAt: job.CreatedAt.UnixMilli(),
-		Status:    map[bool]string{false: "created", true: "duplicate"}[duplicate],
+		JobID:         job.ID,
+		EnvironmentID: model.ExecutionEnvironmentID(job.EnvironmentID),
+		Workdir:       job.Workdir,
+		CreatedAt:     job.CreatedAt.UnixMilli(),
+		Status:        map[bool]string{false: "created", true: "duplicate"}[duplicate],
 	})
 }
 
@@ -98,7 +105,7 @@ func (h *Handler) createJobIdempotent(ctx context.Context, req *model.CreateJobR
 		}
 		return nil, false, fmt.Errorf("%w: %v", errJobPersistFailed, err)
 	}
-	if !duplicate && req.Workdir != "" && h.recentDirsService != nil {
+	if !duplicate && job.EnvironmentID == model.LocalEnvironmentID && req.Workdir != "" && h.recentDirsService != nil {
 		if err := h.recentDirsService.Add(ctx, req.Workdir); err != nil {
 			logger.Warnf(ctx, "[job] save recent dir failed: dir=%s err=%v", req.Workdir, err)
 		}
@@ -111,10 +118,6 @@ func (h *Handler) createJobIdempotent(ctx context.Context, req *model.CreateJobR
 var errJobPersistFailed = errors.New("failed to persist job")
 
 func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*model.Job, error) {
-	if req.AIProviderType == "" {
-		return nil, fmt.Errorf("aiProviderType is required")
-	}
-
 	if req.Mode == "" {
 		req.Mode = model.JobModeInteractive
 	}
@@ -135,12 +138,6 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 		}
 		summary := entry.Summary()
 		ws = &summary
-		if ws.Workdir == "" {
-			return nil, fmt.Errorf("Agent %q has no local working directory", ws.Title)
-		}
-		if err := agent.ValidateDirectory(ws.Workdir); err != nil {
-			return nil, err
-		}
 	} else {
 		var ok bool
 		ws, ok = h.agentService.Find(req.AgentID)
@@ -149,49 +146,83 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 		}
 	}
 
-	// Front-end can momentarily send an empty / stale workdir while its
-	// agent metadata is still being hydrated (stub agent created from
-	// URL before /agent/list returns). Fall back to the agent's own
-	// workdir so the Job always lands in the right directory.
+	environmentID := model.ExecutionEnvironmentID(ws.EnvironmentID)
+	if req.BindingVersion == nil && (environmentID != model.LocalEnvironmentID || entry.Directory.RequiresConfirmation) ||
+		req.BindingVersion != nil && *req.BindingVersion != ws.BindingVersion {
+		return nil, fmt.Errorf("%w: Agent %q execution target changed; reload and confirm the current binding", agent.ErrConflict, ws.Title)
+	}
+	if req.Workdir != "" && req.Workdir != ws.Workdir {
+		return nil, fmt.Errorf("%w: Agent %q uses working directory %q; select the directory in Agent settings", agent.ErrConflict, ws.Title, ws.Workdir)
+	}
+	req.Workdir = ws.Workdir
 	if req.Workdir == "" {
-		req.Workdir = ws.Workdir
+		return nil, fmt.Errorf("Agent %q has no working directory on environment %q", ws.Title, environmentID)
 	}
-
-	if err := validateWorkdir(req.Workdir); err != nil {
+	if err := h.checkEnvironment(ctx, environmentID, environments.Execute); err != nil {
 		return nil, err
 	}
-
-	// Even though the DirPicker UI clamps selection to the agent
-	// workdir, the server must re-verify: scripted requests or stale clients
-	// can otherwise pin a Job to agent A while running it in agent
-	// B's directory.
-	if err := ensureWorkdirWithinAgent(req.Workdir, ws.Workdir); err != nil {
+	if err := h.validateExecutionDirectory(ctx, environmentID, req.Workdir); err != nil {
 		return nil, err
+	}
+	provider, modelID, thoughtLevel := req.AIProviderType, req.ModelID, req.ACPThoughtLevel
+	if provider == "" {
+		provider = ws.DefaultAIProvider
+		if modelID == "" {
+			modelID = ws.DefaultModel
+		}
+		if thoughtLevel == "" {
+			thoughtLevel = ws.DefaultThoughtLevel
+		}
+	}
+	if provider == "" {
+		return nil, fmt.Errorf("select an AI Provider or set a default for Agent %q", ws.Title)
 	}
 
 	job := model.NewJob(req.Workdir, req.AgentID)
+	job.EnvironmentID = environmentID
+	job.AgentBindingVersion = ws.BindingVersion
 	job.GroupChat = req.GroupChat
 	job.Mode = req.Mode
-	job.InitialAIProviderID = req.AIProviderType
-	job.FirstModelID = req.ModelID
+	job.InitialAIProviderID = provider
+	job.FirstModelID = modelID
 	job.InitialACPMode = req.ACPMode
-	job.InitialACPThoughtLevel = req.ACPThoughtLevel
+	job.InitialACPThoughtLevel = thoughtLevel
 	if h.agents != nil {
 		job.Agent = entry.Identity()
 		job.AgentInstructionsAsset = entry.Config.InstructionsAsset
-		if _, err := h.agents.Instructions(job.Agent.ID, job.AgentInstructionsAsset); err != nil {
-			return nil, fmt.Errorf("load Agent %q AGENTS.md: %w", job.Agent.Name, err)
+		if err := h.captureJobInstructions(ctx, job); err != nil {
+			return nil, err
 		}
 	}
 
 	return job, nil
 }
 
+func (h *Handler) captureJobInstructions(ctx context.Context, j *model.Job) error {
+	if h.agents == nil {
+		return nil
+	}
+	if j.Agent.ID == "" {
+		entry, err := h.agents.Get(j.AgentID)
+		if err != nil {
+			return err
+		}
+		j.Agent = entry.Identity()
+		j.AgentInstructionsAsset = entry.Config.InstructionsAsset
+	}
+	if _, err := h.agents.Instructions(j.AgentID, j.AgentInstructionsAsset); err != nil {
+		return fmt.Errorf("load Agent %q AGENTS.md: %w", j.AgentID, err)
+	}
+	var err error
+	j.ProjectConvention, err = h.resolveProjectConvention(ctx, j.EnvironmentID, j.Workdir)
+	return err
+}
+
 func (h *Handler) persistCreatedJob(ctx context.Context, job *model.Job, req *model.CreateJobRequest) error {
 	if err := h.jobService.Create(job); err != nil {
 		return fmt.Errorf("%w: %v", errJobPersistFailed, err)
 	}
-	if req.Workdir != "" && h.recentDirsService != nil {
+	if job.EnvironmentID == model.LocalEnvironmentID && req.Workdir != "" && h.recentDirsService != nil {
 		if err := h.recentDirsService.Add(ctx, req.Workdir); err != nil {
 			logger.Warnf(ctx, "[job] save recent dir failed: dir=%s err=%v", req.Workdir, err)
 		}
@@ -201,6 +232,7 @@ func (h *Handler) persistCreatedJob(ctx context.Context, job *model.Job, req *mo
 
 func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 	wsID := string(c.Query("agentId"))
+	environmentID := c.Query("environmentId")
 	cursor := string(c.Query("cursor"))
 	const (
 		defaultLimit = 50
@@ -225,7 +257,7 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 	// one. Daily usage stats are intentionally not folded in, so stats writes do
 	// not cause high-frequency list cache invalidation.
 	jobsVersion := h.jobService.AgentListVersion(wsID)
-	etag := fmt.Sprintf(`W/"%s:%d:%s:%d:%t"`, wsID, jobsVersion, cursor, limit, excludeScheduled)
+	etag := fmt.Sprintf(`W/"%x:%x:%d:%s:%d:%t"`, wsID, environmentID, jobsVersion, cursor, limit, excludeScheduled)
 	c.Header("Cache-Control", "no-cache, must-revalidate")
 	c.Header("ETag", etag)
 	if ifNoneMatch := string(c.GetHeader("If-None-Match")); ifNoneMatch == etag {
@@ -233,7 +265,7 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	summaries, nextCursor, hasMore, _ := h.jobService.ListByAgentPaged(wsID, cursor, limit, excludeScheduled)
+	summaries, nextCursor, hasMore, _ := h.jobService.ListByEnvironmentPaged(wsID, environmentID, cursor, limit, excludeScheduled)
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionJobShare) {
 		for i := range summaries {
@@ -241,7 +273,10 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 		}
 	}
 
-	dailyStats := h.collectDailyStats(ctx, wsID, summaries)
+	var dailyStats map[string]model.DailyStatsEntry
+	if environmentID == "" {
+		dailyStats = h.collectDailyStats(ctx, wsID, summaries)
+	}
 
 	c.JSON(http.StatusOK, model.ListJobsResponse{
 		Jobs:       summaries,
@@ -351,6 +386,7 @@ func (h *Handler) JobGet(ctx context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusOK, resp)
 		return
 	}
+	job.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionJobShare) {
 		job.ShareToken = ""

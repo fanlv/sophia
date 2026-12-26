@@ -14,7 +14,7 @@ const readerIcons = {
   comment: 'M21 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-5 2 1.6-4.6A7.5 7.5 0 0 1 10.5 4h3A7.5 7.5 0 0 1 21 11.5ZM8 10h8m-8 4h5',
   copy: 'M8 8h12v12H8zM16 4H4v12',
   clipboard: 'M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zm-1 9h8m-8 4h5',
-  copyPath: 'M3 7V5h6l2 2h10v4M3 7v12h7m4-5h7v7h-7z',
+  copyPath: 'M4 4v12a2 2 0 0 0 2 2h4M4 7h6M10 4h10v6H10zM10 15h10v6H10z',
   download: 'M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4',
   eye: 'M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   expand: 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6',

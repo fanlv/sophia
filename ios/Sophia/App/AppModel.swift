@@ -962,7 +962,8 @@ final class AppModel: ObservableObject {
         dashboard: Bool = false,
         agentId: String? = nil,
         aiProviderId: String? = nil,
-        pastDay: Bool = false
+        pastDay: Bool = false,
+        environmentID: String? = nil
     ) async throws -> UsageStatsReport {
         if isRunningUITests {
             var report = uiTestUsageStats(from: from, to: to)
@@ -985,7 +986,8 @@ final class AppModel: ObservableObject {
             dashboard: dashboard,
             agentId: agentId,
             aiProviderId: aiProviderId,
-            pastDay: pastDay
+            pastDay: pastDay,
+            environmentID: environmentID
         )
     }
 
@@ -1439,7 +1441,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - 技能列表
 
-    func skills(global: Bool, agentID: String) async throws -> SkillListResponse {
+    func skills(global: Bool, agentID: String, environmentID: String? = nil) async throws -> SkillListResponse {
         if isRunningUITests {
             return SkillListResponse(
                 code: 0,
@@ -1448,7 +1450,7 @@ final class AppModel: ObservableObject {
                 error: nil
             )
         }
-        let response = try await makeClient().skills(global: global, agentID: agentID)
+        let response = try await makeClient().skills(global: global, agentID: agentID, environmentID: environmentID)
         guard response.code == 0 else {
             throw APIError(
                 summary: "无法读取技能列表",
@@ -1462,7 +1464,8 @@ final class AppModel: ObservableObject {
         package: String,
         global: Bool,
         agentID: String,
-        aiProviders: [String]
+        aiProviders: [String],
+        environmentID: String? = nil
     ) async throws -> String {
         if isRunningUITests {
             let key = uiTestSkillKey(global: global, agentID: agentID)
@@ -1484,12 +1487,13 @@ final class AppModel: ObservableObject {
             package: package,
             global: global,
             agentID: agentID,
-            aiProviders: aiProviders
+            aiProviders: aiProviders,
+            environmentID: environmentID
         )
         return try skillCommandOutput(response, operation: "POST /api/v1/skills/add")
     }
 
-    func removeSkill(name: String, global: Bool, agentID: String) async throws -> String {
+    func removeSkill(name: String, global: Bool, agentID: String, environmentID: String? = nil) async throws -> String {
         if isRunningUITests {
             let key = uiTestSkillKey(global: global, agentID: agentID)
             uiTestSkills[key] = uiTestSkillList(global: global, agentID: agentID)
@@ -1499,14 +1503,15 @@ final class AppModel: ObservableObject {
         let response = try await makeClient().removeSkill(
             name: name,
             global: global,
-            agentID: agentID
+            agentID: agentID,
+            environmentID: environmentID
         )
         return try skillCommandOutput(response, operation: "POST /api/v1/skills/remove")
     }
 
-    func updateSkills(global: Bool, agentID: String) async throws -> String {
+    func updateSkills(global: Bool, agentID: String, environmentID: String? = nil) async throws -> String {
         if isRunningUITests { return "ui test: updated 0 skill(s)" }
-        let response = try await makeClient().updateSkills(global: global, agentID: agentID)
+        let response = try await makeClient().updateSkills(global: global, agentID: agentID, environmentID: environmentID)
         return try skillCommandOutput(response, operation: "POST /api/v1/skills/update")
     }
 

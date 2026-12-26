@@ -93,6 +93,8 @@ interface GraphInspectorProps {
   node: GraphNode | null;
   config: GraphConfig;
   agents: AgentSummary[];
+  environmentId?: string;
+  directory?: string;
   readOnly?: boolean;
   drawerOpen?: boolean;
   // Node IDs whose execution config is frozen for run-time version editing
@@ -147,6 +149,8 @@ export function GraphInspector({
   node,
   config,
   agents,
+  environmentId,
+  directory,
   readOnly,
   drawerOpen = true,
   frozenNodeIds,
@@ -550,7 +554,9 @@ export function GraphInspector({
         <DirPicker
           selectFile
           title={t('graph.inspector.pickPathTitle', { name: pickerVar })}
-          initialPath={config.variables?.[pickerVar] || config.workdir || ''}
+          initialPath={config.variables?.[pickerVar] || directory || ''}
+          environmentId={environmentId}
+          basePath={directory}
           onConfirm={(path) => {
             setBuiltinVar(pickerVar, path);
             setPickerVar(null);

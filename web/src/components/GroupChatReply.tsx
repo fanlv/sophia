@@ -27,6 +27,7 @@ export interface GroupMessage {
   jobId: string;
   sessionId: string;
   agentId: string;
+  environmentId?: string;
   workdir: string;
   agent: JobAgentIdentity;
   title: string;
@@ -149,7 +150,7 @@ export function GroupChatReply({ row, footerActions, onBrowse }: { row: GroupMes
         }
         if ('message' in item) {
           return <MessageItem key={item.message.id} message={item.message} showThinking={item.showThinking}
-            jobId={row.jobId} workdir={row.workdir} footerActions={item.message.id === reply.id ? footerActions : undefined}
+            jobId={row.jobId} environmentId={row.environmentId} workdir={row.workdir} footerActions={item.message.id === reply.id ? footerActions : undefined}
             showReplyFooter={item.showReplyFooter} roundStartedAt={item.roundElapsed?.startedAt} roundFinishedAt={item.roundElapsed?.finishedAt} />;
         }
         return null;
@@ -160,7 +161,7 @@ export function GroupChatReply({ row, footerActions, onBrowse }: { row: GroupMes
           {t(`chat.replyProcess.${phase ?? 'waiting'}`)}
         </div>
       )}
-      {!hasReply && <MessageItem message={reply} jobId={row.jobId} workdir={row.workdir} footerActions={footerActions}
+      {!hasReply && <MessageItem message={reply} jobId={row.jobId} environmentId={row.environmentId} workdir={row.workdir} footerActions={footerActions}
         roundStartedAt={isRunning || row.finishedAt != null ? row.startedAt : undefined} roundFinishedAt={row.finishedAt} />}
     </div>
   );

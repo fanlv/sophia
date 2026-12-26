@@ -2,12 +2,16 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -33,12 +37,28 @@ func (h *Handler) SetACPConfig(ctx context.Context, c *app.RequestContext) {
 		err   error
 	)
 	if req.SessionID != "" {
-		state, err = h.setACPConfigForSession(ctx, &req)
+		state, err = h.setACPConfigForSession(h.withEnvironmentPrincipal(ctx, c), &req)
+	} else if id := model.ExecutionEnvironmentID(req.EnvironmentID); id != model.LocalEnvironmentID {
+		if !h.requireEnvironment(c, id, environments.Execute) {
+			return
+		}
+		var remote model.ACPConfigState
+		data, encodeErr := json.Marshal(req)
+		if encodeErr != nil {
+			httputil.InternalError(c, encodeErr.Error())
+			return
+		}
+		err = h.environments.RunCommand(ctx, id, daemon.Request{Operation: daemon.OpProviderPreview, Provider: req.AIProviderType, Data: data}, &remote)
+		state = &remote
 	} else {
 		state, err = h.setACPConfigPreview(ctx, &req)
 	}
 	if err != nil {
-		httputil.InternalErrorLog(ctx, c, "[acp.config] set", err)
+		if errors.Is(err, errEnvironmentForbidden) {
+			c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+			return
+		}
+		httputil.MapError(c, err, environmentErrors)
 		return
 	}
 
@@ -53,6 +73,11 @@ func (h *Handler) setACPConfigForSession(ctx context.Context, req *model.SetACPC
 	if !ok {
 		return nil, fmt.Errorf("session not found: %s", req.SessionID)
 	}
+	environmentID := h.sessionEnvironment(s)
+	if err := h.checkEnvironment(ctx, environmentID, environments.Execute); err != nil {
+		return nil, err
+	}
+	ctx = h.withExecutionEnvironment(ctx, environmentID)
 	ss, err := h.getOrCreateSessionService(s.AgentID, s.JobID)
 	if err != nil {
 		return nil, fmt.Errorf("get session service: %w", err)
@@ -85,7 +110,9 @@ func (h *Handler) setACPConfigForSession(ctx context.Context, req *model.SetACPC
 	if req.Target == model.ACPConfigTargetThoughtLevel && state.Models != nil {
 		modelID = state.Models.CurrentModelId
 	}
-	probe.CacheACPConfigState(binding.RuntimeKey, req.Target, modelID, req.Mode, req.ThoughtLevel, state)
+	if environmentID == model.LocalEnvironmentID {
+		probe.CacheACPConfigState(binding.RuntimeKey, req.Target, modelID, req.Mode, req.ThoughtLevel, state)
+	}
 	return state, nil
 }
 

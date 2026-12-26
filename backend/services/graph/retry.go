@@ -181,7 +181,7 @@ func isInterruptedGraphRun(err error) bool {
 }
 
 func isTransientGraphError(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, model.ErrExecutionUnconfirmed) {
 		return false
 	}
 	if errors.Is(err, io.EOF) {
@@ -196,7 +196,7 @@ func isTransientGraphError(err error) bool {
 }
 
 func isRateLimitGraphError(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, model.ErrExecutionUnconfirmed) {
 		return false
 	}
 	msg := strings.ToLower(err.Error())

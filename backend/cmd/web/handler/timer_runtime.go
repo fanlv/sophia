@@ -3,8 +3,12 @@ package handler
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
+	graphsvc "github.com/fanlv/sophia/backend/services/graph"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/schedule"
 	"github.com/fanlv/sophia/backend/types/consts"
@@ -42,16 +46,22 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 	if !found {
 		return nil, fmt.Errorf("agent %s not found", t.AgentID)
 	}
-	if ws.Workdir == "" {
-		return nil, fmt.Errorf("Agent %q has no local working directory", ws.Title)
+	entry, err := h.agents.Get(t.AgentID)
+	if err != nil {
+		return nil, err
 	}
+	t.EnvironmentID = model.ExecutionEnvironmentID(ws.EnvironmentID)
+	target.AgentBindingVersion = ws.BindingVersion
+	target.AgentInstructionsAsset = entry.Config.InstructionsAsset
+	target.AgentRoot = ws.Workdir
 	if t.Workdir == "" {
 		t.Workdir = ws.Workdir
 	}
-	if err := validateWorkdir(t.Workdir); err != nil {
+	if err := timerDirectoryWithinBinding(t.EnvironmentID, t.Workdir, ws.Workdir); err != nil {
 		return nil, err
 	}
-	if err := ensureWorkdirWithinAgent(t.Workdir, ws.Workdir); err != nil {
+	target.ProjectConvention, err = h.resolveProjectConvention(ctx, t.EnvironmentID, t.Workdir)
+	if err != nil {
 		return nil, err
 	}
 	if t.Kind == model.TimerGraph {
@@ -59,7 +69,16 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 		if err != nil {
 			return nil, fmt.Errorf("load workflow %s: %w", t.GraphWorkflowID, err)
 		}
+		cfg := workflow.Config
+		cfg.Workdir = t.Workdir
+		if err := graphsvc.ValidateNodeBindings(h.agents, cfg, t.EnvironmentID); err != nil {
+			return nil, err
+		}
 		target.Workflow = workflow
+		target.WorkflowAIProviders, err = h.approvedWorkflowProviders(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
 		return target, nil
 	}
 	if t.AIProviderID == "" {
@@ -78,14 +97,71 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 	if !found {
 		return nil, fmt.Errorf("AI Provider %s not found", t.AIProviderID)
 	}
-	if err := h.validateInteractiveExecutionAIProvider(ctx, binding.AIProviderID, binding.Revision); err != nil {
-		return nil, err
+	if t.EnvironmentID == model.LocalEnvironmentID {
+		if err := h.validateInteractiveExecutionAIProvider(ctx, binding.AIProviderID, binding.Revision); err != nil {
+			return nil, err
+		}
 	}
 	t.AIProviderID, target.AIProviderRevision = binding.AIProviderID, binding.Revision
 	return target, nil
 }
 
+func timerDirectoryWithinBinding(id, dir, root string) error {
+	if model.ExecutionEnvironmentID(id) == model.LocalEnvironmentID {
+		if err := validateWorkdir(dir); err != nil {
+			return err
+		}
+		return ensureWorkdirWithinAgent(dir, root)
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || !filepath.IsAbs(dir) || !filepath.IsAbs(root) || !filepath.IsLocal(rel) {
+		return fmt.Errorf("timer working directory %q is outside Agent directory %q", dir, root)
+	}
+	return nil
+}
+
+func (h *Handler) timerExecutionContext(ctx context.Context, id, actor string, kind string) (context.Context, error) {
+	if actor == "" && model.ExecutionEnvironmentID(id) == model.LocalEnvironmentID {
+		return ctx, nil
+	}
+	if actor == "" {
+		return ctx, fmt.Errorf("remote timer needs a confirmed execution environment approval")
+	}
+	principal, err := h.authService.UserPrincipal(actor)
+	if err != nil {
+		return ctx, fmt.Errorf("timer operator %q: %w", actor, err)
+	}
+	permission := auth.PermissionJobExecute
+	if kind == model.TimerGraph {
+		permission = auth.PermissionWorkflowExecute
+	}
+	if !h.authService.HasPermission(principal, permission) {
+		return ctx, fmt.Errorf("%w: %s", errEnvironmentForbidden, permission)
+	}
+	ctx = context.WithValue(ctx, environmentPrincipalKey{}, environmentPrincipal{
+		id: actor, admin: h.authService.HasPermission(principal, auth.PermissionSystemManage),
+	})
+	return ctx, h.checkEnvironment(ctx, id, environments.Execute)
+}
+
 func (h *Handler) validateTimerTarget(ctx context.Context, target *model.TimerTarget) error {
+	t := target.Task
+	if err := h.validateJobConvention(ctx, t.EnvironmentID, target.ProjectConvention); err != nil {
+		return err
+	}
+	if model.ExecutionEnvironmentID(t.EnvironmentID) != model.LocalEnvironmentID {
+		var err error
+		ctx, err = h.timerExecutionContext(ctx, t.EnvironmentID, model.TaskPushActor(ctx), t.Kind)
+		if err != nil {
+			return err
+		}
+		if err := h.validateExecutionScope(ctx, t.EnvironmentID, target.AgentRoot, t.Workdir); err != nil {
+			return err
+		}
+		if target.Workflow == nil {
+			return h.validateAgentDefaultsForEnvironment(ctx, t.EnvironmentID, t.AIProviderID, t.ModelID)
+		}
+	}
 	if workflow := target.Workflow; workflow != nil {
 		cfg := workflow.Config
 		cfg.Workdir = target.Task.Workdir
@@ -94,7 +170,9 @@ func (h *Handler) validateTimerTarget(ctx context.Context, target *model.TimerTa
 		}
 		return nil
 	}
-	t := target.Task
+	if err := h.validateInteractiveExecutionAIProvider(ctx, t.AIProviderID, target.AIProviderRevision); err != nil {
+		return err
+	}
 	envVersion := h.settingsService.GetACPEnvVersion(t.AIProviderID)
 	if validation, ok := probe.CachedAIProviderValidation(t.AIProviderID, target.AIProviderRevision, envVersion); ok && validation.Models != nil {
 		for _, model := range validation.Models.AvailableModels {
@@ -111,22 +189,6 @@ func (h *Handler) validateTimerTarget(ctx context.Context, target *model.TimerTa
 
 func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) (*model.Job, error) {
 	t := &entry.Target.Task
-	if err := h.validateTimerTarget(ctx, entry.Target); err != nil {
-		return nil, err
-	}
-	ws, found := h.agentService.Find(t.AgentID)
-	if !found {
-		return nil, fmt.Errorf("agent %s not found", t.AgentID)
-	}
-	if ws.Workdir == "" {
-		return nil, fmt.Errorf("Agent %q has no local working directory", ws.Title)
-	}
-	if err := validateWorkdir(t.Workdir); err != nil {
-		return nil, err
-	}
-	if err := ensureWorkdirWithinAgent(t.Workdir, ws.Workdir); err != nil {
-		return nil, err
-	}
 	id := timerJobID(entry.ID)
 	if existing, ok := h.jobService.Get(id); ok {
 		if existing.Deleted || existing.ScheduleID != entry.ScheduleID || existing.CreationClientMessageID != entry.ID {
@@ -134,7 +196,28 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 		}
 		return existing, nil
 	}
+	if err := h.validateTimerTarget(model.WithTaskPushActor(ctx, entry.ActorID), entry.Target); err != nil {
+		return nil, err
+	}
+	if entry.Target.AgentRoot == "" {
+		ws, found := h.agentService.Find(t.AgentID)
+		if !found || model.ExecutionEnvironmentID(ws.EnvironmentID) != model.LocalEnvironmentID {
+			return nil, fmt.Errorf("confirm the execution binding for Agent %q before dispatch", t.AgentID)
+		}
+		if err := timerDirectoryWithinBinding(model.LocalEnvironmentID, t.Workdir, ws.Workdir); err != nil {
+			return nil, err
+		}
+	}
 	j := model.NewJob(t.Workdir, t.AgentID)
+	j.EnvironmentID = model.ExecutionEnvironmentID(t.EnvironmentID)
+	j.AgentBindingVersion = entry.Target.AgentBindingVersion
+	j.AgentInstructionsAsset = entry.Target.AgentInstructionsAsset
+	j.ProjectConvention = entry.Target.ProjectConvention
+	if h.agents != nil {
+		if agent, err := h.agents.Get(t.AgentID); err == nil {
+			j.Agent = agent.Identity()
+		}
+	}
 	j.ID, j.ScheduleID, j.CreationClientMessageID, j.CreationPayloadHash = id, entry.ScheduleID, entry.ID, entry.ID
 	j.Title = consts.ScheduleJobTitlePrefix + t.Name
 	j.InitialAIProviderID, j.FirstModelID = t.AIProviderID, t.ModelID
@@ -147,12 +230,18 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 
 func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j *model.Job) error {
 	t := &entry.Target.Task
+	ctx, err := h.timerExecutionContext(ctx, j.EnvironmentID, entry.ActorID, t.Kind)
+	if err != nil {
+		return err
+	}
+	ctx = h.withExecutionEnvironment(ctx, j.EnvironmentID)
 	if t.Kind == model.TimerGraph {
 		if j.GraphRunID != "" {
 			return nil
 		}
 		_, err := h.graphService.StartRun(model.WithTaskPushActor(ctx, entry.ActorID), &model.StartGraphRunRequest{
-			JobID: j.ID, AgentID: j.AgentID, Workdir: j.Workdir, ScheduledWorkflow: entry.Target.Workflow,
+			JobID: j.ID, AgentID: j.AgentID, Workdir: j.Workdir, ScheduledWorkflow: entry.Target.Workflow, ApprovedAIProviders: entry.Target.WorkflowAIProviders,
+			EnvironmentID: j.EnvironmentID, AgentBindingVersion: j.AgentBindingVersion, ProjectConvention: j.ProjectConvention,
 		}, newJobRunner(h, j), h.jobService)
 		if err != nil {
 			if failErr := h.jobService.FailGraphJob(ctx, j.ID, err.Error()); failErr != nil {
@@ -168,10 +257,10 @@ func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j
 	if !found {
 		return fmt.Errorf("AI Provider %s revision %s not found", t.AIProviderID, entry.Target.AIProviderRevision)
 	}
-	if err := h.validateInteractiveExecutionAIProvider(ctx, binding.AIProviderID, binding.Revision); err != nil {
+	if err := h.ensureBindingAvailable(ctx, binding); err != nil {
 		return err
 	}
-	release, acquired := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
+	release, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(j.EnvironmentID, binding.AIProviderID))
 	if !acquired {
 		return fmt.Errorf("AI Provider %s is being deleted", binding.AIProviderID)
 	}
@@ -197,4 +286,37 @@ func (h *Handler) resumeTimerGraph(ctx context.Context, j *model.Job, resume fun
 		return resume()
 	}
 	return h.timers.Resume(ctx, j, resume)
+}
+
+func (h *Handler) approvedWorkflowProviders(ctx context.Context, cfg model.GraphConfig) (map[string]model.GraphAIProviderSnapshot, error) {
+	snapshots := make(map[string]model.GraphAIProviderSnapshot)
+	for _, node := range cfg.Nodes {
+		if (node.Type != model.GraphNodeTypePrompt && node.Type != model.GraphNodeTypeClarify) ||
+			node.Config.SessionStrategy == model.GraphSessionStrategyInherit {
+			continue
+		}
+		item := model.GraphAIProviderSnapshot{
+			AgentID: node.Config.AgentID, AIProviderType: node.Config.AIProviderType,
+			ModelID: node.Config.ModelID, ACPMode: node.Config.ACPMode, ACPThoughtLevel: node.Config.ACPThoughtLevel,
+		}
+		if item.AgentID != "" {
+			entry, err := h.agents.Get(item.AgentID)
+			if err != nil {
+				return nil, fmt.Errorf("Workflow node %q: %w", node.ID, err)
+			}
+			item.AgentInstructionsAsset = entry.Config.InstructionsAsset
+			item.AIProviderType, item.ModelID, item.ACPThoughtLevel = entry.Config.DefaultAIProvider, entry.Config.DefaultModel, entry.Config.DefaultThoughtLevel
+		}
+		binding, found, err := h.aiProviderCatalog.ResolveBinding(ctx, item.AIProviderType, "")
+		if err != nil || !found {
+			if err == nil {
+				err = fmt.Errorf("Provider %q not found", item.AIProviderType)
+			}
+			return nil, fmt.Errorf("Workflow node %q: %w", node.ID, err)
+		}
+		item.AIProviderID, item.Revision = binding.AIProviderID, binding.Revision
+		item.RuntimeKey, item.Definition = binding.RuntimeKey, binding.Definition
+		snapshots[node.ID] = item
+	}
+	return snapshots, nil
 }

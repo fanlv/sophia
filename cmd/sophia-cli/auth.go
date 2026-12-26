@@ -146,7 +146,7 @@ func submitAuthRequest(client *client, path string, body any) (*http.Response, [
 		return nil, nil, err
 	}
 	defer clear(raw)
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, client.baseURL+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, client.endpoint(path), bytes.NewReader(raw))
 	if err != nil {
 		return nil, nil, err
 	}

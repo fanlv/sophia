@@ -385,22 +385,24 @@ func compareJobSummaryAfterCursor(sum model.JobSummary, cur jobCursor) bool {
 // so the result is safe to return without further copying.
 func summarize(j *model.Job) model.JobSummary {
 	sum := model.JobSummary{
-		ID:              j.ID,
-		Title:           j.Title,
-		AIProviderID:    j.InitialAIProviderID,
-		ModelID:         j.FirstModelID,
-		ACPMode:         j.InitialACPMode,
-		ACPThoughtLevel: j.InitialACPThoughtLevel,
-		Status:          j.Status,
-		Mode:            j.Mode,
-		AgentID:         j.AgentID,
-		Workdir:         j.Workdir,
-		CreatedAt:       j.CreatedAt.UnixMilli(),
-		UpdatedAt:       j.UpdatedAt.UnixMilli(),
-		PinnedAt:        j.PinnedAt,
-		SessionCount:    len(j.SessionIDs),
-		ScheduleID:      j.ScheduleID,
-		ShareToken:      j.ShareToken,
+		ID:                  j.ID,
+		Title:               j.Title,
+		AIProviderID:        j.InitialAIProviderID,
+		ModelID:             j.FirstModelID,
+		ACPMode:             j.InitialACPMode,
+		ACPThoughtLevel:     j.InitialACPThoughtLevel,
+		Status:              j.Status,
+		Mode:                j.Mode,
+		AgentID:             j.AgentID,
+		Workdir:             j.Workdir,
+		EnvironmentID:       model.ExecutionEnvironmentID(j.EnvironmentID),
+		AgentBindingVersion: j.AgentBindingVersion,
+		CreatedAt:           j.CreatedAt.UnixMilli(),
+		UpdatedAt:           j.UpdatedAt.UnixMilli(),
+		PinnedAt:            j.PinnedAt,
+		SessionCount:        len(j.SessionIDs),
+		ScheduleID:          j.ScheduleID,
+		ShareToken:          j.ShareToken,
 	}
 	return sum
 }
@@ -417,6 +419,10 @@ func summarize(j *model.Job) model.JobSummary {
 // before pagination so the caller's page stays full even when the agent
 // has a large tail of scheduled-task jobs.
 func (s *serviceImpl) ListByAgentPaged(wsID, cursor string, limit int, excludeScheduled bool) ([]model.JobSummary, string, bool, int64) {
+	return s.ListByEnvironmentPaged(wsID, "", cursor, limit, excludeScheduled)
+}
+
+func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled bool) ([]model.JobSummary, string, bool, int64) {
 	start := time.Now()
 	if limit <= 0 {
 		limit = 50
@@ -445,6 +451,9 @@ func (s *serviceImpl) ListByAgentPaged(wsID, cursor string, limit int, excludeSc
 			continue
 		}
 		if wsID != "" && j.AgentID != wsID {
+			continue
+		}
+		if environmentID != "" && model.ExecutionEnvironmentID(j.EnvironmentID) != environmentID {
 			continue
 		}
 		if excludeScheduled && j.ScheduleID != "" {

@@ -1,6 +1,186 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "执行环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Execution environments" } }
+      }
+    },
+    "本机" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Local" } }
+      }
+    },
+    "全部环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "All environments" } }
+      }
+    },
+    "工具目标" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tool target" } }
+      }
+    },
+    "选择一个 Agent" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Select an Agent" } }
+      }
+    },
+    "配对" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pairing" } }
+      }
+    },
+    "环境名称" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Environment name" } }
+      }
+    },
+    "生成配对码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Generate pairing code" } }
+      }
+    },
+    "过期时间" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Expires at" } }
+      }
+    },
+    "授权目录，每行一个" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Allowed directories, one per line" } }
+      }
+    },
+    "授权 JSON" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Permissions (JSON)" } }
+      }
+    },
+    "授权 JSON 无效" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Invalid permissions JSON" } }
+      }
+    },
+    "执行用户" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Execution user" } }
+      }
+    },
+    "关联 Agent" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Linked agents" } }
+      }
+    },
+    "运行中任务" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Running jobs" } }
+      }
+    },
+    "排队消息" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued messages" } }
+      }
+    },
+    "待同步" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting to sync" } }
+      }
+    },
+    "已同步" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Synced" } }
+      }
+    },
+    "离线" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } }
+      }
+    },
+    "在线" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Online" } }
+      }
+    },
+    "撤销配对" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Revoke pairing" } }
+      }
+    },
+    "已撤销" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Revoked" } }
+      }
+    },
+    "提供商设置" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Provider settings" } }
+      }
+    },
+    "自动切换 Codex 账号" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatically switch Codex accounts" } }
+      }
+    },
+    "账号 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Account %@" } }
+      }
+    },
+    "使用执行环境的 Mihomo" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use this environment’s Mihomo" } }
+      }
+    },
+    "管理 Mihomo" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manage Mihomo" } }
+      }
+    },
+    "共享项目约定" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared project conventions" } }
+      }
+    },
+    "未关联共享约定" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No shared convention" } }
+      }
+    },
+    "共享约定 v%lld" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared convention v%lld" } }
+      }
+    },
+    "允许停止该环境中的提供商进程" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Allow stopping provider processes in this environment" } }
+      }
+    },
+    "通过设备码登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in with a device code" } }
+      }
+    },
+    "替换环境变量（JSON）" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace environment variables (JSON)" } }
+      }
+    },
+    "应用到所选执行环境？" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Apply to the selected environment?" } }
+      }
+    },
+    "已配置代理" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Proxy configured" } }
+      }
+    },
+    "未配置专用代理" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No dedicated proxy" } }
+      }
+    },
     "账号安全" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Account security" } }

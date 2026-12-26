@@ -22,9 +22,20 @@ func (h *Handler) createSession(
 		return nil, fmt.Errorf("get session service for job %s: %w", jobID, err)
 	}
 
-	if overrides == nil {
-		overrides = &model.SessionOverrides{}
+	var settings model.SessionOverrides
+	if overrides != nil {
+		settings = *overrides
 	}
+	settings.EnvironmentID = model.LocalEnvironmentID
+	if h.jobService != nil {
+		if job, ok := h.jobService.Get(jobID); ok {
+			settings.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
+			if job.Workdir != "" {
+				workdir = job.Workdir
+			}
+		}
+	}
+	overrides = &settings
 	aiProviderType := overrides.AIProviderType
 	binding := overrides.AIProviderBinding
 	if binding == nil && aiProviderType != "" && aiProviderType != shellSessionType {
@@ -49,31 +60,37 @@ func (h *Handler) createSession(
 			RuntimeKey:   resolved.RuntimeKey,
 			Definition:   resolved.Definition,
 		}
-		installed := (aiproviderinstall.Checker{}).Check(aiproviderinstall.Definition{
-			Bin:        binding.Definition.Bin,
-			ACPProgram: binding.Definition.ACPProgram,
-		})
-		if !installed.Installed {
-			return nil, fmt.Errorf(
-				"AIProviderID %q revision %q cannot create a session: %s",
+		if settings.EnvironmentID != model.LocalEnvironmentID {
+			if err := h.checkRemoteProvider(ctx, settings.EnvironmentID, binding.AIProviderID); err != nil {
+				return nil, err
+			}
+		} else {
+			installed := (aiproviderinstall.Checker{}).Check(aiproviderinstall.Definition{
+				Bin:        binding.Definition.Bin,
+				ACPProgram: binding.Definition.ACPProgram,
+			})
+			if !installed.Installed {
+				return nil, fmt.Errorf(
+					"AIProviderID %q revision %q cannot create a session: %s",
+					binding.AIProviderID,
+					binding.Revision,
+					installed.Error,
+				)
+			}
+			validation, matched := probe.CachedAIProviderValidation(
 				binding.AIProviderID,
 				binding.Revision,
-				installed.Error,
+				h.settingsService.GetACPEnvVersion(binding.AIProviderID),
 			)
-		}
-		validation, matched := probe.CachedAIProviderValidation(
-			binding.AIProviderID,
-			binding.Revision,
-			h.settingsService.GetACPEnvVersion(binding.AIProviderID),
-		)
-		if !matched || !validation.Success {
-			return nil, fmt.Errorf(
-				"AIProviderID %q revision %q cannot create a session: availability=%s error=%s",
-				binding.AIProviderID,
-				binding.Revision,
-				map[bool]string{true: "unavailable", false: "pending_validation"}[matched],
-				validation.Error,
-			)
+			if !matched || !validation.Success {
+				return nil, fmt.Errorf(
+					"AIProviderID %q revision %q cannot create a session: availability=%s error=%s",
+					binding.AIProviderID,
+					binding.Revision,
+					map[bool]string{true: "unavailable", false: "pending_validation"}[matched],
+					validation.Error,
+				)
+			}
 		}
 	}
 	if binding != nil {
@@ -87,6 +104,9 @@ func (h *Handler) createSession(
 	}
 	if err := ss.SetInitFields(s.ID, jobID, wsID, overrides); err != nil {
 		return nil, fmt.Errorf("save session: %w", err)
+	}
+	if saved, ok := ss.Get(s.ID); ok {
+		return saved, nil
 	}
 	return s, nil
 }

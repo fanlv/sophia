@@ -36,7 +36,7 @@ func (t unixTerminal) Write(data []byte) (int, error) {
 	return t.File.Write(data)
 }
 
-func startProcess(workdir string, size model.TerminalSize) (*process, error) {
+func startProcess(workdir string, size model.TerminalSize, env ...string) (*process, error) {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/sh"
@@ -73,6 +73,7 @@ func startProcess(workdir string, size model.TerminalSize) (*process, error) {
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = workdir
 	cmd.Env = append(cmd.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {

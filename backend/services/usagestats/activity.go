@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/fanlv/sophia/backend/types/model"
 )
 
 // Daily queries include both dates. Hourly queries use [From, To).
 type ActivityQuery struct {
 	From, To              time.Time
 	AgentID, AIProviderID string
+	EnvironmentID         string
 	Hourly                bool
 }
 
@@ -138,7 +141,7 @@ func (s *service) GetActivity(ctx context.Context, query ActivityQuery) (Activit
 		return out, err
 	}
 	var legacy legacyUsageAttribution
-	if !query.Hourly {
+	if !query.Hourly && (query.EnvironmentID == "" || query.EnvironmentID == model.LocalEnvironmentID) {
 		legacy, err = readLegacyUsageAttribution()
 		if err != nil {
 			out.AttributionError = err.Error()
@@ -203,11 +206,21 @@ func (s *service) GetActivity(ctx context.Context, query ActivityQuery) (Activit
 					bucket.addDay(id, name, date, selected, legacy.AIProviderID, attributed, detailed, partial)
 					total.addDay(id, name, date, selected, legacy.AIProviderID, attributed, detailed, partial)
 				}
-				if !query.Hourly && query.AIProviderID == "" {
+				mixedEnvironments := false
+				if query.EnvironmentID == model.LocalEnvironmentID {
+					for _, entry := range day.Usage {
+						if model.ExecutionEnvironmentID(entry.EnvironmentID) != model.LocalEnvironmentID {
+							mixedEnvironments = true
+							break
+						}
+					}
+				}
+				if !query.Hourly && query.AIProviderID == "" &&
+					(query.EnvironmentID == "" || query.EnvironmentID == model.LocalEnvironmentID && !mixedEnvironments) {
 					add(start.UnixMilli(), day, attributed, day.TurnCount, false)
 					continue
 				}
-				if day.TurnCount > len(day.Usage) {
+				if (query.EnvironmentID == "" || query.EnvironmentID == model.LocalEnvironmentID) && day.TurnCount > len(day.Usage) {
 					missingDates[date] = true
 				}
 				for at, selected := range selectActivity(day, start.UnixMilli(), query, legacy, attributed) {
@@ -243,7 +256,12 @@ func (s *service) GetActivity(ctx context.Context, query ActivityQuery) (Activit
 }
 
 func (q ActivityQuery) includes(entry turnUsage) bool {
-	return !q.Hourly || entry.FinishedAtMs >= q.From.UnixMilli() && entry.FinishedAtMs < q.To.UnixMilli()
+	return usageEnvironmentMatches(entry, q.EnvironmentID) &&
+		(!q.Hourly || entry.FinishedAtMs >= q.From.UnixMilli() && entry.FinishedAtMs < q.To.UnixMilli())
+}
+
+func usageEnvironmentMatches(entry turnUsage, environmentID string) bool {
+	return environmentID == "" || model.ExecutionEnvironmentID(entry.EnvironmentID) == environmentID
 }
 
 type selectedActivity struct {

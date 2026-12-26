@@ -7,6 +7,7 @@ import type { TerminalServerMessage, TerminalSize, TerminalTarget, TerminalTicke
 type TerminalState = {
   phase: 'connecting' | 'ready' | 'closed';
   workdir?: string;
+  environmentId?: string;
   shell?: string;
   exitCode?: number;
   error?: string;
@@ -188,7 +189,7 @@ export function useTerminal(target: TerminalTarget, fontSize?: number, screenRea
         }
         const ticket = await response.json() as TerminalTicket;
         if (controller.signal.aborted) return;
-        setState({ phase: 'connecting', workdir: ticket.workdir });
+        setState({ phase: 'connecting', workdir: ticket.workdir, environmentId: ticket.environmentId });
 
         const url = new URL(`${endpoint}/${encodeURIComponent(ticket.id)}`, window.location.href);
         url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -209,7 +210,7 @@ export function useTerminal(target: TerminalTarget, fontSize?: number, screenRea
                 clearTimeout(connectTimeout);
                 ready = true;
                 term.options.disableStdin = false;
-                setState({ phase: 'ready', workdir: message.workdir, shell: message.shell });
+                setState({ phase: 'ready', workdir: message.workdir, shell: message.shell, environmentId: ticket.environmentId });
                 sendSize();
                 if (window.matchMedia('(pointer: fine)').matches) term.focus();
                 break;

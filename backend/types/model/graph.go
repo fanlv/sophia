@@ -182,21 +182,24 @@ const (
 )
 
 type GraphRun struct {
-	ID             string             `json:"id"`
-	WorkflowID     string             `json:"workflowId,omitempty"`
-	JobID          string             `json:"jobId"`
-	AgentID        string             `json:"agentId,omitempty"`
-	Status         GraphRunStatus     `json:"status"`
-	BaseSnapshot   GraphRunSnapshot   `json:"baseSnapshot"`
-	Versions       []GraphRunVersion  `json:"versions,omitempty"`
-	Progress       *GraphProgress     `json:"progress,omitempty"`
-	Resume         *GraphResumeState  `json:"resume,omitempty"`
-	CurrentVersion int                `json:"currentVersion"`
-	StartedAt      int64              `json:"startedAt,omitempty"`
-	FinishedAt     int64              `json:"finishedAt,omitempty"`
-	CreatedAt      time.Time          `json:"createdAt"`
-	UpdatedAt      time.Time          `json:"updatedAt"`
-	LastError      *GraphRuntimeError `json:"lastError,omitempty"`
+	ID                  string                    `json:"id"`
+	WorkflowID          string                    `json:"workflowId,omitempty"`
+	JobID               string                    `json:"jobId"`
+	AgentID             string                    `json:"agentId,omitempty"`
+	EnvironmentID       string                    `json:"environmentId,omitempty"`
+	AgentBindingVersion uint64                    `json:"agentBindingVersion,omitempty"`
+	ProjectConvention   ProjectConventionSnapshot `json:"projectConvention,omitzero"`
+	Status              GraphRunStatus            `json:"status"`
+	BaseSnapshot        GraphRunSnapshot          `json:"baseSnapshot"`
+	Versions            []GraphRunVersion         `json:"versions,omitempty"`
+	Progress            *GraphProgress            `json:"progress,omitempty"`
+	Resume              *GraphResumeState         `json:"resume,omitempty"`
+	CurrentVersion      int                       `json:"currentVersion"`
+	StartedAt           int64                     `json:"startedAt,omitempty"`
+	FinishedAt          int64                     `json:"finishedAt,omitempty"`
+	CreatedAt           time.Time                 `json:"createdAt"`
+	UpdatedAt           time.Time                 `json:"updatedAt"`
+	LastError           *GraphRuntimeError        `json:"lastError,omitempty"`
 	// ArchivedInstances preserves instances that a resume reset removed from the
 	// live instance set but that carried a session (their conversation still
 	// exists on disk). Resume drops failed/interrupted instances — and wholesale
@@ -477,9 +480,14 @@ type ValidateGraphWorkflowRequest struct {
 }
 
 type StartGraphRunRequest struct {
-	ScheduledWorkflow *GraphWorkflow `json:"-"`
-	WorkflowID        string         `json:"workflowId,omitempty"`
-	WorkflowUpdatedAt *time.Time     `json:"workflowUpdatedAt,omitempty"`
+	ScheduledWorkflow   *GraphWorkflow                     `json:"-"`
+	ApprovedAIProviders map[string]GraphAIProviderSnapshot `json:"-"`
+	BindingVersion      *uint64                            `json:"bindingVersion,omitempty"`
+	EnvironmentID       string                             `json:"-"`
+	AgentBindingVersion uint64                             `json:"-"`
+	ProjectConvention   ProjectConventionSnapshot          `json:"-"`
+	WorkflowID          string                             `json:"workflowId,omitempty"`
+	WorkflowUpdatedAt   *time.Time                         `json:"workflowUpdatedAt,omitempty"`
 	// ClientMessageID makes a fresh Graph Job launch retry-safe. A client must
 	// keep this value stable while retrying an outcome-unknown request and use a
 	// new value after changing any launch input.

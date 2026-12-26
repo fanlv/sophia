@@ -13,6 +13,7 @@ interface FileViewerProps {
   file: FileViewerFile;
   /** Job scope for read-file / preview links (agent resolution). */
   jobId?: string;
+  environmentId?: string;
   /** Container class supplied by the host surface (modal, inline panel, ...). */
   className?: string;
   onClose?: () => void;
@@ -20,7 +21,7 @@ interface FileViewerProps {
   onBack?: () => void;
 }
 
-export function FileViewer({ file, jobId, className, onClose, onBack }: FileViewerProps) {
+export function FileViewer({ file, jobId, environmentId, className, onClose, onBack }: FileViewerProps) {
   const { t } = useTranslation();
   const lines = useMemo(() => file.content ? file.content.split('\n') : [], [file.content]);
   const langLabel = getLanguageLabel(file.path);
@@ -43,7 +44,7 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
     setDownloading(true);
     setDownloadError('');
     try {
-      await downloadAgentFile(file.path, file.name);
+      await downloadAgentFile(file.path, file.name, environmentId, jobId);
     } catch (error) {
       setDownloadError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -69,7 +70,7 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
 
   const handleOpenStandalonePreview = () => {
     const { path, line, endLine } = file;
-    window.open(buildFilePreviewUrl(path, jobId, { line, endLine }), '_blank', 'noopener,noreferrer');
+    window.open(buildFilePreviewUrl(path, jobId, { line, endLine }, environmentId), '_blank', 'noopener,noreferrer');
   };
 
   const renderBody = () => {
@@ -173,11 +174,7 @@ export function FileViewer({ file, jobId, className, onClose, onBack }: FileView
             </button>
           )}
           <button className="file-viewer-header-btn" title="复制路径" aria-label="复制路径" onClick={handleCopyPath}>
-            {copiedPath ? (
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12" /></svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
-            )}
+            <ReaderIcon name={copiedPath ? 'check' : 'copyPath'} />
           </button>
           {onClose && (
             <button className="file-viewer-header-btn file-viewer-close-btn" title={t('common.close')} aria-label={t('common.close')} onClick={onClose}>

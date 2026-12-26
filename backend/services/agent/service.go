@@ -46,6 +46,7 @@ func (a Entry) Summary() model.AgentSummary {
 	return model.AgentSummary{
 		ID: a.Config.ID, Title: a.Config.Name, Description: a.Config.Description,
 		Version: a.Config.Version + a.Directory.Version, Workdir: a.Directory.Workdir,
+		EnvironmentID: model.ExecutionEnvironmentID(a.Directory.EnvironmentID), BindingVersion: a.Directory.Version,
 		DefaultAIProvider: a.Config.DefaultAIProvider, DefaultModel: a.Config.DefaultModel,
 		Color: a.Config.Color, Favorite: a.Config.Favorite, SortOrder: a.Config.SortOrder,
 		CreatedAt: a.Config.CreatedAt.UnixMilli(), UpdatedAt: a.Config.UpdatedAt.UnixMilli(),
@@ -68,18 +69,23 @@ func (a Entry) avatarURL() string {
 }
 
 type Service struct {
-	repo     *repository.AgentRepo
-	mu       sync.RWMutex
-	revision atomic.Uint64
-	warnings []string
+	repo              *repository.AgentRepo
+	validateDirectory func(string, string) error
+	mu                sync.RWMutex
+	revision          atomic.Uint64
+	warnings          []string
 }
 
 func NewService(ctx context.Context, resolveProvider func(context.Context, string) (string, error)) (*Service, error) {
+	return NewServiceWithDirectoryValidation(ctx, resolveProvider, nil)
+}
+
+func NewServiceWithDirectoryValidation(ctx context.Context, resolveProvider func(context.Context, string) (string, error), validateDirectory func(string, string) error) (*Service, error) {
 	repo, err := repository.NewAgentRepo()
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{repo: repo}
+	s := &Service{repo: repo, validateDirectory: validateDirectory}
 	warnings, err := repository.MigrateAgentProfiles(ctx, repo, resolveProvider)
 	if err != nil {
 		return nil, err
@@ -316,7 +322,7 @@ func (s *Service) LocalRoots() ([]string, error) {
 			errs = append(errs, fmt.Errorf("read local directory for Agent %q: %w", id, err))
 			continue
 		}
-		if filepath.IsAbs(directory.Workdir) {
+		if model.ExecutionEnvironmentID(directory.EnvironmentID) == model.LocalEnvironmentID && filepath.IsAbs(directory.Workdir) {
 			roots = append(roots, directory.Workdir)
 		}
 	}
@@ -508,7 +514,7 @@ func (s *Service) change(id string, expectedVersion uint64, edit func(*Entry) er
 
 func (s *Service) save(current, next Entry, existing bool) (Entry, error) {
 	id := next.Config.ID
-	dirChanged := current.Directory.Workdir != next.Directory.Workdir
+	dirChanged := current.Directory != next.Directory
 	if dirChanged {
 		next.Directory.Version++
 		if err := s.repo.SaveDirectory(id, next.Directory); err != nil {
@@ -560,14 +566,25 @@ func (s *Service) apply(entry *Entry, req model.AgentSettingsRequest) error {
 	if config.DefaultAIProvider == "" && (config.DefaultModel != "" || config.DefaultThoughtLevel != "") {
 		return fmt.Errorf("%w: model and thought level require an AI Provider", ErrInvalid)
 	}
-	if req.Workdir != nil {
-		dir := strings.TrimSpace(*req.Workdir)
-		if dir != entry.Directory.Workdir && dir != "" {
-			if err := ValidateDirectory(dir); err != nil {
-				return err
-			}
+	if req.Workdir != nil || req.EnvironmentID != nil {
+		current := entry.Directory
+		next := current
+		setString(&next.EnvironmentID, req.EnvironmentID)
+		next.EnvironmentID = model.ExecutionEnvironmentID(next.EnvironmentID)
+		setString(&next.Workdir, req.Workdir)
+		moved := next.EnvironmentID != model.ExecutionEnvironmentID(current.EnvironmentID)
+		if moved && (req.Workdir == nil || next.Workdir == "") {
+			return fmt.Errorf("%w: select a working directory on the new execution environment", ErrInvalid)
 		}
-		entry.Directory.Workdir = dir
+		if moved || next.Workdir != current.Workdir {
+			if next.Workdir != "" {
+				if err := s.checkDirectory(next.EnvironmentID, next.Workdir); err != nil {
+					return err
+				}
+			}
+			next.RequiresConfirmation = current.RequiresConfirmation || moved || current.Workdir != ""
+			entry.Directory = next
+		}
 	}
 	if req.Instructions != nil {
 		config.InstructionsAsset = ""
@@ -621,6 +638,19 @@ func ValidateDirectory(dir string) error {
 	}
 	if !stat.Exists || !stat.IsDir {
 		return fmt.Errorf("%w: work directory does not exist or is not a directory: %q", ErrInvalid, dir)
+	}
+	return nil
+}
+
+func (s *Service) checkDirectory(environmentID, dir string) error {
+	if environmentID == model.LocalEnvironmentID {
+		return ValidateDirectory(dir)
+	}
+	if s.validateDirectory == nil {
+		return fmt.Errorf("%w: execution environment %q is unavailable", ErrInvalid, environmentID)
+	}
+	if err := s.validateDirectory(environmentID, dir); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return nil
 }

@@ -12,16 +12,19 @@ import (
 	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/fileserver"
 	fsmodel "github.com/fanlv/sophia/backend/pkg/fileserver/model"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-func (h *Handler) FileShareCreate(_ context.Context, c *app.RequestContext) {
+func (h *Handler) FileShareCreate(ctx context.Context, c *app.RequestContext) {
 	var req struct {
 		Path string `json:"path"`
+		fileExecutionTarget
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request")
@@ -37,12 +40,28 @@ func (h *Handler) FileShareCreate(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	req.Path = filepath.Clean(req.Path)
-	if !isPathInAllowedRegion(req.Path) {
+	environmentID, ok := h.fileEnvironment(c, req.fileExecutionTarget, environments.Share)
+	if !ok {
+		return
+	}
+	target := model.FileShareTarget{Path: req.Path}
+	if environmentID != model.LocalEnvironmentID {
+		var info daemon.FileInfo
+		if err := h.environments.Call(ctx, environmentID, daemon.Request{Operation: daemon.OpStat, Path: req.Path}, &info); err != nil {
+			writeRemoteFileError(c, err)
+			return
+		}
+		if info.Dir {
+			httputil.BadRequest(c, "path must be a regular file")
+			return
+		}
+		target.EnvironmentID = environmentID
+	} else if !isPathInAllowedRegion(req.Path) {
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "access denied: path is outside allowed directories"})
 		return
 	}
 
-	share, err := h.fileShareService.Create(model.FileShareTarget{Path: req.Path})
+	share, err := h.fileShareService.Create(target)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -54,6 +73,7 @@ func (h *Handler) FileShareDelete(_ context.Context, c *app.RequestContext) {
 	var req struct {
 		Token string `json:"token"`
 		Path  string `json:"path"`
+		fileExecutionTarget
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request")
@@ -67,16 +87,25 @@ func (h *Handler) FileShareDelete(_ context.Context, c *app.RequestContext) {
 			httputil.BadRequest(c, "token or path is required")
 			return
 		}
-		share, ok := h.fileShareService.GetByTarget(model.FileShareTarget{Path: path})
+		id, ok := h.fileEnvironment(c, req.fileExecutionTarget, environments.Share)
+		if !ok {
+			return
+		}
+		share, ok := h.fileShareService.GetByTarget(shareTarget(path, id))
 		if !ok {
 			c.JSON(http.StatusOK, map[string]any{"code": 0, "ok": true})
 			return
 		}
 		token = share.Token
 	}
-	if share, ok := h.fileShareService.Get(token); ok && share.PushMessage.ID != "" {
-		httputil.NotFound(c, "file share not found")
-		return
+	if share, ok := h.fileShareService.Get(token); ok {
+		if share.PushMessage.ID != "" {
+			httputil.NotFound(c, "file share not found")
+			return
+		}
+		if !h.requireEnvironment(c, share.EnvironmentID, environments.Share) {
+			return
+		}
 	}
 
 	if err := h.fileShareService.Delete(token); err != nil {
@@ -92,12 +121,24 @@ func (h *Handler) FileShareGet(_ context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusOK, map[string]any{"code": 0, "shared": false})
 		return
 	}
-	share, ok := h.fileShareService.GetByTarget(model.FileShareTarget{Path: path})
+	id, ok := h.fileEnvironment(c, fileExecutionTarget{}, environments.Share)
+	if !ok {
+		return
+	}
+	share, ok := h.fileShareService.GetByTarget(shareTarget(path, id))
 	if !ok {
 		c.JSON(http.StatusOK, map[string]any{"code": 0, "shared": false})
 		return
 	}
 	c.JSON(http.StatusOK, map[string]any{"code": 0, "shared": true, "token": share.Token})
+}
+
+func shareTarget(path, id string) model.FileShareTarget {
+	target := model.FileShareTarget{Path: filepath.Clean(path)}
+	if model.ExecutionEnvironmentID(id) != model.LocalEnvironmentID {
+		target.EnvironmentID = id
+	}
+	return target
 }
 
 func (h *Handler) fileShareForPreview(c *app.RequestContext) (*model.FileShare, bool) {
@@ -124,6 +165,14 @@ func (h *Handler) FileShareResolve(_ context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusOK, map[string]bool{"readOnly": true})
 		return
 	}
+	if share.EnvironmentID != "" && share.EnvironmentID != model.LocalEnvironmentID {
+		if h.checkEnvironment(h.withEnvironmentPrincipal(context.Background(), c), share.EnvironmentID, environments.FileRead) != nil {
+			c.JSON(http.StatusOK, map[string]bool{"readOnly": true})
+			return
+		}
+		c.JSON(http.StatusOK, map[string]string{"path": share.Path, "environmentId": share.EnvironmentID})
+		return
+	}
 	if !isPathInAllowedRegion(share.Path) {
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "access denied: path is outside allowed directories"})
 		return
@@ -145,6 +194,19 @@ func (h *Handler) PublicReadFile(ctx context.Context, c *app.RequestContext) {
 		writePublicFilePreview(c, name, size, func() (io.ReadCloser, error) {
 			return io.NopCloser(file), nil
 		})
+		return
+	}
+	if share.EnvironmentID != "" && share.EnvironmentID != model.LocalEnvironmentID {
+		var meta daemon.FileInfo
+		stream, err := h.environments.Open(ctx, share.EnvironmentID, daemon.Request{
+			Operation: daemon.OpRead, Path: share.Path, Scope: filepath.Dir(share.Path), Size: previewReadFileSizeLimit(share.Path),
+		}, &meta)
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, httputil.ErrResponse{Code: -1, Msg: "the shared source file is unavailable"})
+			return
+		}
+		defer stream.Close()
+		writePublicFilePreview(c, filepath.Base(share.Path), meta.Size, func() (io.ReadCloser, error) { return stream, nil })
 		return
 	}
 	h.publicReadFileContent(c, share.Path)
@@ -179,6 +241,18 @@ func (h *Handler) PublicServeSharedFile(ctx context.Context, c *app.RequestConte
 		return
 	}
 	filePath := share.Path
+	if share.EnvironmentID != "" && share.EnvironmentID != model.LocalEnvironmentID {
+		dir := filepath.Dir(share.Path)
+		if asset != "" {
+			if !filepath.IsLocal(asset) {
+				httputil.BadRequest(c, "shared asset must be relative to the shared file")
+				return
+			}
+			filePath = filepath.Join(dir, asset)
+		}
+		h.remoteServeFile(ctx, c, share.EnvironmentID, filePath, dir, true)
+		return
+	}
 	if asset != "" {
 		sharedDir := filepath.Dir(share.Path)
 		filePath = filepath.Clean(asset)

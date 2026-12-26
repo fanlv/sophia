@@ -7,6 +7,8 @@ struct AgentFileDestination: Identifiable {
     let id = UUID()
     let path: String
     let previewURL: URL
+    var environmentID: String? = nil
+    var jobID: String? = nil
 
     var name: String {
         URL(fileURLWithPath: path).lastPathComponent
@@ -52,6 +54,7 @@ struct AgentFilePage: View {
             case .edit:
                 AgentFileEditorView(
                     path: destination.path,
+                    environmentID: destination.environmentID, jobID: destination.jobID,
                     onShowPreview: { mode = .preview },
                     onSaved: onSaved
                 )
@@ -100,6 +103,8 @@ private struct AgentFileEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
     let path: String
+    let environmentID: String?
+    let jobID: String?
     let onShowPreview: () -> Void
     let onSaved: () -> Void
 
@@ -108,6 +113,7 @@ private struct AgentFileEditorView: View {
     /// 打开时（以及每次保存成功后）磁盘上的内容。既用来判断有没有未保存的修改，
     /// 也用来在保存前确认文件没有被 AI 提供商或其他客户端改过。
     @State private var baseline = ""
+    @State private var fileVersion: String?
     @State private var loadedSize: Int64 = 0
     @State private var loadedLineCount = 0
     @State private var isSaving = false
@@ -369,13 +375,14 @@ private struct AgentFileEditorView: View {
         saveError = nil
 
         do {
-            let response = try await model.apiClient().readFileContent(path: path)
+            let response = try await model.apiClient().readFileContent(path: path, environmentID: environmentID, jobID: jobID)
             guard generation == loadGeneration else { return }
             if response.binary == true {
                 content = .readOnly("这是二进制文件，App 内只支持编辑 UTF-8 文本文件。")
             } else if !response.isCompleteText {
                 content = .readOnly("文件超过 1MB，接口没有返回完整内容，改在电脑上编辑。")
             } else {
+                fileVersion = response.version
                 baseline = response.content
                 draft = response.content
                 loadedSize = response.size ?? Int64(response.content.utf8.count)
@@ -401,11 +408,15 @@ private struct AgentFileEditorView: View {
         let pending = draft
         do {
             let client = try model.apiClient()
-            if !force, let conflict = await externalChangeDetail(client: client) {
+            if fileVersion == nil, !force, let conflict = await externalChangeDetail(client: client) {
                 overwriteDetail = conflict
                 return
             }
-            try await client.writeFileContent(path: path, content: pending)
+            try await client.writeFileContent(path: path, content: pending, environmentID: environmentID, jobID: jobID, version: fileVersion)
+            if fileVersion != nil, let latest = try? await client.readFileContent(path: path, environmentID: environmentID, jobID: jobID),
+               latest.content == pending {
+                fileVersion = latest.version
+            }
             baseline = pending
             loadedSize = Int64(pending.utf8.count)
             loadedLineCount = Self.lineCount(of: pending)
@@ -421,7 +432,7 @@ private struct AgentFileEditorView: View {
     /// 返回需要用户确认覆盖的原因；`nil` 表示磁盘内容与打开时一致，可以直接写。
     private func externalChangeDetail(client: APIClient) async -> String? {
         do {
-            let response = try await client.readFileContent(path: path)
+            let response = try await client.readFileContent(path: path, environmentID: environmentID, jobID: jobID)
             guard response.isCompleteText else {
                 return AppLanguage.localizedFormat(
                     "文件现在无法按文本读取，可能已经被替换成二进制内容或超过 1MB。\n继续保存会用当前编辑器里的内容覆盖它。\n文件路径：\n%@",

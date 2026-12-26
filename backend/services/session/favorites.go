@@ -59,6 +59,7 @@ func (s *Favorites) resolve(refs []model.SessionFavoriteRef) []model.SessionFavo
 		if j := s.jobFor(ref); j != nil {
 			favorites = append(favorites, model.SessionFavorite{
 				SessionFavoriteRef: ref,
+				EnvironmentID:      model.ExecutionEnvironmentID(j.EnvironmentID),
 				Title:              j.Title,
 				AgentID:            j.AgentID,
 				AgentName:          j.Agent.Name,

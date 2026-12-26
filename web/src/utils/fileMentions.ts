@@ -10,7 +10,7 @@ interface MentionRange {
   sourceEnd: number;
 }
 
-type FileMentionRange = MentionRange & { kind: 'file'; path: string };
+type FileMentionRange = MentionRange & { kind: 'file'; path: string; environmentId?: string };
 type AgentMentionRange = MentionRange & { kind: 'agent'; agentId: string };
 export type ComposerMentionRange = FileMentionRange | AgentMentionRange;
 
@@ -22,11 +22,11 @@ function escapeMentionLabel(label: string): string {
   return label.replace(/[\\`*_[\]<>~&]/g, '\\$&');
 }
 
-export function createFileMention(path: string): string {
+export function createFileMention(path: string, environmentId?: string): string {
   const label = escapeMentionLabel(fileMentionLabel(path));
   const target = path.split('/').map((part) => encodeURIComponent(part)).join('/')
     .replace(/[()]/g, (char) => char === '(' ? '%28' : '%29');
-  return `[${label}](file://${target})`;
+  return `[${label}](file://${target}${environmentId && environmentId !== 'local' ? `?sophiaEnvironment=${encodeURIComponent(environmentId)}` : ''})`;
 }
 
 export function createAgentMention(agentId: string, name: string): string {
@@ -47,11 +47,13 @@ export function projectComposerMentions(source: string, includeAgents = false) {
     const start = text.length + sourceStart - offset;
     let label: string;
     if (target.startsWith('file://')) {
-      const path = decodePathTarget(target.slice('file://'.length));
+      const [encodedPath, environment] = target.slice('file://'.length).split('?sophiaEnvironment=', 2);
+      const path = decodePathTarget(encodedPath);
+      const environmentId = environment ? decodePathTarget(environment) : undefined;
       label = fileMentionLabel(path);
       const expected = escapeMentionLabel(label);
       if (path.startsWith('//') || (rawLabel !== expected && rawLabel !== '@' + expected.slice(1))) continue;
-      mentions.push({ kind: 'file', start, end: start + label.length, sourceStart, sourceEnd, path });
+      mentions.push({ kind: 'file', start, end: start + label.length, sourceStart, sourceEnd, path, environmentId });
     } else {
       if (!includeAgents || !rawLabel.startsWith('@') || rawLabel.length < 2) continue;
       const agentId = decodePathTarget(target.slice('quartet-agent:'.length));
@@ -118,12 +120,22 @@ export function applyComposerEdit(source: string, projection: Projection, next: 
 }
 
 /** Retain the existing @/path form where it can be read as a bare path. */
-export function fileMentionPrompt(source: string, mentions: ComposerMentionRange[]): string {
+export function fileMentionPrompt(source: string, mentions: ComposerMentionRange[], asAttachment?: (mention: FileMentionRange) => boolean): string {
   let result = '';
   let offset = 0;
   for (const mention of mentions) {
     if (mention.kind !== 'file') continue;
     const { path, sourceStart, sourceEnd } = mention;
+    if (asAttachment?.(mention)) {
+      result += source.slice(offset, sourceStart) + escapeMentionLabel(fileNameFromPath(path));
+      offset = sourceEnd;
+      continue;
+    }
+    if (mention.environmentId) {
+      result += source.slice(offset, sourceStart) + createFileMention(path);
+      offset = sourceEnd;
+      continue;
+    }
     if (!source.startsWith('[@', sourceStart)) continue;
     const after = source[sourceEnd];
     if (after && !/\s/.test(after)) continue;

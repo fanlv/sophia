@@ -17,6 +17,7 @@ export interface SetACPConfigParams {
   // Pass exactly one.
   sessionId?: string;
   aiProviderType?: string;
+  environmentId?: string;
   // Current selection used to address the cached model-linked lists. For the
   // session path only the target's value is applied.
   model?: string;
@@ -54,14 +55,16 @@ export async function setACPConfig(params: SetACPConfigParams): Promise<ACPConfi
 export function relinkACPThoughtLevels(
   aiProviderType: string,
   modelId: string,
+  environmentId?: string,
 ): Promise<SessionThoughtLevelState> {
-  const key = `${aiProviderType}::${modelId}`;
+  const key = JSON.stringify([environmentId, aiProviderType, modelId]);
   const existing = thoughtLevelRelinkInflight.get(key);
   if (existing) return existing;
 
   const request = setACPConfig({
     target: 'model',
     aiProviderType,
+    environmentId,
     model: modelId,
   }).then((state) => state.thoughtLevels || {
     availableThoughtLevels: [],

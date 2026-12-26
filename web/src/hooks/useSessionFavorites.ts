@@ -10,6 +10,7 @@ interface SessionFavorite extends SessionFavoriteRef {
   title: string;
   agentId: string;
   agentName: string;
+  environmentId?: string;
   mode: string;
 }
 

@@ -51,6 +51,7 @@ type Service interface {
 	// BEFORE pagination, so hiding them cannot leave the first page empty
 	// when the agent is dominated by scheduled-task Jobs.
 	ListByAgentPaged(wsID, cursor string, limit int, excludeScheduled bool) (summaries []model.JobSummary, nextCursor string, hasMore bool, version int64)
+	ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled bool) ([]model.JobSummary, string, bool, int64)
 	// ObserveJobs returns a global active snapshot plus lifecycle changes after
 	// an opaque process-epoch cursor. It is optimized for notification polling
 	// and does not inherit the user-facing list's pinned/updated pagination.

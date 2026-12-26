@@ -87,13 +87,18 @@ export function useSlashCompletion(opts: {
    *  global ones — the aiProvider runs in this agent's workdir, so those are
    *  exactly the skills it can load. Omit to list global skills only. */
   agentId?: string;
+  environmentId?: string;
+  jobId?: string;
+  workdir?: string;
 }): SlashCompletion {
-  const { setInput, textareaRef, includeCommands = true, agentId } = opts;
+  const { setInput, textareaRef, includeCommands = true, agentId, environmentId, jobId, workdir } = opts;
   const [slashPrefix, setSlashPrefix] = useState<string | null>(null);
   const [slashActiveIdx, setSlashActiveIdx] = useState(0);
   // Installed skills, loaded lazily the first time "/" is typed. Also drives
   // the skill-name chip highlight in the input backdrop.
-  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const key = JSON.stringify([agentId, environmentId, jobId, workdir]);
+  const [skillResult, setSkillResult] = useState<{ key: string; skills: SkillInfo[] }>();
+  const skills = useMemo(() => skillResult?.key === key ? skillResult.skills : [], [key, skillResult]);
   // Agent the current `skills` were loaded for; switching agent swaps
   // the applicable project scope, so the list has to be re-fetched.
   const loadedForRef = useRef<string | null>(null);
@@ -129,18 +134,19 @@ export function useSlashCompletion(opts: {
 
   const updateSlash = useCallback((val: string, mentionActive: boolean) => {
     if (!mentionActive && val.startsWith('/') && !val.includes(' ')) {
-      const loadKey = agentId || '';
-      if (loadedForRef.current !== loadKey) {
-        loadedForRef.current = loadKey;
-        fetchSkills(agentId).then(setSkills).catch(() => {
-          loadedForRef.current = null;
+      if (loadedForRef.current !== key) {
+        loadedForRef.current = key;
+        fetchSkills(agentId, environmentId, jobId, workdir).then(result => {
+          if (loadedForRef.current === key) setSkillResult({ key, skills: result });
+        }).catch(() => {
+          if (loadedForRef.current === key) loadedForRef.current = null;
         });
       }
       setSlashPrefix(val);
     } else {
       setSlashPrefix(null);
     }
-  }, [agentId]);
+  }, [agentId, environmentId, jobId, key, workdir]);
 
   const applySlashItem = useCallback((item: SlashItem) => {
     setInput(item.name + ' ');

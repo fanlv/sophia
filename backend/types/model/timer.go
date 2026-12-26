@@ -37,9 +37,15 @@ type TimerSpec struct {
 
 // TimerTarget contains the effective parameters captured at admission.
 type TimerTarget struct {
-	Task               ScheduledTask  `json:"task"`
-	Workflow           *GraphWorkflow `json:"workflow,omitempty"`
-	AIProviderRevision string         `json:"aiProviderRevision,omitempty"`
+	WorkflowAIProviders    map[string]GraphAIProviderSnapshot `json:"workflowAIProviders,omitempty"`
+	Task                   ScheduledTask                      `json:"task"`
+	Workflow               *GraphWorkflow                     `json:"workflow,omitempty"`
+	AIProviderRevision     string                             `json:"aiProviderRevision,omitempty"`
+	AgentBindingVersion    uint64                             `json:"agentBindingVersion,omitempty"`
+	AgentInstructionsAsset string                             `json:"agentInstructionsAsset,omitempty"`
+	AgentRoot              string                             `json:"agentRoot,omitempty"`
+	ApprovedBy             string                             `json:"approvedBy,omitempty"`
+	ProjectConvention      ProjectConventionSnapshot          `json:"projectConvention,omitzero"`
 }
 
 type TimerJobReference struct {
@@ -55,6 +61,7 @@ type TimerExecution struct {
 	Kind          string         `json:"kind"`
 	WorkflowID    string         `json:"workflowId,omitempty"`
 	AgentID       string         `json:"agentId,omitempty"`
+	EnvironmentID string         `json:"environmentId,omitempty"`
 	JobID         string         `json:"jobId,omitempty"`
 	Trigger       string         `json:"trigger"`
 	ScheduledAt   *time.Time     `json:"scheduledAt,omitempty"`
@@ -114,6 +121,19 @@ func TimerFingerprint(target *TimerTarget) (string, error) {
 	}{t.TimerSpec, t.CronExpr, t.GraphWorkflowID, t.AgentID, t.Workdir, target.AIProviderRevision, t.MaxConcurrent, t.Timeout, target.Workflow})
 	if err != nil {
 		return "", err
+	}
+	if ExecutionEnvironmentID(t.EnvironmentID) != LocalEnvironmentID || target.AgentBindingVersion > 1 || target.AgentInstructionsAsset != "" || target.ProjectConvention.ID != "" || len(target.WorkflowAIProviders) > 0 {
+		binding, err := MarshalProviderFingerprint(struct {
+			EnvironmentID       string
+			Version             uint64
+			Instructions        string
+			ProjectConvention   ProjectConventionSnapshot
+			WorkflowAIProviders map[string]GraphAIProviderSnapshot
+		}{ExecutionEnvironmentID(t.EnvironmentID), target.AgentBindingVersion, target.AgentInstructionsAsset, target.ProjectConvention, target.WorkflowAIProviders})
+		if err != nil {
+			return "", err
+		}
+		data = append(append(data, 0), binding...)
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil

@@ -7,7 +7,14 @@ private func workflowLibraryLabel(_ source: String?) -> String {
 private struct GraphRunIntentPayload: Equatable {
     let workflowID: String
     let workflowUpdatedAt: String
+    let bindingVersion: UInt64?
     let config: GraphConfig
+}
+
+private struct GraphExecutionTarget: Hashable {
+    let environmentID: String
+    let workdir: String
+    let bindingVersion: UInt64?
 }
 
 private struct GraphRunIntent {
@@ -26,6 +33,10 @@ struct GraphWorkflowLaunchView: View {
     @State private var config: GraphConfig?
     @State private var savedConfig: GraphConfig?
     @State private var agents: [AgentSummary] = []
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var inspectedTarget: GraphExecutionTarget?
+    @State private var convention: ProjectConventionSnapshot?
+    @State private var conventionError: String?
     @State private var loading = true
     @State private var loadingWorkflow = false
     @State private var starting = false
@@ -66,6 +77,9 @@ struct GraphWorkflowLaunchView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 32)
                     } else if workflow != nil, let config {
+                        if let target = executionTarget {
+                            executionSummary(target)
+                        }
                         globalSection(config: config)
                         nodeSection(config: config)
                     }
@@ -82,6 +96,26 @@ struct GraphWorkflowLaunchView: View {
             if !loading, !workflows.isEmpty { actionBar }
         }
         .task { await load() }
+        .task(id: executionTarget) {
+            guard let target = executionTarget else { return }
+            let client = try? appModel.apiClient()
+            if let items = try? await client?.executionEnvironments(), !Task.isCancelled {
+                environments = items
+            }
+            guard appModel.can("file.read"), !Task.isCancelled else { return }
+            do {
+                let result = try await appModel.apiClient().conventionTarget(workdir: target.workdir, environmentID: target.environmentID, jobID: nil)
+                guard !Task.isCancelled else { return }
+                inspectedTarget = target
+                convention = result.current
+                conventionError = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                inspectedTarget = target
+                convention = nil
+                conventionError = String(describing: error)
+            }
+        }
         .onChange(of: selectedWorkflowID) { _, id in
             guard !id.isEmpty, workflow?.id != id else { return }
             workflow = nil
@@ -102,7 +136,8 @@ struct GraphWorkflowLaunchView: View {
             if let binding = configBinding {
                 GraphGlobalConfigurationView(
                     config: binding,
-                    directoryRoot: variablePickerRoot(for: binding.wrappedValue)
+                    directoryRoot: variablePickerRoot(for: binding.wrappedValue),
+                    environmentID: executionTarget?.environmentID
                 )
                     .sophiaSheetStyle()
             }
@@ -202,6 +237,26 @@ struct GraphWorkflowLaunchView: View {
             .accessibilityIdentifier("graph-workflow-picker")
         }
     }
+    private func executionSummary(_ target: GraphExecutionTarget) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(environments.first { $0.id == target.environmentID }?.displayName
+                 ?? (target.environmentID == "local" ? "本机".localizedForApp : target.environmentID))
+            Text(target.workdir).font(.sophia(.detail, design: .monospaced))
+            if inspectedTarget == target {
+                if let conventionError {
+                    Text(conventionError).foregroundStyle(SophiaTheme.failed)
+                } else if let version = convention?.version, version > 0 {
+                    Text(AppLanguage.localizedFormat("共享约定 v%lld", Int64(version)))
+                } else {
+                    Text("未关联共享约定")
+                }
+            }
+        }
+        .font(.sophia(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func globalSection(config: GraphConfig) -> some View {
         Button { showsGlobalEditor = true } label: {
             HStack(spacing: 12) {
@@ -445,6 +500,7 @@ struct GraphWorkflowLaunchView: View {
             let payload = GraphRunIntentPayload(
                 workflowID: savedWorkflow.id,
                 workflowUpdatedAt: savedWorkflow.updatedAt,
+                bindingVersion: agents.first { $0.id == agentID }?.bindingVersion,
                 config: executionConfig
             )
             if startIntent?.payload != payload {
@@ -456,7 +512,8 @@ struct GraphWorkflowLaunchView: View {
                 workflowUpdatedAt: savedWorkflow.updatedAt,
                 clientMessageId: startIntent.id,
                 agentId: agentID,
-                config: executionConfig
+                config: executionConfig,
+                bindingVersion: payload.bindingVersion
             ))
             self.startIntent = nil
             await appModel.reloadJobs()
@@ -474,9 +531,17 @@ struct GraphWorkflowLaunchView: View {
                 pinnedAt: nil,
                 sessionCount: 0,
                 scheduleId: nil,
-                shareToken: nil
+                shareToken: nil,
+                environmentId: run.environmentId,
+                agentBindingVersion: run.agentBindingVersion
             )))
-        } catch { present(error) }
+        } catch {
+            if (error as? APIError)?.httpStatusCode == 409,
+               let updated = try? await appModel.apiClient().agents() {
+                agents = updated.agents
+            }
+            present(error)
+        }
     }
 
     private func saveWorkflowIfNeeded(workflow: GraphWorkflow, config: GraphConfig) async throws -> GraphWorkflow {
@@ -515,6 +580,13 @@ struct GraphWorkflowLaunchView: View {
         variables["Doc"] = variables["Doc"] ?? ""
         snapshot.variables = variables
         return snapshot
+    }
+
+    private var executionTarget: GraphExecutionTarget? {
+        guard let config, let id = firstSessionPrompt(in: config)?.config?.agentId,
+              let agent = agents.first(where: { $0.id == id.trimmingCharacters(in: .whitespacesAndNewlines) }),
+              let directory = variablePickerRoot(for: config), !directory.isEmpty else { return nil }
+        return GraphExecutionTarget(environmentID: agent.environmentId ?? "local", workdir: directory, bindingVersion: agent.bindingVersion)
     }
 
     private func variablePickerRoot(for config: GraphConfig) -> String? {
@@ -1110,6 +1182,7 @@ struct GraphGlobalConfigurationView: View {
     @Binding var config: GraphConfig
     let locksExecutionLimits: Bool
     let directoryRoot: String?
+    let environmentID: String?
 
     @State private var variables: [GraphVariableDraft]
     @State private var concurrencyLimit: String
@@ -1124,11 +1197,13 @@ struct GraphGlobalConfigurationView: View {
     init(
         config: Binding<GraphConfig>,
         locksExecutionLimits: Bool = false,
-        directoryRoot: String? = nil
+        directoryRoot: String? = nil,
+        environmentID: String? = nil
     ) {
         _config = config
         self.locksExecutionLimits = locksExecutionLimits
         self.directoryRoot = directoryRoot
+        self.environmentID = environmentID
         let value = config.wrappedValue
         let disabled = Set(value.disabledVars ?? [])
         var initialVariables = value.variables ?? [:]
@@ -1204,7 +1279,8 @@ struct GraphGlobalConfigurationView: View {
                     variableName: variable.rawValue,
                     rootDirectory: resolvedDirectoryRoot ?? "",
                     initialPath: variableValue(named: variable.rawValue),
-                    rootLabel: "运行目录"
+                    rootLabel: "运行目录",
+                    environmentID: environmentID
                 ) { path in
                     setVariableValue(path, named: variable.rawValue)
                 }

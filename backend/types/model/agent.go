@@ -23,8 +23,10 @@ type AgentConfig struct {
 }
 
 type AgentDirectory struct {
-	Workdir string `json:"workdir"`
-	Version uint64 `json:"version"`
+	EnvironmentID        string `json:"environmentId,omitempty"`
+	Workdir              string `json:"workdir"`
+	Version              uint64 `json:"version"`
+	RequiresConfirmation bool   `json:"requiresConfirmation,omitempty"`
 }
 
 // AgentSettingsRequest also serves as a patch. On creation, Title is required.
@@ -33,6 +35,7 @@ type AgentSettingsRequest struct {
 	ExpectedVersion     uint64  `json:"expectedVersion,omitempty"`
 	Title               *string `json:"title,omitempty"`
 	Description         *string `json:"description,omitempty"`
+	EnvironmentID       *string `json:"environmentId,omitempty"`
 	Workdir             *string `json:"workdir,omitempty"`
 	DefaultAIProvider   *string `json:"defaultAIProvider,omitempty"`
 	DefaultModel        *string `json:"defaultModel,omitempty"`

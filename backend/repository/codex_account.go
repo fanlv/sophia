@@ -69,7 +69,11 @@ func NewCodexAccountRepo() (*CodexAccountRepo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &CodexAccountRepo{file: file}, nil
+	return NewCodexAccountRepoAt(file), nil
+}
+
+func NewCodexAccountRepoAt(file string) *CodexAccountRepo {
+	return &CodexAccountRepo{file: file}
 }
 
 func (r *CodexAccountRepo) Load() (*CodexAccountStore, error) {

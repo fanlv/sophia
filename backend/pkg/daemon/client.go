@@ -1,0 +1,282 @@
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/gorilla/websocket"
+)
+
+type ClientConfig struct {
+	Server       string   `json:"server"`
+	TrustedHosts []string `json:"trustedHosts"`
+	Pairing
+}
+
+type Client struct {
+	HTTP      *http.Client
+	WebSocket *websocket.Dialer
+}
+
+func (c Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		copy := *c.HTTP
+		copy.Jar = nil
+		return &copy
+	}
+	return &http.Client{Timeout: 15 * time.Second}
+}
+
+func validEndpoint(u *url.URL) bool {
+	return u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == ""
+}
+
+func (c Client) resolve(ctx context.Context, cfg *ClientConfig, trust func(string) error) (*url.URL, error) {
+	entry, err := url.Parse(strings.TrimSpace(cfg.Server))
+	if err != nil || !validEndpoint(entry) || entry.RawQuery != "" {
+		return nil, fmt.Errorf("Sophia entry address must be an HTTPS URL without credentials, query or fragment")
+	}
+	client := c.httpClient()
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 6 || !validEndpoint(next.URL) {
+			return fmt.Errorf("invalid or excessive Sophia address redirects")
+		}
+		host := strings.ToLower(next.URL.Hostname())
+		if !strings.EqualFold(entry.Hostname(), host) && !slices.Contains(cfg.TrustedHosts, host) {
+			if trust == nil {
+				return fmt.Errorf("Sophia redirected to new host %q; confirm it by pairing again", host)
+			}
+			if err := trust(host); err != nil {
+				return err
+			}
+			cfg.TrustedHosts = append(cfg.TrustedHosts, host)
+		}
+		return nil
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, entry.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Cache-Control", "no-cache, no-store")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("discover Sophia address: %w", err)
+	}
+	_ = response.Body.Close()
+	base := *response.Request.URL
+	base.RawQuery, base.Fragment, base.RawFragment = "", "", ""
+	return &base, nil
+}
+
+func (c Client) jsonRequest(ctx context.Context, base *url.URL, method, route string, input, output any) error {
+	var body io.Reader
+	if input != nil {
+		data, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, base.JoinPath(APIPath, route).String(), body)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Cache-Control", "no-cache, no-store")
+	client := c.httpClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+		return fmt.Errorf("Sophia %s returned %s: %s", route, response.Status, strings.TrimSpace(string(raw)))
+	}
+	return json.NewDecoder(io.LimitReader(response.Body, 32<<10)).Decode(output)
+}
+
+func (c Client) checkInstallation(ctx context.Context, base *url.URL, expected string) error {
+	var info struct {
+		Installation string `json:"installation"`
+	}
+	if err := c.jsonRequest(ctx, base, http.MethodGet, "identity", nil, &info); err != nil {
+		return err
+	}
+	if info.Installation == "" || expected != "" && info.Installation != expected {
+		return fmt.Errorf("Sophia installation at %s does not match the paired service", base)
+	}
+	return nil
+}
+
+// ResolvePairedEndpoint probes the entry without credentials and verifies the
+// installation before business clients send their own authenticated requests.
+func (c Client) ResolvePairedEndpoint(ctx context.Context, cfg ClientConfig) (*url.URL, error) {
+	if cfg.Installation == "" {
+		return nil, fmt.Errorf("missing paired Sophia installation ID")
+	}
+	base, err := c.resolve(ctx, &cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.checkInstallation(ctx, base, cfg.Installation); err != nil {
+		return nil, err
+	}
+	return base, nil
+}
+
+func (c Client) Pair(ctx context.Context, cfg *ClientConfig, code string, host Hello, trust func(string) error) error {
+	base, err := c.resolve(ctx, cfg, trust)
+	if err != nil {
+		return err
+	}
+	if err := c.checkInstallation(ctx, base, cfg.Installation); err != nil {
+		return err
+	}
+	var result Pairing
+	if err := c.jsonRequest(ctx, base, http.MethodPost, "pair", PairRequest{Code: code, Host: host}, &result); err != nil {
+		return err
+	}
+	if result.EnvironmentID == "" || result.Installation == "" || result.Credential == "" {
+		return errors.New("Sophia returned incomplete pairing credentials")
+	}
+	if err := c.checkInstallation(ctx, base, result.Installation); err != nil {
+		return err
+	}
+	cfg.Pairing = result
+	return nil
+}
+
+func (c Client) dial(ctx context.Context, base *url.URL, cfg ClientConfig, route string) (*websocket.Conn, error) {
+	endpoint := base.JoinPath(APIPath, route)
+	endpoint.Scheme = "wss"
+	headers := http.Header{}
+	headers.Set(EnvironmentHeader, cfg.EnvironmentID)
+	headers.Set("Authorization", "Bearer "+cfg.Credential)
+	dialer := c.WebSocket
+	if dialer == nil {
+		dialer = websocket.DefaultDialer
+	}
+	conn, resp, err := dialer.DialContext(ctx, endpoint.String(), headers)
+	if err != nil && resp != nil {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("%w: %s", errPairingRejected, resp.Status)
+		}
+		return nil, fmt.Errorf("connect Sophia daemon channel: %s: %w", resp.Status, err)
+	}
+	return conn, err
+}
+
+var errPairingRejected = errors.New("Sophia rejected the daemon pairing")
+
+func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host Hello) error {
+	if cfg.Credential == "" || cfg.EnvironmentID == "" || cfg.Installation == "" {
+		return errors.New("pair this daemon before starting it")
+	}
+
+	worker.businessEnv = map[string]string{
+		"SOPHIA_BASE_URL":                 cfg.Server,
+		"SOPHIA_PAIRED_INSTALLATION":      cfg.Installation,
+		"SOPHIA_PAIRED_TRUSTED_HOSTS":     strings.Join(cfg.TrustedHosts, ","),
+		"SOPHIA_EXECUTION_ENVIRONMENT_ID": cfg.EnvironmentID,
+	}
+	parallel := make(chan struct{}, 24)
+	wait := time.Second
+	for ctx.Err() == nil {
+		err := c.connect(ctx, cfg, worker, host, parallel, func() { wait = time.Second })
+		if errors.Is(err, errPairingRejected) {
+			return err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		logger.Warnf(ctx, "Sophia connection ended: %v; reconnecting in %s", err, wait)
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+		wait = min(30*time.Second, 2*wait)
+	}
+	return ctx.Err()
+}
+
+func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, host Hello, parallel chan struct{}, connected func()) error {
+	base, err := c.resolve(ctx, &cfg, nil)
+	if err != nil {
+		return err
+	}
+	if err := c.checkInstallation(ctx, base, cfg.Installation); err != nil {
+		return err
+	}
+	conn, err := c.dial(ctx, base, cfg, "connect")
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	_ = conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
+	if err := conn.WriteJSON(host); err != nil {
+		return err
+	}
+	conn.SetReadLimit(ControlLimit)
+	_ = conn.SetReadDeadline(time.Now().Add(3 * Heartbeat))
+	conn.SetPingHandler(func(payload string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(3 * Heartbeat))
+		return conn.WriteControl(websocket.PongMessage, []byte(payload), time.Now().Add(WriteTimeout))
+	})
+	logger.Infof(ctx, "connected to Sophia at %s as %s", base, cfg.EnvironmentID)
+	connected()
+	for {
+		var request Request
+		if err := conn.ReadJSON(&request); err != nil {
+			return err
+		}
+		select {
+		case parallel <- struct{}{}:
+			go func() {
+				defer func() { <-parallel }()
+				if err := c.serveRequest(ctx, base, cfg, worker, request); err != nil && ctx.Err() == nil {
+					logger.Debugf(ctx, "daemon %s request ended: %v", request.Operation, err)
+				}
+			}()
+		default:
+			// Let the supervisor retry admission after the bounded stream
+			// handshake times out. Active commands are never restarted here.
+		}
+	}
+}
+
+func (c Client) serveRequest(ctx context.Context, base *url.URL, cfg ClientConfig, worker Runner, req Request) error {
+	if req.ID == "" || strings.ContainsAny(req.ID, "/?#") {
+		return errors.New("invalid daemon request identifier")
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	conn, err := c.dial(dialCtx, base, cfg, "streams/"+req.ID)
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	conn.SetReadLimit(ControlLimit)
+	if req.Operation == OpACP {
+		return c.serveProvider(ctx, cfg, worker, req, conn)
+	}
+	return worker.Serve(ctx, req, conn)
+}

@@ -57,6 +57,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     @EnvironmentObject private var appModel: AppModel
+    @State private var remoteProviderCatalog: [AIProviderSummary] = []
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.taskListChatID) private var taskListChatID
     @StateObject private var chat: ChatViewModel
@@ -187,10 +188,16 @@ struct JobChatView<HomeActions: View>: View {
                 appModel.present(error)
             }
         }
-        .task(id: connectionRequest) {
+        .task(id: [connectionRequest.map { String(reflecting: $0) }, jobEnvironmentID]) {
             guard let connectionRequest, appModel.can("ai-provider.read") else { return }
             do {
-                _ = try await appModel.aiProviderCatalog()
+                if let jobEnvironmentID, jobEnvironmentID != "local" {
+                    let response = try await appModel.apiClient().aiProviders(environmentID: jobEnvironmentID)
+                    try Task.checkCancellation()
+                    remoteProviderCatalog = response.aiProviderList
+                } else {
+                    _ = try await appModel.aiProviderCatalog()
+                }
                 try Task.checkCancellation()
                 loadedAIProviderCatalog = connectionRequest
             } catch is CancellationError {
@@ -368,7 +375,8 @@ struct JobChatView<HomeActions: View>: View {
             agentTitle: agentName ?? route.summary.agentId ?? "Agent",
             agentRoot: agentWorkdir,
             identifier: "chat-agent-files",
-            width: openHomeJobDetails == nil ? 30 : 44
+            width: openHomeJobDetails == nil ? 30 : 44,
+            environmentID: jobEnvironmentID, jobID: route.summary.id
         )
         if let openHomeJobDetails {
             toolbarButton("Job 详情", icon: "info.circle", identifier: "home-job-details") {
@@ -763,6 +771,8 @@ struct JobChatView<HomeActions: View>: View {
             // 链接拦截统一在列表这一层注入，动作由 `linkOpener` 持有、全程同一个值。
             .environment(\.openURL, linkOpener.action)
             .environment(\.chatMarkdownWorkdir, agentWorkdir)
+            .environment(\.chatMarkdownEnvironmentID, jobEnvironmentID)
+            .environment(\.chatMarkdownJobID, route.summary.id)
             .environment(\.chatServerClock, chat.serverClock)
             .onAppear {
                 linkOpener.presentError = { [appModel] error in appModel.present(error) }
@@ -929,7 +939,7 @@ struct JobChatView<HomeActions: View>: View {
                     ChatComposerAttachmentProgress()
                 }
 
-                ChatComposerInput(placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused, workdir: agentWorkdir)
+                ChatComposerInput(placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused, workdir: agentWorkdir, environmentID: jobEnvironmentID, jobID: route.summary.id)
 
                 ChatComposerToolbar {
                     composerContext
@@ -1077,7 +1087,8 @@ struct JobChatView<HomeActions: View>: View {
                     command: aiProviderType,
                     displayName: composerAIProviderLabel,
                     refreshKey: Int64(chat.terminalStateVersion),
-                    allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute")
+                    allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
+                    environmentID: jobEnvironmentID
                 )
             }
         }
@@ -1098,7 +1109,7 @@ struct JobChatView<HomeActions: View>: View {
             && identity.aiProviderReference == current.aiProviderReference && identity.modelID == current.modelID
         return ChatReplyProvider(
             identity: identity,
-            aiProviders: appModel.aiProviderCatalogSnapshot,
+            aiProviders: providerCatalog,
             agent: chat.jobAgent,
             thoughtLevels: sameModel ? currentConfiguredThoughtLevels?.availableThoughtLevels ?? [] : []
         )
@@ -1144,7 +1155,7 @@ struct JobChatView<HomeActions: View>: View {
         return AIProviderConfigurationDisplay.modelName(
             composerModelID,
             aiProviderReference: chat.draftAIProvider?.id ?? chat.aiProviderReferenceForDisplay,
-            aiProviders: appModel.aiProviderCatalogSnapshot
+            aiProviders: providerCatalog
         ) ?? "未指定 Model".localizedForApp
     }
 
@@ -1154,7 +1165,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private func catalogProvider(_ reference: String?) -> AIProviderSummary? {
         guard let reference else { return nil }
-        return appModel.aiProviderCatalogSnapshot.first { $0.aiProviderId == reference || $0.type == reference }
+        return providerCatalog.first { $0.aiProviderId == reference || $0.type == reference }
     }
 
     private func queueProviderName(_ reference: String?) -> String? {
@@ -1173,7 +1184,7 @@ struct JobChatView<HomeActions: View>: View {
             return AIProviderConfigurationDisplay.thoughtLevelName(
                 composerThoughtLevelID,
                 aiProviderReference: chat.draftAIProvider?.id ?? chat.aiProviderReferenceForDisplay,
-                aiProviders: appModel.aiProviderCatalogSnapshot
+                aiProviders: providerCatalog
             )
         }
         return composerThoughtLevelID
@@ -1246,7 +1257,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private var canSelectAIProvider: Bool {
         chat.canSwitchAIProvider && aiProviderCatalogLoaded && appModel.can("job.execute")
-            && appModel.aiProviderCatalogSnapshot.contains { $0.available && $0.id != selectedAIProvider?.id }
+            && providerCatalog.contains { $0.available && $0.id != selectedAIProvider?.id }
     }
 
     private var composerModelID: String? {
@@ -1271,7 +1282,7 @@ struct JobChatView<HomeActions: View>: View {
         if chat.draftAIProvider != nil { return aiProviderCatalogLoaded }
         if chat.aiProviderDisplayInfo?.deleted == true { return true }
         return aiProviderCatalogLoaded && (
-            chat.aiProviderReferenceForDisplay != nil || !appModel.aiProviderCatalogSnapshot.contains(where: \.available)
+            chat.aiProviderReferenceForDisplay != nil || !providerCatalog.contains(where: \.available)
         )
     }
 
@@ -1304,7 +1315,7 @@ struct JobChatView<HomeActions: View>: View {
     private func configurationOptions(for picker: ChatConfigurationPicker) -> [SophiaChoice] {
         switch picker {
         case .aiProvider:
-            return appModel.aiProviderCatalogSnapshot.map { provider in
+            return providerCatalog.map { provider in
                 SophiaChoice(
                     id: provider.id,
                     title: provider.displayName.isEmpty ? provider.type : provider.displayName,
@@ -1340,6 +1351,14 @@ struct JobChatView<HomeActions: View>: View {
         jobAgent?.name ?? appModel.agents.first(where: { $0.id == route.summary.agentId })?.displayName
     }
 
+    private var jobEnvironmentID: String? {
+        chat.environmentID ?? initialDetail?.environmentId ?? route.summary.environmentId
+    }
+
+    private var providerCatalog: [AIProviderSummary] {
+        (jobEnvironmentID ?? "local") == "local" ? appModel.aiProviderCatalogSnapshot : remoteProviderCatalog
+    }
+
     private var agentWorkdir: String? {
         let value = chat.sessionWorkdir ?? chat.jobWorkdir ?? route.summary.workdir
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
@@ -1369,7 +1388,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private func selectAIProvider(_ id: String) {
         guard canSelectAIProvider, id != selectedAIProvider?.id,
-              let provider = appModel.aiProviderCatalogSnapshot.first(where: { $0.id == id && $0.available }) else { return }
+              let provider = providerCatalog.first(where: { $0.id == id && $0.available }) else { return }
         let defaultModel = provider.models?.currentModelId ?? provider.modelId
         let useCurrentConfiguration = activeAIProvider?.id == id
         chat.draftAIProvider = useCurrentConfiguration ? nil : DraftAIProviderConfiguration(
@@ -1384,7 +1403,7 @@ struct JobChatView<HomeActions: View>: View {
     private func applyPresetConfiguration(_ preset: MessagePreset) async {
         guard preset.hasConfiguration, chat.canSwitchAIProvider,
               appModel.can("job.execute"), !changingACPConfiguration else { return }
-        let provider = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: appModel.aiProviderCatalogSnapshot, matching: $0) }
+        let provider = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: providerCatalog, matching: $0) }
             ?? (preset.aiProviderId == nil ? selectedAIProvider : nil)
         guard let provider, provider.available else {
             reportPresetConfigurationError(AppLanguage.localizedFormat(
@@ -1418,7 +1437,8 @@ struct JobChatView<HomeActions: View>: View {
                     target: preset.thoughtLevel == nil ? .model : .thoughtLevel,
                     aiProviderType: provider.type,
                     model: modelID,
-                    thoughtLevel: preset.thoughtLevel
+                    thoughtLevel: preset.thoughtLevel,
+                    environmentId: jobEnvironmentID
                 ))
                 models = response.models ?? models
                 levels = response.thoughtLevels
@@ -1537,7 +1557,8 @@ struct JobChatView<HomeActions: View>: View {
                 sessionId: sessionID,
                 aiProviderType: sessionID == nil ? provider?.type : nil,
                 model: modelID,
-                thoughtLevel: target == .model ? nil : thoughtLevelID
+                thoughtLevel: target == .model ? nil : thoughtLevelID,
+                environmentId: jobEnvironmentID
             ))
             guard selectedAIProvider?.id == provider?.id else { return }
             if let models = response.models { configuredModels = models }
@@ -1583,7 +1604,7 @@ struct JobChatView<HomeActions: View>: View {
             return
         }
         do {
-            let response = try await appModel.apiClient().gitBranch(path: agentWorkdir)
+            let response = try await appModel.apiClient().gitBranch(path: agentWorkdir, environmentID: jobEnvironmentID, jobID: route.summary.id)
             guard response.code == 0 else {
                 throw APIError(
                     summary: "无法读取 Git 分支",

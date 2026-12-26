@@ -287,7 +287,7 @@ function SubscriptionGroup({
   );
 }
 
-export function AIProviderProxySettings() {
+export function AIProviderProxySettings({ environmentId }: { environmentId?: string }) {
   const { t } = useTranslation(undefined, translation);
   const [status, setStatus] = useState<AIProviderProxyStatus>();
   const [pending, setPending] = useState<Mutation>();
@@ -348,7 +348,7 @@ export function AIProviderProxySettings() {
 
   useEffect(() => {
     const poll = () => {
-      if (document.visibilityState === 'visible') void run(fetchAIProviderProxy);
+      if (document.visibilityState === 'visible') void run(signal => fetchAIProviderProxy(signal, environmentId));
     };
     poll();
     const timer = window.setInterval(poll, active ? 700 : 3500);
@@ -357,14 +357,14 @@ export function AIProviderProxySettings() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [run, active]);
+  }, [run, active, environmentId]);
 
   useEffect(() => () => {
     request.current?.controller.abort();
     request.current = null;
   }, []);
 
-  const act = (action: ProxyAction) => void run(signal => startProxyOperation(action, signal), action.kind);
+  const act = (action: ProxyAction) => void run(signal => startProxyOperation(action, signal, environmentId), action.kind);
   const installed = Boolean(status?.version);
   const hasNodes = status?.subscriptions.some(subscription => subscription.nodes.length > 0);
   const canStart = status && status.status !== 'ready' &&
@@ -502,7 +502,7 @@ export function AIProviderProxySettings() {
           onSubmit={event => {
             event.preventDefault();
             if (dialog.kind === 'delete' && canDelete) {
-              void run(signal => deleteProxySubscription(dialog.id, signal), 'delete');
+              void run(signal => deleteProxySubscription(dialog.id, signal, environmentId), 'delete');
             } else if (dialog.kind === 'uninstall' && !busy) {
               act({ kind: dialog.kind });
             } else {

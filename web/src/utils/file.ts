@@ -1,3 +1,5 @@
+import { environmentQuery } from '../api/executionEnvironments';
+
 // Shared file-reading helpers used by every file viewer surface: the chat
 // message viewer, the agent file browser and the standalone preview
 // page. Errors carry the full server response — callers surface it verbatim
@@ -8,6 +10,7 @@ export interface FileContent {
   size: number;
   truncated: boolean;
   binary: boolean;
+  version?: string;
 }
 
 const imageExts = new Set(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg', '.ico', '.avif', '.heic', '.heif']);
@@ -31,8 +34,9 @@ export const maxEmbeddedFileSize = 10 * 1024 * 1024;
 // Mirrors the backend /api/v1/write-file limit for text content.
 export const maxEditableFileSize = 1024 * 1024;
 
-export function buildServeFileUrl(path: string): string {
-  return `/api/v1/serve-file?path=${encodeURIComponent(path)}`;
+export function buildServeFileUrl(path: string, environmentId?: string, jobId?: string): string {
+  const scope = environmentQuery(environmentId, jobId).toString();
+  return `/api/v1/serve-file?path=${encodeURIComponent(path)}${scope ? '&' + scope : ''}`;
 }
 
 // File APIs take literal paths. A Markdown destination or a path pasted
@@ -49,9 +53,12 @@ export function decodePathTarget(target: string): string {
 // size cap. Headers are checked first so a JSON error is shown in full;
 // the body of a successful response is cancelled and the browser then saves
 // the file itself, instead of buffering it in the page.
-export async function downloadAgentFile(path: string, fileName: string): Promise<void> {
+export async function downloadAgentFile(path: string, fileName: string, environmentId?: string, jobId?: string): Promise<void> {
   const name = fileName || 'download';
-  const params = new URLSearchParams({ path, download: '1', name });
+  const params = environmentQuery(environmentId, jobId);
+  params.set('path', path);
+  params.set('download', '1');
+  params.set('name', name);
   const endpoint = `/api/v1/serve-file?${params.toString()}`;
   const response = await fetch(endpoint);
   if (!response.ok) {
@@ -81,12 +88,13 @@ export function formatFileSize(bytes: number): string {
 // URL of the standalone preview page for `path`. Built from the current
 // location so agent/job query params survive; `jobId` is only appended
 // when given (the preview page itself already carries one).
-export function buildFilePreviewUrl(path: string, jobId?: string, location?: { line?: number; endLine?: number }): string {
+export function buildFilePreviewUrl(path: string, jobId?: string, location?: { line?: number; endLine?: number }, environmentId?: string): string {
   const url = new URL(window.location.href);
   url.searchParams.set('view', 'file-preview');
   url.searchParams.set('path', path);
   url.searchParams.delete('fileShareToken');
   if (jobId) url.searchParams.set('jobId', jobId);
+  if (environmentId) url.searchParams.set('environmentId', environmentId);
   url.searchParams.delete('line');
   url.searchParams.delete('endLine');
   if (location?.line !== undefined) {
@@ -101,12 +109,13 @@ export async function readFile(path: string, jobId?: string, options?: {
   preview?: boolean;
   missingAsEmpty?: boolean;
   signal?: AbortSignal;
+  environmentId?: string;
 }): Promise<FileContent> {
   const endpoint = '/api/v1/read-file';
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, job_id: jobId || '', preview: options?.preview }),
+    body: JSON.stringify({ path, job_id: jobId || '', preview: options?.preview, environmentId: options?.environmentId }),
     signal: options?.signal,
   });
   const rawBody = await response.text();
@@ -118,7 +127,7 @@ export async function readFile(path: string, jobId?: string, options?: {
     throw new Error(`POST ${endpoint} returned HTTP ${status}${rawBody ? `\n${rawBody}` : ''}`);
   }
 
-  let data: { code?: number; msg?: string; message?: string; content?: string; size?: number; truncated?: boolean; binary?: boolean };
+  let data: { code?: number; msg?: string; message?: string; content?: string; size?: number; truncated?: boolean; binary?: boolean; version?: string };
   try {
     data = JSON.parse(rawBody);
   } catch (error) {
@@ -132,15 +141,16 @@ export async function readFile(path: string, jobId?: string, options?: {
     size: data.size ?? 0,
     truncated: !!data.truncated,
     binary: !!data.binary,
+    version: data.version,
   };
 }
 
-export async function writeFile(path: string, content: string, jobId?: string): Promise<void> {
+export async function writeFile(path: string, content: string, jobId?: string, options?: { environmentId?: string; version?: string }): Promise<void> {
   const endpoint = '/api/v1/write-file';
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, content, job_id: jobId || '' }),
+    body: JSON.stringify({ path, content, job_id: jobId || '', ...options }),
   });
   const rawBody = await response.text();
   if (!response.ok) {
@@ -160,8 +170,8 @@ export async function writeFile(path: string, content: string, jobId?: string): 
 
 // Images are fetched as a blob so the authenticated cookie path is identical
 // to the JSON API; the caller owns revoking the returned object URL.
-export async function fetchFileAsBlobUrl(path: string, signal?: AbortSignal): Promise<string> {
-  const endpoint = buildServeFileUrl(path);
+export async function fetchFileAsBlobUrl(path: string, signal?: AbortSignal, environmentId?: string, jobId?: string): Promise<string> {
+  const endpoint = buildServeFileUrl(path, environmentId, jobId);
   const res = await fetch(endpoint, { signal });
   if (!res.ok) {
     const body = await res.text().catch(() => '');

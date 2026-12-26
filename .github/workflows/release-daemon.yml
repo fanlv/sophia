@@ -1,0 +1,36 @@
+name: Release Sophia daemon
+
+on:
+  push:
+    tags:
+      - sophia-daemon-v*
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build daemon executables
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir dist
+          for platform in darwin linux; do
+            for arch in amd64 arm64; do
+              GOOS="$platform" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+                -o "dist/sophia-daemon-cli-$platform-$arch" ./cmd/sophia-daemon-cli
+            done
+          done
+          cp scripts/install-daemon.sh dist/
+          (cd dist && sha256sum sophia-daemon-cli-* > sha256sums.txt)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --latest

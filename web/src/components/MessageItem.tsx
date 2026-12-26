@@ -25,6 +25,7 @@ import './MessageItem.css';
 
 const FileViewerContext = createContext<{
   jobId?: string;
+  environmentId?: string;
   open: (filePath: string, line?: number, endLine?: number) => void;
 } | null>(null);
 const WorkdirContext = createContext<string>('');
@@ -63,8 +64,12 @@ function touchFileExistsCache(key: string, value: FileExistsEntry) {
     fileExistsCache.delete(oldest);
   }
 }
-function checkFileExists(resolvedPath: string): Promise<boolean> {
-  const cached = fileExistsCache.get(resolvedPath);
+function checkFileExists(resolvedPath: string, environmentId?: string, jobId?: string): Promise<boolean> {
+  const params = new URLSearchParams({ path: resolvedPath });
+  if (environmentId) params.set('environmentId', environmentId);
+  if (jobId) params.set('jobId', jobId);
+  const key = params.toString();
+  const cached = fileExistsCache.get(key);
   if (cached) {
     // In-flight: always reuse to dedupe concurrent fetches.
     // Positive: cache indefinitely.
@@ -75,13 +80,13 @@ function checkFileExists(resolvedPath: string): Promise<boolean> {
       cached.exists === true ||
       Date.now() - cached.stampMs < FILE_EXISTS_NEG_TTL_MS
     ) {
-      touchFileExistsCache(resolvedPath, cached);
+      touchFileExistsCache(key, cached);
       return cached.promise;
     }
-    fileExistsCache.delete(resolvedPath);
+    fileExistsCache.delete(key);
   }
   const entry: FileExistsEntry = { promise: Promise.resolve(false), stampMs: Date.now() };
-  entry.promise = fetch(`/api/v1/file-exists?path=${encodeURIComponent(resolvedPath)}`)
+  entry.promise = fetch(`/api/v1/file-exists?${key}`)
     .then(res => res.json())
     .then(data => {
       const exists = Boolean(data.exists);
@@ -96,12 +101,12 @@ function checkFileExists(resolvedPath: string): Promise<boolean> {
       // that failed — an LRU eviction + re-insert sequence where a fresh
       // request replaced our entry would otherwise get clobbered when
       // the original request finally rejects.
-      if (fileExistsCache.get(resolvedPath) === entry) {
-        fileExistsCache.delete(resolvedPath);
+      if (fileExistsCache.get(key) === entry) {
+        fileExistsCache.delete(key);
       }
       return false;
     });
-  touchFileExistsCache(resolvedPath, entry);
+  touchFileExistsCache(key, entry);
   return entry.promise;
 }
 
@@ -110,6 +115,7 @@ interface MessageItemProps {
   showThinking?: boolean;
   showReplyFooter?: boolean;
   jobId?: string;
+  environmentId?: string;
   workdir?: string;
   shareToken?: string;
   footerActions?: React.ReactNode;
@@ -334,16 +340,21 @@ function getMessageImageLayoutWidth(img: HTMLImageElement): number | null {
   return Math.max(1, Math.round(naturalWidth * scale));
 }
 
-function MessageImage({ path, alt }: { path: string; alt?: string }) {
+function MessageImage({ path, alt, workspace = false }: { path: string; alt?: string; workspace?: boolean }) {
   const { t } = useTranslation();
   const shareInfo = useContext(ShareInfoContext);
   const openImageViewer = useContext(ImageViewerContext);
   const [failed, setFailed] = useState(false);
   const [layoutWidth, setLayoutWidth] = useState<number | null>(null);
-  const url = buildMessageImageUrl(path, shareInfo);
+  const target = useContext(FileViewerContext);
+  const scoped = workspace && !shareInfo && path.startsWith('/') && (target?.environmentId || target?.jobId);
+  const url = scoped
+    ? `/api/v1/serve-file?${new URLSearchParams({ path, ...(target?.environmentId && { environmentId: target.environmentId }), ...(target?.jobId && { jobId: target.jobId }) })}`
+    : buildMessageImageUrl(path, shareInfo);
 
   useEffect(() => {
     setLayoutWidth(null);
+    setFailed(false);
   }, [url]);
 
   if (failed) {
@@ -395,7 +406,7 @@ function MarkdownImage({ src, alt }: { src: string; alt?: string }) {
     return <>{alt}</>;
   }
   const path = resolveFilePath(decodePathTarget(fileTarget ?? target), workdir);
-  return path.startsWith('/') ? <MessageImage key={path} path={path} alt={alt} /> : <>{alt}</>;
+  return path.startsWith('/') ? <MessageImage key={path} path={path} alt={alt} workspace /> : <>{alt}</>;
 }
 
 function CopyMessageButton({ content }: { content: string }) {
@@ -576,6 +587,11 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
           {t('chat.roundTokens', {
             amount: formatTokenCount(usage.totalTokens),
           })}
+        </span>
+      )}
+      {usage?.providerAccountId && (
+        <span className="message-round-tokens" title={usage.providerAccountId}>
+          {t('remoteProviders.roundAccount', { id: usage.providerAccountId })}
         </span>
       )}
       {(hasCopyActions || footerActions) && (
@@ -1200,11 +1216,11 @@ function FileChip({ filePath, fileName, rawText, line, endLine, mention, explici
   useEffect(() => {
     if (!shouldCheckPath) return;
     let cancelled = false;
-    checkFileExists(resolvedPath).then(ok => {
+    checkFileExists(resolvedPath, fileViewer?.environmentId, fileViewer?.jobId).then(ok => {
       if (!cancelled) setExistingPath(ok ? resolvedPath : '');
     });
     return () => { cancelled = true; };
-  }, [resolvedPath, shouldCheckPath]);
+  }, [resolvedPath, shouldCheckPath, fileViewer?.environmentId, fileViewer?.jobId]);
 
   const clickable = canOpenPath && (explicitLink || existingPath === resolvedPath);
   if (!clickable && !mention) return <>{rawText}</>;
@@ -1225,7 +1241,7 @@ function FileChip({ filePath, fileName, rawText, line, endLine, mention, explici
   return (
     <a
       className="file-link-chip"
-      href={buildFilePreviewUrl(resolvedPath, fileViewer?.jobId, { line, endLine })}
+      href={buildFilePreviewUrl(resolvedPath, fileViewer?.jobId, { line, endLine }, fileViewer?.environmentId)}
       title={title}
       onClick={(event) => {
         if (!fileViewer || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -1239,22 +1255,22 @@ function FileChip({ filePath, fileName, rawText, line, endLine, mention, explici
 }
 
 export const MessageItem = memo(function MessageItem({
-  message, showThinking = true, showReplyFooter = true, jobId, workdir, shareToken, footerActions, roundStartedAt, roundFinishedAt,
+  message, showThinking = true, showReplyFooter = true, jobId, environmentId, workdir, shareToken, footerActions, roundStartedAt, roundFinishedAt,
   toolDetails, navigationTarget,
 }: MessageItemProps) {
   const shareInfo = useMemo<ShareInfo | null>(
     () => (shareToken && jobId ? { shareToken, jobId } : null),
     [shareToken, jobId]
   );
-  const { file: viewingFile, open: openFile, close: closeFile } = useFileViewer(jobId);
+  const { file: viewingFile, open: openFile, close: closeFile } = useFileViewer(jobId, environmentId);
   const [viewingImage, setViewingImage] = useState<{ src: string; alt?: string } | null>(null);
 
   const fileViewer = useMemo(() => ({
-    jobId,
+    jobId, environmentId,
     open(filePath: string, line?: number, endLine?: number) {
       void openFile(filePath, { line, endLine });
     },
-  }), [jobId, openFile]);
+  }), [jobId, environmentId, openFile]);
   const openImageViewer: OpenImageViewerFn = useCallback((image) => {
     setViewingImage(image);
   }, []);

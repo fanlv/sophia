@@ -46,6 +46,8 @@ struct CreateJobIntentPayload: Equatable {
     let modelID: String
     let thoughtLevelID: String?
     let workdir: String
+    let bindingVersion: UInt64?
+    let environmentID: String?
 }
 
 struct CreateJobIntent {
@@ -135,7 +137,8 @@ struct NewConversationView: View {
             aiProviderType: aiProvider.type,
             modelID: modelID,
             thoughtLevelID: thoughtLevelID.isEmpty ? nil : thoughtLevelID,
-            workdir: agent.workdir
+            workdir: agent.workdir,
+            bindingVersion: agent.bindingVersion, environmentID: agent.environmentId
         )
     }
 
@@ -212,7 +215,7 @@ struct NewConversationView: View {
                 text: $message,
                 focus: $composerFocused,
                 identifier: "new-conversation-message",
-                workdir: agent?.workdir
+                workdir: agent?.workdir, environmentID: agent?.environmentId
             )
 
             ChatComposerToolbar {
@@ -241,7 +244,7 @@ struct NewConversationView: View {
                     SystemResourcesCard(placement: .composer)
                 }
                 if let aiProvider {
-                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true)
+                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: agent?.environmentId)
                         .id(aiProvider.type)
                 }
 
@@ -375,7 +378,12 @@ struct NewConversationView: View {
             var receivedSnapshot = false
             for attempt in 1...15 {
                 try Task.checkCancellation()
-                let snapshot = try await model.aiProviderCatalog()
+                let snapshot: [AIProviderSummary]
+                if let environmentID = agent?.environmentId, environmentID != "local" {
+                    snapshot = try await model.apiClient().aiProviders(environmentID: environmentID).aiProviderList
+                } else {
+                    snapshot = try await model.aiProviderCatalog()
+                }
                 try Task.checkCancellation()
                 receivedSnapshot = true
                 guard !snapshot.isEmpty else {
@@ -669,9 +677,10 @@ struct NewConversationView: View {
                 modelId: payload.modelID,
                 aiProviderType: payload.aiProviderType,
                 acpThoughtLevel: payload.thoughtLevelID,
-                workdir: payload.workdir,
+                workdir: nil,
                 agentId: payload.agentID,
-                clientMessageId: createIntent.id
+                clientMessageId: createIntent.id,
+                bindingVersion: payload.bindingVersion
             )
             let jobID = try await model.createJob(request: request)
             guard generation == model.currentConnectionGeneration else { return }
@@ -708,7 +717,8 @@ struct NewConversationView: View {
                 scheduleId: nil,
                 shareToken: nil,
                 aiProviderId: payload.aiProviderType,
-                acpThoughtLevel: payload.thoughtLevelID
+                acpThoughtLevel: payload.thoughtLevelID,
+                environmentId: payload.environmentID, agentBindingVersion: payload.bindingVersion
             )
             model.beginOptimisticJobExecution(id: jobID, fallback: summary)
             onCreated(ChatRoute(

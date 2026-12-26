@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/filecomments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -21,7 +23,7 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 		return
 	}
-	path, ok := fileCommentPath(ctx, c)
+	path, ok := h.fileCommentTarget(ctx, c)
 	if !ok {
 		return
 	}
@@ -71,6 +73,31 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 		}
 		c.JSON(http.StatusOK, map[string]any{"comments": comments})
 	}
+}
+
+func (h *Handler) fileCommentTarget(ctx context.Context, c *app.RequestContext) (string, bool) {
+	permission := environments.FileRead
+	if string(c.Method()) != http.MethodGet {
+		permission = environments.FileWrite
+	}
+	environmentID, ok := h.fileEnvironment(c, fileExecutionTarget{}, permission)
+	if !ok {
+		return "", false
+	}
+	if environmentID == model.LocalEnvironmentID {
+		return fileCommentPath(ctx, c)
+	}
+	path := strings.TrimSpace(string(c.Query("path")))
+	var meta daemon.FileInfo
+	if err := h.environments.Call(ctx, environmentID, daemon.Request{Operation: daemon.OpStat, Path: path}, &meta); err != nil {
+		writeRemoteFileError(c, err)
+		return "", false
+	}
+	if meta.Dir {
+		httputil.BadRequest(c, "path must be a regular file")
+		return "", false
+	}
+	return environmentID + ":" + filepath.Clean(path), true
 }
 
 func fileCommentPath(ctx context.Context, c *app.RequestContext) (string, bool) {

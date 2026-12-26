@@ -248,6 +248,11 @@ func (s *serviceImpl) prepareRunVersion(ctx context.Context, run *model.GraphRun
 	if len(verrs) > 0 {
 		return nil, &ValidationError{Errors: verrs}
 	}
+	if s.execution.ValidateScope != nil {
+		if err := ValidateNodeBindings(s.agents, newCfg, model.ExecutionEnvironmentID(run.EnvironmentID)); err != nil {
+			return nil, err
+		}
+	}
 	if len(updateRevisionNodes) > 0 {
 		nextNodes := nodesByID(newCfg)
 		for nodeID := range updateRevisionNodes {

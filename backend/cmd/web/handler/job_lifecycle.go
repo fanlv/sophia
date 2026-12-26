@@ -16,6 +16,7 @@ import (
 	hertzConsts "github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/environments"
 	graphsvc "github.com/fanlv/sophia/backend/services/graph"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/session"
@@ -89,6 +90,9 @@ func (h *Handler) JobStop(ctx context.Context, c *app.RequestContext) {
 		httputil.NotFound(c, "job not found")
 		return
 	}
+	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
+		return
+	}
 	if j.Mode == model.JobModeInteractive {
 		if queueService, supportsQueue := h.jobService.(job.MessageQueueService); supportsQueue {
 			// The service performs this check while holding the Job's persist
@@ -146,6 +150,10 @@ func (h *Handler) JobStop(ctx context.Context, c *app.RequestContext) {
 
 	if err := h.stopAndWait(ctx, j); err != nil {
 		logger.Errorf(ctx, "[job] stop failed: jobId=%s err=%v", jobID, err)
+		if model.ExecutionEnvironmentID(j.EnvironmentID) != model.LocalEnvironmentID {
+			httputil.Conflict(c, fmt.Sprintf("%v: %v", model.ErrExecutionUnconfirmed, err))
+			return
+		}
 	}
 	c.JSON(http.StatusOK, map[string]any{"code": 0, "status": "stopped"})
 }
@@ -230,6 +238,11 @@ func (h *Handler) deleteMarkedJob(ctx context.Context, job *model.Job) error {
 		return err
 	}
 
+	if h.environments != nil && model.ExecutionEnvironmentID(job.EnvironmentID) != model.LocalEnvironmentID {
+		if err := h.environments.QueueCleanup(job.EnvironmentID, job.ID); err != nil {
+			return fmt.Errorf("queue cleanup in execution environment: %w", err)
+		}
+	}
 	if err := h.jobService.Delete(job.ID); err != nil {
 		return fmt.Errorf("delete job storage: %w", err)
 	}

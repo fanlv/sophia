@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react';
  * Refetches when the window regains focus so switching branches in a terminal
  * and tabbing back updates the badge without a reload.
  */
-export function useGitBranch(path: string | undefined, enabled = true): string {
+export function useGitBranch(path: string | undefined, enabled = true, environmentId?: string, jobId?: string): string {
   const [branch, setBranch] = useState('');
 
   useEffect(() => {
@@ -25,7 +25,10 @@ export function useGitBranch(path: string | undefined, enabled = true): string {
     const load = async () => {
       try {
         // The session cookie is included by the global fetch wrapper.
-        const res = await fetch(`/api/v1/git-branch?path=${encodeURIComponent(path)}`);
+        const params = new URLSearchParams({ path });
+        if (environmentId) params.set('environmentId', environmentId);
+        if (jobId) params.set('jobId', jobId);
+        const res = await fetch(`/api/v1/git-branch?${params}`);
         if (!res.ok) {
           if (!cancelled) setBranch('');
           return;
@@ -44,7 +47,7 @@ export function useGitBranch(path: string | undefined, enabled = true): string {
       cancelled = true;
       window.removeEventListener('focus', onFocus);
     };
-  }, [path, enabled]);
+  }, [path, enabled, environmentId, jobId]);
 
   return branch;
 }

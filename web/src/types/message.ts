@@ -34,6 +34,7 @@ export interface TokenUsage {
 }
 
 export interface RoundUsage extends TokenUsage {
+  providerAccountId?: string;
   id: string;
   startedAt?: number;
   finishedAt?: number;
@@ -132,6 +133,9 @@ export interface ScheduleInfo {
   cronExpr: string;
   graphWorkflowId?: string;
   agentId: string;
+  environmentId?: string;
+  projectConventionVersion?: number;
+  providerRevision?: string;
   workdir?: string;
   maxConcurrent?: number;
   timeout?: number;

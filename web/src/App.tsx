@@ -113,6 +113,7 @@ function AgentApp() {
   const canRestoreHomeConversation = !isReadonly && canReadJobs && !!principal?.permissions.includes('agent.read');
   const [isInitializing, setIsInitializing] = useState(false);
   const [initialWorkdir, setInitialWorkdir] = useState<string | undefined>();
+  const [initialEnvironmentId, setInitialEnvironmentId] = useState<string>();
   const [initialModelId, setInitialModelId] = useState<string | undefined>();
   const [initialAIProviderType, setInitialAIProviderType] = useState<string | undefined>();
   const [initialAcpThoughtLevel, setInitialAcpThoughtLevel] = useState<string | undefined>();
@@ -146,8 +147,8 @@ function AgentApp() {
   // project scope belongs to that agent's workdir, so switching agent
   // warms a different list.
   useEffect(() => {
-    if (!isReadonly && principal?.permissions.includes('skills.read')) prefetchSkills(currentAgent?.id);
-  }, [isReadonly, principal, currentAgent?.id]);
+    if (!isReadonly && principal?.permissions.includes('skills.read')) prefetchSkills(currentAgent?.id, currentAgent?.environmentId, currentAgent?.workdir);
+  }, [isReadonly, principal, currentAgent?.id, currentAgent?.environmentId, currentAgent?.workdir]);
 
   const canLeaveAgentView = useCallback((signal?: AbortSignal) => (
     agentView !== 'graph' || !graphDirtyRef.current || discard(t('graph.messages.discardUnsavedConfirm'), signal)
@@ -160,6 +161,7 @@ function AgentApp() {
     setInitialImageUrls(undefined);
     setInitialFileAttachments(undefined);
     setInitialWorkdir(undefined);
+    setInitialEnvironmentId(undefined);
     setInitialModelId(undefined);
     setInitialAIProviderType(undefined);
     setInitialAcpThoughtLevel(undefined);
@@ -346,7 +348,7 @@ function AgentApp() {
 
 
   // Normal chat: create job then navigate
-  const handleStartChat = useCallback(async (message: string, modelId: string, type: string, workdir?: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string) => {
+  const handleStartChat = useCallback(async (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string) => {
     setMissingJobNotice(null);
     setIsInitializing(true);
     try {
@@ -363,8 +365,8 @@ function AgentApp() {
         aiProviderType: effectiveType,
         mode: 'interactive',
       };
-      if (workdir) body.workdir = workdir;
       body.agentId = currentAgent.id;
+      body.bindingVersion = currentAgent.bindingVersion;
       if (acpThoughtLevel) body.acpThoughtLevel = acpThoughtLevel;
       const createIntentID = claimJobCreateIntent('start-chat', body);
       body.clientMessageId = createIntentID;
@@ -392,7 +394,8 @@ function AgentApp() {
       setInitialMessage(message);
       setInitialImageUrls(imageUrls);
       setInitialFileAttachments(fileAttachments);
-      setInitialWorkdir(workdir);
+      setInitialWorkdir(data.workdir ?? currentAgent.workdir);
+      setInitialEnvironmentId(data.environmentId || currentAgent.environmentId || 'local');
       setInitialModelId(modelId);
       setInitialAIProviderType(type);
       setInitialAcpThoughtLevel(acpThoughtLevel);
@@ -551,9 +554,11 @@ function AgentApp() {
       const res = await fetch(`/api/v1/job/list?agentId=${encodeURIComponent(ws.id)}&limit=50&excludeScheduled=true`);
       if (res.ok) {
         const data = await res.json();
-        const jobs = (data?.jobs || []) as Array<{ id: string; sessionCount: number; updatedAt: number; mode?: string; scheduleId?: string }>;
+        const jobs = (data?.jobs || []) as Array<{ id: string; sessionCount: number; updatedAt: number; mode?: string; scheduleId?: string; agentBindingVersion?: number; environmentId?: string; workdir?: string }>;
         const empty = jobs
-          .filter((j) => !j.scheduleId && (j.mode ?? 'interactive') === 'interactive' && (j.sessionCount || 0) === 0)
+          .filter((j) => !j.scheduleId && (j.mode ?? 'interactive') === 'interactive' && (j.sessionCount || 0) === 0
+            && (j.environmentId || 'local') === (ws.environmentId || 'local') && j.workdir === ws.workdir
+            && (j.agentBindingVersion ?? 0) === (ws.bindingVersion ?? 0))
           .sort((a, b) => b.updatedAt - a.updatedAt);
         if (empty.length > 0) {
           clearJobCreateIntentScope(`agent:${ws.id}`);
@@ -582,7 +587,7 @@ function AgentApp() {
       mode: 'interactive',
       agentId: ws.id,
     };
-    if (ws.workdir) body.workdir = ws.workdir;
+    body.bindingVersion = ws.bindingVersion;
     if (acpThoughtLevel) body.acpThoughtLevel = acpThoughtLevel;
     const createIntentID = claimJobCreateIntent(`agent:${ws.id}`, body);
     body.clientMessageId = createIntentID;
@@ -725,62 +730,30 @@ function AgentApp() {
           setInitialAIProviderType(undefined);
           setInitialSessionId(undefined);
         } else if (action.type === 'new_job') {
-          // Immediately create a new Job in the current agent, inheriting
-          // AI Provider/model/workdir from the current Job so the user can continue
-          // doing the same kind of work in a clean conversation.
           const targetWsId = action.agentId || currentAgent?.id;
           if (!targetWsId) {
-            notifyError('创建新对话失败：当前没有可用的Agent上下文。');
+            notifyError('创建新对话失败，当前没有可用的 Agent。');
             return;
           }
-          // 1. Read the current Job so we can inherit AI Provider/model/workdir.
-          let inheritedAIProvider = '';
-          let inheritedModel = '';
-          let inheritedWorkdir = '';
-          if (currentJobId) {
-            try {
-              const jobRes = await fetch(`/api/v1/job/${encodeURIComponent(currentJobId)}`);
-              if (jobRes.ok) {
-                const j = await jobRes.json();
-                // The first session's modelId is denormalized onto
-                // job.firstModelId. The Job payload has no aiProviderType field,
-                // so the AI Provider falls back to agent preferences below.
-                if (j?.firstModelId) inheritedModel = j.firstModelId;
-                if (j?.workdir) inheritedWorkdir = j.workdir;
-              }
-            } catch (err) {
-              console.error('[command-action] new_job: read current job failed:', err);
-            }
-          }
-          // 2. Fall back to agent-level preferences if the current Job
-          //    didn't surface an AI Provider (e.g. /new from a fresh empty Job).
-          if (!inheritedAIProvider) {
-            const prefs = loadAgentPrefs(targetWsId);
-            if (prefs.defaultAIProvider) inheritedAIProvider = prefs.defaultAIProvider;
-            if (!inheritedModel && prefs.defaultModel) inheritedModel = prefs.defaultModel;
-          }
-          const inheritedAcpThoughtLevel = '';
-          if (!inheritedAIProvider) {
-            notifyError('创建新对话失败：未配置默认 AI 提供商（请在设置或Agent偏好中选择默认 AI 提供商）。');
+          let targetAgent: AgentSummary | undefined;
+          try {
+            const response = await fetch('/api/v1/agent/list');
+            if (!response.ok) throw new Error(await response.text());
+            const data = await response.json() as { agents: AgentSummary[] };
+            targetAgent = data.agents.find(agent => agent.id === targetWsId);
+            if (!targetAgent) throw new Error('Agent 已失效，请重新选择。');
+          } catch (error) {
+            notifyError(String(error));
             return;
           }
-          // 3. Fall back workdir to the agent workdir if the current Job
-          //    didn't carry one.
-          if (!inheritedWorkdir) {
-            const saved = localStorage.getItem(`agent_${targetWsId}`);
-            if (saved) {
-              try { inheritedWorkdir = JSON.parse(saved)?.workdir || ''; } catch { /* ignore */ }
-            }
-          }
-          // 4. Create the Job.
           const body: Record<string, unknown> = {
-            modelId: inheritedModel,
-            aiProviderType: inheritedAIProvider,
+            modelId: targetAgent.defaultModel || '',
+            aiProviderType: targetAgent.defaultAIProvider || '',
+            acpThoughtLevel: targetAgent.defaultThoughtLevel,
             mode: 'interactive',
-            agentId: targetWsId,
+            agentId: targetAgent.id,
+            bindingVersion: targetAgent.bindingVersion,
           };
-          if (inheritedWorkdir) body.workdir = inheritedWorkdir;
-          if (inheritedAcpThoughtLevel) body.acpThoughtLevel = inheritedAcpThoughtLevel;
           const commandCreateScope = `command-new:${currentJobId || targetWsId}`;
           const createIntentID = claimJobCreateIntent(commandCreateScope, body, action.clientMessageId);
           body.clientMessageId = createIntentID;
@@ -1098,6 +1071,7 @@ function AgentApp() {
               initialImageUrls={initialImageUrls}
               initialFileAttachments={initialFileAttachments}
               initialWorkdir={initialWorkdir}
+              initialEnvironmentId={initialEnvironmentId}
               initialSessionId={initialSessionId}
               initialModelId={initialModelId}
               initialAIProviderType={initialAIProviderType}
@@ -1127,6 +1101,7 @@ function AgentApp() {
               isInitializing={isInitializing}
               refreshKey={homeRefreshKey}
               agentWorkdir={currentAgent?.workdir}
+              environmentId={currentAgent?.environmentId}
               agentId={currentAgent?.id}
               agentTitle={currentAgent?.title}
               agentAvatarUrl={currentAgent?.avatarUrl}

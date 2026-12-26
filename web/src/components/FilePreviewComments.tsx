@@ -121,9 +121,11 @@ function CommentAnchorButton({ stageRef, lines, onAdd }: {
   );
 }
 
-export function FilePreviewComments({ id, path, userId, canWrite, open, anchored, readingAppearance, stageRef, lines, active, onOpen, onClose, onCount, onJump }: {
+export function FilePreviewComments({ id, path, environmentId, jobId, userId, canWrite, open, anchored, readingAppearance, stageRef, lines, active, onOpen, onClose, onCount, onJump }: {
   id: string;
   path: string;
+  environmentId?: string;
+  jobId?: string;
   userId: string;
   canWrite: boolean;
   open: boolean;
@@ -154,13 +156,13 @@ export function FilePreviewComments({ id, path, userId, canWrite, open, anchored
     const request = new AbortController();
     requestLifetime.current = request;
     setLoadError('');
-    void requestFileComments(path, request.signal).then(result => {
+    void requestFileComments(path, request.signal, undefined, environmentId, jobId).then(result => {
       if (!request.signal.aborted) setComments(result);
     }).catch((error: unknown) => {
       if (!request.signal.aborted) setLoadError(errorText(error));
     });
     return () => request.abort();
-  }, [path, retry]);
+  }, [path, retry, environmentId, jobId]);
 
   useEffect(() => {
     onCount(comments?.length ?? 0);
@@ -210,7 +212,7 @@ export function FilePreviewComments({ id, path, userId, canWrite, open, anchored
     setSaving(true);
     setActionError('');
     try {
-      const result = await requestFileComments(path, request.signal, editor);
+      const result = await requestFileComments(path, request.signal, editor, environmentId, jobId);
       if (!request.signal.aborted) {
         setComments(result);
         setEditor(null);

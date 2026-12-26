@@ -22,26 +22,27 @@ import (
 
 type groupChatMessage struct {
 	model.HistoryMessage
-	JobID        string                 `json:"jobId"`
-	SessionID    string                 `json:"sessionId"`
-	AgentID      string                 `json:"agentId"`
-	Workdir      string                 `json:"workdir"`
-	Title        string                 `json:"title"`
-	Agent        model.JobAgentIdentity `json:"agent"`
-	AIProviderID string                 `json:"aiProviderId,omitempty"`
-	ModelID      string                 `json:"modelId,omitempty"`
-	ThoughtLevel string                 `json:"thoughtLevel,omitempty"`
-	QuestionID   string                 `json:"questionId,omitempty"`
-	Question     string                 `json:"question,omitempty"`
-	ReplyTo      string                 `json:"replyTo,omitempty"`
-	Quote        string                 `json:"quote,omitempty"`
-	State        string                 `json:"state,omitempty"`
-	Error        string                 `json:"error,omitempty"`
-	Timestamp    int64                  `json:"timestamp"`
-	Activity     []groupChatActivity    `json:"activity,omitempty"`
-	References   []string               `json:"references,omitempty"`
-	Replying     bool                   `json:"replying,omitempty"`
-	TokenUsage   *model.TokenUsage      `json:"tokenUsage,omitempty"`
+	JobID         string                 `json:"jobId"`
+	SessionID     string                 `json:"sessionId"`
+	AgentID       string                 `json:"agentId"`
+	EnvironmentID string                 `json:"environmentId,omitempty"`
+	Workdir       string                 `json:"workdir"`
+	Title         string                 `json:"title"`
+	Agent         model.JobAgentIdentity `json:"agent"`
+	AIProviderID  string                 `json:"aiProviderId,omitempty"`
+	ModelID       string                 `json:"modelId,omitempty"`
+	ThoughtLevel  string                 `json:"thoughtLevel,omitempty"`
+	QuestionID    string                 `json:"questionId,omitempty"`
+	Question      string                 `json:"question,omitempty"`
+	ReplyTo       string                 `json:"replyTo,omitempty"`
+	Quote         string                 `json:"quote,omitempty"`
+	State         string                 `json:"state,omitempty"`
+	Error         string                 `json:"error,omitempty"`
+	Timestamp     int64                  `json:"timestamp"`
+	Activity      []groupChatActivity    `json:"activity,omitempty"`
+	References    []string               `json:"references,omitempty"`
+	Replying      bool                   `json:"replying,omitempty"`
+	TokenUsage    *model.TokenUsage      `json:"tokenUsage,omitempty"`
 
 	ReplyToSessionID string `json:"replyToSessionId,omitempty"`
 }
@@ -194,7 +195,7 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 			agent.Deleted = entry.Config.Deleted
 		}
 	}
-	base := groupChatMessage{JobID: job.ID, AgentID: job.AgentID, Workdir: job.Workdir, Title: job.Title, Agent: agent}
+	base := groupChatMessage{JobID: job.ID, AgentID: job.AgentID, Workdir: job.Workdir, Title: job.Title, Agent: agent, EnvironmentID: model.ExecutionEnvironmentID(job.EnvironmentID)}
 	bases := make(map[string]groupChatMessage)
 	sessionIDs := job.SessionIDs
 	if run != nil && !slices.Contains(sessionIDs, run.sessionID) {
@@ -232,7 +233,9 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 		for i, stored := range history {
 			if stored.RoundUsage != nil {
 				if round != nil {
-					round.row.RoundUsage = stored.RoundUsage
+					usage := *stored.RoundUsage
+					usage.ProviderAccountID = ""
+					round.row.RoundUsage = &usage
 				}
 				continue
 			}

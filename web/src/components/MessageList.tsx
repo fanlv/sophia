@@ -24,6 +24,7 @@ interface MessageListProps {
   resolveHandoffProvider?: (reference: string) => { iconUrl?: string; displayName: string };
   agent?: JobAgentIdentity;
   jobId?: string;
+  environmentId?: string;
   workdir?: string;
   shareToken?: string;
   followBottom?: boolean;
@@ -127,6 +128,7 @@ export function MessageList({
   resolveHandoffProvider,
   agent,
   jobId,
+  environmentId,
   workdir,
   shareToken,
   followBottom = true,
@@ -635,7 +637,7 @@ export function MessageList({
                     </span>
                   </div>
                 )}
-                <MessageItem message={message} showThinking={row.showThinking} jobId={jobId} workdir={workdir} shareToken={shareToken}
+                <MessageItem message={message} showThinking={row.showThinking} jobId={jobId} workdir={workdir} environmentId={environmentId} shareToken={shareToken}
                   showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt}
                   navigationTarget />
               </Fragment>

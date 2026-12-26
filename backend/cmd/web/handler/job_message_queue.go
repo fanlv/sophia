@@ -2,10 +2,16 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
@@ -27,6 +33,9 @@ func (h *Handler) JobMessageQueue(_ context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) JobMessageQueueDelete(ctx context.Context, c *app.RequestContext) {
+	if job, ok := h.jobService.Get(c.Param("jobId")); ok && !h.requireEnvironment(c, job.EnvironmentID, environments.Execute) {
+		return
+	}
 	queueService, ok := h.jobService.(job.MessageQueueService)
 	if !ok {
 		httputil.InternalError(c, "message queue service is unavailable")
@@ -41,6 +50,9 @@ func (h *Handler) JobMessageQueueDelete(ctx context.Context, c *app.RequestConte
 }
 
 func (h *Handler) JobMessageQueueContinue(ctx context.Context, c *app.RequestContext) {
+	if job, ok := h.jobService.Get(c.Param("jobId")); ok && !h.requireEnvironment(c, job.EnvironmentID, environments.Execute) {
+		return
+	}
 	queueService, ok := h.jobService.(job.MessageQueueService)
 	if !ok {
 		httputil.InternalError(c, "message queue service is unavailable")
@@ -59,6 +71,20 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	if !ok {
 		return nil, nil, job.ErrJobNotFound
 	}
+	if environmentID := model.ExecutionEnvironmentID(j.EnvironmentID); environmentID != model.LocalEnvironmentID {
+		principal, err := h.authService.UserPrincipal(item.ActorID)
+		if err != nil || !h.authService.HasPermission(principal, auth.PermissionJobExecute) ||
+			!h.environments.Can(environmentID, item.ActorID, environments.Execute, h.authService.HasPermission(principal, auth.PermissionSystemManage)) {
+			return nil, nil, fmt.Errorf("%w: execute on %q", errEnvironmentForbidden, environmentID)
+		}
+		if err := h.environments.Ready(environmentID); err != nil {
+			if errors.Is(err, environments.ErrOffline) || errors.Is(err, environments.ErrInactive) {
+				return nil, nil, fmt.Errorf("%w: %w", job.ErrQueueEnvironmentWaiting, err)
+			}
+			return nil, nil, err
+		}
+		ctx = h.withExecutionEnvironment(ctx, environmentID)
+	}
 	req := model.JobMessageRequest{
 		Messages: item.Messages, ModelID: item.ModelID, AIProviderType: item.AIProviderType,
 		SessionID: item.SessionID, ClientMessageID: item.ID, ACPMode: item.ACPMode,
@@ -69,6 +95,7 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		return nil, nil, err
 	}
 	opts.FromMessageQueue = true
+	opts.ActorID = item.ActorID
 	if j.GroupChat && item.CreatedAt > 0 {
 		for _, message := range opts.Messages {
 			message.Extra[msgextra.KeyStartedAt] = item.CreatedAt
@@ -96,7 +123,7 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		}
 	}
 	if binding != nil {
-		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
+		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(j.EnvironmentID, binding.AIProviderID))
 		if !acquired {
 			return nil, nil, job.ErrJobNotRunnable
 		}
@@ -105,4 +132,22 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	}
 	runner.priorTitle, runner.messageRequest = j.Title, &req
 	return runner, opts, nil
+}
+
+func (h *Handler) resumeEnvironmentQueues(ctx context.Context, queue interface {
+	ResumeEnvironmentQueues(context.Context, func(string) bool)
+}) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			queue.ResumeEnvironmentQueues(ctx, func(id string) bool { return h.environments.Ready(id) == nil })
+			if err := h.environments.CleanPendingJobs(ctx); err != nil && ctx.Err() == nil {
+				logger.Warnf(ctx, "[execution-environments] clean staged Job files: %v", err)
+			}
+		}
+	}
 }

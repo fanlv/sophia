@@ -506,6 +506,9 @@ private struct AgentEditorView: View {
     @State private var title: String
     @State private var agentDescription: String
     @State private var workdir: String
+    @State private var environmentID: String
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var remoteProviders: [AIProviderSummary] = []
     @State private var defaultAIProviderID: String
     @State private var defaultModelID: String
     @State private var defaultThoughtLevel: String
@@ -534,6 +537,7 @@ private struct AgentEditorView: View {
         _title = State(initialValue: summary?.title ?? "")
         _agentDescription = State(initialValue: summary?.description ?? "")
         _workdir = State(initialValue: summary?.workdir ?? suggestedWorkdir)
+        _environmentID = State(initialValue: summary?.environmentId ?? "local")
         _defaultAIProviderID = State(initialValue: summary?.defaultAIProvider ?? "")
         _defaultModelID = State(initialValue: summary?.defaultModel ?? "")
         _defaultThoughtLevel = State(initialValue: summary?.defaultThoughtLevel ?? "")
@@ -543,10 +547,12 @@ private struct AgentEditorView: View {
     private var isEditing: Bool { agent != nil }
     private var canWrite: Bool { model.can("config.write") }
     private var canBrowseDirectories: Bool { model.can("file.read") }
+    private var availableProviders: [AIProviderSummary] { environmentID == "local" ? aiProviders : remoteProviders }
+    private var selectedEnvironment: ExecutionEnvironmentInfo? { environments.first { $0.id == environmentID } }
     private var selectedAIProvider: AIProviderSummary? {
-        aiProviders.first { $0.aiProviderId == defaultAIProviderID || $0.type == defaultAIProviderID }
+        availableProviders.first { $0.aiProviderId == defaultAIProviderID || $0.type == defaultAIProviderID }
     }
-    private var canSelectAIProviderDefaults: Bool { model.can("ai-provider.read") && !aiProviders.isEmpty }
+    private var canSelectAIProviderDefaults: Bool { model.can("ai-provider.read") && !availableProviders.isEmpty }
     private var availableModels: [AIProviderModel] { selectedAIProvider?.models?.availableModels ?? [] }
     private var thoughtLevelModelID: String {
         if !defaultModelID.isEmpty { return defaultModelID }
@@ -561,10 +567,16 @@ private struct AgentEditorView: View {
     }
     private var browseStartPath: String {
         let current = workdir.trimmingCharacters(in: .whitespacesAndNewlines)
-        return current.isEmpty ? suggestedWorkdir : current
+        return current.isEmpty ? directoryStartRoot : current
     }
+    private var directoryStartRoot: String {
+        if environmentID == "local" { return suggestedWorkdir.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let roots = selectedEnvironment?.roots ?? []
+        return roots.first { workdir == $0 || $0 == "/" || workdir.hasPrefix($0 + "/") } ?? roots.first ?? ""
+    }
+
     private var directoryBrowseRoot: String {
-        let suggested = suggestedWorkdir.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggested = directoryStartRoot
         let current = browseStartPath
         guard !suggested.isEmpty else { return current }
         return current == suggested || current.hasPrefix(suggested + "/") ? suggested : current
@@ -604,9 +616,24 @@ private struct AgentEditorView: View {
             pickerSheet(target)
         }
         .interactiveDismissDisabled(isSaving)
-        .task { await loadSuggestedWorkdirIfNeeded() }
+        .task {
+            do { environments = try await model.apiClient().executionEnvironments() }
+            catch is CancellationError { return }
+            catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
+            await loadSuggestedWorkdirIfNeeded()
+        }
+        .task(id: environmentID) {
+            remoteProviders = []
+            guard environmentID != "local", model.can("ai-provider.read") else { return }
+            do {
+                let response = try await model.apiClient().aiProviders(environmentID: environmentID)
+                try Task.checkCancellation()
+                remoteProviders = response.aiProviderList
+            } catch is CancellationError { return }
+            catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
+        }
         .task(id: avatarSelection) { await loadAvatar(avatarSelection) }
-        .task(id: [selectedAIProvider?.type ?? "", thoughtLevelModelID]) { await loadThoughtLevels() }
+        .task(id: [environmentID, selectedAIProvider?.type ?? "", thoughtLevelModelID]) { await loadThoughtLevels() }
     }
 
     private var detailsCard: some View {
@@ -641,8 +668,29 @@ private struct AgentEditorView: View {
                     .accessibilityIdentifier("agent-editor-description")
             }
 
+            Picker("执行环境".localizedForApp, selection: Binding(
+                get: { environmentID },
+                set: { value in
+                    guard value != environmentID else { return }
+                    environmentID = value
+                    workdir = value == "local" ? suggestedWorkdir : ""
+                    defaultAIProviderID = ""
+                    defaultModelID = ""
+                    defaultThoughtLevel = ""
+                }
+            )) {
+                Text("本机".localizedForApp).tag("local")
+                ForEach(environments.filter { $0.id != "local" }) { environment in
+                    Text(environment.displayName).tag(environment.id)
+                }
+                if environmentID != "local", selectedEnvironment == nil {
+                    Text(environmentID).tag(environmentID)
+                }
+            }
+            .accessibilityIdentifier("agent-editor-environment")
+
             VStack(alignment: .leading, spacing: 6) {
-                aiProviderSettingsFieldLabel("本机工作目录")
+                aiProviderSettingsFieldLabel("工作目录")
                 HStack(spacing: 8) {
                     TextField("/path/to/workdir", text: $workdir)
                         .font(.sophia(.control, design: .monospaced))
@@ -666,11 +714,7 @@ private struct AgentEditorView: View {
                     .accessibilityLabel("浏览目录")
                     .accessibilityIdentifier("agent-editor-browse")
                 }
-                aiProviderSettingsHint(
-                    canBrowseDirectories
-                        ? "目录选择器浏览的是 Sophia 服务所在设备，而不是当前 iPhone。"
-                        : "当前账号缺少 file.read 权限，请手动输入 Sophia 服务所在设备上的绝对目录。"
-                )
+                aiProviderSettingsHint("请输入所选执行环境中的绝对目录。")
             }
         }
     }
@@ -791,7 +835,8 @@ private struct AgentEditorView: View {
                 allowsFileSelection: false,
                 navigationTitle: "选择工作目录",
                 rootLabel: "浏览根目录",
-                accessibilityIdentifierPrefix: "agent-directory-picker"
+                accessibilityIdentifierPrefix: "agent-directory-picker",
+                environmentID: environmentID
             ) { path in
                 workdir = path
             }
@@ -801,7 +846,7 @@ private struct AgentEditorView: View {
             SophiaChoiceSheet(
                 title: "选择默认 AI 提供商",
                 choices: [SophiaChoice(id: "", title: "使用系统默认")]
-                    + aiProviders.map { SophiaChoice(id: $0.aiProviderId, title: aiProviderName($0), detail: $0.aiProviderId) },
+                    + availableProviders.map { SophiaChoice(id: $0.aiProviderId, title: aiProviderName($0), detail: $0.aiProviderId) },
                 selection: Binding(
                     get: { selectedAIProvider?.aiProviderId ?? defaultAIProviderID },
                     set: { selection in
@@ -863,7 +908,8 @@ private struct AgentEditorView: View {
                     defaultModel: defaultModelID,
                     defaultThoughtLevel: defaultThoughtLevel,
                     instructions: instructions,
-                    avatarBase64: avatarData?.base64EncodedString()
+                    avatarBase64: avatarData?.base64EncodedString(),
+                    environmentId: environmentID
                 ))
                 onSaved(saved.summary)
                 dismiss()
@@ -877,10 +923,10 @@ private struct AgentEditorView: View {
     }
 
     private func loadSuggestedWorkdirIfNeeded() async {
-        guard agent == nil, workdir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard environmentID == "local", agent == nil, workdir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             let response = try await model.apiClient().defaultAgentWorkdir()
-            guard workdir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard environmentID == "local", workdir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             workdir = response.workdir
         } catch is CancellationError {
             return
@@ -915,6 +961,10 @@ private struct AgentEditorView: View {
         thoughtLevelError = ""
         isLoadingThoughtLevels = false
         guard canWrite, let provider = selectedAIProvider, !thoughtLevelModelID.isEmpty else { return }
+        if environmentID != "local" {
+            thoughtLevels = provider.thoughtLevels
+            return
+        }
         isLoadingThoughtLevels = true
         defer { if !Task.isCancelled { isLoadingThoughtLevels = false } }
         do {

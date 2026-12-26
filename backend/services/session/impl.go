@@ -235,6 +235,7 @@ func (m *serviceImpl) SetInitFields(sid, jobID, agentID string, overrides *model
 		s.AgentID = agentID
 		s.UpdatedAt = now
 		if overrides != nil {
+			s.EnvironmentID = model.ExecutionEnvironmentID(overrides.EnvironmentID)
 			s.NodeAgentID = overrides.NodeAgentID
 			s.NodeAgentInstructionsAsset = overrides.NodeAgentInstructionsAsset
 			s.ACPMode = overrides.ACPMode

@@ -30,8 +30,10 @@ type SkillListResponse struct {
 
 // SkillAddRequest is the request body for POST /api/v1/skills/add.
 type SkillAddRequest struct {
-	Package string `json:"package"`
-	Global  bool   `json:"global"`
+	EnvironmentID string `json:"environmentId,omitempty"`
+	JobID         string `json:"jobId,omitempty"`
+	Package       string `json:"package"`
+	Global        bool   `json:"global"`
 	// AgentID selects the directory used for project-scope installs. It is
 	// required whenever Global is false: project-scope skills only reach an
 	// AI Provider when they are installed into the agent the AI Provider runs in.
@@ -42,9 +44,11 @@ type SkillAddRequest struct {
 
 // SkillRemoveRequest is the request body for POST /api/v1/skills/remove.
 type SkillRemoveRequest struct {
-	Name    string `json:"name"`
-	Global  bool   `json:"global"`
-	AgentID string `json:"agentId"`
+	EnvironmentID string `json:"environmentId,omitempty"`
+	JobID         string `json:"jobId,omitempty"`
+	Name          string `json:"name"`
+	Global        bool   `json:"global"`
+	AgentID       string `json:"agentId"`
 }
 
 // SkillUpdateRequest is the request body for POST /api/v1/skills/update.
@@ -53,8 +57,10 @@ type SkillRemoveRequest struct {
 // verb is a plain alias of `update` — so this endpoint is the only update
 // entry point and always writes.
 type SkillUpdateRequest struct {
-	Global  bool   `json:"global"`
-	AgentID string `json:"agentId"`
+	EnvironmentID string `json:"environmentId,omitempty"`
+	JobID         string `json:"jobId,omitempty"`
+	Global        bool   `json:"global"`
+	AgentID       string `json:"agentId"`
 }
 
 // SkillCommandResponse is the reply for the skill mutation endpoints.

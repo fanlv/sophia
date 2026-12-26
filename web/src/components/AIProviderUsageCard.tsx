@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { PanelDialog } from './PanelDialog';
+import { RemoteProviderSettings } from './settings/RemoteProviderSettings';
 import { useTranslation } from 'react-i18next';
 import {
   aiProviderUsageProvider,
@@ -29,6 +32,7 @@ import { HoverTip, UsageErrorTip, UsageRing } from './UsageRing';
 import './AIProviderUsageCard.css';
 
 interface AIProviderUsageCardProps {
+  environmentId?: string;
   aiProviderType?: string;
   displayName?: string;
   refreshKey?: number;
@@ -188,11 +192,11 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount }: {
 
 /** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
-  aiProviderType, displayName, refreshKey, showPercentages = false, canSwitchCodexAccount = false, children,
+  aiProviderType, displayName, environmentId, refreshKey, showPercentages = false, canSwitchCodexAccount = false, children,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
   if (!provider) return children;
-  return <AIProviderQuotaCard provider={provider}
+  return <AIProviderQuotaCard key={environmentId || 'local'} provider={provider} environmentId={environmentId}
     refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount}>
     {children}
   </AIProviderQuotaCard>;
@@ -205,8 +209,9 @@ export function AIProviderUsageCard({
  *  asynchronously — the new data swaps in only once its request returns, so
  *  there is no loading flash. A failed refresh keeps the last cached data and
  *  exposes the full error through a compact warning control. */
-function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchCodexAccount, children }: {
+function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount, children }: {
   provider: AIProviderUsageProvider;
+  environmentId?: string;
   refreshKey?: number;
   showPercentages: boolean;
   canSwitchCodexAccount: boolean;
@@ -217,26 +222,28 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const [remoteAccountsOpen, setRemoteAccountsOpen] = useState(false);
+  const local = !environmentId || environmentId === 'local';
   const [codex, setCodex] = useState<CodexUsage | null>(
-    () => (getCachedUsage('codex') as CodexUsage | null) ?? null,
+    () => local ? getCachedUsage('codex') as CodexUsage | null : null,
   );
   const [claude, setClaude] = useState<ClaudeUsage | null>(
-    () => (getCachedUsage('claude') as ClaudeUsage | null) ?? null,
+    () => local ? getCachedUsage('claude') as ClaudeUsage | null : null,
   );
   const [antigravity, setAntigravity] = useState<AntigravityUsage | null>(
-    () => (getCachedUsage('antigravity') as AntigravityUsage | null) ?? null,
+    () => local ? getCachedUsage('antigravity') as AntigravityUsage | null : null,
   );
   const [kimi, setKimi] = useState<KimiUsage | null>(
-    () => (getCachedUsage('kimi') as KimiUsage | null) ?? null,
+    () => local ? getCachedUsage('kimi') as KimiUsage | null : null,
   );
   const [qoder, setQoder] = useState<QoderUsage | null>(
-    () => (getCachedUsage('qoder') as QoderUsage | null) ?? null,
+    () => local ? getCachedUsage('qoder') as QoderUsage | null : null,
   );
   const [cursor, setCursor] = useState<CursorUsage | null>(
-    () => (getCachedUsage('cursor') as CursorUsage | null) ?? null,
+    () => local ? getCachedUsage('cursor') as CursorUsage | null : null,
   );
   const [codebuddy, setCodebuddy] = useState<CodeBuddyUsage | null>(
-    () => (getCachedUsage('codebuddy') as CodeBuddyUsage | null) ?? null,
+    () => local ? getCachedUsage('codebuddy') as CodeBuddyUsage | null : null,
   );
 
   const load = useCallback((p: AIProviderUsageProvider) => {
@@ -246,10 +253,10 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
     const { signal } = controller;
     setLoading(true);
     setError(null);
-    fetchAIProviderUsage(p, signal)
+    fetchAIProviderUsage(p, signal, environmentId)
       .then((data) => {
         if (signal.aborted) return;
-        setCachedUsage(p, data);
+        if (local) setCachedUsage(p, data);
         if (p === 'codex') setCodex(data.codex ?? null);
         else if (p === 'claude') setClaude(data.claude ?? null);
         else if (p === 'antigravity') setAntigravity(data.antigravity ?? null);
@@ -267,7 +274,7 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
       .finally(() => {
         if (!signal.aborted) setLoading(false);
       });
-  }, []);
+  }, [environmentId, local]);
 
   useEffect(() => {
     load(provider);
@@ -275,7 +282,7 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
   }, [provider, load, refreshKey]);
 
   useEffect(() => {
-    if (provider !== 'codex') return;
+    if (provider !== 'codex' || !local) return;
     const refresh = () => { setCodex(null); load('codex'); };
     const onStorage = (event: StorageEvent) => { if (event.key === CODEX_ACCOUNT_STORAGE_KEY) refresh(); };
     window.addEventListener(CODEX_ACCOUNT_CHANGED_EVENT, refresh);
@@ -284,7 +291,7 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
       window.removeEventListener(CODEX_ACCOUNT_CHANGED_EVENT, refresh);
       window.removeEventListener('storage', onStorage);
     };
-  }, [provider, load]);
+  }, [provider, load, local]);
 
   const ringTitle = (label: string, w: UsageWindow, withDate?: boolean) => {
     const usage = `${label} · ${t('aiProviderUsage.usedAmount', { amount: `${Math.round(w.used_percent)}%` })}`;
@@ -309,7 +316,16 @@ function AIProviderQuotaCard({ provider, refreshKey, showPercentages, canSwitchC
   return (
     <div className="ai-provider-usage-inline" data-testid="ai-provider-usage-card" data-provider={provider}>
       {provider === 'codex' && <CodexQuotaDetails value={codex} showPercentages={showPercentages}
-        canSwitchAccount={canSwitchCodexAccount} />}
+        canSwitchAccount={local && canSwitchCodexAccount} />}
+      {provider === 'codex' && !local && canSwitchCodexAccount && environmentId && <>
+        <button type="button" className="usage-inline-plan" onClick={() => setRemoteAccountsOpen(true)}>
+          {t('remoteProviders.codexAccounts')}
+        </button>
+        {remoteAccountsOpen && createPortal(
+          <PanelDialog title={t('remoteProviders.codexAccounts')} onClose={() => { setRemoteAccountsOpen(false); load('codex'); }}>
+            <RemoteProviderSettings environmentId={environmentId} initialProvider="codex" />
+          </PanelDialog>, document.body)}
+      </>}
       {loading && !current ? (
         <span className="usage-spin" aria-label={t('aiProviderUsage.loading')} />
       ) : provider === 'claude' && claude ? (

@@ -13,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/pkg/shellhook"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/agent"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
@@ -194,7 +196,15 @@ type runLifecycle struct {
 	deleteJobID string
 }
 
+type Execution struct {
+	ValidateScope func(ctx context.Context, environmentID, root, path string) error
+	Shell         func(ctx context.Context, environmentID, path string, input daemon.ShellInput) (daemon.ShellResult, error)
+	Hook          func(ctx context.Context, environmentID string, request shellhook.Request)
+	Snapshot      func(ctx context.Context, job *model.Job) error
+}
+
 type serviceImpl struct {
+	execution               Execution
 	repo                    repository.GraphWorkflowRepo
 	runRepo                 repository.GraphRunRepo
 	aiProviderCatalog       *catalog.Service
@@ -339,7 +349,7 @@ type JobStateSink interface {
 	JobTitle(ctx context.Context, jobID string) string
 }
 
-func NewService() (Service, error) {
+func NewService(execution ...Execution) (Service, error) {
 	repo, err := repository.NewGraphWorkflowRepo()
 	if err != nil {
 		return nil, fmt.Errorf("init graph workflow repo failed: %w", err)
@@ -360,6 +370,9 @@ func NewService() (Service, error) {
 		rateLimitRetryBaseDelay: defaultGraphRateLimitRetryBaseDelay,
 		lifecycles:              map[string]*runLifecycle{},
 		eventBufs:               map[string]*graphEventBuffer{},
+	}
+	if len(execution) > 0 {
+		service.execution = execution[0]
 	}
 	if err := service.migrateWorkflowAIProviderReferences(context.Background()); err != nil {
 		return nil, err
@@ -854,7 +867,8 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 			AgentID           string             `json:"agentId,omitempty"`
 			Workdir           string             `json:"workdir,omitempty"`
 			Config            *model.GraphConfig `json:"config,omitempty"`
-		}{req.WorkflowID, req.WorkflowUpdatedAt, req.AgentID, req.Workdir, req.Config})
+			BindingVersion    *uint64            `json:"bindingVersion,omitempty"`
+		}{req.WorkflowID, req.WorkflowUpdatedAt, req.AgentID, req.Workdir, req.Config, req.BindingVersion})
 		if err != nil {
 			return nil, fmt.Errorf("hash graph run creation payload: %w", err)
 		}
@@ -877,15 +891,29 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 	if errs := validateConfig(&cfg); len(errs) > 0 {
 		return nil, &ValidationError{Errors: errs}
 	}
-	entry, workdir, err := resolveGraphRunAgent(cfg, agents)
+	if req.Workdir != "" {
+		cfg.Workdir = req.Workdir
+	}
+	entry, workdir, err := ResolveRunBinding(ctx, cfg, agents, s.execution.ValidateScope)
 	if err != nil {
 		return nil, err
+	}
+	if req.BindingVersion != nil && *req.BindingVersion != entry.Directory.Version {
+		return nil, fmt.Errorf("%w: Agent %q execution binding changed", ErrWorkflowConflict, entry.Config.Name)
 	}
 	if workflow != nil && req.WorkflowUpdatedAt == nil {
 		req.WorkflowUpdatedAt = &workflow.UpdatedAt
 	}
 	j := model.NewJob(workdir, entry.Config.ID)
 	j.Agent = entry.Identity()
+	j.AgentInstructionsAsset = entry.Config.InstructionsAsset
+	j.EnvironmentID = model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
+	j.AgentBindingVersion = entry.Directory.Version
+	if s.execution.Snapshot != nil {
+		if err := s.execution.Snapshot(ctx, j); err != nil {
+			return nil, err
+		}
+	}
 	j.Mode = model.JobModeGraph
 	j.Title = "Graph Run"
 	duplicate := false
@@ -912,7 +940,7 @@ func isInvalidIDError(err error) bool {
 	return errors.Is(err, os.ErrInvalid) || errors.Is(err, os.ErrPermission)
 }
 
-func resolveGraphRunAgent(cfg model.GraphConfig, agents *agent.Service) (agent.Entry, string, error) {
+func ResolveRunBinding(ctx context.Context, cfg model.GraphConfig, agents *agent.Service, validateScope func(context.Context, string, string, string) error) (agent.Entry, string, error) {
 	if agents == nil {
 		return agent.Entry{}, "", fmt.Errorf("Agent service is required")
 	}
@@ -933,16 +961,43 @@ func resolveGraphRunAgent(cfg model.GraphConfig, agents *agent.Service) (agent.E
 		return agent.Entry{}, "", fmt.Errorf("%w: %v", ErrWorkflowBadRequest, err)
 	}
 	if entry.Directory.Workdir == "" {
-		return agent.Entry{}, "", fmt.Errorf("%w: Agent %q has no local working directory", ErrWorkflowBadRequest, entry.Config.Name)
+		return agent.Entry{}, "", fmt.Errorf("%w: Agent %q has no working directory", ErrWorkflowBadRequest, entry.Config.Name)
 	}
 	workdir := firstNonEmpty(cfg.Workdir, entry.Directory.Workdir)
-	if err := agent.ValidateDirectory(workdir); err != nil {
-		return agent.Entry{}, "", fmt.Errorf("%w: %v", ErrWorkflowBadRequest, err)
+	id := model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
+	if err := ValidateNodeBindings(agents, cfg, id); err != nil {
+		return agent.Entry{}, "", err
 	}
-	if err := ensureGraphWorkdirWithinAgent(workdir, entry.Directory.Workdir); err != nil {
-		return agent.Entry{}, "", fmt.Errorf("%w: %v", ErrWorkflowBadRequest, err)
+	var checkErr error
+	if validateScope != nil {
+		checkErr = validateScope(ctx, id, entry.Directory.Workdir, workdir)
+	} else if id != model.LocalEnvironmentID {
+		checkErr = fmt.Errorf("remote Workflow execution is unavailable")
+	} else if checkErr = agent.ValidateDirectory(workdir); checkErr == nil {
+		checkErr = ensureGraphWorkdirWithinAgent(workdir, entry.Directory.Workdir)
+	}
+	if checkErr != nil {
+		return agent.Entry{}, "", fmt.Errorf("%w: node %q: %w", ErrWorkflowBadRequest, firstNonEmpty(prompt.Title, prompt.ID), checkErr)
 	}
 	return entry, workdir, nil
+}
+
+// ValidateNodeBindings checks the environment for every node that can open an AI session.
+func ValidateNodeBindings(agents *agent.Service, cfg model.GraphConfig, environmentID string) error {
+	for _, node := range cfg.Nodes {
+		if !isAIProvider(node.Type) || node.Config.SessionStrategy == model.GraphSessionStrategyInherit || strings.TrimSpace(node.Config.AgentID) == "" {
+			continue
+		}
+		entry, err := agents.Get(node.Config.AgentID)
+		if err != nil {
+			return fmt.Errorf("%w: node %q: %v", ErrWorkflowBadRequest, firstNonEmpty(node.Title, node.ID), err)
+		}
+		if model.ExecutionEnvironmentID(entry.Directory.EnvironmentID) != environmentID {
+			return fmt.Errorf("%w: node %q uses Agent %q in a different execution environment", ErrWorkflowBadRequest, firstNonEmpty(node.Title, node.ID), entry.Config.Name)
+		}
+
+	}
+	return nil
 }
 
 func ensureGraphWorkdirWithinAgent(workdir, agentWorkdir string) error {

@@ -15,7 +15,8 @@ func InteractiveJobCreationFingerprint(req *CreateJobRequest) ([]byte, error) {
 		Workdir         string  `json:"workdir"`
 		AgentID         string  `json:"agentId"`
 		GroupChat       bool    `json:"groupChat,omitempty"`
-	}{req.ModelID, req.AIProviderType, req.ACPMode, req.ACPThoughtLevel, req.Mode, req.Workdir, req.AgentID, req.GroupChat})
+		BindingVersion  *uint64 `json:"bindingVersion,omitempty"`
+	}{req.ModelID, req.AIProviderType, req.ACPMode, req.ACPThoughtLevel, req.Mode, req.Workdir, req.AgentID, req.GroupChat, req.BindingVersion})
 }
 
 func InteractiveJobCreationHash(req *CreateJobRequest) (string, error) {
