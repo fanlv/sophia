@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../../auth';
 import { environmentRequest, listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
+import { getSophiaEntryAddress } from '../../api/fileShare';
 import { useConfirmation } from '../../contexts/Confirmation';
 import type { SystemDiskStats, SystemStats } from '../../types/systemStats';
 import { formatBytes } from '../../utils/bytes';
@@ -159,19 +160,34 @@ export function ExecutionEnvironmentSettings() {
 function PairEnvironmentDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const connectedServer = window.location.protocol === 'https:' ? window.location.origin : '';
-  const [server, setServer] = useState(connectedServer);
+  const [defaultServer, setDefaultServer] = useState<string>();
+  const [serverOverride, setServerOverride] = useState<string>();
   const [pairing, setPairing] = useState<Pairing>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const serverInput = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void getSophiaEntryAddress(controller.signal).then(address => {
+      if (controller.signal.aborted) return;
+      setDefaultServer(address.startsWith('https://') ? address : connectedServer);
+    }).catch(reason => {
+      if (controller.signal.aborted) return;
+      setDefaultServer(connectedServer);
+      setError(String(reason));
+    });
+    return () => controller.abort();
+  }, [connectedServer]);
+
   async function createPairing() {
+    if (defaultServer === undefined) return;
     setBusy(true);
     setError('');
     try {
       setPairing(await environmentRequest<Pairing>('/pairing-code', {
         method: 'POST',
-        body: JSON.stringify({ server, connectedServer }),
+        body: JSON.stringify({ server: serverOverride ?? defaultServer, connectedServer }),
       }));
     } catch (reason) {
       setError(String(reason));
@@ -194,14 +210,14 @@ function PairEnvironmentDialog({ onClose }: { onClose: () => void }) {
   return (
     <FormDialog title={t('executionEnvironments.add')} busy={busy} onClose={onClose} initialFocus={serverInput}
       onSubmit={event => { event.preventDefault(); if (!busy) void createPairing(); }}
-      actions={<button type="submit" className="timer-button timer-button-primary" disabled={busy}>
+      actions={<button type="submit" className="timer-button timer-button-primary" disabled={busy || defaultServer === undefined}>
         {t('executionEnvironments.createCode')}
       </button>}>
       <div className="form-fields execution-environment-pair-fields">
         <label>
           {t('executionEnvironments.installServer')}
           <input ref={serverInput} id="environment-pair-server" type="url" className="form-control" placeholder="https://"
-            value={server} onChange={event => setServer(event.target.value)} autoComplete="off" />
+            value={serverOverride ?? defaultServer ?? ''} onChange={event => setServerOverride(event.target.value)} autoComplete="off" />
         </label>
       </div>
       {error && <pre className="settings-error" role="alert">{error}</pre>}

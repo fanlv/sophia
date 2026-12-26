@@ -1577,6 +1577,11 @@ final class AppModel: ObservableObject {
         return seeded
     }
 
+    func sophiaEntryAddress() async throws -> String {
+        if isRunningUITests { return uiTestUserConfig.fileLinkOrigin }
+        return try await makeClient().sophiaEntryAddress()
+    }
+
     func userConfig() async throws -> UserConfig {
         if isRunningUITests { return uiTestUserConfig }
         let response = try await makeClient().settingsSnapshot()

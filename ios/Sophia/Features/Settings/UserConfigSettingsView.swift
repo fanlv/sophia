@@ -86,7 +86,7 @@ struct UserConfigSettingsView: View {
 
     private var userConfigCard: some View {
         AIProviderSettingsCard("用户配置", systemImage: "person.crop.circle") {
-            aiProviderSettingsHint("显示语言只作用于本机。头像、文件链接域名和交接提示词调试对所有客户端生效。")
+            aiProviderSettingsHint("显示语言只作用于本机。头像、Sophia 入口地址和交接提示词调试对所有客户端生效。")
             AIProviderSettingsSelectionRow(
                 title: "显示语言",
                 value: model.appLanguage.localizationKey,
@@ -95,14 +95,14 @@ struct UserConfigSettingsView: View {
             if canRead {
                 aiProviderSettingsDivider()
                 AIProviderSettingsTextField(
-                    title: "文件链接域名",
+                    title: "Sophia 入口地址",
                     text: binding(\.fileLinkOrigin),
                     identifier: "user-config-file-link-origin",
                     placeholder: "https://example.com",
                     monospaced: true
                 )
                 .disabled(!canWrite)
-                aiProviderSettingsHint("复制文件预览和分享链接时使用。填写带 http:// 或 https:// 的域名，留空时使用当前访问地址。")
+                aiProviderSettingsHint("用于文件预览和分享链接，留空时使用当前访问地址。添加环境时优先使用这里配置的 HTTPS 地址。")
                 aiProviderSettingsDivider()
                 Toggle("交接提示词调试".localizedForApp, isOn: binding(\.debugHandoffPrompts))
                     .font(.sophia(.control, weight: .medium))

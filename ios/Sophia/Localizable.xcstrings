@@ -15702,34 +15702,34 @@
         }
       }
     },
-    "复制文件预览和分享链接时使用。填写带 http:// 或 https:// 的域名，留空时使用当前访问地址。" : {
+    "用于文件预览和分享链接，留空时使用当前访问地址。添加环境时优先使用这里配置的 HTTPS 地址。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Used when copying file preview and share links. Enter an HTTP or HTTPS origin, or leave blank to use the current address."
+            "value" : "Used for file preview and share links. Leave blank to use the current address. When adding an environment, Sophia prefers the HTTPS address configured here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "复制文件预览和分享链接时使用。填写带 http:// 或 https:// 的域名，留空时使用当前访问地址。"
+            "value" : "用于文件预览和分享链接，留空时使用当前访问地址。添加环境时优先使用这里配置的 HTTPS 地址。"
           }
         }
       }
     },
-    "文件链接域名" : {
+    "Sophia 入口地址" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "File link domain"
+            "value" : "Sophia entry address"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件链接域名"
+            "value" : "Sophia 入口地址"
           }
         }
       }
@@ -16100,19 +16100,19 @@
         }
       }
     },
-    "显示语言只作用于本机。头像、文件链接域名和交接提示词调试对所有客户端生效。" : {
+    "显示语言只作用于本机。头像、Sophia 入口地址和交接提示词调试对所有客户端生效。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The display language applies to this device. The avatar, file link domain, and handoff prompt debugging apply to all clients."
+            "value" : "The display language applies to this device. The avatar, Sophia entry address, and handoff prompt debugging apply to all clients."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示语言只作用于本机。头像、文件链接域名和交接提示词调试对所有客户端生效。"
+            "value" : "显示语言只作用于本机。头像、Sophia 入口地址和交接提示词调试对所有客户端生效。"
           }
         }
       }

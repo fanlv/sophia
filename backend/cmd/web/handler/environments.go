@@ -25,7 +25,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const daemonInstallerURL = "https://github.com/fanlv/sophia/releases/download/sophia-daemon-v0.1.1/install-daemon.sh"
+const daemonInstallerURL = "https://github.com/fanlv/sophia/raw/main/scripts/install-daemon.sh"
 
 var environmentErrors = []httputil.ErrorMapping{
 	{Err: environments.ErrNotFound, Status: http.StatusNotFound},
@@ -287,14 +287,20 @@ func (h *Handler) ExecutionEnvironmentCode(_ context.Context, c *app.RequestCont
 	}
 	result := map[string]any{"code": code, "expiresAt": expires.UnixMilli()}
 	if server != nil {
-		// The shell downloads only the asset URL and supplies the fragment locally.
-		installURL := daemonInstallerURL + "#" + code + "/" + trustedHost + "/" + server.String()
-		result["installUrl"] = installURL
-		result["installCommand"] = `sh -c 'installer=$(curl -fsSL "${1%%#*}") && exec sh -c "$installer" sh "$1"' sh '` +
-			strings.ReplaceAll(installURL, "'", `'"'"'`) + "'"
+		result["installUrl"] = daemonInstallerURL + "#" + code + "/" + trustedHost + "/" + server.String()
+		command := "curl -fsSL " + daemonInstallerURL + " | sh -s -- --addr " +
+			quoteDaemonInstallArg(server.String()) + " --code " + quoteDaemonInstallArg(code)
+		if trustedHost != "" {
+			command += " --trust-host " + quoteDaemonInstallArg(trustedHost)
+		}
+		result["installCommand"] = command
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, result)
+}
+
+func quoteDaemonInstallArg(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
 
 func daemonInstallAddress(address string) (*url.URL, error) {

@@ -18,10 +18,15 @@ export function buildFileShareUrl(fileShareToken: string, url = new URL(window.l
   return url;
 }
 
-export async function buildConfiguredFileLink(url: URL, signal?: AbortSignal): Promise<string> {
+export async function getSophiaEntryAddress(signal?: AbortSignal): Promise<string> {
   const { file_link_origin: origin } = await requestPreviewJSON<{ file_link_origin: string }>(
     '/api/v1/config/settings/file-link-origin', { cache: 'no-store', signal },
   );
+  return origin;
+}
+
+export async function buildConfiguredFileLink(url: URL, signal?: AbortSignal): Promise<string> {
+  const origin = await getSophiaEntryAddress(signal);
   if (!origin) return url.href;
   const link = new URL(origin);
   link.pathname = url.pathname;

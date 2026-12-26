@@ -246,9 +246,14 @@ struct APIClient: @unchecked Sendable {
         return response.token
     }
 
-    func fileShareURL(token: String) async throws -> URL {
+    func sophiaEntryAddress() async throws -> String {
         let settings: FileLinkOriginResponse = try await request(path: "api/v1/config/settings/file-link-origin")
-        if var components = URLComponents(string: settings.origin.isEmpty ? baseURL.absoluteString : settings.origin) {
+        return settings.origin
+    }
+
+    func fileShareURL(token: String) async throws -> URL {
+        let origin = try await sophiaEntryAddress()
+        if var components = URLComponents(string: origin.isEmpty ? baseURL.absoluteString : origin) {
             components.percentEncodedPath = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
             components.fragment = nil
             components.queryItems = [
@@ -257,7 +262,7 @@ struct APIClient: @unchecked Sendable {
             ]
             if let url = components.url { return url }
         }
-        throw APIError(summary: "分享操作失败", detail: "Invalid file link origin: \(settings.origin)")
+        throw APIError(summary: "分享操作失败", detail: "Invalid file link origin: \(origin)")
     }
 
     func markPushMessageRead(id: String, receipt: PushMessageReadRequest) async throws -> Int64 {

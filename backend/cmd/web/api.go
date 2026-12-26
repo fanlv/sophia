@@ -173,7 +173,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	settings.POST("/save", permit(auth.PermissionConfigWrite), h.SaveSettings)
 	settings.PUT("/general", permit(auth.PermissionConfigWrite), h.SaveGeneralSettings)
 	settings.PATCH("/general", permit(auth.PermissionConfigWrite), h.SaveGeneralSettings)
-	settings.GET("/file-link-origin", permit(auth.PermissionFileRead), h.GetFileLinkOrigin)
+	settings.GET("/file-link-origin", permit(auth.PermissionFileRead, auth.PermissionSystemManage), h.GetFileLinkOrigin)
 	settings.PUT("/language", permit(auth.PermissionConfigWrite), h.SaveLanguage)
 	settings.GET("/title-generation-ai-provider", permit(auth.PermissionConfigRead), h.GetTitleGenerationAIProvider)
 	settings.PUT("/title-generation-ai-provider", permit(auth.PermissionConfigWrite), h.SaveTitleGenerationAIProvider)

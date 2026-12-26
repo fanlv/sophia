@@ -68,7 +68,7 @@ flowchart LR
 ### FR-5 CLI 发布与开机自启
 
 - 从 `cmd/sophia-daemon-cli` 构建独立程序。Git tag 触发 GitHub Release，发布 macOS 和 Linux 的 amd64、arm64 制品、摘要校验文件和安装脚本。`curl | sh` 安装识别系统与架构，支持选择发布版本，校验后替换二进制。配对状态和运行数据存于执行用户的独立状态目录。 [GitHub Release 资产链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
-- 管理员可在 Web 和 iOS 的「执行环境」设置生成含单次配对码的安装链接和终端命令。该命令安装指定版本，连接所填的 Sophia HTTPS 入口，并注册后台自启。管理员可在生成命令前填写长期有效的入口地址。
+- 管理员可在 Web 和 iOS 的「执行环境」设置生成含单次配对码的安装链接和终端命令。该命令默认安装 GitHub 最新正式版，连接所填的 Sophia HTTPS 入口，并注册后台自启。管理员可在生成命令前填写长期有效的入口地址。
 - 普通用户安装的服务随登录启动。需要无人登录也能开机启动时，使用 `service install --boot`，系统可能要求管理员授权。`service status` 显示运行状态、自启时机和异常退出后重启状态。手动 `service stop` 后，服务会等下一次手动启动或相应的登录、开机事件。`run` 在终端临时接收任务，已有实例时只提示。运行时使用安装用户的 Provider 搜索路径，daemon 上线状态与 Provider 可用状态分别显示。 [macOS launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) · [systemd 用户会话](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 - 正式发行版启动后定期检查官方更新，也可运行 `update` 立即检查。下载通过校验后安装，运行中的 daemon 在空闲时切换到新版本。
 - `uninstall` 使用当前设备凭据取消配对，移除后台服务，等 daemon 停止后删除程序及其本机状态。Sophia 不可达时保留凭据供重试。`uninstall --local-only` 可离线卸载，可以随后从 Sophia 撤销该环境的配对。`service uninstall` 仅移除后台服务并保留配对。
@@ -76,9 +76,7 @@ flowchart LR
 #### 发布后的操作命令
 
 ```sh
-curl -fsSL https://github.com/fanlv/sophia/releases/latest/download/install-daemon.sh | sh
-sophia-daemon-cli pair --server https://sophia.example.com/
-sophia-daemon-cli service install
+curl -fsSL https://github.com/fanlv/sophia/raw/main/scripts/install-daemon.sh | sh -s -- --addr https://sophia.example.com/
 sophia-daemon-cli service status
 ```
 

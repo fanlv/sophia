@@ -31,7 +31,7 @@ Sophia 是开源项目。不得提交任何用户的个人信息（如真实姓�
 ## `sophia-daemon-cli` 发布
 
 - 改动合入 `main` 后，在 `origin/main` 上创建并推送 `sophia-daemon-v<major>.<minor>.<patch>` tag，GitHub Actions 会自动发布。 [发布工作流](.github/workflows/release-daemon.yml)
-- 如需让一键安装默认使用新版，发布后更新 `daemonInstallerURL` 中的 tag。 [一键安装地址](backend/cmd/web/handler/environments.go)
+- 一键安装从 `main` 下载安装脚本，并安装 GitHub 标记为 Latest 的 daemon 版本。 [安装脚本](scripts/install-daemon.sh)
 
 ## 目录与入口
 

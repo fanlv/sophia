@@ -724,7 +724,8 @@ private struct ExecutionEnvironmentSettingsView: View {
 
 private struct ExecutionEnvironmentPairingView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var installServer: String?
+    @State private var configuredEntryAddress: String?
+    @State private var serverOverride: String?
     @State private var pairingCode: ExecutionEnvironmentPairingCode?
     @State private var errorDetail: PresentedError?
     @State private var copied = false
@@ -739,8 +740,8 @@ private struct ExecutionEnvironmentPairingView: View {
                             .font(.sophia(.detail, weight: .medium))
                             .foregroundStyle(SophiaTheme.secondaryText)
                         TextField("https://", text: Binding(
-                            get: { installServer ?? defaultInstallServer },
-                            set: { installServer = $0 }
+                            get: { serverOverride ?? defaultInstallServer },
+                            set: { serverOverride = $0 }
                         ))
                         .font(.sophia(.control))
                         .keyboardType(.URL)
@@ -760,7 +761,7 @@ private struct ExecutionEnvironmentPairingView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(busy)
+                    .disabled(busy || configuredEntryAddress == nil)
                     .listRowBackground(SophiaTheme.surface)
                     .accessibilityIdentifier("execution-environment-generate-code")
                 }
@@ -802,9 +803,14 @@ private struct ExecutionEnvironmentPairingView: View {
             .interactiveDismissDisabled(busy)
             .sheet(item: $errorDetail) { ErrorDetailView(error: $0) }
         }
+        .task(id: model.connectionRevision) { await loadEntryAddress() }
     }
 
     private var defaultInstallServer: String {
+        guard let configuredEntryAddress else { return "" }
+        if configuredEntryAddress.hasPrefix("https://") {
+            return configuredEntryAddress
+        }
         if let entry = try? APIClient(serverAddress: model.serverAddress).baseURL, entry.scheme == "https" {
             return entry.absoluteString
         }
@@ -814,18 +820,32 @@ private struct ExecutionEnvironmentPairingView: View {
         return ""
     }
 
+    private func loadEntryAddress() async {
+        let connection = model.currentConnectionGeneration
+        configuredEntryAddress = nil
+        do {
+            let address = try await model.sophiaEntryAddress()
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
+            configuredEntryAddress = address
+        } catch {
+            guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
+            configuredEntryAddress = ""
+            errorDetail = aiProviderSettingsPresentedError(error, summary: "无法读取用户配置")
+        }
+    }
+
     private func copyPairing(_ value: String) {
         UIPasteboard.general.string = value
         copied = true
     }
 
     private func generateCode() async {
-        guard !busy else { return }
+        guard !busy, configuredEntryAddress != nil else { return }
         sophiaDismissKeyboard()
         busy = true
         defer { busy = false }
         do {
-            pairingCode = try await model.apiClient().executionEnvironmentPairingCode(server: installServer ?? defaultInstallServer)
+            pairingCode = try await model.apiClient().executionEnvironmentPairingCode(server: serverOverride ?? defaultInstallServer)
             copied = false
         } catch is CancellationError { return }
         catch { errorDetail = aiProviderSettingsPresentedError(error, summary: "操作失败") }
