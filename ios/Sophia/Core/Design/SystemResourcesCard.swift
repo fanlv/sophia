@@ -19,11 +19,12 @@ struct SystemResourcesCard: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    let environmentID: String?
     var parentRefreshRevision = 0
     var placement: Placement = .card
     var showsPercentages = false
 
-    @State private var report: SystemStatsReport?
+    @State private var sampledReport: SystemStatsReport?
     @State private var isLoading = false
     @State private var errorDetail: String?
     @State private var refreshRevision = 0
@@ -32,11 +33,12 @@ struct SystemResourcesCard: View {
     @State private var presentedError: PresentedError?
     @State private var isDetailsExpanded = false
 
-    private var refreshKey: String {
-        "\(model.connectionRevision)|\(scenePhase)|\(parentRefreshRevision)|\(refreshRevision)"
-    }
+    private var currentNamespace: String { "\(model.serverAddress)|\(model.connectionRevision)|\(environmentID ?? "")" }
+    private var refreshKey: String { "\(currentNamespace)|\(scenePhase)|\(parentRefreshRevision)|\(refreshRevision)" }
+    private var report: SystemStatsReport? { namespace == currentNamespace ? sampledReport : nil }
 
     private var collectionError: String? {
+        guard namespace == currentNamespace else { return nil }
         let details = ([errorDetail].compactMap { $0 } + (report?.errors ?? [])).joined(separator: "\n\n")
         return details.isEmpty ? nil : details
     }
@@ -51,16 +53,19 @@ struct SystemResourcesCard: View {
             }
         }
         .task(id: refreshKey) {
-            let currentNamespace = "\(model.serverAddress)|\(model.connectionRevision)"
-            if namespace != currentNamespace {
-                namespace = currentNamespace
-                report = nil
+            guard !Task.isCancelled else { return }
+            let scope = currentNamespace
+            if namespace != scope {
+                namespace = scope
+                sampledReport = nil
                 errorDetail = nil
+                isLoading = false
+                presentedError = nil
             }
-            guard scenePhase == .active else { return }
+            guard scenePhase == .active, let environmentID else { return }
             while !Task.isCancelled {
                 let started = ContinuousClock.now
-                await load()
+                await load(environmentID: environmentID, scope: scope)
                 do {
                     try await Task.sleep(until: started.advanced(by: .seconds(5)), clock: .continuous)
                 } catch { return }
@@ -296,7 +301,7 @@ struct SystemResourcesCard: View {
 
     private var resourceDetails: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("后端所在机器 · 每 5 秒更新")
+            Text("执行环境 · 每 5 秒更新")
             if let report, !report.hostname.isEmpty {
                 Text(report.hostname)
             }
@@ -370,23 +375,20 @@ struct SystemResourcesCard: View {
         String(format: "可用 %@".localized(in: locale), bytes(value))
     }
 
-    private func load() async {
+    private func load(environmentID: String, scope: String) async {
         requestSequence &+= 1
         let sequence = requestSequence
-        let connectionRevision = model.connectionRevision
         isLoading = true
         defer {
-            if sequence == requestSequence, connectionRevision == model.connectionRevision { isLoading = false }
+            if sequence == requestSequence, scope == currentNamespace { isLoading = false }
         }
         do {
-            let loaded = try await model.fetchSystemStats()
-            guard !Task.isCancelled, sequence == requestSequence,
-                  connectionRevision == model.connectionRevision else { return }
-            report = loaded
+            let loaded = try await model.fetchSystemStats(environmentID: environmentID)
+            guard !Task.isCancelled, sequence == requestSequence, scope == currentNamespace else { return }
+            sampledReport = loaded
             errorDetail = nil
         } catch {
-            guard !Task.isCancelled, sequence == requestSequence,
-                  connectionRevision == model.connectionRevision else { return }
+            guard !Task.isCancelled, sequence == requestSequence, scope == currentNamespace else { return }
             errorDetail = (error as? APIError)?.detail ?? String(describing: error)
         }
     }

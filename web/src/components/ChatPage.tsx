@@ -824,7 +824,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               <DurationBadge variant="total" showIcon showZero />
               <TokenUsageBadge totalTokens={0} estimated />
             </div>
-            {canReadStats && <SystemStatsRings />}
+            {canReadStats && <SystemStatsRings environmentId={agentId ? environmentId || 'local' : null} />}
             <AIProviderUsageCard
               environmentId={environmentId}
               aiProviderType={selectedAIProvider?.type}

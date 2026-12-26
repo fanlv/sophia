@@ -200,6 +200,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
     private var workdir: String? { reply?.workdir ?? target?.workdir }
     private var environmentID: String { reply.map { $0.environmentId ?? "local" } ?? target?.environmentId ?? "local" }
+    private var statsEnvironmentID: String? {
+        if let reply { return reply.environmentId ?? "local" }
+        if let firstID = mentionedIDs.first {
+            return agents.first { $0.id == firstID }.map { $0.environmentId ?? "local" }
+        }
+        return model.mainAgent.map { $0.environmentId ?? "local" }
+    }
     private var providerCatalog: [AIProviderSummary] { providers(in: environmentID) }
 
     private func providers(in id: String) -> [AIProviderSummary] {
@@ -1103,7 +1110,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             .disabled(isSending)
             if model.can("stats.read") {
-                SystemResourcesCard(placement: .composer)
+                SystemResourcesCard(environmentID: statsEnvironmentID, placement: .composer)
             }
             if model.can("ai-provider.read"), let quotaCommand {
                 AIProviderUsageStrip(

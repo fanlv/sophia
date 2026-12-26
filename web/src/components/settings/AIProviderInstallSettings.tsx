@@ -10,7 +10,7 @@ import { RefreshIcon } from '../RefreshButton';
 import { AIProviderAccountsPanel, type AccountProvider } from './AIProviderAccountsPanel';
 import { AIProviderAuthenticationPanel } from './AIProviderAuthenticationPanel';
 import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
-import { AIProviderLoginSyncDialog } from './AIProviderLoginSyncDialog';
+import { AIProviderLoginDialog } from './AIProviderLoginDialog';
 import { CodexAccountsSettings } from './CodexAccountsSettings';
 import './AIProviderInstallSettings.css';
 
@@ -508,8 +508,8 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   const [managementPending, setManagementPending] = useState('');
   const [managementMessage, setManagementMessage] = useState('');
   const [authenticationAIProvider, setAuthenticationAIProvider] = useState<CatalogAIProvider | null>(null);
-  const [syncProvider, setSyncProvider] = useState<AccountProvider | null>(null);
-  const [syncedProviderId, setSyncedProviderId] = useState('');
+  const [loginTransfer, setLoginTransfer] = useState<{ provider: AccountProvider; mode: 'file' | 'sync' } | null>(null);
+  const [transferredProviderId, setTransferredProviderId] = useState('');
   const requestScoped = useCallback(function <T = Record<string, unknown>>(
     url: string, init?: RequestInit, parse?: JSONResponseParser<T>,
   ) {
@@ -1300,15 +1300,23 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
             data-testid="ai-provider-install-card-details"
           >
             <div className="ai-provider-install-actions">
+              {permissions?.includes('ai-provider.manage') && accountEntry?.login_import_file && (
+                <button className="ai-provider-quiet-button" type="button" disabled={operationPending}
+                  onClick={() => setLoginTransfer({ provider: accountEntry, mode: 'file' })} data-testid="ai-provider-login-import">
+                  {t('settings.aiProviders.loginSync.importOpen')}
+                </button>
+              )}
               {canSyncLogin && accountEntry?.login_sync && (
                 <button className="ai-provider-quiet-button" type="button" disabled={operationPending}
-                  onClick={() => setSyncProvider(accountEntry)} data-testid="ai-provider-login-sync">
+                  onClick={() => setLoginTransfer({ provider: accountEntry, mode: 'sync' })} data-testid="ai-provider-login-sync">
                   {t('settings.aiProviders.loginSync.open')}
                 </button>
               )}
-              {syncedProviderId === aiProvider.ai_provider_id && (
-                <span role="status">{t(aiProvider.ai_provider_id === 'codex'
-                  ? 'settings.aiProviders.loginSync.codexDone' : 'settings.aiProviders.loginSync.openCodeDone')}</span>
+              {transferredProviderId === aiProvider.ai_provider_id && (
+                <span role="status">{t(`settings.aiProviders.loginSync.${
+                  aiProvider.ai_provider_id === 'codex' || aiProvider.ai_provider_id === 'claude' ? 'savedDone'
+                    : aiProvider.ai_provider_id === 'opencode' ? 'openCodeDone' : 'currentDone'
+                }`)}</span>
               )}
               {aiProvider.source === 'custom' && aiProvider.lifecycle === 'active' && (
                 <>
@@ -1610,15 +1618,16 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
       {managementMessage && (
         <pre className="ai-provider-install-request-error">{managementMessage}</pre>
       )}
-      {syncProvider && <AIProviderLoginSyncDialog provider={syncProvider} targetId={environmentId ?? 'local'}
-        targetName={executionName} request={authRequest} onClose={() => setSyncProvider(null)} onSynced={() => {
-          setSyncedProviderId(syncProvider.id);
-          setSyncProvider(null);
+      {loginTransfer && <AIProviderLoginDialog {...loginTransfer} targetId={environmentId ?? 'local'}
+        targetName={executionName} request={authRequest} onClose={() => setLoginTransfer(null)} onCompleted={() => {
+          const id = loginTransfer.provider.id;
+          setTransferredProviderId(id);
+          setLoginTransfer(null);
           setAccountRefresh(current => current + 1);
           void loadData(false, true);
-          if (syncProvider.id === 'opencode') {
+          if (id !== 'codex' && id !== 'claude') {
             onSettingsChanged?.();
-            window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', { detail: { aiProviderId: syncProvider.id } }));
+            window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', { detail: { aiProviderId: id } }));
           }
         }} />}
       {authenticationAIProvider && <AIProviderAuthenticationPanel

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -67,30 +68,86 @@ func (h *Handler) SyncAIProviderLogin(ctx context.Context, c *app.RequestContext
 		return
 	}
 	transfer.SourceName = sourceDetails.Name
+	h.applyProviderLogin(ctx, c, target, provider, "login-sync-import", transfer)
+}
 
-	if provider == "opencode" {
+func (h *Handler) ImportAIProviderLogin(ctx context.Context, c *app.RequestContext) {
+	c.Header("Cache-Control", "no-store")
+	provider := c.Param("aiProviderId")
+	entry, ok := catalog.FindAccountEntry(provider)
+	if !ok || entry.LoginImportFile == "" {
+		httputil.BadRequest(c, fmt.Sprintf("AI Provider %q does not support login file import", provider))
+		return
+	}
+	target := model.ExecutionEnvironmentID(c.Param("id"))
+	if !h.requireEnvironment(c, target, environments.ProviderManage) {
+		return
+	}
+	if err := h.environments.Ready(target); err != nil {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	const limit = model.MaxAIProviderLoginSyncSize
+	tooLarge := func() {
+		c.JSON(http.StatusRequestEntityTooLarge, httputil.ErrResponse{Code: -1, Msg: fmt.Sprintf("login file exceeds %d KiB", limit>>10)})
+	}
+	if c.Request.Header.ContentLength() > limit {
+		tooLarge()
+		return
+	}
+	var data []byte
+	if c.Request.IsBodyStream() {
+		var err error
+		data, err = io.ReadAll(io.LimitReader(c.Request.BodyStream(), limit+1))
+		if err != nil {
+			httputil.BadRequest(c, fmt.Sprintf("read login file: %v", err))
+			return
+		}
+	} else {
+		data = c.Request.Body()
+	}
+	if len(data) > limit {
+		tooLarge()
+		return
+	}
+	if len(data) == 0 {
+		httputil.BadRequest(c, "login file is empty")
+		return
+	}
+	h.applyProviderLogin(ctx, c, target, provider, "login-file-import", daemon.ProviderLoginTransfer{Login: string(data)})
+}
+
+func (h *Handler) applyProviderLogin(ctx context.Context, c *app.RequestContext, target, provider, operation string, transfer daemon.ProviderLoginTransfer) {
+	changesCurrent := loginsync.ChangesCurrentLogin(provider)
+	if changesCurrent {
 		release, err := h.beginProviderChange(ctx, target, provider, false)
 		if err != nil {
 			httputil.Conflict(c, err.Error())
 			return
 		}
 		defer release()
-		defer h.acpAIProviderService.DeleteByAIProviderIdentifiersInEnvironment(target, probe.ACPAIProviderEnvLookupKeys(provider))
 	}
 	if target == model.LocalEnvironmentID {
-		err = service.Import(ctx, provider, transfer.Login, transfer.SourceName)
-		if provider == "opencode" {
-			err = errors.Join(err, h.invalidateAIProviderAccount(ctx, provider))
-		}
-		if err != nil {
+		service := loginsync.Service{Accounts: h.aiProviderAccounts, Codex: h.codexAccounts}
+		if err := service.Import(ctx, provider, transfer.Login, transfer.SourceName); err != nil {
 			writeLoginSyncError(ctx, c, err)
 			return
+		}
+		if changesCurrent {
+			h.acpAIProviderService.DeleteByAIProviderIdentifiersInEnvironment(target, probe.ACPAIProviderEnvLookupKeys(provider))
+			if err := h.invalidateAIProviderAccount(ctx, provider); err != nil {
+				httputil.InternalErrorLog(ctx, c, "AI Provider login imported; refresh ACP validation", err)
+				return
+			}
 		}
 	} else {
 		var result map[string]int
 		if !h.callRemoteProviderSettings(ctx, c, target, environments.ProviderManage,
-			daemon.Request{Provider: provider, Query: "login-sync-import"}, transfer, &result) {
+			daemon.Request{Provider: provider, Query: operation}, transfer, &result) {
 			return
+		}
+		if changesCurrent {
+			h.acpAIProviderService.DeleteByAIProviderIdentifiersInEnvironment(target, probe.ACPAIProviderEnvLookupKeys(provider))
 		}
 	}
 	c.JSON(http.StatusOK, map[string]int{"code": 0})
@@ -98,11 +155,11 @@ func (h *Handler) SyncAIProviderLogin(ctx context.Context, c *app.RequestContext
 
 func writeLoginSyncError(ctx context.Context, c *app.RequestContext, err error) {
 	switch {
-	case errors.Is(err, codexaccounts.ErrConflict):
+	case errors.Is(err, codexaccounts.ErrConflict), errors.Is(err, accounts.ErrConflict):
 		httputil.Conflict(c, err.Error())
 	case errors.Is(err, accounts.ErrInvalid), errors.Is(err, codexaccounts.ErrLoginSyncUnavailable):
 		httputil.BadRequest(c, err.Error())
 	default:
-		httputil.InternalErrorLog(ctx, c, "sync AI Provider login", err)
+		httputil.InternalErrorLog(ctx, c, "transfer AI Provider login", err)
 	}
 }

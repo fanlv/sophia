@@ -948,7 +948,7 @@ struct JobChatView<HomeActions: View>: View {
                         .id(route.summary.id)
 
                     if appModel.can("stats.read") {
-                        SystemResourcesCard(placement: .composer)
+                        SystemResourcesCard(environmentID: jobEnvironmentID ?? "local", placement: .composer)
                     }
 
                     composerAIProviderUsage

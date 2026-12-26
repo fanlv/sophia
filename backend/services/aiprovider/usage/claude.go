@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +67,26 @@ func (s *serviceImpl) ClaudeUsage(ctx context.Context) (*model.ClaudeUsage, erro
 		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
 	}
 	return s.claudeUsage(ctx, env, configDir)
+}
+
+func readClaudeCredentialFile(configDir string) (claudeCodeCredentials, string, error) {
+	var credentials claudeCodeCredentials
+	if configDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return credentials, "Claude Code credentials file", fmt.Errorf("get home dir failed: %w", err)
+		}
+		configDir = filepath.Join(home, ".claude")
+	}
+	path := filepath.Join(configDir, ".credentials.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return credentials, path, fmt.Errorf("read %s failed: %w", path, err)
+	}
+	if err := json.Unmarshal(raw, &credentials); err != nil {
+		return credentials, path, fmt.Errorf("parse %s failed: %w", path, err)
+	}
+	return credentials, path, nil
 }
 
 func (s *serviceImpl) ClaudeUsageForProfile(ctx context.Context, configDir string) (*model.ClaudeUsage, error) {

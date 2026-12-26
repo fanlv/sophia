@@ -4,15 +4,16 @@ const MaxAIProviderLoginSyncSize = 256 << 10
 
 // AIProviderAccountEntry describes the account capabilities available on this host.
 type AIProviderAccountEntry struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	HasRuntime     bool     `json:"has_runtime"`
-	Profiles       string   `json:"profiles,omitempty"` // "codex" | "isolated" | "shared"
-	LoginSync      bool     `json:"login_sync,omitempty"`
-	Usage          bool     `json:"usage,omitempty"`
-	CredentialKind string   `json:"credential_kind,omitempty"` // "api_key" | "cookie"
-	Regions        []string `json:"regions,omitempty"`
-	Website        string   `json:"website,omitempty"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	HasRuntime      bool     `json:"has_runtime"`
+	Profiles        string   `json:"profiles,omitempty"` // "codex" | "isolated" | "shared"
+	LoginSync       bool     `json:"login_sync,omitempty"`
+	LoginImportFile string   `json:"login_import_file,omitempty"`
+	Usage           bool     `json:"usage,omitempty"`
+	CredentialKind  string   `json:"credential_kind,omitempty"` // "api_key" | "cookie"
+	Regions         []string `json:"regions,omitempty"`
+	Website         string   `json:"website,omitempty"`
 }
 
 type AIProviderSavedAccount struct {

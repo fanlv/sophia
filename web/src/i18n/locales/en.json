@@ -970,7 +970,9 @@
       "lastValidation": "Last checked",
       "loginSync": {
         "open": "Sync sign-in from another environment",
+        "importOpen": "Import sign-in file",
         "title": "Sync {{name}} sign-in",
+        "importTitle": "Import {{name}} sign-in",
         "target": "Destination environment {{name}}",
         "source": "Source environment",
         "chooseSource": "Choose a source environment",
@@ -978,9 +980,16 @@
         "loading": "Loading execution environments…",
         "codexHint": "Save the source environment’s current file-based Codex sign-in to the destination account library. You can switch to it from the account list.",
         "openCodeHint": "Use OpenCode 2 to import saved sign-ins from the source’s current profile into the destination’s current profile.",
+        "file": "Sign-in file ({{name}})",
+        "savedImportHint": "The file will be saved to the destination account library. You can switch to it from the account list.",
+        "openCodeImportHint": "Run opencode auth export in the source environment and save its output as a JSON file. The destination uses OpenCode 2 to import the credentials into its current profile.",
+        "replaceHint": "This replaces the existing file-based sign-in in the destination environment.",
         "submit": "Sync sign-in",
         "syncing": "Syncing…",
-        "codexDone": "Saved to the account library. You can switch to it from the account list.",
+        "importSubmit": "Import sign-in",
+        "importing": "Importing…",
+        "savedDone": "Saved to the account library. You can switch to it from the account list.",
+        "currentDone": "Updated the sign-in file in the selected environment.",
         "openCodeDone": "Imported into the current OpenCode profile."
       },
       "accounts": {

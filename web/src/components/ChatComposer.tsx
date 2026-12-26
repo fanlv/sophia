@@ -45,11 +45,12 @@ interface ChatComposerToolbarProps {
   onSelectAttachments: (files: FileList | null) => void | Promise<void>;
   actions?: ReactNode;
   canReadStats: boolean;
+  statsEnvironmentId: string | null;
   usage: ComponentProps<typeof AIProviderUsageCard>;
   send?: { label: string; disabled: boolean; onClick?: () => void; testId?: string };
 }
 
-export function ChatComposerToolbar({ configuration, history, attachmentsDisabled, onSelectAttachments, actions, canReadStats, usage, send }: ChatComposerToolbarProps) {
+export function ChatComposerToolbar({ configuration, history, attachmentsDisabled, onSelectAttachments, actions, canReadStats, statsEnvironmentId, usage, send }: ChatComposerToolbarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const attachmentLabel = t('groupChat.attachment');
@@ -57,7 +58,7 @@ export function ChatComposerToolbar({ configuration, history, attachmentsDisable
   return (
     <div className="chat-input-footer chat-composer-toolbar" data-testid="chat-input-footer">
       <div className="chat-input-options">{configuration}</div>
-      {canReadStats && <SystemStatsRings />}
+      {canReadStats && <SystemStatsRings environmentId={statsEnvironmentId} />}
       <AIProviderUsageCard {...usage} />
       <div className="chat-input-actions">
         <MessagePresetHistoryMenu {...history} />

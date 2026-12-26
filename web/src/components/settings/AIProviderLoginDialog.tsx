@@ -4,22 +4,27 @@ import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/
 import { FormDialog } from '../FormDialog';
 import type { AccountProvider } from './AIProviderAccountsPanel';
 
-export function AIProviderLoginSyncDialog({ provider, targetId, targetName, request, onClose, onSynced }: {
+export function AIProviderLoginDialog({ mode, provider, targetId, targetName, request, onClose, onCompleted }: {
+  mode: 'file' | 'sync';
   provider: AccountProvider;
   targetId: string;
   targetName: string;
   request: (url: string, init?: RequestInit) => Promise<unknown>;
   onClose: () => void;
-  onSynced: () => void;
+  onCompleted: () => void;
 }) {
   const { t } = useTranslation();
   const [sources, setSources] = useState<ExecutionEnvironment[] | null>(null);
   const [sourceId, setSourceId] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const copy = 'settings.aiProviders.loginSync';
+  const importing = mode === 'file';
+  const canSubmit = importing ? !!file : !!sourceId;
 
   useEffect(() => {
+    if (importing) return;
     const controller = new AbortController();
     void listExecutionEnvironments(controller.signal).then(environments => {
       if (!controller.signal.aborted) {
@@ -29,37 +34,46 @@ export function AIProviderLoginSyncDialog({ provider, targetId, targetName, requ
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
     });
     return () => controller.abort();
-  }, [targetId]);
+  }, [importing, targetId]);
 
-  const sync = async () => {
+  const submit = async () => {
     setBusy(true);
     setError('');
     try {
-      await request(`/api/v1/ai-provider/${encodeURIComponent(provider.id)}/account/sync`, {
+      await request(`/api/v1/ai-provider/${encodeURIComponent(provider.id)}/account/${importing ? 'import' : 'sync'}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceEnvironmentId: sourceId }),
+        headers: { 'Content-Type': importing ? 'application/octet-stream' : 'application/json' },
+        body: importing ? file : JSON.stringify({ sourceEnvironmentId: sourceId }),
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
       setBusy(false);
       return;
     }
-    onSynced();
+    onCompleted();
   };
 
-  return <FormDialog title={t(`${copy}.title`, { name: provider.name })} busy={busy} onClose={onClose}
-    onSubmit={event => { event.preventDefault(); if (sourceId && !busy) void sync(); }}
+  const savesAccount = provider.id === 'codex' || provider.id === 'claude';
+  const hint = importing
+    ? (savesAccount ? 'savedImportHint' : provider.id === 'opencode' ? 'openCodeImportHint' : 'replaceHint')
+    : (provider.id === 'codex' ? 'codexHint' : provider.id === 'opencode' ? 'openCodeHint' : 'replaceHint');
+  const submitLabel = importing ? (busy ? 'importing' : 'importSubmit') : (busy ? 'syncing' : 'submit');
+
+  return <FormDialog title={t(`${copy}.${importing ? 'importTitle' : 'title'}`, { name: provider.name })} busy={busy} onClose={onClose}
+    onSubmit={event => { event.preventDefault(); if (canSubmit && !busy) void submit(); }}
     actions={<>
       <button type="button" className="timer-button" disabled={busy} onClick={onClose}>{t('common.cancel')}</button>
-      <button type="submit" className="timer-button timer-button-primary" disabled={busy || !sourceId}>
-        {t(`${copy}.${busy ? 'syncing' : 'submit'}`)}
+      <button type="submit" className="timer-button timer-button-primary" disabled={busy || !canSubmit}>
+        {t(`${copy}.${submitLabel}`)}
       </button>
     </>}>
     <div className="form-fields">
       <p>{t(`${copy}.target`, { name: targetName })}</p>
-      <p>{t(`${copy}.${provider.id === 'codex' ? 'codexHint' : 'openCodeHint'}`)}</p>
-      {sources?.length ? <label>{t(`${copy}.source`)}
+      <p>{t(`${copy}.${hint}`)}</p>
+      {importing ? <label>{t(`${copy}.file`, { name: provider.login_import_file })}
+        <input type="file" className="form-control" required disabled={busy}
+          onChange={event => { setFile(event.target.files?.[0] ?? null); setError(''); }} />
+      </label> : sources?.length ? <label>{t(`${copy}.source`)}
         <select className="form-control" value={sourceId} required disabled={busy} onChange={event => setSourceId(event.target.value)}>
           <option value="" disabled>{t(`${copy}.chooseSource`)}</option>
           {sources.map(source => <option key={source.id} value={source.id}>

@@ -119,7 +119,7 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 		return map[string]any{"code": 0, "names": names}, nil
 	case "account-info":
 		return s.accountInfo(ctx, id, req.Path)
-	case "login-sync-export", "login-sync-import":
+	case "login-sync-export", "login-sync-import", "login-file-import":
 		return s.syncLogin(ctx, req)
 	case "account-usage":
 		version := s.GetACPEnvVersion(id)
@@ -170,6 +170,11 @@ type ProviderLoginTransfer struct {
 }
 
 func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error) {
+	entry, ok := catalog.FindAccountEntry(req.Provider)
+	if !ok || req.Query == "login-file-import" && entry.LoginImportFile == "" ||
+		req.Query != "login-file-import" && !entry.LoginSync {
+		return nil, fmt.Errorf("%w: %q does not support this login transfer", accounts.ErrInvalid, req.Provider)
+	}
 	service := loginsync.Service{Accounts: s.accounts, Codex: s.codex}
 	if req.Query == "login-sync-export" {
 		login, err := service.Export(ctx, req.Provider)
@@ -179,15 +184,21 @@ func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error)
 	if json.Unmarshal(req.Data, &transfer) != nil {
 		return nil, fmt.Errorf("%w: malformed login transfer", accounts.ErrInvalid)
 	}
-	if req.Provider == "opencode" {
+	changesCurrent := loginsync.ChangesCurrentLogin(req.Provider)
+	if changesCurrent {
 		release, err := s.beginMaintenance(ctx, req.Provider, false)
 		if err != nil {
 			return nil, err
 		}
 		defer release()
-		defer s.invalidate(req.Provider)
 	}
-	return map[string]int{"code": 0}, service.Import(ctx, req.Provider, transfer.Login, transfer.SourceName)
+	if err := service.Import(ctx, req.Provider, transfer.Login, transfer.SourceName); err != nil {
+		return nil, err
+	}
+	if changesCurrent {
+		s.invalidate(req.Provider)
+	}
+	return map[string]int{"code": 0}, nil
 }
 
 func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {

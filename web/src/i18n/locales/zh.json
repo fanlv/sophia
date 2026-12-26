@@ -947,7 +947,9 @@
       "lastValidation": "上次检查",
       "loginSync": {
         "open": "从其他环境同步登录",
+        "importOpen": "导入登录文件",
         "title": "同步 {{name}} 登录",
+        "importTitle": "导入 {{name}} 登录",
         "target": "目标环境 {{name}}",
         "source": "来源环境",
         "chooseSource": "选择来源环境",
@@ -955,9 +957,16 @@
         "loading": "正在读取执行环境…",
         "codexHint": "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。",
         "openCodeHint": "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。",
+        "file": "登录文件（{{name}}）",
+        "savedImportHint": "文件会保存到目标环境的账号库。导入后可从账号列表切换使用。",
+        "openCodeImportHint": "在来源环境运行 opencode auth export，将输出保存为 JSON 文件。目标环境需要 OpenCode 2，凭据会导入当前配置。",
+        "replaceHint": "此操作会替换目标环境中的现有文件登录。",
         "submit": "同步登录",
         "syncing": "正在同步…",
-        "codexDone": "已同步到账号库，可从账号列表切换使用。",
+        "importSubmit": "导入登录",
+        "importing": "正在导入…",
+        "savedDone": "已保存到账号库，可从账号列表切换使用。",
+        "currentDone": "已更新所选环境的登录文件。",
         "openCodeDone": "已导入到当前 OpenCode 账户配置。"
       },
       "accounts": {

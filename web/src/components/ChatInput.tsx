@@ -597,6 +597,7 @@ export function ChatInput({
             </button>
           )}
           canReadStats={canReadStats}
+          statsEnvironmentId={environmentId || null}
           usage={{
             aiProviderType: usageAIProviderType, environmentId,
             displayName: selectedAIProvider?.display_name,

@@ -3280,6 +3280,7 @@ struct AIProviderAccountEntry: Decodable, Hashable, Sendable, Identifiable {
     let hasRuntime: Bool
     let profiles: String?
     let loginSync: Bool?
+    let loginImportFile: String?
     let usage: Bool?
     let credentialKind: String?
     let regions: [String]?
@@ -3289,6 +3290,7 @@ struct AIProviderAccountEntry: Decodable, Hashable, Sendable, Identifiable {
         case id, name, profiles, usage, regions, website
         case hasRuntime = "has_runtime"
         case loginSync = "login_sync"
+        case loginImportFile = "login_import_file"
         case credentialKind = "credential_kind"
     }
 }

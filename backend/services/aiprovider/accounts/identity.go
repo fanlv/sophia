@@ -49,6 +49,23 @@ func currentIdentity(ctx context.Context, provider string, env map[string]string
 	switch provider {
 	case "claude":
 		return claudeIdentity(ctx, env)
+	case "codebuddy":
+		path, err := codeBuddyLoginPath(env)
+		if err != nil {
+			return model.AIProviderAccountIdentity{}, err
+		}
+		data, err := readLoginFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return model.AIProviderAccountIdentity{Status: "signed_out"}, nil
+		}
+		if err != nil {
+			return model.AIProviderAccountIdentity{}, err
+		}
+		login, err := parseCodeBuddyLogin(data)
+		if err != nil {
+			return model.AIProviderAccountIdentity{}, err
+		}
+		return model.AIProviderAccountIdentity{Username: login.Account.Nickname, Status: "connected"}, nil
 	case "agy":
 		return loginStatus(ctx, env, "agy", "login", "--status")
 	case "cursor-agent":

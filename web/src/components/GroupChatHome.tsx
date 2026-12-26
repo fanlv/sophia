@@ -167,6 +167,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const primaryId = (needsToolAgent ? mentionedIds.find(id => id === toolAgentId) : mentionedIds[0]) ?? '';
   const target = primaryId ? agents.find(agent => agent.id === primaryId) : needsToolAgent ? undefined : mainAgent;
   const targetEnvironmentId = reply ? reply.environmentId || 'local' : target?.environmentId || 'local';
+  const statsAgent = mentionedIds.length ? agents.find(agent => agent.id === mentionedIds[0]) : mainAgent;
+  const statsEnvironmentId = reply ? targetEnvironmentId : statsAgent ? statsAgent.environmentId || 'local' : null;
   const providerCatalog = targetEnvironmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[targetEnvironmentId] ?? emptyProviders;
   const providers = providerCatalog.filter(item => item.available !== false);
   const withoutAgents = removeAgentMentions(draft, projection);
@@ -808,7 +810,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               }}
               attachmentsDisabled={sending}
               onSelectAttachments={addAttachments}
-              canReadStats={canReadStats}
+              canReadStats={canReadStats && active}
+              statsEnvironmentId={statsEnvironmentId}
               usage={{
                 aiProviderType: canReadAIProviders ? quotaProviderType : undefined,
                 environmentId: targetEnvironmentId,

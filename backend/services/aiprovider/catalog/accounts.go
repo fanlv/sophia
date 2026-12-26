@@ -6,12 +6,13 @@ import "github.com/fanlv/sophia/backend/types/model"
 // subscriptions without an ACP runtime are separate from the execution catalog.
 func AccountDirectory() []model.AIProviderAccountEntry {
 	return []model.AIProviderAccountEntry{
-		{ID: "codex", Name: "Codex", HasRuntime: true, Profiles: "codex", LoginSync: true, Usage: true, Website: "https://chatgpt.com/codex"},
-		{ID: "claude", Name: "Claude", HasRuntime: true, Profiles: "isolated", Usage: true, Website: "https://code.claude.com/docs/en/cli-reference"},
+		{ID: "codex", Name: "Codex", HasRuntime: true, Profiles: "codex", LoginSync: true, LoginImportFile: "auth.json", Usage: true, Website: "https://chatgpt.com/codex"},
+		{ID: "claude", Name: "Claude", HasRuntime: true, Profiles: "isolated", LoginImportFile: ".credentials.json", Usage: true, Website: "https://code.claude.com/docs/en/cli-reference"},
+		{ID: "codebuddy", Name: "CodeBuddy", HasRuntime: true, LoginSync: true, LoginImportFile: "Tencent-Cloud.coding-copilot.info", Website: "https://www.codebuddy.cn/"},
 		{ID: "agy", Name: "Antigravity", HasRuntime: true, Profiles: "shared", Usage: true, Website: "https://antigravity.google/"},
 		{ID: "gemini", Name: "Gemini CLI (legacy)", HasRuntime: true, Website: "https://geminicli.com/docs/get-started/authentication/"},
-		{ID: "grok", Name: "Grok", HasRuntime: true, Usage: true, Website: "https://docs.x.ai/"},
-		{ID: "opencode", Name: "OpenCode", HasRuntime: true, Profiles: "isolated", LoginSync: true, Usage: true, CredentialKind: "cookie", Website: "https://opencode.ai/go"},
+		{ID: "grok", Name: "Grok", HasRuntime: true, LoginImportFile: "auth.json", Usage: true, Website: "https://docs.x.ai/"},
+		{ID: "opencode", Name: "OpenCode", HasRuntime: true, Profiles: "isolated", LoginSync: true, LoginImportFile: "opencode-auth.json", Usage: true, CredentialKind: "cookie", Website: "https://opencode.ai/go"},
 		{ID: "devin", Name: "Devin", HasRuntime: true, Profiles: "isolated", Website: "https://docs.devin.ai/cli"},
 		{ID: "minimax", Name: "MiniMax", Usage: true, CredentialKind: "api_key", Regions: []string{"international", "china"}, Website: "https://platform.minimax.io/subscribe/token-plan"},
 		{ID: "cursor-agent", Name: "Cursor", HasRuntime: true, Usage: true, Website: "https://cursor.com/docs/cli/overview"},

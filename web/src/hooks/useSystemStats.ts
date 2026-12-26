@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { SystemStats } from '../types/systemStats';
 
-const endpoint = '/api/v1/stats/system';
-
-export function useSystemStats() {
-  const [data, setData] = useState<SystemStats | null>(null);
-  const [error, setError] = useState('');
+export function useSystemStats(environmentId: string | null) {
+  const endpoint = environmentId === null ? null : environmentId === 'local'
+    ? '/api/v1/stats/system'
+    : `/api/v1/execution-environments/${encodeURIComponent(environmentId)}/metrics`;
+  const [result, setResult] = useState<{ endpoint: string; data: SystemStats | null; error: string }>();
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
+    if (!endpoint) return;
     const controller = new AbortController();
     let pending = false;
     const refresh = async () => {
@@ -29,13 +30,16 @@ export function useSystemStats() {
           throw new Error(`HTTP ${response.status} ${response.statusText}\n\n${body}\n\n${String(cause)}`);
         }
         if (!controller.signal.aborted) {
-          setData(sample);
-          setError('');
+          setResult({ endpoint, data: sample, error: '' });
         }
       } catch (cause) {
         if (!controller.signal.aborted) {
           const detail = cause instanceof Error ? cause.message : String(cause);
-          setError(`GET ${new URL(endpoint, window.location.href).href}\n${detail}`);
+          setResult(previous => ({
+            endpoint,
+            data: previous?.endpoint === endpoint ? previous.data : null,
+            error: `GET ${new URL(endpoint, window.location.href).href}\n${detail}`,
+          }));
         }
       } finally {
         pending = false;
@@ -51,12 +55,14 @@ export function useSystemStats() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [revision]);
+  }, [endpoint, revision]);
 
+  const current = result?.endpoint === endpoint ? result : undefined;
+  const data = current?.data ?? null;
   return {
     data,
-    errors: [error, ...(data?.errors ?? [])].filter(Boolean),
-    loading,
+    errors: [current?.error ?? '', ...(data?.errors ?? [])].filter(Boolean),
+    loading: endpoint !== null && (loading || current === undefined),
     refresh: () => setRevision((value) => value + 1),
   };
 }

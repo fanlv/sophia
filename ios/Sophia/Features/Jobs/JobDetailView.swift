@@ -40,7 +40,7 @@ struct JobDetailView: View {
         .toolbar {
             if model.can("stats.read") {
                 ToolbarItem(placement: .topBarTrailing) {
-                    SystemResourcesCard(placement: .toolbar)
+                    SystemResourcesCard(environmentID: detail?.environmentId ?? summary.environmentId ?? "local", placement: .toolbar)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }

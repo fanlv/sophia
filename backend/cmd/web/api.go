@@ -407,6 +407,7 @@ func registerAIProviderSettingsRoutes(aiProvider *route.RouterGroup, h *handler.
 	aiProvider.GET("/account-names", permit(auth.PermissionAIProviderManage), h.AIProviderAccountNames)
 	aiProvider.GET("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountInfo)
 	aiProvider.POST("/:aiProviderId/account", permit(auth.PermissionAIProviderManage), h.AIProviderAccountMutate)
+	aiProvider.POST("/:aiProviderId/account/import", permit(auth.PermissionAIProviderManage), h.ImportAIProviderLogin)
 	aiProvider.POST("/:aiProviderId/account/sync", permit(auth.PermissionAIProviderManage), permit(auth.PermissionSystemManage), h.SyncAIProviderLogin)
 	aiProvider.GET("/:aiProviderId/account/usage", permit(auth.PermissionAIProviderManage), h.AIProviderAccountUsage)
 	aiProvider.GET("/:aiProviderId/authentication", permit(auth.PermissionAIProviderManage), h.AIProviderAuthenticationInfo)

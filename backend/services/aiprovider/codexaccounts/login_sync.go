@@ -55,13 +55,17 @@ func (s *Service) SaveSyncedLogin(ctx context.Context, auth string, sourceName s
 	if err != nil {
 		return err
 	}
-	name := info.Email
-	if name == "" {
-		name = "Codex"
+	name := ""
+	if sourceName != "" {
+		name = info.Email
+		if name == "" {
+			name = "Codex"
+		}
+		name += " · " + sourceName
 	}
 	_, err = s.Mutate(ctx, "import", "", model.CodexAccountMutation{
 		OperationID: uuid.NewString(), Revision: current.Revision, LiveRevision: current.LiveRevision,
-		AuthJSON: &auth, Name: name + " · " + sourceName,
+		AuthJSON: &auth, Name: name,
 	})
 	if errors.Is(err, errDuplicateAccountFiles) {
 		return nil

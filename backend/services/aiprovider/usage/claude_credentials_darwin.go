@@ -7,7 +7,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -30,6 +32,12 @@ func readClaudeCodeCredentials(ctx context.Context, configDir string) (claudeCod
 	out, err := cmd.Output()
 	if err != nil {
 		detail := strings.TrimSpace(stderr.String())
+		if strings.Contains(strings.ToLower(detail), "specified item could not be found") {
+			file, path, fileErr := readClaudeCredentialFile(configDir)
+			if !errors.Is(fileErr, os.ErrNotExist) {
+				return file, path, fileErr
+			}
+		}
 		if detail != "" {
 			return credentials, "macOS Keychain", fmt.Errorf(
 				"read Claude Code OAuth credentials from macOS Keychain service %q failed: %w (stderr: %s)",

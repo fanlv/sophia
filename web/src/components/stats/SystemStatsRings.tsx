@@ -5,9 +5,9 @@ import { formatCompactCapacity } from '../../utils/bytes';
 import { UsageErrorTip, UsageRing } from '../UsageRing';
 import './SystemStatsRings.css';
 
-export function SystemStatsRings({ showPercentages = false }: { showPercentages?: boolean }) {
+export function SystemStatsRings({ environmentId, showPercentages = false }: { environmentId: string | null; showPercentages?: boolean }) {
   const { t, i18n } = useTranslation();
-  const { data, errors, loading } = useSystemStats();
+  const { data, errors, loading } = useSystemStats(environmentId);
   const locale = i18n.resolvedLanguage || i18n.language;
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const capacity = (value: SystemCapacityStats | null | undefined) => value

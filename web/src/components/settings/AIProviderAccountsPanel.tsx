@@ -10,6 +10,7 @@ export interface AccountProvider {
   has_runtime: boolean;
   profiles?: 'codex' | 'isolated' | 'shared';
   login_sync?: boolean;
+  login_import_file?: string;
   usage?: boolean;
   credential_kind?: 'api_key' | 'cookie';
   regions?: string[];

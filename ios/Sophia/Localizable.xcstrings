@@ -1,6 +1,61 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "导入登录文件" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Import sign-in file" } }
+      }
+    },
+    "导入 %@ 登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Import %@ sign-in" } }
+      }
+    },
+    "导入登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Import sign-in" } }
+      }
+    },
+    "正在导入…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Importing…" } }
+      }
+    },
+    "登录文件（%@）" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign-in file (%@)" } }
+      }
+    },
+    "选择文件" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose a file" } }
+      }
+    },
+    "登录文件为空或超过 256 KiB。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The sign-in file is empty or exceeds 256 KiB." } }
+      }
+    },
+    "文件会保存到目标环境的账号库。导入后可从账号列表切换使用。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The file will be saved to the destination account library. You can switch to it from the account list." } }
+      }
+    },
+    "在来源环境运行 opencode auth export，将输出保存为 JSON 文件。目标环境需要 OpenCode 2，凭据会导入当前配置。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Run opencode auth export in the source environment and save its output as a JSON file. The destination uses OpenCode 2 to import the credentials into its current profile." } }
+      }
+    },
+    "此操作会替换目标环境中的现有文件登录。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This replaces the existing file-based sign-in in the destination environment." } }
+      }
+    },
+    "已更新所选环境的登录文件。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Updated the sign-in file in the selected environment." } }
+      }
+    },
     "从其他环境同步登录" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync sign-in from another environment" } }
@@ -56,7 +111,7 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Syncing…" } }
       }
     },
-    "已同步到账号库，可从账号列表切换使用。" : {
+    "已保存到账号库，可从账号列表切换使用。" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Saved to the account library. You can switch to it from the account list." } }
       }
@@ -5872,18 +5927,18 @@
         }
       }
     },
-    "后端所在机器 · 每 5 秒更新": {
+    "执行环境 · 每 5 秒更新": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backend machine · Updates every 5 seconds"
+            "value": "Execution environment · Updates every 5 seconds"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "后端所在机器 · 每 5 秒更新"
+            "value": "执行环境 · 每 5 秒更新"
           }
         }
       }

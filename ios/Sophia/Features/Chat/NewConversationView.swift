@@ -225,7 +225,7 @@ struct NewConversationView: View {
                 ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
 
                 if model.can("stats.read") {
-                    SystemResourcesCard(placement: .composer)
+                    SystemResourcesCard(environmentID: agent.map { $0.environmentId ?? "local" }, placement: .composer)
                 }
                 if let aiProvider {
                     AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: agent?.environmentId)

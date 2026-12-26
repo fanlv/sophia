@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 private struct AIProviderDirectoryGroup<Content: View>: View {
     let content: Content
@@ -182,7 +183,7 @@ struct CustomAIProviderFormState: Identifiable {
 
 private enum AIProviderCatalogPresentation: Identifiable {
     case actions(AIProviderCatalogItem)
-    case syncLogin(AIProviderAccountEntry)
+    case loginTransfer(AIProviderAccountEntry, importing: Bool)
     case editor(CustomAIProviderFormState)
     case confirmation(AIProviderCatalogConfirmation)
     case result(AIProviderCatalogActionResult)
@@ -192,7 +193,7 @@ private enum AIProviderCatalogPresentation: Identifiable {
     var id: String {
         switch self {
         case .actions(let item): "actions-\(item.aiProviderId)"
-        case .syncLogin(let provider): "sync-login-\(provider.id)"
+        case .loginTransfer(let provider, let importing): "\(importing ? "import" : "sync")-login-\(provider.id)"
         case .editor(let form): "editor-\(form.id)"
         case .confirmation(let confirmation): "confirmation-\(confirmation.intent)"
         case .result(let result): "result-\(result.id)"
@@ -226,7 +227,7 @@ struct AIProviderCatalogSettingsView: View {
     @State private var accountNamesError = ""
     @State private var accountNamesRequest = 0
     @State private var accountRefresh = 0
-    @State private var syncedProviderID: String?
+    @State private var transferredProviderID: String?
     @State private var scrollPosition = ScrollPosition()
     @State private var showExtensions = false
     @State private var filter: AIProviderCatalogFilter = .all
@@ -326,9 +327,9 @@ struct AIProviderCatalogSettingsView: View {
         switch presentation {
         case .actions(let item):
             actionsSheet(item)
-        case .syncLogin(let provider):
-            AIProviderLoginSyncSheet(provider: provider, target: environment) {
-                syncedProviderID = provider.id
+        case .loginTransfer(let provider, let importing):
+            AIProviderLoginTransferSheet(provider: provider, target: environment, importing: importing) {
+                transferredProviderID = provider.id
                 accountRefresh += 1
                 Task { await load(showLoading: false) }
             }
@@ -745,8 +746,20 @@ struct AIProviderCatalogSettingsView: View {
             .padding(.horizontal, 14)
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let entry, entry.loginImportFile != nil, canManage {
+                        Button { present(.loginTransfer(entry, importing: true)) } label: {
+                            Label("导入登录文件".localizedForApp, systemImage: "square.and.arrow.down")
+                                .font(.sophia(.control, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.accentDeep)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(operationPending)
+                        .accessibilityIdentifier("ai-provider-login-import-\(entry.id)")
+                    }
                     if let entry, entry.loginSync == true, canManage, model.can("system.manage") {
-                        Button { present(.syncLogin(entry)) } label: {
+                        Button { present(.loginTransfer(entry, importing: false)) } label: {
                             Label("从其他环境同步登录".localizedForApp, systemImage: "arrow.triangle.2.circlepath")
                                 .font(.sophia(.control, weight: .semibold))
                                 .foregroundStyle(SophiaTheme.accentDeep)
@@ -757,10 +770,13 @@ struct AIProviderCatalogSettingsView: View {
                         .disabled(operationPending)
                         .accessibilityIdentifier("ai-provider-login-sync-\(entry.id)")
                     }
-                    if syncedProviderID == item.id {
-                        AIProviderSettingsMessageView(kind: .success, text: (item.id == "codex"
-                            ? "已同步到账号库，可从账号列表切换使用。"
-                            : "已导入到当前 OpenCode 账户配置。").localizedForApp)
+                    if transferredProviderID == item.id {
+                        let message = switch item.id {
+                        case "codex", "claude": "已保存到账号库，可从账号列表切换使用。"
+                        case "opencode": "已导入到当前 OpenCode 账户配置。"
+                        default: "已更新所选环境的登录文件。"
+                        }
+                        AIProviderSettingsMessageView(kind: .success, text: message.localizedForApp)
                     }
                     if item.aiProviderId == "codex", canManage {
                         CodexAccountsSettingsView(refreshKey: accountRefresh) { scrollToCurrent in
@@ -2110,36 +2126,66 @@ private struct AIProviderCatalogConfirmationSheet: View {
     }
 }
 
-private struct AIProviderLoginSyncSheet: View {
+private struct AIProviderLoginTransferSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: AppModel
 
     let provider: AIProviderAccountEntry
     let target: ExecutionEnvironmentInfo?
-    let onSynced: () -> Void
+    let importing: Bool
+    let onCompleted: () -> Void
 
     @State private var sources: [ExecutionEnvironmentInfo]?
     @State private var sourceID = ""
     @State private var showsSources = false
+    @State private var fileURL: URL?
+    @State private var showsFileImporter = false
     @State private var busy = false
     @State private var errorDetail = ""
 
     private var targetID: String { target?.id ?? "local" }
+    private var confirmTitle: String {
+        if importing { return busy ? "正在导入…" : "导入登录" }
+        return busy ? "正在同步…" : "同步登录"
+    }
+
+    private var hint: String {
+        if importing {
+            switch provider.id {
+            case "codex", "claude": return "文件会保存到目标环境的账号库。导入后可从账号列表切换使用。"
+            case "opencode": return "在来源环境运行 opencode auth export，将输出保存为 JSON 文件。目标环境需要 OpenCode 2，凭据会导入当前配置。"
+            default: break
+            }
+        } else {
+            switch provider.id {
+            case "codex": return "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。"
+            case "opencode": return "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。"
+            default: break
+            }
+        }
+        return "此操作会替换目标环境中的现有文件登录。"
+    }
 
     var body: some View {
         SophiaConfirmationPanel(
-            title: Text(AppLanguage.localizedFormat("同步 %@ 登录", provider.name)),
-            confirmTitle: Text((busy ? "正在同步…" : "同步登录").localizedForApp), cancelTitle: Text("关闭"),
-            confirmIdentifier: "ai-provider-login-sync-confirm", cancelIdentifier: "ai-provider-login-sync-cancel",
-            busy: busy, confirmDisabled: sourceID.isEmpty,
-            onCancel: { dismiss() }, onConfirm: { Task { await sync() } }
+            title: Text(AppLanguage.localizedFormat(importing ? "导入 %@ 登录" : "同步 %@ 登录", provider.name)),
+            confirmTitle: Text(confirmTitle.localizedForApp), cancelTitle: Text("关闭"),
+            confirmIdentifier: importing ? "ai-provider-login-import-confirm" : "ai-provider-login-sync-confirm",
+            cancelIdentifier: importing ? "ai-provider-login-import-cancel" : "ai-provider-login-sync-cancel",
+            busy: busy, confirmDisabled: importing ? fileURL == nil : sourceID.isEmpty,
+            onCancel: { dismiss() }, onConfirm: { Task { await transfer() } }
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 aiProviderSettingsHint(AppLanguage.localizedFormat("目标环境 %@", ExecutionEnvironmentLabel.name(for: targetID, environment: target)))
-                aiProviderSettingsHint(provider.id == "codex"
-                    ? "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。"
-                    : "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。")
-                if let sources, !sources.isEmpty {
+                aiProviderSettingsHint(hint)
+                if importing, let fileName = provider.loginImportFile {
+                    AIProviderSettingsSelectionRow(
+                        title: AppLanguage.localizedFormat("登录文件（%@）", fileName),
+                        value: fileURL?.lastPathComponent ?? "选择文件", placeholder: fileURL == nil,
+                        identifier: "ai-provider-login-import-file", action: { showsFileImporter = true }
+                    )
+                    .disabled(busy)
+                } else if let sources, !sources.isEmpty {
                     let source = sources.first { $0.id == sourceID }
                     AIProviderSettingsSelectionRow(
                         title: "来源环境", value: source?.displayName ?? "选择来源环境", placeholder: source == nil,
@@ -2155,7 +2201,15 @@ private struct AIProviderLoginSyncSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
-        .task { await loadSources() }
+        .task { if !importing { await loadSources() } }
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.data]) { result in
+            do {
+                fileURL = try result.get()
+                errorDetail = ""
+            } catch {
+                errorDetail = aiProviderSettingsErrorDetail(error)
+            }
+        }
         .sheet(isPresented: $showsSources) {
             SophiaChoiceSheet(
                 title: "来源环境", choices: (sources ?? []).map { environment in
@@ -2178,17 +2232,35 @@ private struct AIProviderLoginSyncSheet: View {
         }
     }
 
-    private func sync() async {
-        guard !busy, !sourceID.isEmpty else { return }
+    private func transfer() async {
+        guard !busy, importing ? fileURL != nil : !sourceID.isEmpty else { return }
         busy = true
         errorDetail = ""
         defer { busy = false }
         let generation = model.currentConnectionGeneration
         do {
             let client = try model.apiClient().forAIProviderSettings(in: target?.id)
-            try await client.syncAIProviderLogin(provider: provider.id, sourceEnvironmentID: sourceID)
+            if importing, let fileURL {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    let scoped = fileURL.startAccessingSecurityScopedResource()
+                    defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
+                    let file = try FileHandle(forReadingFrom: fileURL)
+                    defer { try? file.close() }
+                    let maxSize = 256 * 1024
+                    let data = try file.read(upToCount: maxSize + 1) ?? Data()
+                    guard !data.isEmpty, data.count <= maxSize else {
+                        let message = "登录文件为空或超过 256 KiB。".localizedForApp
+                        throw APIError(summary: message, detail: message)
+                    }
+                    return data
+                }.value
+                guard generation == model.currentConnectionGeneration else { return }
+                try await client.importAIProviderLogin(provider: provider.id, file: data)
+            } else {
+                try await client.syncAIProviderLogin(provider: provider.id, sourceEnvironmentID: sourceID)
+            }
             guard generation == model.currentConnectionGeneration else { return }
-            onSynced()
+            onCompleted()
             dismiss()
         } catch {
             guard generation == model.currentConnectionGeneration else { return }

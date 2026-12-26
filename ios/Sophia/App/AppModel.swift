@@ -931,7 +931,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func fetchSystemStats() async throws -> SystemStatsReport {
+    func fetchSystemStats(environmentID: String) async throws -> SystemStatsReport {
         if isRunningUITests {
             return SystemStatsReport(
                 hostname: "Sophia Mac", sampledAt: ISO8601DateFormatter().string(from: Date()),
@@ -951,7 +951,11 @@ final class AppModel: ObservableObject {
                 errors: []
             )
         }
-        return try await makeClient().systemStats()
+        let client = try makeClient()
+        if environmentID.isEmpty || environmentID == "local" {
+            return try await client.systemStats()
+        }
+        return try await client.executionEnvironmentMetrics(id: environmentID)
     }
 
     func fetchUsageStats(

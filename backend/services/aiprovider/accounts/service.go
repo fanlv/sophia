@@ -334,14 +334,7 @@ func (s *Service) Mutate(ctx context.Context, provider string, req model.AIProvi
 		}
 	}
 	next.Revision++
-	old, hadRecord := s.records[provider]
-	s.records[provider] = next
-	if err := s.save(); err != nil {
-		if hadRecord {
-			s.records[provider] = old
-		} else {
-			delete(s.records, provider)
-		}
+	if err := s.saveRecord(provider, next); err != nil {
 		if rollbackShared != nil {
 			err = errors.Join(err, rollbackShared())
 		}
@@ -355,6 +348,21 @@ func (s *Service) Mutate(ctx context.Context, provider string, req model.AIProvi
 	}
 	if archived != "" {
 		return s.removeStagedProfile(ctx, provider, req.AccountID, archived)
+	}
+	return nil
+}
+
+// saveRecord persists an account change while the caller holds s.mu.
+func (s *Service) saveRecord(provider string, next record) error {
+	old, hadRecord := s.records[provider]
+	s.records[provider] = next
+	if err := s.save(); err != nil {
+		if hadRecord {
+			s.records[provider] = old
+		} else {
+			delete(s.records, provider)
+		}
+		return err
 	}
 	return nil
 }
@@ -486,6 +494,7 @@ func (s *Service) Info(ctx context.Context, provider, profileID string) (model.A
 func signInCommand(provider string, env map[string]string) string {
 	commands := map[string][]string{
 		"claude":       {"claude", "auth", "login"},
+		"codebuddy":    {"codebuddy"},
 		"agy":          {"agy", "login", "--no-browser"},
 		"gemini":       {"gemini"},
 		"grok":         {"grok", "login", "--device-auth"},

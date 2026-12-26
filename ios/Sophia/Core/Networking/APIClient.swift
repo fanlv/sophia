@@ -873,6 +873,15 @@ struct APIClient: @unchecked Sendable {
         }
     }
 
+    func importAIProviderLogin(provider: String, file: Data) async throws {
+        let _: AIProviderCodeResponse = try await request(
+            path: "api/v1/ai-provider/\(provider)/account/import", method: "POST", query: [],
+            bodyData: file, contentType: "application/octet-stream", authenticated: true, timeout: 90
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
     func aiProviderAuthentication(provider: String, attempt: String? = nil) async throws -> AIProviderAuthenticationInfo {
         let base = "api/v1/ai-provider/\(provider)/authentication"
         return try await request(path: attempt.map { base + "/" + $0 } ?? base)
@@ -1880,6 +1889,7 @@ struct APIClient: @unchecked Sendable {
         method: String,
         query: [URLQueryItem],
         bodyData: Data?,
+        contentType: String = "application/json",
         authenticated: Bool,
         timeout: TimeInterval? = nil,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
@@ -1905,7 +1915,7 @@ struct APIClient: @unchecked Sendable {
         request.setValue("ios", forHTTPHeaderField: "X-Quartet-Client")
         if let bodyData {
             request.httpBody = bodyData
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         if authenticated, method != "GET", method != "HEAD", !csrfToken.isEmpty {
             request.setValue(csrfToken, forHTTPHeaderField: "X-CSRF-Token")
