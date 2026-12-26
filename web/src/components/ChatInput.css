@@ -444,27 +444,28 @@
 
 .upload-btn {
   background-color: transparent;
-  color: var(--muted);
 }
 
-.upload-btn:hover:not(:disabled) {
-  color: var(--fg);
-  background-color: var(--surface-hover);
-}
-
-.upload-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
+.chat-input-actions .upload-btn,
 .history-btn {
   background-color: var(--elevated);
+}
+
+.upload-btn,
+.history-btn {
   color: var(--muted);
 }
 
+.upload-btn:hover:not(:disabled),
 .history-btn:hover:not(:disabled) {
   background-color: var(--surface-hover);
   color: var(--fg);
+}
+
+.upload-btn:disabled,
+.history-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .history-btn[aria-expanded="true"]:not(:disabled) {
@@ -475,11 +476,6 @@
 .chat-history-trigger-icon {
   width: 16px;
   height: 16px;
-}
-
-.history-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .chat-image-preview-row {

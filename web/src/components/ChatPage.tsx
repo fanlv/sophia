@@ -18,7 +18,7 @@ import { TokenUsageBadge } from './TokenUsageBadge';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { SystemStatsRings } from './stats/SystemStatsRings';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
-import { SendIcon } from './ComposerIcons';
+import { AttachmentIcon, SendIcon } from './ComposerIcons';
 import { HomeHeader } from './HomeHeader';
 import { TaskListDialog } from './TaskListDialog';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
@@ -857,13 +857,13 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
               />
               {canWriteFiles && <button
                 className="chat-btn upload-btn"
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isInitializing || !jobEnable || !connected}
+                aria-label={t('chat.uploadAttachment')}
                 title={t('chat.uploadAttachment')}
               >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
-                </svg>
+                <AttachmentIcon />
               </button>}
               <button
                 className="chat-btn send-btn"

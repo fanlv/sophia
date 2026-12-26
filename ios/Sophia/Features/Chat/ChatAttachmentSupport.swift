@@ -221,9 +221,8 @@ struct ChatComposerAttachmentButton: View {
             showsSources = true
         } label: {
             ChatComposerActionIcon(
-                icon: "plus",
-                foreground: hasAttachments ? SophiaTheme.accent : SophiaTheme.secondaryText,
-                weight: .bold
+                icon: "paperclip",
+                foreground: hasAttachments ? SophiaTheme.accent : SophiaTheme.secondaryText
             )
         }
         .buttonStyle(.plain)

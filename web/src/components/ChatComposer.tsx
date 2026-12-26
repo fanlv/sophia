@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
 import type { ComposerMentionRange } from '../utils/fileMentions';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
-import { SendIcon } from './ComposerIcons';
+import { AttachmentIcon, SendIcon } from './ComposerIcons';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { ComposerBackdrop } from './SlashCompletion';
 import { SystemStatsRings } from './stats/SystemStatsRings';
@@ -80,9 +80,7 @@ export function ChatComposerToolbar({ configuration, history, attachmentsDisable
           title={attachmentLabel}
           onClick={() => input.current?.click()}
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
-          </svg>
+          <AttachmentIcon />
         </button>
         {actions}
         {send && (

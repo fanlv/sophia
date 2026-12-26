@@ -1,14 +1,12 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -157,7 +155,6 @@ func pair(ctx context.Context, args []string, file string, previous daemon.Clien
 	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
 	server := flags.String("server", previous.Server, "Sophia HTTPS entry address")
 	codeStdin := flags.Bool("code-stdin", false, "read the pairing code from standard input")
-	trustHost := flags.String("trust-host", "", "explicitly trust a redirected hostname")
 	replace := flags.Bool("replace", false, "replace the existing pairing after successful enrollment")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -169,14 +166,6 @@ func pair(ctx context.Context, args []string, file string, previous daemon.Clien
 		return errors.New("daemon already paired; use --replace to enroll again")
 	}
 	config := daemon.ClientConfig{Server: strings.TrimSpace(*server)}
-	if *trustHost != "" {
-		host := strings.ToLower(strings.TrimSpace(*trustHost))
-		parsed, err := url.Parse("https://" + host)
-		if err != nil || parsed.Hostname() != host || parsed.Host != host {
-			return errors.New("--trust-host must be a hostname without a port or path")
-		}
-		config.TrustedHosts = []string{host}
-	}
 
 	var code string
 	if *codeStdin {
@@ -198,18 +187,7 @@ func pair(ctx context.Context, args []string, file string, previous daemon.Clien
 	if code == "" {
 		return errors.New("pairing code is required")
 	}
-	confirm := func(host string) error {
-		if *codeStdin {
-			return fmt.Errorf("Sophia redirected to %q; rerun with --trust-host after confirming the address", host)
-		}
-		fmt.Fprintf(os.Stderr, "Trust Sophia redirect to %s? [y/N] ", host)
-		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		if !strings.EqualFold(strings.TrimSpace(answer), "y") {
-			return errors.New("redirect host was not accepted")
-		}
-		return nil
-	}
-	if err := (daemon.Client{}).Pair(ctx, &config, code, daemon.HostInfo(version), confirm); err != nil {
+	if err := (daemon.Client{}).Pair(ctx, &config, code, daemon.HostInfo(version)); err != nil {
 		return err
 	}
 	if err := saveConfig(file, config); err != nil {

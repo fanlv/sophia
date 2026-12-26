@@ -6,11 +6,14 @@ fail() {
     exit 1
 }
 
+progress() {
+    printf '==> %s\n' "$1" >&2
+}
+
 release=https://github.com/fanlv/sophia/releases
 installer=https://github.com/fanlv/sophia/raw/main/scripts/install-daemon.sh
 version=latest
 server=
-trust_host=
 code=
 case "${1-}" in
     "$installer"\#*|"$release"/download/sophia-daemon-v*/install-daemon.sh\#*)
@@ -25,7 +28,7 @@ case "${1-}" in
         pairing=${1#*#}
         code=${pairing%%/*}
         target=${pairing#*/}
-        trust_host=${target%%/*}
+        # Older links include a trusted hostname before the server URL.
         server=${target#*/}
         [ -n "$code" ] && [ -n "$server" ] || fail "Invalid pairing information in the installation URL"
         shift
@@ -38,12 +41,11 @@ esac
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --addr|-addr|--code|--trust-host|--version)
+        --addr|-addr|--code|--version)
             [ "$#" -ge 2 ] && [ -n "$2" ] || fail "Missing value for $1"
             case "$1" in
                 --addr|-addr) server=$2 ;;
                 --code) code=$2 ;;
-                --trust-host) trust_host=$2 ;;
                 --version) version=$2 ;;
             esac
             shift 2
@@ -51,7 +53,7 @@ while [ "$#" -gt 0 ]; do
         --help|-h)
             printf '%s\n' 'Usage' \
                 '  sh install-daemon.sh [--version TAG]' \
-                '  sh install-daemon.sh --addr HTTPS_URL [--code CODE] [--trust-host HOST] [--version TAG]'
+                '  sh install-daemon.sh --addr HTTPS_URL [--code CODE] [--version TAG]'
             exit 0
             ;;
         *) fail "Use --help for Sophia daemon installer options" ;;
@@ -59,7 +61,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$server" in
-    '') [ -z "$code$trust_host" ] || fail "Pairing options require --addr" ;;
+    '') [ -z "$code" ] || fail "Pairing options require --addr" ;;
     https://?*)
         [ "$(id -u)" -ne 0 ] || fail "Run the Sophia installer as the user that will execute tasks"
         ;;
@@ -82,6 +84,7 @@ esac
 
 if [ "$version" = latest ]; then
     # Use one release for the executable and its checksum even if Latest changes.
+    progress "Checking the latest Sophia daemon release..."
     redirect=$(curl -fsS --no-location -o /dev/null -w '%{redirect_url}' "$release/latest")
     case "$redirect" in
         "$release"/tag/sophia-daemon-v*) version=${redirect#"$release/tag/"} ;;
@@ -102,7 +105,13 @@ asset="sophia-daemon-cli-$platform-$arch"
     mkdir -p "$destination"
     stage=$(mktemp -d "$destination/.sophia-daemon-install.XXXXXX")
     trap 'rm -rf "$stage"' EXIT HUP INT TERM
-    curl -fsSL --proto-redir '=https' "$base/$asset" -o "$stage/$asset"
+    progress "Downloading $asset ($version)..."
+    download_progress=-sS
+    if [ -t 2 ]; then
+        download_progress=--progress-bar
+    fi
+    curl -fL "$download_progress" --proto-redir '=https' "$base/$asset" -o "$stage/$asset"
+    progress "Verifying the download checksum..."
     curl -fsSL --proto-redir '=https' "$base/sha256sums.txt" -o "$stage/sha256sums.txt"
     (
         cd "$stage"
@@ -116,10 +125,8 @@ asset="sophia-daemon-cli-$platform-$arch"
     )
     chmod 0755 "$stage/$asset"
     if [ -n "$server" ]; then
+        progress "Pairing with Sophia..."
         set -- pair --server "$server"
-        if [ -n "$trust_host" ]; then
-            set -- "$@" --trust-host "$trust_host"
-        fi
         if [ -n "$code" ]; then
             printf '%s\n' "$code" | "$stage/$asset" "$@" --code-stdin
         else
@@ -127,9 +134,11 @@ asset="sophia-daemon-cli-$platform-$arch"
         fi
     fi
     binary="$destination/sophia-daemon-cli"
+    progress "Installing the Sophia daemon..."
     mv -f "$stage/$asset" "$binary"
     printf '%s\n' "Installed $binary"
     if [ -n "$server" ]; then
+        progress "Starting the Sophia daemon service..."
         if ! "$binary" service install; then
             printf 'Pairing saved. Retry service setup by running %s with service install.\n' "$binary" >&2
             exit 1

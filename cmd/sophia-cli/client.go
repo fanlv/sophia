@@ -62,8 +62,7 @@ func newAnonymousClient() *client {
 		if installation := os.Getenv("SOPHIA_PAIRED_INSTALLATION"); installation != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()
-			config := daemon.ClientConfig{Server: c.baseURL, TrustedHosts: strings.Split(os.Getenv("SOPHIA_PAIRED_TRUSTED_HOSTS"), ","),
-				Pairing: daemon.Pairing{Installation: installation}}
+			config := daemon.ClientConfig{Server: c.baseURL, Pairing: daemon.Pairing{Installation: installation}}
 			resolved, err := (daemon.Client{HTTP: c.http}).ResolvePairedEndpoint(ctx, config)
 			c.initErr = err
 			if err == nil {

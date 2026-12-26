@@ -252,32 +252,20 @@ func (h *Handler) ExecutionEnvironmentMetrics(ctx context.Context, c *app.Reques
 
 func (h *Handler) ExecutionEnvironmentCode(_ context.Context, c *app.RequestContext) {
 	var req struct {
-		Name            string `json:"name"`
-		Server          string `json:"server"`
-		ConnectedServer string `json:"connectedServer"`
+		Name   string `json:"name"`
+		Server string `json:"server"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
 	var server *url.URL
-	var trustedHost string
 	if address := strings.TrimSpace(req.Server); address != "" {
 		var err error
 		server, err = daemonInstallAddress(address)
 		if err != nil {
 			httputil.BadRequest(c, err.Error())
 			return
-		}
-		if address := strings.TrimSpace(req.ConnectedServer); address != "" {
-			connected, err := daemonInstallAddress(address)
-			if err != nil {
-				httputil.BadRequest(c, err.Error())
-				return
-			}
-			if !strings.EqualFold(server.Hostname(), connected.Hostname()) {
-				trustedHost = connected.Hostname()
-			}
 		}
 	}
 	code, expires, err := h.environments.NewCode(req.Name)
@@ -287,13 +275,10 @@ func (h *Handler) ExecutionEnvironmentCode(_ context.Context, c *app.RequestCont
 	}
 	result := map[string]any{"code": code, "expiresAt": expires.UnixMilli()}
 	if server != nil {
-		result["installUrl"] = daemonInstallerURL + "#" + code + "/" + trustedHost + "/" + server.String()
-		command := "curl -fsSL " + daemonInstallerURL + " | sh -s -- --addr " +
+		// Keep the legacy host field empty so existing installers can parse the link.
+		result["installUrl"] = daemonInstallerURL + "#" + code + "//" + server.String()
+		result["installCommand"] = "curl -fsSL " + daemonInstallerURL + " | sh -s -- --addr " +
 			quoteDaemonInstallArg(server.String()) + " --code " + quoteDaemonInstallArg(code)
-		if trustedHost != "" {
-			command += " --trust-host " + quoteDaemonInstallArg(trustedHost)
-		}
-		result["installCommand"] = command
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, result)

@@ -50,9 +50,9 @@ flowchart LR
 
 #### 配对
 
-1. 管理员在「设置 → 执行环境」生成有有效期、单次兑换的配对码。配对入口限制失败尝试。daemon 从终端提示或标准输入读取配对码，配对与连接日志对凭证脱敏。
-2. daemon 对配置的 Sophia 入口发起无凭证 GET，支持通过 `301 Location` 发现真实服务地址。同一可信主机可变更端口。跳到其他主机名时，首次配对由操作者确认目标。后续接入新主机名也需确认。通过 HTTPS 校验后，才向目标发起配对请求。
-3. Sophia 签发该环境专用、可撤销的设备凭证，授权范围限定为连接和回报该环境。daemon 持久保存入口地址、受信目标和配对状态，并主动连回 Sophia。每次重连都从原入口发起新探测，绕开旧的 301 缓存。设备凭证仅发送给校验通过的已配对服务。配对验证使用持久的 Sophia 安装身份，健康接口当前的进程实例 ID 用于识别该次服务启动。服务地址全部来自配置和跳转结果。 [iOS 登录前的地址解析](../../ios/Sophia/Core/Networking/APIClient.swift) · [HTTP 301 与缓存行为](https://www.rfc-editor.org/rfc/rfc9110.html#name-301-moved-permanently)
+1. 管理员在「设置 → 执行环境」生成 1 小时内有效、单次兑换的配对码。配对入口限制失败尝试。daemon 从终端提示或标准输入读取配对码，配对与连接日志对凭证脱敏。
+2. daemon 对配置的 Sophia 入口发起无凭证 GET。入口可通过 HTTPS 跳转直接指定目标主机和端口，后续跳转须留在该目标的 HTTPS 来源。通过 HTTPS 校验后，daemon 才向目标发起配对请求。
+3. Sophia 签发该环境专用、可撤销的设备凭证，授权范围限定为连接和回报该环境。daemon 持久保存入口地址和配对状态，并主动连回 Sophia。每次重连都从原入口发起新探测，绕开旧的 301 缓存。设备凭证仅发送给校验通过的已配对服务。配对验证使用持久的 Sophia 安装身份，健康接口当前的进程实例 ID 用于识别该次服务启动。服务地址全部来自配置和跳转结果。 [iOS 登录前的地址解析](../../ios/Sophia/Core/Networking/APIClient.swift) · [HTTP 301 与缓存行为](https://www.rfc-editor.org/rfc/rfc9110.html#name-301-moved-permanently)
 4. 在同一配对下，重启、主机改名或服务换端口后继续使用原环境标识、设备凭证和运行记录。新机器配对获得独立标识，同名机器的旧任务、分享和同步目标继续归属原环境。
 
 #### 环境状态
@@ -76,7 +76,7 @@ flowchart LR
 #### 发布后的操作命令
 
 ```sh
-curl -fsSL https://github.com/fanlv/sophia/raw/main/scripts/install-daemon.sh | sh -s -- --addr https://sophia.example.com/
+curl -fsSL https://github.com/fanlv/sophia/raw/main/scripts/install-daemon.sh | sh -s -- --addr 'https://sophia.example.com/' --code '<配对码>'
 sophia-daemon-cli service status
 ```
 

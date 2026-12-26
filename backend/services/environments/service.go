@@ -242,7 +242,7 @@ func (s *Service) NewCode(name string) (string, time.Time, error) {
 	}
 	token := randomToken()
 	now := time.Now()
-	expires := now.Add(5 * time.Minute)
+	expires := now.Add(time.Hour)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, code := range s.codes {

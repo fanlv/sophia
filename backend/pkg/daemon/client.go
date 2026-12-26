@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -19,8 +18,7 @@ import (
 )
 
 type ClientConfig struct {
-	Server       string   `json:"server"`
-	TrustedHosts []string `json:"trustedHosts"`
+	Server string `json:"server"`
 	Pairing
 }
 
@@ -43,8 +41,8 @@ func validEndpoint(u *url.URL) bool {
 	return u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == ""
 }
 
-func (c Client) resolve(ctx context.Context, cfg *ClientConfig, trust func(string) error) (*url.URL, error) {
-	entry, err := url.Parse(strings.TrimSpace(cfg.Server))
+func (c Client) resolve(ctx context.Context, server string) (*url.URL, error) {
+	entry, err := url.Parse(strings.TrimSpace(server))
 	if err != nil || !validEndpoint(entry) || entry.RawQuery != "" {
 		return nil, fmt.Errorf("Sophia entry address must be an HTTPS URL without credentials, query or fragment")
 	}
@@ -53,15 +51,12 @@ func (c Client) resolve(ctx context.Context, cfg *ClientConfig, trust func(strin
 		if len(via) >= 6 || !validEndpoint(next.URL) {
 			return fmt.Errorf("invalid or excessive Sophia address redirects")
 		}
-		host := strings.ToLower(next.URL.Hostname())
-		if !strings.EqualFold(entry.Hostname(), host) && !slices.Contains(cfg.TrustedHosts, host) {
-			if trust == nil {
-				return fmt.Errorf("Sophia redirected to new host %q; confirm it by pairing again", host)
+		// Only the configured entry can redirect to a different HTTPS origin.
+		if len(via) > 1 {
+			previous := via[len(via)-1].URL
+			if !strings.EqualFold(strings.TrimSuffix(previous.Host, ":443"), strings.TrimSuffix(next.URL.Host, ":443")) {
+				return fmt.Errorf("Sophia address redirected from %q to %q after the first redirect", previous.Host, next.URL.Host)
 			}
-			if err := trust(host); err != nil {
-				return err
-			}
-			cfg.TrustedHosts = append(cfg.TrustedHosts, host)
 		}
 		return nil
 	}
@@ -128,7 +123,7 @@ func (c Client) ResolvePairedEndpoint(ctx context.Context, cfg ClientConfig) (*u
 	if cfg.Installation == "" {
 		return nil, fmt.Errorf("missing paired Sophia installation ID")
 	}
-	base, err := c.resolve(ctx, &cfg, nil)
+	base, err := c.resolve(ctx, cfg.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -138,8 +133,8 @@ func (c Client) ResolvePairedEndpoint(ctx context.Context, cfg ClientConfig) (*u
 	return base, nil
 }
 
-func (c Client) Pair(ctx context.Context, cfg *ClientConfig, code string, host Hello, trust func(string) error) error {
-	base, err := c.resolve(ctx, cfg, trust)
+func (c Client) Pair(ctx context.Context, cfg *ClientConfig, code string, host Hello) error {
+	base, err := c.resolve(ctx, cfg.Server)
 	if err != nil {
 		return err
 	}
@@ -231,12 +226,6 @@ func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host H
 		return errors.New("pair this daemon before starting it")
 	}
 
-	worker.businessEnv = map[string]string{
-		"SOPHIA_BASE_URL":                 cfg.Server,
-		"SOPHIA_PAIRED_INSTALLATION":      cfg.Installation,
-		"SOPHIA_PAIRED_TRUSTED_HOSTS":     strings.Join(cfg.TrustedHosts, ","),
-		"SOPHIA_EXECUTION_ENVIRONMENT_ID": cfg.EnvironmentID,
-	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	parallel := semaphore.NewWeighted(maxDaemonStreams)
 	if c.Restart != nil {
@@ -296,12 +285,16 @@ func (c Client) restartWhenIdle(ctx context.Context, parallel *semaphore.Weighte
 }
 
 func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, host Hello, parallel *semaphore.Weighted, connected func()) error {
-	base, err := c.resolve(ctx, &cfg, nil)
+	base, err := c.ResolvePairedEndpoint(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	if err := c.checkInstallation(ctx, base, cfg.Installation); err != nil {
-		return err
+	worker.businessEnv = map[string]string{
+		"SOPHIA_BASE_URL":                 cfg.Server,
+		"SOPHIA_PAIRED_INSTALLATION":      cfg.Installation,
+		"SOPHIA_EXECUTION_ENVIRONMENT_ID": cfg.EnvironmentID,
+		// Older sophia-cli releases still read this to resolve the configured entry.
+		"SOPHIA_PAIRED_TRUSTED_HOSTS": strings.ToLower(base.Hostname()),
 	}
 	conn, err := c.dial(ctx, base, cfg, "connect")
 	if err != nil {

@@ -46,10 +46,7 @@ func (c Client) serveProvider(ctx context.Context, cfg ClientConfig, worker Runn
 func (c Client) reconnectProvider(ctx context.Context, cfg ClientConfig, requestID string, relay *ResumableStream) {
 	for relay.WaitDisconnected(ctx) == nil {
 		attempt, cancel := context.WithTimeout(ctx, 6*time.Second)
-		base, err := c.resolve(attempt, &cfg, nil)
-		if err == nil {
-			err = c.checkInstallation(attempt, base, cfg.Installation)
-		}
+		base, err := c.ResolvePairedEndpoint(attempt, cfg)
 		var socket *websocket.Conn
 		if err == nil {
 			socket, err = c.dial(attempt, base, cfg, "streams/"+requestID)
