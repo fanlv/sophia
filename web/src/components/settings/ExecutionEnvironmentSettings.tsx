@@ -5,6 +5,7 @@ import { environmentRequest, listExecutionEnvironments, type ExecutionEnvironmen
 import { useDiscardConfirmation } from '../../contexts/Confirmation';
 import { RemoteProviderSettings } from './RemoteProviderSettings';
 import { copyToClipboard } from '../../utils/clipboard';
+import { showToast } from '../../utils/toast';
 import { ProjectConventionsSettings } from './ProjectConventionsSettings';
 
 type Details = {
@@ -28,6 +29,12 @@ type Metrics = {
   disk?: { usagePercent: number };
   errors?: string[];
 };
+type Pairing = {
+  code: string;
+  expiresAt: number;
+  installUrl?: string;
+  installCommand?: string;
+};
 
 export function ExecutionEnvironmentSettings() {
   const { t } = useTranslation();
@@ -36,9 +43,11 @@ export function ExecutionEnvironmentSettings() {
   const canManage = principal?.permissions.includes('system.manage');
   const canReadStats = principal?.permissions.includes('stats.read');
   const canReadConventions = principal?.permissions.includes('file.read');
+  const connectedServer = window.location.protocol === 'https:' ? window.location.origin : '';
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
   const [pairingName, setPairingName] = useState('');
-  const [pairing, setPairing] = useState<{ code: string; expiresAt: number }>();
+  const [server, setServer] = useState(connectedServer);
+  const [pairing, setPairing] = useState<Pairing>();
   const [details, setDetails] = useState<Details>();
   const [showProviders, setShowProviders] = useState(false);
   const [showConventions, setShowConventions] = useState(false);
@@ -75,6 +84,22 @@ export function ExecutionEnvironmentSettings() {
     try { await fn(); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
+  }
+
+  function createPairing() {
+    return operation(async () => {
+      setPairing(await environmentRequest<Pairing>('/pairing-code', {
+        method: 'POST',
+        body: JSON.stringify({ name: pairingName, server, connectedServer }),
+      }));
+    });
+  }
+
+  function copyPairing(value: string) {
+    return operation(async () => {
+      await copyToClipboard(value);
+      showToast(t('common.copySuccess'));
+    });
   }
 
   function open(id: string) {
@@ -129,6 +154,8 @@ export function ExecutionEnvironmentSettings() {
 
   const detailId = details?.environment.id;
   const editable = canManage && detailId !== 'local' && details?.environment.status !== 'revoked';
+  const installUrl = pairing?.installUrl;
+  const installCommand = pairing?.installCommand;
   return (
     <section className="settings-section">
       <h3>{t('executionEnvironments.title')}</h3>
@@ -137,12 +164,23 @@ export function ExecutionEnvironmentSettings() {
         <div className="form-section">
           <label htmlFor="environment-pair-name">{t('executionEnvironments.name')}</label>
           <input id="environment-pair-name" className="form-control" value={pairingName} onChange={event => setPairingName(event.target.value)} />
-          <button type="button" className="timer-button" disabled={busy} onClick={() => void operation(async () => {
-            setPairing(await environmentRequest('/pairing-code', { method: 'POST', body: JSON.stringify({ name: pairingName }) }));
-          })}>{t('executionEnvironments.createCode')}</button>
+          <label htmlFor="environment-pair-server">{t('executionEnvironments.installServer')}</label>
+          <input id="environment-pair-server" type="url" className="form-control" placeholder="https://"
+            value={server} onChange={event => setServer(event.target.value)} />
+          <button type="button" className="timer-button" disabled={busy} onClick={() => void createPairing()}>{t('executionEnvironments.createCode')}</button>
           {pairing && <div>
-            <code>{pairing.code}</code>
-            <button type="button" className="timer-button" onClick={() => void operation(() => copyToClipboard(pairing.code))}>{t('executionEnvironments.copyCode')}</button>
+            {installUrl && installCommand ? <>
+              <label htmlFor="environment-install-url">{t('executionEnvironments.installUrl')}</label>
+              <input id="environment-install-url" className="form-control" value={installUrl} readOnly />
+              <p>{t('executionEnvironments.installHint')}</p>
+              <button type="button" className="timer-button timer-button-primary" onClick={() => void copyPairing(installCommand)}>
+                {t('executionEnvironments.copyInstallCommand')}
+              </button>
+              <button type="button" className="timer-button" onClick={() => void copyPairing(installUrl)}>
+                {t('executionEnvironments.copyInstallUrl')}
+              </button>
+            </> : <code>{pairing.code}</code>}
+            <button type="button" className="timer-button" onClick={() => void copyPairing(pairing.code)}>{t('executionEnvironments.copyCode')}</button>
             <p>{t('executionEnvironments.expires', { time: new Date(pairing.expiresAt).toLocaleTimeString() })}</p>
           </div>}
         </div>

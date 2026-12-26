@@ -778,6 +778,8 @@ struct ExecutionEnvironmentsResponse: Decodable, Sendable {
 struct ExecutionEnvironmentPairingCode: Decodable, Sendable {
     let code: String
     let expiresAt: Int64
+    let installUrl: String?
+    let installCommand: String?
 }
 
 struct ExecutionEnvironmentUpdate: Encodable, Sendable {

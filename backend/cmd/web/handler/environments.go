@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
+
+const daemonInstallerURL = "https://github.com/fanlv/sophia/releases/download/sophia-daemon-v0.1.0/install-daemon.sh"
 
 var environmentErrors = []httputil.ErrorMapping{
 	{Err: environments.ErrNotFound, Status: http.StatusNotFound},
@@ -235,19 +238,58 @@ func (h *Handler) ExecutionEnvironmentMetrics(ctx context.Context, c *app.Reques
 
 func (h *Handler) ExecutionEnvironmentCode(_ context.Context, c *app.RequestContext) {
 	var req struct {
-		Name string `json:"name"`
+		Name            string `json:"name"`
+		Server          string `json:"server"`
+		ConnectedServer string `json:"connectedServer"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, err.Error())
 		return
+	}
+	var server *url.URL
+	var trustedHost string
+	if address := strings.TrimSpace(req.Server); address != "" {
+		var err error
+		server, err = daemonInstallAddress(address)
+		if err != nil {
+			httputil.BadRequest(c, err.Error())
+			return
+		}
+		if address := strings.TrimSpace(req.ConnectedServer); address != "" {
+			connected, err := daemonInstallAddress(address)
+			if err != nil {
+				httputil.BadRequest(c, err.Error())
+				return
+			}
+			if !strings.EqualFold(server.Hostname(), connected.Hostname()) {
+				trustedHost = connected.Hostname()
+			}
+		}
 	}
 	code, expires, err := h.environments.NewCode(req.Name)
 	if err != nil {
 		httputil.MapError(c, err, environmentErrors)
 		return
 	}
+	result := map[string]any{"code": code, "expiresAt": expires.UnixMilli()}
+	if server != nil {
+		// The shell downloads only the asset URL and supplies the fragment locally.
+		installURL := daemonInstallerURL + "#" + code + "/" + trustedHost + "/" + server.String()
+		result["installUrl"] = installURL
+		result["installCommand"] = `sh -c 'installer=$(curl -fsSL "${1%%#*}") && exec sh -c "$installer" sh "$1"' sh '` +
+			strings.ReplaceAll(installURL, "'", `'"'"'`) + "'"
+	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, map[string]any{"code": code, "expiresAt": expires.UnixMilli()})
+	c.JSON(http.StatusOK, result)
+}
+
+func daemonInstallAddress(address string) (*url.URL, error) {
+	server, err := url.Parse(address)
+	if err != nil || server.Scheme != "https" || server.Hostname() == "" || server.User != nil ||
+		server.ForceQuery || server.RawQuery != "" || strings.Contains(address, "#") {
+		return nil, errors.New("enter a Sophia HTTPS address without credentials, a query, or a fragment")
+	}
+	return server, nil
 }
 
 func secureDaemonRequest(c *app.RequestContext) bool {

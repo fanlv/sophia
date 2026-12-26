@@ -41,6 +41,36 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Generate pairing code" } }
       }
     },
+    "Sophia HTTPS 地址" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sophia HTTPS address" } }
+      }
+    },
+    "安装链接" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Installation link" } }
+      }
+    },
+    "在目标机器的终端运行安装命令，完成安装、配对和开机自启。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Run the command in a terminal on the target machine to install, pair, and enable startup at boot." } }
+      }
+    },
+    "复制安装命令" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy install command" } }
+      }
+    },
+    "复制安装链接" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy installation link" } }
+      }
+    },
+    "复制配对码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy pairing code" } }
+      }
+    },
     "过期时间" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Expires at" } }

@@ -68,6 +68,7 @@ flowchart LR
 ### FR-5 CLI 发布与开机自启
 
 - 从 `cmd/sophia-daemon-cli` 构建独立程序。Git tag 触发 GitHub Release，发布 macOS 和 Linux 的 amd64、arm64 制品、摘要校验文件和安装脚本。`curl | sh` 安装识别系统与架构，支持选择发布版本，校验后替换二进制。配对状态和运行数据存于执行用户的独立状态目录。 [GitHub Release 资产链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+- 管理员可在 Web 和 iOS 的「执行环境」设置生成含单次配对码的安装链接和终端命令。该命令安装指定的 daemon 版本，连接所填的 Sophia HTTPS 入口，并注册开机自启。管理员可在生成命令前填写长期有效的入口地址。
 - CLI 提供配对、前台运行、服务安装、启动、停止、状态、日志和卸载。macOS 以系统级 LaunchDaemon 开机启动，Linux 首版使用 systemd 系统服务。注册服务使用管理员权限，运行使用配对的普通用户和明确的 Provider 搜索路径。daemon 上线与 Provider 可用分别显示，钥匙串或登录凭据不可用时报告 Provider 的实际状态。 [macOS launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) · [systemd 服务运行身份](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#User=)
 
 #### 发布后的操作命令

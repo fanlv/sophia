@@ -444,8 +444,12 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/execution-environments/\(id)")
     }
 
-    func executionEnvironmentPairingCode(name: String) async throws -> ExecutionEnvironmentPairingCode {
-        try await request(path: "api/v1/execution-environments/pairing-code", method: "POST", body: ["name": name])
+    func executionEnvironmentPairingCode(name: String, server: String) async throws -> ExecutionEnvironmentPairingCode {
+        var body = ["name": name, "server": server]
+        if baseURL.scheme == "https" {
+            body["connectedServer"] = baseURL.absoluteString
+        }
+        return try await request(path: "api/v1/execution-environments/pairing-code", method: "POST", body: body)
     }
 
     func updateExecutionEnvironment(id: String, update: ExecutionEnvironmentUpdate) async throws {

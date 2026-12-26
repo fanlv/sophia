@@ -579,7 +579,9 @@ private struct ExecutionEnvironmentSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var pairingName = ""
+    @State private var installServer: String?
     @State private var pairingCode: ExecutionEnvironmentPairingCode?
+    @State private var copied = false
     @State private var busy = false
 
     var body: some View {
@@ -587,14 +589,40 @@ private struct ExecutionEnvironmentSettingsView: View {
             if model.can("system.manage") {
                 Section("配对".localizedForApp) {
                     TextField("环境名称".localizedForApp, text: $pairingName)
+                    TextField("Sophia HTTPS 地址".localizedForApp, text: Binding(
+                        get: { installServer ?? defaultInstallServer },
+                        set: { installServer = $0 }
+                    ))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("execution-environment-install-server")
                     Button("生成配对码".localizedForApp) {
                         Task { await generateCode() }
                     }
                     .disabled(busy)
+                    .accessibilityIdentifier("execution-environment-generate-code")
                     if let pairingCode {
-                        Text(pairingCode.code)
-                            .font(.title2.monospaced())
-                            .textSelection(.enabled)
+                        if let installUrl = pairingCode.installUrl, let command = pairingCode.installCommand {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("安装链接".localizedForApp)
+                                Text(installUrl).font(.footnote.monospaced()).textSelection(.enabled)
+                            }
+                            Text("在目标机器的终端运行安装命令，完成安装、配对和开机自启。".localizedForApp)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("复制安装命令".localizedForApp) { copyPairing(command) }
+                                .accessibilityIdentifier("execution-environment-copy-install-command")
+                            Button("复制安装链接".localizedForApp) { copyPairing(installUrl) }
+                                .accessibilityIdentifier("execution-environment-copy-install-link")
+                        } else {
+                            Text(pairingCode.code)
+                                .font(.title2.monospaced())
+                                .textSelection(.enabled)
+                        }
+                        Button("复制配对码".localizedForApp) { copyPairing(pairingCode.code) }
+                            .accessibilityIdentifier("execution-environment-copy-pairing-code")
+                        if copied { Text("已复制".localizedForApp).foregroundStyle(.secondary) }
                         LabeledContent("过期时间".localizedForApp) {
                             Text(Date(timeIntervalSince1970: Double(pairingCode.expiresAt) / 1_000),
                                  format: .dateTime.hour().minute().second())
@@ -617,6 +645,21 @@ private struct ExecutionEnvironmentSettingsView: View {
         .refreshable { await load() }
     }
 
+    private var defaultInstallServer: String {
+        if let entry = try? APIClient(serverAddress: model.serverAddress).baseURL, entry.scheme == "https" {
+            return entry.absoluteString
+        }
+        if let connected = try? model.apiClient().baseURL, connected.scheme == "https" {
+            return connected.absoluteString
+        }
+        return ""
+    }
+
+    private func copyPairing(_ value: String) {
+        UIPasteboard.general.string = value
+        copied = true
+    }
+
     private func environmentRow(_ environment: ExecutionEnvironmentInfo) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(environment.displayName, systemImage: environment.id == "local" ? "desktopcomputer" : "server.rack")
@@ -636,7 +679,12 @@ private struct ExecutionEnvironmentSettingsView: View {
     private func generateCode() async {
         busy = true
         defer { busy = false }
-        do { pairingCode = try await model.apiClient().executionEnvironmentPairingCode(name: pairingName) }
+        do {
+            pairingCode = try await model.apiClient().executionEnvironmentPairingCode(
+                name: pairingName, server: installServer ?? defaultInstallServer
+            )
+            copied = false
+        }
         catch is CancellationError { return }
         catch { model.present(error) }
     }
