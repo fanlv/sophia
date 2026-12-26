@@ -292,8 +292,11 @@ func daemonInstallAddress(address string) (*url.URL, error) {
 	return server, nil
 }
 
-func secureDaemonRequest(c *app.RequestContext) bool {
-	return httputil.RequestIsHTTPS(c)
+// secureDaemonRequest permits daemon pairing and streams over plain HTTP.
+// External TLS terminates at the NAT/Tcpdig proxy, whose HTTP forwarding to
+// the local listener does not establish a trusted HTTPS request context.
+func secureDaemonRequest(_ *app.RequestContext) bool {
+	return true
 }
 
 func (h *Handler) DaemonIdentity(_ context.Context, c *app.RequestContext) {
