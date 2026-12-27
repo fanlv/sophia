@@ -17,7 +17,7 @@ metadata:
 |---|---|
 | `workflow` | workflow 的增删改查、校验、**手动运行**（`run`） |
 | `schedule` | 一次性和 Cron 定时任务的管理、启停、立即触发与执行历史 |
-| `agent` | 查看可用 Agent 和本机工作目录，用于配置节点 |
+| `agent` | 查看可用 Agent、执行环境和工作目录，用于配置节点 |
 | `job` | 查看 Job 列表和详情、停止运行中的 Job |
 | `ai-provider` | 列出已安装的 ACP AI 提供商及其模型 |
 | `apns` | `send` 向当前账号已注册的 iOS 设备推送通知 |
@@ -114,14 +114,14 @@ qwf delete <workflowId>
 qwf validate --config-file config.json
 cat config.json | qwf validate
 ```
-合法打印 `valid`（exit 0）；非法打印全部定位错误（exit 1）。**建议 create/update 前先 validate。**
+合法时向 stderr 打印 `valid` 并返回 0。校验失败时打印完整定位错误并返回 1。
 
 ### run — 手动运行一次（任意库，不修改 workflow）
 
 ```bash
 qwf run <workflowId> [--workdir <dir>]
 ```
-启动时按图的拓扑顺序取第一个新建会话的 Prompt。并列节点按配置中的顺序处理。该 Prompt 必须配置 Agent，运行归到这个 Agent 名下。`--workdir` 缺省优先使用流程中保存的目录，其次使用该 Agent 的本机目录。运行目录须位于该 Agent 的目录内。
+启动时按图的拓扑顺序取第一个新建会话的 Prompt。并列节点按配置中的顺序处理。该 Prompt 必须配置 Agent，由它提供任务归属、执行环境和默认目录。`--workdir` 缺省优先使用流程中保存的目录，其次使用该 Agent 的目录。运行目录须位于该 Agent 的目录内。其他开新会话的节点若选择 Agent，也必须绑定到本次运行的同一环境。
 stdout 打印 `{"runId","jobId","workflowId","status"}`；之后用 `sophia-cli job get <jobId>` 查状态、`sophia-cli job stop <jobId>` 停止。
 
 ---
@@ -134,11 +134,11 @@ stdout 打印 `{"runId","jobId","workflowId","status"}`；之后用 `sophia-cli 
 ## 其它只读/辅助命令
 
 ```bash
-sophia-cli agent list [--json]   # Agent ID、名称、本机目录和主 Agent 标记
+sophia-cli agent list [--json]   # Agent ID、名称、执行环境、工作目录和主 Agent 标记
 sophia-cli job list [--limit N] [--json]   # job 摘要表：id status mode 创建时间 标题
 sophia-cli job get <jobId>           # 完整 job 快照 JSON（含 lastEventSeq）
 sophia-cli job stop <jobId>          # 停止运行中的 job（非 running 时幂等成功）
-sophia-cli ai-provider list [--json]       # 已安装的 ACP AI 提供商及模型
+sophia-cli ai-provider list [--json]       # 后端本机已安装的 ACP AI 提供商及模型
 ```
 
 ---

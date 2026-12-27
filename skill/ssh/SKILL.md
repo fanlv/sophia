@@ -17,6 +17,6 @@ sophia-cli ssh connect --env '<environment-id>' --user '<ssh-user>'
 sophia-cli ssh connect --env '<environment-id>' --user '<ssh-user>' --batch -- 'pwd'
 ```
 
-自动化调用使用 `--batch`，将整条远端命令作为 `--` 后的一个参数。项目操作在远端命令里指定目录，例如 `cd /path/to/project && git status --short`。连接参数由 CLI 每次传给 OpenSSH，保留本机的 `~/.ssh/config`。如需指定 SSH 密钥，用 `--identity`，并保留 OpenSSH 的主机密钥校验。
+自动化调用使用 `--batch`，将整条远端命令作为 `--` 后的一个参数。项目操作直接在远端命令里指定目录，例如 `cd /path/to/project && git status --short`。默认以 `-F none` 启动 OpenSSH，需要读取本机配置时传 `--ssh-config ~/.ssh/config`，指定密钥时用 `--identity`。连接以 `sophia-<environment-id>` 作为主机密钥别名。
 
 Sophia 登录通过 `sophia-cli auth login` 在交互终端建立。登录失效时请用户在终端重新登录，首次连接时按可信渠道核对远端主机密钥。保留 OpenSSH 的错误和命令退出码。环境缺少 `ssh` 能力时核对 daemon 版本与端口设置，已支持时按实际错误检查目标机的 SSH 服务或账号。

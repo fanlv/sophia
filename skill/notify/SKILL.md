@@ -30,6 +30,7 @@ sophia-cli apns send --title '运行结果' --file report.md
 
 - 正文可用 `--content` 或 `--file`，也可从 stdin 读取。`--title` 省略时取正文开头。
 - JSON 返回消息 `id` 和已入队设备数 `queuedDevices`。按入队状态报告。`queuedDevices=0` 时说明正文已归档、没有设备进入发送队列，可以检查后端 APNs 配置和该账号的设备注册。
+- 完整正文在同一账号的 Web **Reader → 推送消息** 和 iOS「设置 → 通知与集成 → 推送消息」中可查阅。
 
 ## 微信通知
 

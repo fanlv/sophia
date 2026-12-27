@@ -8,11 +8,10 @@
   English | <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
-Sophia brings locally installed AI coding tools into a browser interface.
-It connects to these AI providers through the
-[Agent Client Protocol (ACP)](https://agentclientprotocol.com/). Use the same
-interface for interactive conversations, repeatable multi-provider workflows,
-live execution, and locally stored history.
+Sophia brings AI coding tools on your local and paired machines into one Web and
+iOS workbench. It uses the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/)
+for interactive conversations and repeatable multi-provider workflows, with live
+execution and history stored on your Sophia backend.
 
 Sophia is designed for a trusted shared instance running on a personal computer
 or another controlled environment. Multiple login accounts share the same Agents
@@ -25,37 +24,44 @@ release.
 - **One interface for multiple AI Providers** - maintains a catalog of built-in and
   custom ACP AI Providers, probes their models and reasoning levels, and lets you
   switch provider, model, and reasoning level from the conversation.
-- **Managed AI Provider lifecycle** - checks availability and versions and can run
-  the catalog's explicit install, upgrade, and uninstall flows from Web or iOS.
-- **Interactive AI Provider sessions** - streams answers, thoughts, tool calls,
-  images, and errors in real time; preserves session history and supports
-  stopping, resuming, renaming, pinning, and sharing jobs. Follow-up messages
-  sent while a job is running enter a durable queue shared by Web and iOS.
+- **AI Provider management by environment** - checks availability, versions,
+  and usage from Web or iOS. Manage installation, upgrades, sign-in, environment
+  variables, and proxy settings. Supported providers also offer login file
+  import and synchronization between environments.
+- **Interactive AI Provider sessions** - messages from Home can go to one or
+  more Agents. Stream answers, thoughts, tool calls, and full errors. Pin jobs,
+  favorite sessions, share read-only links, and page through history. Follow-up
+  messages sent while an interactive job is running enter a durable queue shared
+  by Web and iOS.
 - **Quiet completion hooks** - a shared Shell hook can notify external systems
   after graph completion or an interactive turn. Interactive notifications are
   skipped by default while a visible Web or iOS page is already watching that
   Job live.
-- **Agent-based execution** - organizes jobs around project directories,
-  remembers Agent defaults, exposes files to the conversation, and
-  shows the active Git branch.
+- **Agents and execution environments** - set a default environment, working
+  directory, and AI configuration per Agent. Run on the backend host or a paired
+  macOS or Linux machine, browse its files, open its terminal, and view its
+  resources. Interactive conversations can change location on the next send.
 - **Visual graph workflows** - connects Prompt, Clarify, Shell, If/Else, and
   Loop nodes on a canvas, with variables, concurrency controls, validation,
   hooks, live progress, and resumable human-in-the-loop steps.
-- **Scheduled automation** - runs graph workflows from cron expressions with
-  enable/disable controls, timeouts, concurrency limits, manual triggering, and
-  links to the latest run.
+- **Scheduled automation** - runs Prompts and Graph Workflows once or on a Cron
+  schedule, with enable/disable controls, timeouts, concurrency limits, manual
+  triggering, and execution history.
+- **Reader and push messages** - read Markdown from authorized directories with
+  outlines, Mermaid diagrams, comments, favorites, and sharing. Web and iOS can
+  read archived push messages. iOS supports self-hosted APNs task alerts.
+- **Web appearance** - choose the interface theme and font under **Settings → UI Settings**.
 - **Local persistence and observability** - stores Agents, jobs, sessions,
   workflows, schedules, and usage statistics as local files; includes usage
   views by Agent, model, tool, and time range, plus daily token details and
   provider-reported cache hit rates.
 - **Messaging integrations** - can receive and reply to tasks through
   Feishu/Lark and personal WeChat after they are configured in Settings.
-- **Native iOS client** - Sophia, the SwiftUI app in `ios/`, talks to the same
-  backend over your LAN for conversations, attachments, graph runs, scheduled
-  tasks, and usage statistics.
-- **AI Provider-operated automation** - ships `sophia-cli` plus workflow, schedule,
-  and WeChat skills, so compatible coding AI Providers can manage automation without
-  modifying workflows authored by the user.
+- **Native iOS client** - Sophia, the SwiftUI app in `ios/`, connects to the same
+  backend at a reachable service address for conversations, attachments, graph
+  runs, scheduled tasks, and usage statistics.
+- **CLI and project skills** - use `sophia-cli` to manage jobs, workflows, timers,
+  and notifications or connect to paired execution environments with OpenSSH.
 
 ## Screenshots
 
@@ -101,14 +107,15 @@ release.
 
 Graph Workflows define visual, reusable processes in a global library. For a manual run,
 the first Prompt that opens a session in graph order must select an Agent. That Agent
-owns the task and supplies its default directory. A workflow may set a directory under
-that Agent's root. Schedules can specify their own execution environment.
+owns the task and supplies its execution environment and default directory. A workflow
+may set a directory under that Agent's root. Each Graph run stays in one environment.
+Other nodes that open sessions must use Agents bound to that environment if they select an Agent.
 
 ### Compose multi-provider processes
 
-- **Prompt nodes** run an ACP AI Provider with a selected model and reasoning
-  level. Each node can start a new session or inherit context from an upstream
-  AI Provider session.
+- **Prompt nodes** can start a session with node settings or the selected Agent's
+  default AI Provider, model, and reasoning level. They can also inherit an
+  upstream session.
 - **Clarify nodes** deliberately pause the workflow for human discussion. You
   can continue chatting in the node's session and resume the graph after the
   decision is ready.
@@ -178,14 +185,19 @@ end on a date or after a set number of accepted executions.
 The backend runs timers in their configured time zones and enforces each
 timer's concurrency limit. You can disable a timer or use **Run now** to
 consume one execution opportunity. Enabling requires permission to execute
-the target. A changed workflow version needs local approval before it can run.
+the target. A changed workflow version needs approval before it can run.
+
+Prompt timers save the selected Agent's environment, working directory, and AI
+configuration. Graph timers run the approved workflow version in its bound
+environment. Each execution refreshes the default AI Provider, model, and
+reasoning level for nodes that select an Agent.
 
 Execution history includes statuses, Job links, missed triggers, and full
 errors. You can still open the history after deleting the timer. You can also
 manage timers and inspect their history with `sophia-cli schedule`.
 
-The backend must be running for automatic triggers. `make web-watch` can
-monitor the service and restart it when the port goes down.
+Automatic triggers require the backend. A remote run also requires its daemon
+to be online. `make web-watch` can restart the backend when its port is free.
 
 ## Completion Hooks
 
@@ -194,43 +206,54 @@ other side effects. Graph end nodes may opt into it, and every interactive turn
 considers it after completing, failing, or being stopped. By default, an
 interactive turn skips the hook while an authenticated Web or iOS page is
 visibly watching that Job. Hidden browser tabs, inactive or backgrounded iOS
-apps, public share readers, and internal subscribers do not count as viewers. A
-skipped notification is not queued for later; a later turn ending with no live
-viewer runs the hook normally.
+apps, public share readers, and internal subscribers are excluded from the
+viewer count. Interactive turns also skip the hook while messages remain queued.
 
 The script receives `SOPHIA_*` context variables including the trigger source,
 Job and session identifiers, run outcome, error text, latest assistant text,
-and viewer state. It runs from the Job workdir, while its temporary script file
-is created under `$LOCAL_MEMORY/var/sophia/tmp/shell/` (or the operating
-system temp directory if `LOCAL_MEMORY` cannot be resolved). Hook output is
-diagnostic only, and hook failure never changes the task result.
+and viewer state. It runs in the environment and working directory of the
+current turn or Graph run. The backend uses `$LOCAL_MEMORY/var/sophia/tmp/shell/`
+or falls back to the system temp directory. Remote daemons use `shell/` under
+their state directory. Hook output is diagnostic and the task result is recorded
+independently.
+
+## Reader
+
+Open **Reader** from the Web sidebar or visit `/reader/` on the same site.
+In **Files**, select an authorized execution environment, add directories to
+your library, and open Markdown with an outline, Mermaid diagrams, source view,
+and comments. Accounts with sharing permission can create and revoke read-only
+links.
+
+**Push messages** opens the current account's archive and shows unread items by
+default. Switch to read or all to browse previous messages. The iOS app displays
+the same archived APNs message body under **Settings → Notifications & Integrations → Push messages**.
+[iOS push setup](ios/README.md#配置任务推送)
 
 ## iOS Client
 
-[`ios/`](./ios) contains **Sophia**, a native SwiftUI client for the same
-backend. It targets personal use over a LAN: no AI Provider runs on the phone, and the
-app never reaches the host filesystem directly. Every capability goes through
-the same authenticated HTTP and SSE APIs the web UI uses, so both clients see one
-shared set of Agents, jobs, and sessions.
+[`ios/`](./ios) contains **Sophia**, the native SwiftUI client. It uses the same
+authenticated HTTP and SSE APIs as Web, sharing Agents, jobs, and sessions.
+AI Providers run in the selected execution environment.
 
-- **Connect and sign in** - point the app at one Sophia address and log in with
-  a Sophia username and password. Health and session checks run before the
-  dashboard opens, a plaintext `http://` endpoint requires explicit
-  confirmation, the password is never stored on the device, and role
-  permissions decide which actions appear.
-- **Recent tasks** - a paginated job list with an Agent filter, pin, rename,
-  delete, and stop actions, plus a toggle that hides or reveals
-  schedule-generated runs. Agent and job summaries are cached, so the list
-  still opens when the backend is unreachable and marks itself as out of date.
+- **Connect and sign in** - save multiple Sophia addresses and connect to one at a
+  time. The app checks health and Cookie sessions and supports two-step verification.
+  Plaintext `http://` endpoints require explicit confirmation. Permissions decide
+  which actions appear.
+- **Tasks and favorites** - page and filter tasks by Agent, toggle scheduled
+  runs, and pin, rename, delete, or stop jobs. Session favorites follow your
+  account across Web and iOS. Cached summaries are marked as stale when the
+  backend is unreachable.
 - **AI Provider conversations** - start a conversation by choosing an Agent, AI Provider,
   model, and reasoning level, or continue an existing one. Answers,
   thoughts, tool calls, images, Markdown, tables, and individually copyable code
-  blocks stream in over SSE, with token totals, elapsed time, and the active
-  working directory and Git branch in the composer. Messages sent while an
-  AI Provider is busy remain in the server-backed queue across app restarts and stay
-  synchronized with the Web client.
-- **Attachments** - send photos, camera captures, and image files from the
-  system picker; oversized images are compressed before upload.
+  blocks stream in over SSE. Replies show elapsed time and available token
+  usage. The conversation header shows the working directory and Git branch.
+  Messages sent while an AI Provider is busy stay in the server-backed queue
+  across app restarts and synchronize with Web.
+- **Files and terminals** - send photos, camera captures, and files from the
+  system picker or import attachments from another app. Open an authorized
+  environment's terminal and browse, preview, download, or edit text files.
 - **Presets and history** - reuse the configured messages shared by all Agents and recently sent messages.
 - **Graph workflows** - launch a saved workflow after reviewing and overriding
   global run limits, initial variables, and per-node Prompt,
@@ -243,9 +266,9 @@ shared set of Agents, jobs, and sessions.
 - **Usage statistics** - 7/30/90-day, all-time, and custom ranges with totals,
   duration, turns, daily token details, provider-reported cache hit rates, and
   rankings by Agent, model, and tool.
-- **AI Providers** - inspect built-in and custom AI Providers, check availability
-  and versions, run supported install/upgrade/uninstall flows, and configure
-  environment variables and role-specific AI Providers.
+- **AI Providers and push reading** - manage tools, sign-in, and environment
+  variables per execution environment. Set the appearance and font for reading
+  archived push messages on your device.
 - **Connection management** - inspect the active endpoint and last successful
   sync, restart the web service, reconfigure the connection, or sign out and
   clear it.
@@ -272,10 +295,10 @@ scope and verification boundaries in more detail.
 
 ## AI Provider Support
 
-Sophia's built-in catalog currently supports the following ACP CLIs. The AI Provider
-management page can install, upgrade, uninstall, and validate entries whose
-catalog definitions provide those operations; custom ACP launch definitions can
-be added alongside them.
+Sophia's built-in catalog supports the following ACP CLIs. Install tools on
+the environment where they will run. The AI Provider management page can install,
+upgrade, uninstall, and validate entries that provide those operations. You can
+also add custom ACP launch definitions.
 
 | AI Provider | Required CLI | ACP command used by Sophia | ACP setup |
 |---|---|---|---|
@@ -294,9 +317,12 @@ be added alongside them.
 | OpenCode | `opencode` | `opencode acp` | Provided by the CLI |
 | KiloCode | `kilocode` | `kilocode acp` | Installable from the AI Provider catalog through npm |
 | QCode | `qoderclicn` | `qoderclicn --acp` | Provided by the CLI |
+| Gemini | `gemini` | `gemini --acp` | Installable from the AI Provider catalog through npm |
+| Devin | `devin` | `devin acp --process-model in-process` | Installable through the catalog's script |
+| DeepSeek Harness | `dsh` | `dsh --profile acp` | Installable from the AI Provider catalog through npm |
 
-External tools, accounts, subscriptions, and authentication remain managed by
-their respective vendors.
+The providers manage their accounts and subscriptions. Sophia offers login
+flows, login file import, and synchronization for supported providers.
 
 You only need one working AI Provider to start chatting. Unsupported or unavailable
 AI Providers are skipped without preventing the rest of the application from loading.
@@ -306,8 +332,7 @@ AI Providers are skipped without preventing the rest of the application from loa
 ### Prerequisites
 
 - Go `1.25` or newer
-- Node.js `>=22.18.0 <23`
-- npm `>=10.9.0 <11`
+- Node.js `26.15.1` LTS and its bundled npm `11.21.3`. With nvm, run `nvm install` and `nvm use` in `web/`, then return to the repository root in the same shell to run Make targets. [Node version](web/.nvmrc) · [Package manager](web/package.json)
 - Git, GNU Make, Bash, and common Unix tools such as `lsof`
 - Credentials for at least one supported ACP AI Provider; its CLI can be installed
   before startup or later from **Settings > AI Providers**
@@ -353,13 +378,47 @@ model, then send a message. AI Provider installation, environment variables, and
 role-specific AI Providers are managed under
 **Settings > AI Providers**.
 
+## Execution Environments
+
+Sophia provides a `local` environment on the backend host. Pair macOS or Linux
+hosts (arm64 or amd64) to add remote environments. Each host runs
+`sophia-daemon-cli` and connects to the Sophia HTTPS entry address.
+
+1. As an administrator, open **Settings → Execution environments → Add environment**.
+   Enter a name and an HTTPS address reachable from the target host, then generate
+   a one-time pairing code.
+2. Run the generated install command on the target host as the system user who
+   will execute jobs. The installer downloads a release, pairs the daemon, and
+   starts its background service.
+3. Once the environment is online, set authorized roots and user grants in its
+   details. In Agent settings, select the environment, working directory, and
+   default AI Provider. Use an absolute path or a template such as
+   `$HOME/projects` or `${PROJECT_ROOT}/repo`. Variables expand on the execution
+   host and must produce an absolute path.
+
+Remote execution uses supported providers from the built-in catalog.
+
+Use the interactive chat composer to choose an environment and working directory
+for the next message. Changing location opens a new AI session in the same Job
+and hands over context. Earlier sessions retain their history. Files, terminals,
+AI Providers, and system resources can be accessed by environment. **Project
+Conventions** lists directories whose `AGENTS.md` or `AGENTS.local.md` can be opened
+from the file panel.
+
+On the remote host, use `sophia-daemon-cli service status` and
+`sophia-daemon-cli service logs` to inspect the service. Release builds check
+for updates and switch when idle. Run `sophia-daemon-cli update` to check manually,
+`sophia-daemon-cli service install --boot` to start before login, or
+`sophia-daemon-cli uninstall` to remove the daemon. Users with terminal
+permission can also connect from the CLI. [SSH commands](#ssh-to-an-execution-environment)
+
 ## External ACP AI Providers
 
 The easiest setup path is **Settings > AI Providers > Install & Upgrade**, which shows
 the exact catalog-defined commands before running them and retains complete
-results. You can also install and authenticate an external AI Provider manually; in
-that case, ensure its CLI and ACP adapter are available on the same `PATH` used
-to start Sophia, then restart the backend.
+results. When installing an AI Provider manually, make sure the backend or
+daemon that executes the job can find the CLI and its ACP adapter. Restart that
+service after changing its `PATH`.
 
 Claude Code and Codex do not expose the ACP commands used by Sophia through
 their main CLI packages alone. After installing the `claude` or `codex` CLI,
@@ -371,7 +430,7 @@ npm install -g @agentclientprotocol/codex-acp
 ```
 
 Sophia requires both `claude` and `claude-agent-acp` for Claude Code, and both
-`codex` and `codex-acp` for Codex, to resolve from the backend's `PATH`.
+`codex` and `codex-acp` for Codex, in the selected execution environment.
 
 ## Service Commands
 
@@ -442,39 +501,40 @@ When `SOPHIA_BASE_URL` is unset, the CLI checks for a Sophia backend at
 Automatic loopback HTTPS skips certificate verification. An explicitly configured
 HTTPS URL uses normal certificate verification. CLI sessions are saved per backend URL.
 
-Sophia always protects private APIs with user login sessions. On first start,
-use the Web setup page to create the first administrator. Administrators can
-then create users and assign roles. Web, iOS, and `sophia-cli` all authenticate
-with cookies; there is no shared API token. See the
-[permissions and access-control documentation](docs/arch/permissions/README.md)
-for the complete boundary.
+Sophia protects private user APIs with Cookie sessions. On first start, use the
+Web setup page to create the first administrator. Administrators can then create
+users and assign roles. Web, iOS, and `sophia-cli` use cookies, and remote daemons
+authenticate with their own pairing credentials. [Permissions and access control](docs/arch/permissions/README.md)
 
 Turn on two-step verification under **Settings → Account security** in Web or iOS.
-Use HTTPS for remote connections. Each new sign-in requires your password and a
-six-digit code. Enabling it signs out your other sessions. Store the recovery codes
-offline. If you lose both the authenticator and your recovery codes, run
+Each new sign-in requires your password and a six-digit code. Enabling it signs
+out your other sessions. Store the recovery codes offline. If you lose both the
+authenticator and your recovery codes, run
 `sophia-cli auth recover --username <username>` on the backend host with the same
 `LOCAL_MEMORY`, then use the resulting code to set up a new authenticator in Web or iOS.
 
 ## Data and Privacy
 
-Sophia's own state is file-based and local:
+Sophia stores instance data in local files on the backend.
 
 ```text
 $LOCAL_MEMORY/
 ├── sophia/
 │   ├── config/       # auth, Agents, prompts, workflows, schedules, and message presets
-│   ├── data/         # settings, AI Provider catalog, jobs, uploads, IM, and shares
+│   ├── data/         # settings, AI Provider catalog, jobs, uploads, Reader, IM, and shares
 │   └── usage-stats/  # month-sharded usage statistics
 └── var/sophia/
-    ├── state/        # local Agent directories, session state, and timer history
+    ├── state/        # Agent directory bindings, session state, timer history, and push archives
+    ├── secrets/      # local credentials such as deployment private keys
     ├── cache/        # reconstructable caches
     └── tmp/          # process-owned temporary files; hooks use tmp/shell/
 ```
 
-Writes to important records are atomic. Backing up `LOCAL_MEMORY` backs up the
-complete state of the Sophia instance. Login accounts share its Agents and
-business data; roles control capabilities rather than providing data isolation.
+Writes to important records are atomic. `LOCAL_MEMORY` contains the Sophia
+backend data. Project directories, external CLI credentials, and daemon pairing
+state are stored on their respective machines. Accounts share Agents and jobs,
+with roles and environment grants controlling available operations. Session
+favorites, Reader libraries, and push archives are scoped to the signed-in account.
 
 Messages and files are still sent to whichever AI Provider and model provider you
 select. Review that provider's privacy policy and the permissions granted to
@@ -484,11 +544,13 @@ its local CLI.
 
 ```mermaid
 flowchart LR
-    UI["React + Vite web app"]
+    UI["React + Vite workbench and Reader"]
     IOS["SwiftUI iOS app"]
     CLI["sophia-cli + project skills"]
     API["Go + Hertz backend"]
-    ACP["ACP AI Provider processes"]
+    ACP["Local ACP processes"]
+    DAEMON["Remote sophia-daemon-cli"]
+    REMOTE["Remote ACP, Shell, and files"]
     DATA["Local file storage"]
     IM["Feishu / Lark and WeChat"]
 
@@ -496,6 +558,8 @@ flowchart LR
     IOS <-->|HTTP + SSE| API
     CLI <-->|authenticated HTTP| API
     API <-->|ACP over stdio| ACP
+    DAEMON -->|Connection and execution streams| API
+    DAEMON <-->|Runs on its host| REMOTE
     API <-->|atomic reads and writes| DATA
     IM <-->|messages and media| API
 ```
@@ -503,19 +567,20 @@ flowchart LR
 HTTP handlers validate and authorize requests, business services own behavior,
 repositories own persistence, and `backend/types/path` owns the storage layout.
 All AI Providers use the shared ACP session and event pipeline.
-The root `go.mod` covers the backend, the CLI, and the iOS Go contract tests.
+The root `go.mod` covers the backend, both CLIs, and the iOS Go contract tests.
 
 | Path | Purpose |
 |---|---|
 | `backend/cmd/web` | Web server, API routes, middleware, and application assembly |
-| `backend/services` | Auth, AI Provider, job, graph, schedule, Agent, IM, skills, and statistics behavior |
+| `backend/services` | Auth, AI Provider, job, graph, schedule, Agent, execution environment, Reader, and other services |
 | `backend/repository` | Local persistence |
 | `backend/pkg` | ACP, messaging, file storage, logging, and common infrastructure |
 | `backend/types/model` | Shared request, response, and domain models |
 | `backend/types/path` | Canonical paths for configuration, business data, and runtime state |
 | `cmd/sophia-cli` | Authenticated CLI for Sophia automation and remote environment SSH |
-| `web` | React frontend |
-| `ios` | Native SwiftUI client (Sophia) for personal LAN use |
+| `cmd/sophia-daemon-cli` | Pair, run, and manage the remote daemon |
+| `web` | React workbench and standalone Reader entry |
+| `ios` | Native SwiftUI client (Sophia) |
 | `skill` | Project skills driven by `sophia-cli` |
 
 ## CLI and Project Skills

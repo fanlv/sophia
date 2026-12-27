@@ -54,7 +54,7 @@ struct SettingsView: View {
         .sophiaConfirmation("重启 Web？", isPresented: $confirmsRestartWeb, confirmTitle: "重启 Web",
                             tone: .warning, notice: "验证通过后会重启 Web，连接将短暂中断。",
                             identifier: "settings-restart-web", onConfirm: restartWeb) {
-            Text("系统会先构建并验证新版本。")
+            Text("系统会先尝试拉取最新代码，遇到冲突时跳过更新。随后构建并验证 Web 服务。")
         }
         .alert("Web 重启完成", isPresented: $showsRestartSuccess) {
             Button("好", role: .cancel) {}

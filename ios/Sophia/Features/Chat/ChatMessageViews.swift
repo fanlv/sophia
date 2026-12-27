@@ -1204,6 +1204,7 @@ enum ChatTimelineRow: Identifiable {
 struct ReplyProcessDisclosure: View {
     let process: ChatReplyProcess
     let expanded: Bool
+    let contentWidth: CGFloat
     let onToggle: () -> Void
 
     private var counts: [String] {
@@ -1261,14 +1262,13 @@ struct ReplyProcessDisclosure: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 ChatActivityChevron(isExpanded: expanded)
             }
             .font(.chat(.control))
             .foregroundStyle(SophiaTheme.secondaryText)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .frame(minHeight: chatCollapsibleHeaderMinHeight)
+            .frame(minWidth: min(192, contentWidth), minHeight: chatCollapsibleHeaderMinHeight, alignment: .leading)
             .background(active ? SophiaTheme.accent.opacity(0.10) : SophiaTheme.surface, in: shape)
             .overlay(shape.strokeBorder(active ? SophiaTheme.accent.opacity(0.4) : SophiaTheme.divider))
             .contentShape(shape)

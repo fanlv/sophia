@@ -1,38 +1,16 @@
-# 04 · IM 网关（飞书 / 企微）的接入控制
+# 04 · IM 网关接入控制
 
-> 范围：`backend/cmd/web/handler/im_gateway.go`。
+Sophia 支持飞书/Lark 和个人微信 iLink。网关由 `backend/cmd/web/handler/im_gateway.go` 装配，并由
+`backend/pkg/messaging` 适配两个平台。
 
-## 1. 准入流程
+## 准入与路由
 
-收到一条 IM 消息后的处理顺序：
+- 飞书群消息按机器人被提及来匹配群聊回复，由「角色分工」中的群聊回复 Agent 执行。
+- 私聊按平台的管理员名单派发。飞书比较设置中的发送者 ID，微信比较 iLink 用户 ID 白名单。未配置管理员时结束派发。
+- 已配置管理员时，来自其他发送者的私聊会退出执行流程。微信会把来访者加入待处理联系人列表，最多保留 20 条。
+  同一发送者的提示日志按一分钟间隔记录。
+- 管理员私聊先处理已知命令，其余消息进入关联 Job 的队列。新 Job 使用会话已指定的 Agent 或「角色分工」中的 IM 会话 Agent，
+  并使用该 Agent 的执行环境和默认配置。既有 Job 按保存的会话继续运行。
 
-1. **群消息**优先派发：若 `msg.ChatType == ChatTypeGroup` 且能匹配到群命令路由，直接处理（按 bot 在群中的身份）。
-2. **管理员配置探测**：调 `g.adminStatus(platform, senderID)`，得到 `(adminConfigured, isAdmin)`：
-   - `adminConfigured == false` —— 该平台**根本没有**任何管理员配置 → drop（debug 日志）。
-   - `isAdmin == false` —— 发送者不是管理员 → 走 pending contact 流程，不真正处理消息。
-   - `isAdmin == true` —— 走真正的消息处理。
-
-含义：**IM 通道只对管理员白名单开放**，不在白名单里的用户不会触发任何业务逻辑。
-
-## 2. Pending Contact 限流
-
-非管理员发送的消息会被记录到 pending contact 列表，便于管理员后续审批添加。为避免被刷爆 / 日志被刷屏，几个限制写在 `im_gateway.go` 文件顶部常量：
-
-- `maxPendingContacts = 20` —— pending 队列上限。
-- `pendingLogInterval = 1 minute` —— 同一个发送者多久内只打一次"新联系人 pending"的 Info 日志。
-- `pendingLogRetention = 10 minutes` —— rate-limit map 里 entry 的 TTL。
-- `pendingLogSweepInterval = 1 minute` —— 后台清理过期 entry 的频率。
-
-## 3. 文件下发链路
-
-`im_gateway.go` 的文件相关分支也接到了 `isPathInAllowedRegion`（详见 01 篇）。这意味着即便管理员通过 IM 命令请求"把 `/etc/shadow` 发我"，服务端依然会被白名单挡掉。
-
-## 4. Bot 自身消息过滤
-
-群消息派发里有 `botSenderID(msg.Platform)` 检查，避免 bot 自己发的消息触发自循环。
-
-## 5. 没有的能力
-
-- 没有"按命令权限分级"的概念（管理员要么能做所有事，要么进不来）。
-- 没有审计日志（动作在普通业务日志里）。
-- IM 收到的消息**默认会走完整 Job 链路**，意味着管理员可以通过 IM 控制 quartet 在本机执行任意操作 —— 这是设计意图，但部署者要意识到这等同于"拿到管理员 IM 身份就拿到本机 shell"。
+网关按聊天顺序解析 Job 绑定，然后异步处理队列。回复需要下发本机文件时复用本机文件白名单。
+[消息路由与准入](../../../backend/cmd/web/handler/im_gateway.go) · [文件白名单](01-filesystem-whitelist.md)

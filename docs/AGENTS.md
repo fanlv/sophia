@@ -1,4 +1,9 @@
-## 目录说明
+## 当前文档入口
+
+- 产品功能、安装与部署见中英文 README。 [简体中文](../README.zh-CN.md) · [English](../README.md)
+- iOS 功能与验证边界见 [iOS README](../ios/README.md)。两端样式约定见 [Web](web-ui-design.md) 和 [iOS](ios-ui-design.md)。
+- 现行实现的参考入口包括 [消息与事件流](arch/message-to-sse-pipeline.md) 和 [权限与访问控制](arch/permissions/README.md)。
+- `feature/` 保存各次需求与方案，`multi-user/` 保留早期多用户方案的历史记录。
 
 ### docs 文档规范
 

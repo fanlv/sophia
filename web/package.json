@@ -73,10 +73,10 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.48.0",
     "vite": "^8.0.0",
-    "vitest": "^4.1.8"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "vite": "^8.0.0"
   },
-  "packageManager": "npm@10.9.3"
+  "packageManager": "npm@11.21.3"
 }

@@ -12863,18 +12863,18 @@
         }
       }
     },
-    "系统会先构建并验证新版本。" : {
+    "系统会先尝试拉取最新代码，遇到冲突时跳过更新。随后构建并验证 Web 服务。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sophia will build and verify the new version first."
+            "value" : "Sophia will try to pull the latest code and skip the update if it conflicts with the local checkout. It will then build and verify the Web service."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统会先构建并验证新版本。"
+            "value" : "系统会先尝试拉取最新代码，遇到冲突时跳过更新。随后构建并验证 Web 服务。"
           }
         }
       }

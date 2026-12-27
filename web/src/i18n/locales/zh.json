@@ -539,7 +539,7 @@
     "restartWebFailed": "重启失败：{{message}}",
     "restartWebTimeout": "等待重启后的 Web 服务就绪超时。完整重启日志：{{logPath}}",
     "restartWebConfirmTitle": "重启 Web？",
-    "restartWebConfirmMessage": "系统会先构建并验证新版本。",
+    "restartWebConfirmMessage": "系统会先尝试拉取最新代码，遇到冲突时跳过更新。随后构建并验证 Web 服务。",
     "restartWebConnectionNotice": "验证通过后会重启 Web，连接将短暂中断。",
     "restartWebCancel": "取消",
     "restartWebConfirm": "重启"

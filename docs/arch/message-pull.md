@@ -1,13 +1,11 @@
 # 消息拉取
 
-最后更新：2026-12-13
-
 本文描述前端如何通过 REST 拉取历史消息，以及如何把「拉取到的历史」和「SSE 实时推送」合并成一份有序、无重复的列表。落盘见 [message-storage.md](./message-storage.md)；实时推送见 [sse-event-buffer-design.md](./sse-event-buffer-design.md)。
 
 ## 一句话结论
 
-- 拉取分两个接口：`GET /job/:jobId`（快照 + `lastEventSeq`，**不含正文**）+ `GET /sessions/:sid/messages`（该 session 的倒序游标分页历史）。
-- 客户端分页读取磁盘镜像（`.meta/messages.jsonl`）；历史压缩只发生在 AI 提供商子进程内部，不改写 quartet 侧的镜像。
+- 客户端先读取 `GET /job/:jobId` 的快照和 `lastEventSeq`。普通 Job 的历史使用 `/job/:jobId/messages`，Graph 节点或单 Session 的历史使用 `/sessions/:sid/messages`。
+- Sophia 后端分页读取 Session 的 `.meta/messages.jsonl`。切换执行环境或目录的新 Session 和旧 Session 共用该 Job 的历史入口。
 - 历史结构（粗粒度整条消息）与 SSE 事件结构（细粒度流式）**不同**，靠后端打的**稳定 `msg_id` / `thought_msg_id`** 让两条链共享 ID，前端据此合并去重。
 - Web 与 iOS 先展示最新历史，并预取一个原始页。首屏按折叠后的实际高度补齐，上翻按对话轮合批。
 
@@ -15,16 +13,18 @@
 
 | 接口 | Handler | 返回 |
 |------|---------|------|
-| `GET /api/v1/job/:jobId` | `JobGet`（`job.go:249`） | Job 元数据平铺 + `lastEventSeq`（SSE 续点），**无消息正文**，响应头 `Cache-Control: no-store` |
+| `GET /api/v1/job/:jobId` | `JobGet` | Job 元数据和 `lastEventSeq`，响应头 `Cache-Control: no-store` |
+| `GET /api/v1/job/:jobId/messages?limit=80&before=...` | `JobMessages` | 普通 Job 的倒序历史，每页来自一个 Session，游标跨 Session |
 | `GET /api/v1/sessions/:sessionId/messages?paged=true&limit=80&before=...` | `GetSessionMessages` | 该 session 的倒序游标分页历史（`GetMessagesResponse`） |
 | `GET /api/v1/sessions/:sessionId/token-usage` | `GetSessionTokenUsage` | 私有页面独立计算完整 session 的上下文 token，首屏之后异步刷新 |
-| `GET /api/v1/job/:jobId`（列表 `JobList`） | `job.go:153` | Job 列表，`cursor` + `limit` 游标分页 + 弱 ETag 304 |
+| `GET /api/v1/job/list` | `JobList` | Job 列表，`cursor` + `limit` 游标分页，支持 ETag 协商 |
 
-客户端流程：先打 `/job/:jobId` 拿 `sessionIds` 与 `lastEventSeq`，再拉当前 session 最新页，展示后以 `lastEventSeq` 订阅 SSE，并在后台预取前一页。
+普通 Job 读取快照与最新历史页后，从 `lastEventSeq` 订阅增量，并在后台预取前一页。Graph 活跃时使用运行快照和 Graph SSE。
 
 ## 历史返回：倒序游标分页
 
-客户端显式传 `paged=true` 使用分页；默认每页 80 条原始记录，上限 200 条。首次不传 `before`，从文件尾部读取最新页；响应中的 `page.beforeCursor` 用于继续向前读取。页内顺序仍是磁盘追加序。无分页参数保留旧的全量读取行为，供尚未迁移的调用使用。
+Job 历史默认分页，单 Session 接口显式传 `paged=true` 使用分页。默认每页 80 条原始记录，上限 200 条。首次省略
+`before` 时读取最新页，用响应中的 `page.beforeCursor` 向前读取。页内保持磁盘追加顺序。单 Session 接口兼容无分页参数的全量读取。
 
 分页正文不再同步扫描完整历史计算 token。客户端在最新页显示后异步请求 token 元数据，因此大历史的上下文数字可能稍后更新，但不会阻塞对话首屏。
 
@@ -99,9 +99,9 @@ Web 与 iOS 的回灌走同一套拼接语义。iOS 只在「这一页属于当�
 
 ## 公开分享（public share）
 
-只读子集挂在 `/api/v1/public/*`（`api.go:177`），走 `shareTokenMiddleware`：
+Job 分享的只读子集挂在 `/api/v1/public/*`，由 `shareTokenMiddleware` 校验。
 
-- 鉴权走 `?shareToken=` query（常量时间比对 Job 上的 `ShareToken`），**不是** header token。
+- 从 URL 查询参数 `shareToken` 读取凭证，与 Job 上的 `ShareToken` 比对。
 - `PublicGetSessionMessages` 先校验 `sessionId` 属于该 share job，再复用 `GetSessionMessages`。
 - 前端 `apiUrl` helper 在 public 模式给每个 URL 换前缀并追加 `?shareToken=`，SSE 也走同一鉴权。
 

@@ -235,6 +235,11 @@ run-frontend:
 		cd web && npm run dev; \
 	fi
 
+# The restart API builds into its staging directory and activates the release
+# separately after the startup check.
+ifneq ($(strip $(WEB_STAGE_DIR)),)
+web: stage-web
+else
 web:
 	@if [ -z "$$LOCAL_MEMORY" ]; then \
 		echo "❌ LOCAL_MEMORY environment variable is not set. Please set it first."; \
@@ -245,6 +250,7 @@ web:
 	@$(MAKE) build-frontend
 	@$(MAKE) build-web
 	@bash "$(CURDIR)/scripts/web-serve.sh" "$(CURDIR)" "$(BACKEND_PORT)" "$(SUDO)" "$(BACKEND_PROTO)"
+endif
 
 web-logs:
 	@tail -f $(BACKEND_LOG)

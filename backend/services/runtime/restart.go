@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/types/consts"
 	typepath "github.com/fanlv/sophia/backend/types/path"
 )
@@ -24,9 +25,8 @@ const startupCheckTimeout = time.Minute
 var webRestartMu sync.Mutex
 var webActivationInProgress bool
 
-// RestartWeb builds a complete candidate release and boots the candidate on an
-// isolated loopback listener before scheduling the process hand-off. The
-// running binary and static assets are untouched until both checks have passed.
+// RestartWeb updates the checkout, builds a candidate release, and boots it on
+// an isolated loopback listener before scheduling the process hand-off.
 func RestartWeb(_ context.Context) error {
 	if !webRestartMu.TryLock() {
 		return fmt.Errorf("a Web release build is already in progress; full log: %s", WebRestartLogPath)
@@ -78,13 +78,16 @@ func RestartWeb(_ context.Context) error {
 	defer logFile.Close()
 
 	// The request context may be cancelled by a browser/proxy timeout while the
-	// build is still healthy. Keep the release transaction on its own bounded
-	// context; callers still receive the final build error when connected.
+	// update or build is still in progress. Keep the release on its own bounded
+	// context so it can finish after the client disconnects.
 	buildCtx, cancelBuild := context.WithTimeout(context.Background(), webReleaseTimeout)
 	defer cancelBuild()
+	if err := updateWebCheckout(buildCtx, logFile, repoRoot); err != nil {
+		return fmt.Errorf("update Web checkout failed: %w", err)
+	}
 	if err := runReleaseCommand(
 		buildCtx, logFile, repoRoot, os.Environ(),
-		"make", "--no-print-directory", "stage-web", "WEB_STAGE_DIR="+stageDir,
+		"make", "--no-print-directory", "web", "WEB_STAGE_DIR="+stageDir,
 	); err != nil {
 		return fmt.Errorf("build candidate Web release failed: %w", err)
 	}
@@ -129,6 +132,25 @@ func RestartWeb(_ context.Context) error {
 		webRestartMu.Unlock()
 	})
 	keepStage = true
+	return nil
+}
+
+func updateWebCheckout(ctx context.Context, logFile *os.File, repoRoot string) error {
+	git, err := executil.LookPath("git")
+	if err != nil {
+		return err
+	}
+	env := replaceEnv(os.Environ(), map[string]string{"GIT_TERMINAL_PROMPT": "0"})
+	if err := runReleaseCommand(ctx, logFile, repoRoot, env, git, "fetch"); err != nil {
+		return err
+	}
+	if err := runReleaseCommand(ctx, logFile, repoRoot, env, git,
+		"merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{upstream}"); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(logFile, "WARN: Git could not fast-forward to the upstream branch. Building the current checkout.")
+	}
 	return nil
 }
 

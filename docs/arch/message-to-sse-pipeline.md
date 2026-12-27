@@ -1,165 +1,45 @@
-# 用户消息 → SSE 推送链路
+# 用户消息与 SSE 推送链路
 
-> 范围：从前端发送一条用户消息，到 SSE 把 AI 提供商产生的事件实时推回前端的完整调用链。
-> 适用：所有 AI 提供商统一走 ACP 子进程一条接入路径，共用同一套事件 buffer 与 SSE 通道。
-> 关联：`docs/feature-2026-05-13-sse-event-buffer-detail.md`（事件 buffer 重构方案，本架构落地于该方案之上）。
+Web 和 iOS 用 HTTP 创建任务、发送消息和读取历史，用 SSE 接收任务状态和流式结果。AI 提供商可以在本机或
+已配对的远端环境运行，共用 Sophia 后端的会话存储和客户端显示契约。
 
----
+| 内容 | 参考 |
+| --- | --- |
+| 会话落盘、并发与恢复 | [消息存储](message-storage.md) |
+| 历史分页、合并与分享 | [消息拉取](message-pull.md) |
+| SSE 缓冲、续传和慢客户端 | [事件流设计](sse-event-buffer-design.md) |
+| Graph 节点会话与运行事件 | [Graph 事件流](graph-run-message-storage-and-live-flow.md) |
+| 本机及远端 ACP Session | [ACP 执行链路](acp-ai-provider-message-flow.md) |
+| 早期事件流演进 | [历史背景](sse-event-buffer-history.md) |
 
-## 0. 消息子系统文档索引
+## 消息受理和执行
 
-本文是「用户消息 → SSE 推送」这条链路的时序总览。消息子系统按三个方向拆分了独立文档：
+- `POST /api/v1/job/create` 建立普通任务。发送到 `POST /api/v1/job/:jobId/message`，通过
+  `clientMessageId` 关联乐观气泡、后端回执和历史条目。结果未知时可用相同 ID 和相同请求重试。
+- `JobMessage` 解析请求和执行目标。普通 Job 忙碌时将消息及目标保存到服务端队列，等当前轮次结束后再调度。
+  `GET /api/v1/job/:jobId/message/:messageId` 可查询本次提交的回执。
+- `jobService.SendMessage` 启动异步轮次。`JobRunner.RunIteration` 按 Session 的环境、工作目录和 AI 提供商版本执行。
+  已识别的对话命令可直接返回结果和临时事件。 [路由](../../backend/cmd/web/api.go) · [受理入口](../../backend/cmd/web/handler/job_message.go) · [队列](../../backend/services/job/message_queue.go)
 
-| 方向 | 文档 |
-|------|------|
-| 消息**存储**（落盘、原子写、会话锁、去重、恢复、缓存） | [message-storage.md](./message-storage.md) |
-| 消息**拉取**（历史 REST、懒加载、前端合并去重、public 分享） | [message-pull.md](./message-pull.md) |
-| SSE **推送**（当前设计 / 恢复语义 / 慢客户端） | [sse-event-buffer-design.md](./sse-event-buffer-design.md) |
-| SSE 推送**演进背景**（旧链路问题与重构方向） | [sse-event-buffer-history.md](./sse-event-buffer-history.md) |
-| **Graph 运行**的存储与实时流差异 | [graph-run-message-storage-and-live-flow.md](./graph-run-message-storage-and-live-flow.md) |
-| **ACP 分支**特有链路（session 初始化 / 子进程握手 / prompt 发送 / 事件翻译） | [acp-ai-provider-message-flow.md](./acp-ai-provider-message-flow.md) |
+## 状态、历史与实时增量
 
----
+| 通道 | 内容 |
+| --- | --- |
+| `GET /api/v1/job/:jobId` | Job 快照和 `lastEventSeq` |
+| `GET /api/v1/job/:jobId/messages` | 普通 Job 的分页历史，可跨 Session |
+| `GET /api/v1/sessions/:sessionId/messages` | 单个 Session 的历史，Graph 节点对话使用此接口 |
+| `GET /api/v1/job/:jobId/events` | 普通 Job 的状态、轮次、用量、对话与队列事件 |
+| `GET /api/v1/job/:jobId/graph-run`、`/api/v1/job/:jobId/graph-run/events` | Graph 状态快照与事件流 |
 
-## 1. 整体时序
+ACP 更新由 `round.Builder` 聚合并转成统一事件。普通任务的 `aiProviderEventHandler` 发布消息、思考、工具和用量，
+思考复用文本事件并设置 `external.isThinking`。普通 Job 状态以持久化快照为准，已完成轮次以会话历史为准。
+临时事件用于当前连接的准备状态或命令提示，刷新时由快照和历史重建正式内容。
+[事件处理器](../../backend/services/job/ai_provider_event_handler.go) · [Job 快照](../../backend/cmd/web/handler/job.go) · [事件发布](../../backend/services/job/executor_pubsub.go)
 
-```
-┌──────────────┐  POST /api/v1/job/:jobId/message
-│   前端       │ ─────────────────────────────────► 同步返回 200
-│ (useJobChat) │  GET  /api/v1/job/:jobId         ◄───── 首屏：messages + job + lastEventSeq
-│              │  GET  /api/v1/job/:jobId/events  ◄───── SSE 流式推送（带 Last-Event-ID）
-└──────────────┘
-       ▲                                                      │
-       │                                                      ▼
-[8] SSE Writer ◄── [7] EventBus / Buffer ◄── [6] aiProviderEventHandler ◄── [5] ACP runner
-                                                  (agui.EventHandler   异步 goroutine
-                                                   的实现)
-```
+## SSE 订阅
 
-发送消息接口、首屏快照接口、事件订阅接口是 **三条独立** 的 HTTP 通道：
+普通 Job 先读取快照与历史，并从快照返回的事件序号开始订阅。单个 SSE writer 负责发送事件与心跳。
+可续传的事件携带递增序号，写出成功后推进读游标。续传点失效时，客户端根据快照和历史重建并重新订阅。
 
-- 发送接口立即返回 200，AI 提供商真正的执行在后台 goroutine 中进行；
-- 进入页面 / 刷新 / 410 fallback 时先调 `GET /api/v1/job/:jobId` 拿到 `(messages, job, lastEventSeq)`（响应是 `Job` 字段平铺 + `lastEventSeq` 一起的扁平 envelope，由 `JobGet` handler 经 `GetWithSnapshotSeq` 同时取出），UI 据此完整重建首屏；
-- 客户端再以 `lastEventSeq` 作为 `Last-Event-ID` 起点订阅 SSE，得到此后的实时增量；
-- 短暂断线重连不重拉快照，直接用客户端记住的最后一条事件 id 续传。
-
----
-
-## 2. 阶段拆解
-
-### ① HTTP 入口（同步、立即返回）
-
-| 步骤 | 位置 | 职责 |
-|---|---|---|
-| 路由注册 | `backend/cmd/web/api.go` | `POST /:jobId/message` → `Handler.JobMessage` |
-| Handler | `backend/cmd/web/handler/job_message.go` `JobMessage` | 解析请求、`/command` 快速路径分流、把消息落入 `user_input` 仓库 |
-| 参数构造 | `job_message.go` `prepareJobSend → prepareJobMessage → prepareInteractiveRun` | 拼装发送参数：aiProviderType / modelId / acpMode / sessionId / 多模态消息 |
-| 构造 runner | `backend/cmd/web/handler/job_runner.go` `newJobRunner` | 把 Handler 包装成 service 层依赖的 `JobRunner` 接口 |
-| 触发执行 | `jobService.SendMessage` | **此时 HTTP 已可返回 200** |
-
-### ② Service 异步调度
-
-| 步骤 | 位置 | 职责 |
-|---|---|---|
-| 入口 | `backend/services/job/executor_run.go` `SendMessage` | 校验 Job 状态、置 Running、按写入顺序契约先落 `job.json` 再发布 `JOB_STARTED` |
-| 起 goroutine | `runInteractive` | 真正的 AI 提供商执行从这里开始 **异步运行** |
-| 单轮执行 | `backend/services/job/executor_step.go` `executeAIProviderTurn` | 执行一次 AI 提供商 turn，按写入顺序契约维护 `job.json` 与事件 buffer |
-
-### ③ Iteration 收敛到 ACP
-
-| 步骤 | 位置 | 职责 |
-|---|---|---|
-| 入口 | `backend/cmd/web/handler/job_runner.go` `RunIteration` | 取 Session（必要时从磁盘 reload），统一走 ACP 路径 |
-| ACP 执行 | `backend/cmd/web/handler/ai_provider_run.go` `runACPInternal` | 取 ACP AI 提供商 lease → 按 modelId / acpMode / jobId 执行 |
-
-**关键约定**：所有 AI 提供商都是 ACP 子进程，注入同一个 `aiProviderEventHandler` 实例，产出的事件 schema 完全一致，前端无需区分 AI 提供商类型。
-
-### ④ EventHandler → model.Event
-
-`backend/services/job/ai_provider_event_handler.go` 实现 `agui.EventHandler` 接口，把回调转换成统一的 `model.Event`：
-
-| EventHandler 回调 | 对应 model.Event 类型 |
-|---|---|
-| `OnMessageStart / Delta / End` | `TEXT_MESSAGE_START / CONTENT / END` |
-| `OnThoughtStart / Delta / End` | 同上，但 `external.isThinking = true` |
-| `OnToolCallStart / Args / Result / End` | `TOOL_CALL_START / ARGS / RESULT / END` |
-| `OnTokenUsage` | `TOKEN_USAGE` |
-
-每个事件都套上公共字段（`sessionId / runId / jobId / path / timestamp`），最终交给事件 buffer 入队。
-
-### ⑤ Event Buffer（per-job in-memory，append-only）
-
-`backend/services/job/event_buffer.go` 与 `backend/services/job/executor_pubsub.go`：
-
-1. **入 buffer**：`Publish` 单写者串行追加，分配单调递增的序号，唤醒所有阻塞中的 reader；写入后永不修改。
-2. **订阅者**：`Subscribe(jobID, startSeq)` 注册一个独占 reader，仅持有一个 cursor；不再为每个订阅者准备独立队列。`startSeq` 不在 `[headSeq, nextSeq]` 区间时返回 `ErrSeqGone`，handler 映射为 410。
-3. **事件分类**：
-   - **A 类**（流式 token / 思考 / 工具流）：buffer 是唯一真源，整轮 GC——轮次结束 + `messages.jsonl` 该轮已落盘 + 所有活跃 cursor 越过 round end → 整轮释放
-   - **B 类**（`JOB_*` / `RUN_*` / `TOKEN_USAGE`）：state 真源在 `job.json`，所有活跃 cursor 越过即释放
-   - **Transient 类**（`COMMAND_SYSTEM_MESSAGE`）：通过 `PublishTransient` 仅广播给当前活跃订阅者一次，不入 append-only 序列、不占序号、刷新页面不重现
-4. **无终端特殊路径**：终态事件（`JOB_COMPLETED / STOPPED / FAILED`）走与其他事件相同的发布 / 投递 / cursor 推进流程；不再有 5s 超时强制交付与"超时丢弃"。
-5. **无慢订阅者驱逐**：慢订阅者只让自己的 cursor 推进慢，不影响其他订阅者、不反压 producer；GC 等所有 cursor 越过即可。
-
-### ⑥ SSE Handler 写回
-
-`backend/cmd/web/handler/job_lifecycle.go` `JobEvents`：
-
-1. 解析请求头 `Last-Event-ID`（缺省 / 非数字 / `0` 都解析为 0），调 `Subscribe(jobID, startSeq)` 拿到 reader。
-2. 序号超出 buffer 区间时 buffer 返回 `ErrSeqGone`，handler 直接以 **410 Gone** 响应，错误信息全量返回给客户端，触发前端走"重新拉首屏"路径。
-3. 创建 SSE writer，先发一帧 keep-alive 撬开代理 / CDN buffer。
-4. **单写者主循环**：用 `ReadWithTimeout(ctx, keepAliveInterval, batchSize)` 阻塞读 reader，按返回状态分支：
-   - **ReadOK**：`event.Seq` 写入 SSE `id` 字段、`data` 写序列化后的 `model.Event`、写成功后 `Ack(seq)` 推进 cursor；写失败一律退出 handler、cursor 不推进，客户端可凭 `Last-Event-ID` 续传。
-   - **ReadTimeout**：在同一 goroutine 里发一帧 keep-alive，再次进入读循环；keep-alive 写失败直接退出。
-   - **ReadClosed**：父 ctx 已取消或 buffer/reader 已关，退出。
-5. 收到终态事件后写 `[DONE]` 并关闭连接。
-6. 每次网络写都套写超时（30s 量级），超时归类为僵尸连接、立即拆掉。
-
-**单写者契约**：SSE writer 不是 goroutine-safe，因此事件写、keep-alive 写、`[DONE]` 写都从同一个 goroutine 发出，避免并发写竞争。
-
-### ⑦ 前端消费
-
-- `web/src/utils/sse-client.ts` —— 用 fetch + ReadableStream 自实现 SSE：手动维护 `Last-Event-ID`、指数退避重连、心跳监测、`[DONE]` 终止识别、`410` 触发 fallback。
-- `web/src/hooks/useJobChat.ts` —— `onEvent` 按 `event.type` 分发：更新 message 列表、token 计数、tool call 状态等。
-- 进入页面 / 刷新 / 410 fallback：先调 `GET /api/v1/job/:jobId` 拿 `(messages, job, lastEventSeq)`，UI 据此完整重建；以 `lastEventSeq` 作为初始 `Last-Event-ID` 订阅 SSE。
-- 短暂断线重连：直接用本地保存的最后一条事件 id 重连，不再拉快照。
-
----
-
-## 3. 关键约束 & 易踩坑点
-
-1. **HTTP 200 与执行解耦**：发送消息接口立即返回，AI 提供商在后台 goroutine 中跑；前端必须先订阅好 SSE 才能看到推送，否则只能靠下次刷新走快照路径补回首屏 state。
-2. **handler 共用**：所有 AI 提供商共用同一个 `aiProviderEventHandler`，前端拿到的事件 schema 完全一致，不区分 AI 提供商类型。
-3. **流式来源**：真正吐 token 的是各 ACP 子进程；quartet 侧只负责把 ACP 事件翻译成 UI 语义。
-4. **thought 没有独立事件类型**：复用 `TEXT_MESSAGE_*`，靠 `external.isThinking` 区分；前端渲染时必须读这个字段。
-5. **写入顺序契约**（关键）：
-   - **B 类事件先落 `job.json` 再 publish**——保证客户端任意时刻读 `job.json` 都不老于事件流，刷新页面不会出现"事件已发但 state 未落"的错位；GC 不需要等 `messages.jsonl`。
-   - **A 类轮次先落 `messages.jsonl` 再发 round end 事件**——保证 GC 看到 round end 时该轮成品已在 jsonl，整轮回收 chunks 不会让任何重连客户端"两边都看不到"。
-6. **续传与首屏的分工**：
-   - 短暂断连 → 用 `Last-Event-ID` 续传，buffer 还在区间内即可，零拉取消耗。
-   - 离线过久 / job 被 Start 重启过（buffer epoch 切换）→ 序号超出区间，服务端 410，前端走快照重建路径。
-   - 进入终态后回看 → 直接走快照，不再订阅 SSE。
-7. **慢订阅者天然背压**：慢只是 cursor 推进慢，对 producer 完全无影响；GC 等所有活跃 cursor 越过事件即可。事件不丢、不驱逐订阅者。
-8. **Transient 事件刷新即消失**：`/command` 类系统反馈通过 `PublishTransient` 投递，仅一次性可见，重连或刷新不会重现，避免 slash command 的副作用被反复触发。
-9. **错误全量透传**：buffer / handler 任何写入或订阅失败，错误信息原样回给客户端，不在中间层吞错。
-
----
-
-## 4. 关键文件速查表
-
-| 角色 | 文件 |
-|---|---|
-| 路由 | `backend/cmd/web/api.go` |
-| 发送消息 Handler | `backend/cmd/web/handler/job_message.go` |
-| 首屏快照 Handler | `backend/cmd/web/handler/job_lifecycle.go` |
-| Job Runner 适配 | `backend/cmd/web/handler/job_runner.go` |
-| AI 提供商入口 | `backend/cmd/web/handler/ai_provider_run.go` |
-| Job Service - 异步调度 | `backend/services/job/executor_run.go` |
-| Job Service - AI Provider turn | `backend/services/job/executor_step.go` |
-| ACP AI 提供商会话与运行 | `backend/services/aiprovider/acp/` |
-| EventHandler 实现 | `backend/services/job/ai_provider_event_handler.go` |
-| Event Buffer / 分类 GC | `backend/services/job/event_buffer.go` |
-| EventBus / Pub/Sub | `backend/services/job/executor_pubsub.go` |
-| SSE Handler | `backend/cmd/web/handler/job_lifecycle.go` |
-| 事件类型定义 | `backend/types/model/event.go` |
-| 前端 SSE 客户端 | `web/src/utils/sse-client.ts` |
-| 前端集成 Hook | `web/src/hooks/useJobChat.ts` |
+Graph 活跃时页面使用 Graph SSE，运行等待输入或结束时切换到普通 Job SSE。Web 和 iOS 的聊天页合并历史与增量，
+保留消息 ID 和已读分页位置。超时或关闭时释放当前流的资源。 [普通 SSE handler](../../backend/cmd/web/handler/job_lifecycle.go) · [Web 对话](../../web/src/hooks/useJobChat.ts) · [iOS 对话](../../ios/Sophia/Features/Chat/ChatViewModel.swift)

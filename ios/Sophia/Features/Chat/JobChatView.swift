@@ -667,7 +667,9 @@ struct JobChatView<HomeActions: View>: View {
                                         case .tools(let messages):
                                             ToolActivityGroup(messages: messages, openGroups: $openToolGroups, openCalls: $openToolCalls)
                                         case .process(let process, let expanded):
-                                            ReplyProcessDisclosure(process: process, expanded: expanded) {
+                                            ReplyProcessDisclosure(
+                                                process: process, expanded: expanded, contentWidth: timelineContentWidth
+                                            ) {
                                                 beginTimelineBrowsing()
                                                 if expanded {
                                                     openReplyProcesses.subtract(process.messageIDs)

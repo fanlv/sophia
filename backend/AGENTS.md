@@ -20,7 +20,9 @@
 - `backend/services/aiprovider/acp` 管理对话、AI 提供商会话和回放。标题与群聊回复等单次文本生成由 `backend/services/aiprovider/textgen` 调用 CLI。
 - `backend/services/aiprovider/catalog` 管理稳定的 AI 提供商 ID 与历史运行定义。`probe`、`authentication`、`install`、`versioncheck` 和 `usage` 分别负责探测、登录、安装、版本检查及订阅配额。`codexaccounts` 管理 Codex 账号切换与凭据协调，对客户端仅返回元信息。
 - 获取 AI 提供商用量时并行获取 CLI 版本，并将版本填入用量响应。
-- `backend/services/job` 管理对话执行、队列与恢复，`backend/services/session` 管理会话。`backend/services/graph` 管理图工作流，`backend/services/schedule` 管理 Prompt 与工作流定时器、执行记录和对应会话。 [定时任务设计](../docs/feature/feature-2026-11-27-timer-management.md)
+- `backend/services/job` 管理对话执行、持久队列与恢复，`backend/services/session` 管理会话。`backend/services/graph` 管理图工作流，`backend/services/schedule` 管理 Prompt 与工作流定时器、执行记录和对应会话。 [定时任务](../README.zh-CN.md#定时任务)
+- `backend/services/environments` 管理远端配对、授权和连接，`backend/pkg/daemon` 实现共享协议和目标机操作。Agent 绑定和目录解析分别位于 `backend/services/agent` 与 `backend/pkg/workdir`。根据实际 Session 或队列消息解析交互任务的环境和目录，早期记录的空环境 ID 解析成 `local`。 [执行目录](../docs/arch/permissions/02-agent-workdir.md)
+- `backend/services/reader` 管理阅读器目录、文档读取与批注，`backend/repository/reader.go` 按账号和环境保存阅读器数据。APNs 登记、投递和推送归档由 `backend/services/taskpush` 处理。
 - `backend/services/usagestats` 归集 Token 和工具调用。IM 接入由 `backend/pkg/messaging` 和 `backend/services/im` 承担，主动微信消息的持久队列在 `backend/services/wechatoutbox`。
 
 ## 数据与配置
@@ -30,21 +32,23 @@
 | 路径 | 内容 |
 | --- | --- |
 | `sophia/config/` | 认证、Agent 配置、Prompt、工作流、定时器和消息预设 |
-| `sophia/data/` | 设置、AI 提供商目录、Job、Session、上传、IM 和分享数据 |
+| `sophia/data/` | 设置、AI 提供商目录、Job、Session、上传、阅读器、IM 和分享数据 |
 | `sophia/usage-stats/` | 按月分片的统计，仅支持当前 schema。同版本的内容迁移与写入、刷盘串行 |
-| `var/sophia/state/` | Agent 本机目录、会话、定时器审批和执行记录等持久运行状态 |
+| `var/sophia/state/` | Agent 目录绑定、远端环境登记、定时器审批和执行记录、APNs 推送等持久运行状态 |
+| `var/sophia/secrets/` | APNs 等部署凭据 |
 | `var/sophia/cache/` | 可重建缓存 |
 | `var/sophia/tmp/` | 进程临时文件 |
 
 - 新增 Sophia 业务环境变量时，在 `backend/types/consts` 声明常量并写明含义。`SOPHIA_CORS_ORIGINS` 默认仅同源，跨域 Cookie 需要明确来源。`SOPHIA_TRUSTED_PROXIES` 默认只信任回环。`SOPHIA_LOG_HTTP_BODY` 默认关闭，开启可能记录密钥。 [配置表](../README.zh-CN.md#配置)
-- Job 对话及 Graph 的 Prompt、终点结束 Hook 共用 `backend/pkg/shellhook`。Hook 使用 `SOPHIA_*` 上下文，并为旧脚本导出 `QUARTET_*` 别名。临时脚本写入 `$LOCAL_MEMORY/var/sophia/tmp/shell/`，无法解析该根目录时使用系统临时目录。Job 工作目录仅用于执行。Hook 输出用于展示与日志，失败只记录告警。
+- Job 对话及 Graph 的 Prompt、终点结束 Hook 共用 `backend/pkg/shellhook`。Hook 使用 `SOPHIA_*` 上下文，并为旧脚本导出 `QUARTET_*` 别名。脚本在绑定的环境和工作目录执行。本机临时脚本使用 `$LOCAL_MEMORY/var/sophia/tmp/shell/` 或系统临时目录，远端使用 daemon 状态目录下的 `shell/`。Hook 输出用于展示与日志，失败只记录告警。
 
 ## HTTP API 与事件流
 
-- Sophia 面向个人电脑或可信环境。账号共享 Agent和业务数据，RBAC 控制功能权限。
-- 在 `backend/cmd/web/api.go` 的 `registerRoutes` 注册路由。`GET /api/v1/health`、`POST /api/v1/auth/init`、`POST /api/v1/auth/login` 无需会话。health 返回服务状态、构建时间、实例 ID 与认证状态。
+- Sophia 面向个人电脑或可信环境。账号共享 Agent 和任务，RBAC 控制功能权限。远端操作还需校验对应环境的授权，按目标环境验证目录。
+- 在 `backend/cmd/web/api.go` 的 `registerRoutes` 注册路由。启动、登录和两步验证挑战有独立入口。匿名 health 返回服务状态、构建时间、实例 ID 与认证状态。
 - 私有 API 使用 `quartet_session` Cookie。除 `GET`、`HEAD`、`OPTIONS` 外还需登录响应中的 `X-CSRF-Token`。新增私有路由使用 `permit(...)`，优先复用已有权限。权限定义、中文说明和依赖在 `backend/services/auth`。
-- 公共分享只开放 `GET` 读取及 SSE。Job 分享用 `shareTokenMiddleware` 校验 `shareToken`，`/api/v1/public/file-preview/*` 由 handler 校验独立的 `fileShareToken`。动作、版本及接受调用方 URL 的服务端代理走私有鉴权。
+- daemon 配对用短期一次性配对码，连接、执行流和取消配对用独立的设备凭据。`/api/v1/execution-environments` 是用户管理入口，遵循 Cookie、CSRF 和权限校验。 [HTTP 鉴权](../docs/arch/permissions/03-http-api-auth.md)
+- 公共分享只开放 `GET` 读取及 SSE。Job 分享用 `shareTokenMiddleware` 校验 `shareToken`，文件与推送正文分享由 `/api/v1/public/file-preview/*` 校验独立的 `fileShareToken`。动作、版本及接受调用方 URL 的服务端代理走私有鉴权。
 - 查询和流式接口通常用 `GET`，创建与动作通常用 `POST`，更新用 `PUT` 或 `PATCH`，删除用 `DELETE`。文件接口按需使用 JSON 或 multipart。
 - gzip 只处理满足阈值的缓冲 JSON。SSE 和文件下载保持流式输出。静态回落在具体路由之后注册，非 API 路径可回落到 SPA，未知 `/api` 路径返回 JSON 404。
 - 新增 SSE 用 handler 的 `newSSEWriter`，保留 flush 语义。出错时只结束当前流，保留 HTTP/2 共享连接。

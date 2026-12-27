@@ -155,7 +155,7 @@ struct APIClient: @unchecked Sendable {
     }
 
     func restartWeb() async throws -> WebRestartResponse {
-        try await request(path: "api/v1/system/restart-web", method: "POST")
+        try await request(path: "api/v1/system/restart-web", method: "POST", timeout: 12 * 60)
     }
 
     func currentUser() async throws -> AuthPrincipal {

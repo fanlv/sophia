@@ -2268,7 +2268,7 @@ private struct GroupChatReplyContent<FooterActions: View>: View {
                         case .tools(let messages):
                             ToolActivityGroup(messages: messages, openGroups: $openToolGroups, openCalls: $openToolCalls)
                         case .process(let process, let expanded):
-                            ReplyProcessDisclosure(process: process, expanded: expanded) {
+                            ReplyProcessDisclosure(process: process, expanded: expanded, contentWidth: width) {
                                 onBrowse()
                                 showsProcess.toggle()
                             }

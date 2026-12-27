@@ -45,7 +45,7 @@
 - 等宽和圆体分别使用系统 SF Mono 和 SF Rounded，汉字依次回退到思源黑体 SC、苹方简体。登录输入框、Graph 信息标签和代码等已有等宽场景沿用现有字族。
 - 常规、强调和加粗分别用打包的 Regular（400）、Medium（500）和 Bold（700）。加粗或强调时，通过共享排版入口指定字重以保留中文回退链。 [共享排版入口](../ios/Sophia/Core/Design/SophiaTheme.swift)
 
-全局字号使用 `Font.quartet`，聊天刻度使用 `Font.chat`。聊天基准按全局档位减 2.5pt，低于 9pt 时取 9pt。两套基准字号均随系统动态字体缩放。 [字号刻度](../ios/Sophia/Core/Design/SophiaTheme.swift)
+全局字号使用 `Font.sophia`，聊天刻度使用 `Font.chat`。聊天基准按全局档位减 2.5pt，低于 9pt 时取 9pt。两套基准字号均随系统动态字体缩放。 [字号刻度](../ios/Sophia/Core/Design/SophiaTheme.swift)
 
 | 档位 | 全局基准（pt） | 聊天基准（pt） | 常见用途 |
 | --- | --- | --- | --- |
