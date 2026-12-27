@@ -8,7 +8,7 @@ test('applies system appearance outside settings and preserves a manual choice a
   const openSettings = page.getByTestId('settings-open-button')
   const settings = page.getByTestId('settings-modal')
   const uiTab = settings.locator('[data-settings-tab="ui"]')
-  const appearance = settings.getByTestId('settings-content').getByRole('combobox')
+  const appearance = settings.locator('#settings-appearance')
 
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await page.emulateMedia({ colorScheme: 'light' })
@@ -35,4 +35,44 @@ test('applies system appearance outside settings and preserves a manual choice a
   await expect(root).toHaveAttribute('data-theme', 'light')
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'light')
+})
+
+test('applies the selected interface font and restores it after reload', async ({ page }) => {
+  await page.goto('/')
+
+  const body = page.locator('body')
+  const openSettings = page.getByTestId('settings-open-button')
+  const settings = page.getByTestId('settings-modal')
+  const uiTab = settings.locator('[data-settings-tab="ui"]')
+  const font = settings.locator('#settings-ui-font')
+
+  await openSettings.click()
+  await uiTab.click()
+  await expect(font).toHaveValue('default')
+  expect(await font.locator('option').count()).toBeGreaterThanOrEqual(21)
+
+  await font.selectOption('inter')
+  await expect(body).toHaveCSS('font-family', /^"Inter Variable"/)
+  await expect.poll(async () => page.evaluate(async () => {
+    const faces = await document.fonts.load('16px "Inter Variable"', 'Sophia')
+    return faces.length
+  })).toBeGreaterThan(0)
+
+  await font.selectOption('noto-serif-sc')
+  await expect(body).toHaveCSS('font-family', /^"Noto Serif SC Variable"/)
+  await expect.poll(async () => page.evaluate(async () => {
+    const faces = await document.fonts.load('16px "Noto Serif SC Variable"', '把想法变成作品')
+    return faces.length
+  })).toBeGreaterThan(0)
+
+  await page.reload()
+  await expect(body).toHaveCSS('font-family', /^"Noto Serif SC Variable"/)
+  await openSettings.click()
+  await uiTab.click()
+  await expect(font).toHaveValue('noto-serif-sc')
+
+  await font.selectOption('default')
+  await expect(body).toHaveCSS('font-family', /^"Avenir Next"/)
+  await page.reload()
+  await expect(body).toHaveCSS('font-family', /^"Avenir Next"/)
 })

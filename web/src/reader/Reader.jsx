@@ -11,8 +11,6 @@ import { formatCommentsSummary, formatLineLabel } from './comments-core.js';
 import { ThemeContext } from './mermaid.jsx';
 import { Outline, useReading } from './outline.jsx';
 import { ShareActions } from './ShareActions.jsx';
-import './app.css';
-import './prose.css';
 
 export function Reader({ environments, environmentId, onEnvironmentChange, canReadPush, canShare }) {
   const { api, load } = useReaderScope();

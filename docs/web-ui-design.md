@@ -16,7 +16,8 @@
 
 ## 排版与字体
 
-- 界面英文和数字优先使用 Avenir Next，中文正文和控件使用本机安装的汉仪文黑 55S，标题使用 65W。字族缺失时按 `--font-system` 回退到平台系统字体。 [全局样式](../web/src/index.css)
+- 默认界面的英文和数字优先使用 Avenir Next，中文正文和控件使用本机安装的汉仪文黑 55S，标题使用 65W。字族缺失时按 `--font-system` 回退到平台系统字体。 [全局样式](../web/src/index.css)
+- 「设置 → UI 设置」可即时切换界面字体，提供中英文预览。选项按中文、无衬线、衬线和等宽分组，保存在当前浏览器。选中字体时按需加载同源资源，缺字沿用中文和平台系统字体的回退顺序。 [字体选项](../web/src/utils/uiFont.ts)
 - 共享等宽字族为 `--font-mono`，依次为 `'SFMono-Regular', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, monospace`。聊天行内代码用此字族，代码块正文沿用 `'SF Mono', 'Monaco', 'Inconsolata', 'Menlo', monospace`。路径、日志、终端等已有专用字体的组件沿用各自的回退顺序。 [聊天排版](../web/src/components/MessageItem.css) · [聊天主题](../web/src/native-theme.css)
 - Markdown 文件预览正文用 `Charter, 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif`，标题用 `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif`。 [文件预览排版](../web/src/components/FilePreviewPage.css)
 

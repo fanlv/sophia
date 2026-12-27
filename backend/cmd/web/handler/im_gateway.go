@@ -628,57 +628,51 @@ func (g *imGateway) enqueueRouteToJob(ctx context.Context, msg *messaging.Messag
 }
 
 func (g *imGateway) buildQueuedJobTask(ctx context.Context, msg *messaging.Message) (*imQueuedJobTask, error) {
-	_, msgAIProvider := g.h.settingsService.GetIMConfig()
-	if msgAIProvider == nil || msgAIProvider.AIProviderID == "" {
-		return nil, userErrorf("未配置 IM 会话 AI 提供商，请在设置中配置")
-	}
-	resolved, found, err := g.h.aiProviderCatalog.Resolve(ctx, msgAIProvider.AIProviderID)
-	if err != nil {
-		return nil, fmt.Errorf("解析 IM 会话 AIProviderID %q 失败: %w", msgAIProvider.AIProviderID, err)
-	}
-	if !found {
-		return nil, userErrorf("IM 会话 AIProviderID %q 不存在", msgAIProvider.AIProviderID)
-	}
-	if resolved.Deprecated || resolved.Lifecycle != model.AIProviderLifecycleActive {
-		return nil, userErrorf(
-			"IM 会话 AIProviderID %q 当前不可执行: deprecated=%t lifecycle=%s",
-			msgAIProvider.AIProviderID,
-			resolved.Deprecated,
-			resolved.Lifecycle,
-		)
-	}
-
 	mapping, err := g.store.GetJobMapping(string(msg.Platform), msg.ChatID)
 	if err != nil {
 		return nil, fmt.Errorf("load mapping failed: %w", err)
 	}
+	settings, err := g.h.settingsService.GetSettings()
+	if err != nil {
+		return nil, fmt.Errorf("load IM role settings: %w", err)
+	}
 
-	j, wsID, err := g.resolveJob(ctx, msg, mapping, msgAIProvider, resolved.AIProviderID)
+	agentID := settings.AgentRoles[model.AgentRoleIMSession]
+	var legacy *model.IMSessionAIProviderConfig
+	if cfg := settings.IMSessionAIProvider; agentID == "" && cfg != nil && cfg.AIProviderID != "" {
+		resolved, err := g.h.resolveRoleAIProvider(ctx, cfg.AIProviderID, false)
+		if err != nil {
+			return nil, fmt.Errorf("resolve IM session AI Provider: %w", err)
+		}
+		next := *cfg
+		next.AIProviderID = resolved.AIProviderID
+		legacy = &next
+		agentID = settings.IMAgentID
+	}
+
+	j, err := g.resolveJob(ctx, msg, mapping, agentID, legacy)
 	if err != nil {
 		return nil, fmt.Errorf("无法处理消息: %w", err)
 	}
-	logger.Debugf(ctx, "[im] resolve job: chat=%s jobId=%s aiProviderId=%s revision=%s model=%s mode=%s thought_level=%s",
-		msg.ChatID, j.ID, msgAIProvider.AIProviderID, resolved.Revision, msgAIProvider.ModelID, msgAIProvider.ACPMode, msgAIProvider.ACPThoughtLevel)
-
-	if err := g.saveJobMapping(ctx, msg, mapping, wsID, j.ID); err != nil {
+	logger.Debugf(ctx, "[im] resolved chat=%s jobId=%s agentId=%s", msg.ChatID, j.ID, j.AgentID)
+	if err := g.saveJobMapping(ctx, msg, mapping, j.AgentID, j.ID); err != nil {
 		logger.Errorf(ctx, "[im] save chat->job mapping failed: chat=%s jobId=%s err=%v", msg.ChatID, j.ID, err)
 	}
 
-	return &imQueuedJobTask{
-		msg: msg,
-		req: &model.JobMessageRequest{
-			Messages: []model.RequestMessage{{
-				Role:    "user",
-				Content: msg.Content,
-			}},
-			AIProviderType:  resolved.AIProviderID,
-			ModelID:         msgAIProvider.ModelID,
-			ClientMessageID: imClientMessageID(msg),
-			ACPMode:         msgAIProvider.ACPMode,
-			ACPThoughtLevel: msgAIProvider.ACPThoughtLevel,
-		},
-		jobID: j.ID,
-	}, nil
+	req := &model.JobMessageRequest{
+		Messages: []model.RequestMessage{{
+			Role:    "user",
+			Content: msg.Content,
+		}},
+		ClientMessageID: imClientMessageID(msg),
+	}
+	if legacy != nil {
+		req.AIProviderType = legacy.AIProviderID
+		req.ModelID = legacy.ModelID
+		req.ACPMode = legacy.ACPMode
+		req.ACPThoughtLevel = legacy.ACPThoughtLevel
+	}
+	return &imQueuedJobTask{msg: msg, req: req, jobID: j.ID}, nil
 }
 
 // imClientMessageID namespaces a platform delivery ID by its source chat. IM
@@ -1143,7 +1137,12 @@ func (g *imGateway) handleCommand(ctx context.Context, msg *messaging.Message, c
 		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "操作失败，请重试。")
 		return
 	}
-	wsID, err := g.resolveAgentID(mapping)
+	settings, err := g.h.settingsService.GetSettings()
+	if err != nil {
+		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "读取 IM 角色配置失败: "+err.Error())
+		return
+	}
+	wsID, err := g.resolveAgentID(mapping, firstNonEmptyString(settings.AgentRoles[model.AgentRoleIMSession], settings.IMAgentID))
 	if err != nil {
 		logger.Errorf(ctx, "[im] resolve default Agent: %v", err)
 	}
@@ -1253,9 +1252,15 @@ func appendBeforeJobLine(text, line string) string {
 }
 
 func (g *imGateway) handleGroupChat(ctx context.Context, msg *messaging.Message) {
-	replyAIProvider := g.h.settingsService.GetGroupReplyAIProvider()
-	if replyAIProvider == nil || replyAIProvider.AIProviderID == "" {
-		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "生成回复失败: 未配置群聊回复 AI 提供商，请在设置中配置。")
+	settings, err := g.h.settingsService.GetSettings()
+	if err != nil {
+		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "生成回复失败: "+err.Error())
+		return
+	}
+	agentID := settings.AgentRoles[model.AgentRoleGroupReply]
+	legacy := settings.GroupReplyAIProvider
+	if agentID == "" && (legacy == nil || legacy.AIProviderID == "") {
+		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "生成回复失败: 请在角色分工中选择群聊回复 Agent。")
 		return
 	}
 
@@ -1269,12 +1274,14 @@ func (g *imGateway) handleGroupChat(ctx context.Context, msg *messaging.Message)
 
 	logger.Debugf(ctx, "[im] group chat prompt len=%d", len(prompt))
 
-	if id, agentErr := g.resolveAgentID(nil); agentErr == nil {
-		if ws, ok := g.h.agentService.Find(id); ok {
-			ctx = g.h.withExecutionEnvironment(ctx, ws.EnvironmentID)
+	if agentID == "" {
+		if id, agentErr := g.resolveAgentID(nil, firstNonEmptyString(settings.AgentRoles[model.AgentRoleIMSession], settings.IMAgentID)); agentErr == nil {
+			if ws, ok := g.h.agentService.Find(id); ok {
+				ctx = g.h.withExecutionEnvironment(ctx, ws.EnvironmentID)
+			}
 		}
 	}
-	reply, err := g.h.generateText(ctx, *replyAIProvider, prompt, msg.Content)
+	reply, err := g.h.generateRoleText(ctx, agentID, legacy, prompt, msg.Content)
 	if err != nil {
 		logger.Errorf(ctx, "[im] group chat: generate reply failed: chat=%s err=%v", msg.ChatID, err)
 		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "生成回复失败: "+err.Error())
@@ -1348,36 +1355,43 @@ func (g *imGateway) resolveJob(
 	ctx context.Context,
 	msg *messaging.Message,
 	mapping *model.IMJobMapping,
-	msgAIProvider *model.IMSessionAIProviderConfig,
-	aiProviderCommand string,
-) (*model.Job, string, error) {
+	defaultAgentID string,
+	legacy *model.IMSessionAIProviderConfig,
+) (*model.Job, error) {
 	if mapping != nil && mapping.JobID != "" {
-		if j, ok := g.h.jobService.Get(mapping.JobID); ok {
-			return j, mapping.AgentID, nil
+		if j, ok := g.h.jobService.Get(mapping.JobID); ok && !j.Deleted {
+			return j, nil
 		}
 	}
 
-	wsID, err := g.resolveAgentID(mapping)
+	creationID := imCreateJobClientMessageID(msg)
+	if creationID != "" {
+		if j, ok := g.h.jobService.Get(jobsvc.IdempotentJobID(creationID)); ok && !j.Deleted && j.CreationClientMessageID == creationID {
+			return j, nil
+		}
+	}
+	if defaultAgentID == "" && legacy == nil && (mapping == nil || mapping.AgentID == "") {
+		return nil, fmt.Errorf("请在角色分工中选择 IM 会话 Agent，或使用 /agent use <id>")
+	}
+	wsID, err := g.resolveAgentID(mapping, defaultAgentID)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	if wsID == "" {
-		return nil, "", fmt.Errorf("未配置 IM Agent，请在设置中配置 im_agent_id 或使用 /agent use <id>")
-	}
-
 	ws, ok := g.h.agentService.Find(wsID)
 	if !ok {
-		return nil, "", fmt.Errorf("Agent %s 不存在", wsID)
+		return nil, fmt.Errorf("Agent %q 不存在", wsID)
 	}
 
 	req := &model.CreateJobRequest{
-		AIProviderType:  aiProviderCommand,
-		ModelID:         msgAIProvider.ModelID,
-		ACPMode:         msgAIProvider.ACPMode,
-		ACPThoughtLevel: msgAIProvider.ACPThoughtLevel,
 		Mode:            model.JobModeInteractive,
 		AgentID:         wsID,
-		ClientMessageID: imCreateJobClientMessageID(msg),
+		ClientMessageID: creationID,
+	}
+	if legacy != nil {
+		req.AIProviderType = legacy.AIProviderID
+		req.ModelID = legacy.ModelID
+		req.ACPMode = legacy.ACPMode
+		req.ACPThoughtLevel = legacy.ACPThoughtLevel
 	}
 	if model.ExecutionEnvironmentID(ws.EnvironmentID) == model.LocalEnvironmentID && ws.BindingVersion <= 1 && ws.WorkdirTemplate == "" {
 		req.Workdir = ws.Workdir
@@ -1387,25 +1401,17 @@ func (g *imGateway) resolveJob(
 
 	j, _, err := g.h.createJobIdempotent(ctx, req)
 	if err != nil {
-		return nil, "", fmt.Errorf("create job failed: %w", err)
+		return nil, fmt.Errorf("create job failed: %w", err)
 	}
-
-	j.Title = consts.DefaultJobTitle
-	if err := g.h.jobService.UpdateTitle(j.ID, consts.DefaultJobTitle); err != nil {
-		logger.Errorf(ctx, "[im] update job title failed: jobId=%s err=%v", j.ID, err)
-	}
-
-	logger.Debugf(ctx, "[im] create job=%s for chat=%s", j.ID, msg.ChatID)
-	return j, wsID, nil
+	return j, nil
 }
 
-func (g *imGateway) resolveAgentID(mapping *model.IMJobMapping) (string, error) {
+func (g *imGateway) resolveAgentID(mapping *model.IMJobMapping, defaultAgentID string) (string, error) {
 	if mapping != nil && mapping.AgentID != "" {
 		return mapping.AgentID, nil
 	}
-	cfgWsID, _ := g.h.settingsService.GetIMConfig()
-	if cfgWsID != "" {
-		return cfgWsID, nil
+	if defaultAgentID != "" {
+		return defaultAgentID, nil
 	}
 	if g.h.agents != nil {
 		return g.h.agents.MainAgentID()

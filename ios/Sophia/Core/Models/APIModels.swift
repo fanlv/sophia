@@ -3973,64 +3973,12 @@ struct AIProviderCodeResponse: Decodable, Sendable {
     let warning: String?
 }
 
-/// 标题生成 / 群回复 / IM 会话三个角色共用的配置载体。
-struct AIProviderRoleConfig: Decodable, Hashable, Sendable {
-    var aiProviderId: String
-    var modelId: String
-    var acpMode: String
-    var acpThoughtLevel: String
-
-    init(aiProviderId: String = "", modelId: String = "", acpMode: String = "", acpThoughtLevel: String = "") {
-        self.aiProviderId = aiProviderId
-        self.modelId = modelId
-        self.acpMode = acpMode
-        self.acpThoughtLevel = acpThoughtLevel
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case aiProviderId = "ai_provider_id"
-        case modelId = "model_id"
-        case acpMode = "acp_mode"
-        case acpThoughtLevel = "acp_thought_level"
-    }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        aiProviderId = try values.decodeIfPresent(String.self, forKey: .aiProviderId) ?? ""
-        modelId = try values.decodeIfPresent(String.self, forKey: .modelId) ?? ""
-        acpMode = try values.decodeIfPresent(String.self, forKey: .acpMode) ?? ""
-        acpThoughtLevel = try values.decodeIfPresent(String.self, forKey: .acpThoughtLevel) ?? ""
-    }
-}
-
-/// 保存角色配置的请求体。IM 会话角色额外携带 `acp_mode`。
-struct AIProviderRoleSaveRequest: Encodable, Sendable {
-    let aiProviderId: String
-    let modelId: String
-    let acpMode: String?
-    let acpThoughtLevel: String
-
-    init(config: AIProviderRoleConfig, includeMode: Bool) {
-        aiProviderId = config.aiProviderId
-        modelId = config.modelId
-        acpMode = includeMode ? config.acpMode : nil
-        acpThoughtLevel = config.acpThoughtLevel
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case aiProviderId = "ai_provider_id"
-        case modelId = "model_id"
-        case acpMode = "acp_mode"
-        case acpThoughtLevel = "acp_thought_level"
-    }
-}
-
-struct AIProviderRoleConfigResponse: Decodable, Sendable {
+struct AgentRoleSettingsResponse: Decodable, Sendable {
     let code: Int
-    let config: AIProviderRoleConfig?
+    let agentIds: [String: String]
+    let legacyRoles: [String]?
+}
 
-    enum CodingKeys: String, CodingKey {
-        case code
-        case config
-    }
+struct AgentRoleSettingsUpdate: Encodable, Sendable {
+    let agentIds: [String: String]
 }

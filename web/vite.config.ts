@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { dependencies } from './package.json'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const localMemory = process.env.LOCAL_MEMORY?.trim()
@@ -30,7 +31,22 @@ const e2ePort = (() => {
 })()
 
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'sophia-font-licenses',
+      apply: 'build',
+      generateBundle() {
+        const licenses = Object.keys(dependencies)
+          .filter(name => /^@fontsource(?:-variable)?\//.test(name))
+          .map(name => {
+            const text = fs.readFileSync(path.join(__dirname, 'node_modules', name, 'LICENSE'), 'utf8')
+            return `${name}\n\n${text.trim()}`
+          })
+        this.emitFile({ type: 'asset', fileName: 'font-licenses.txt', source: licenses.join('\n\n') })
+      },
+    },
+  ],
   ...(viteCacheDir ? { cacheDir: viteCacheDir } : {}),
   // Production build (`vite build`) output. The backend serves this directory
   // as the web UI root, so it goes to the repo root `static/` (one level up

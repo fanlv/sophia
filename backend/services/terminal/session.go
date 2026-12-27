@@ -29,21 +29,13 @@ type process struct {
 	kill   func()
 }
 
-type serverMessage struct {
-	Type     string `json:"type"`
-	Workdir  string `json:"workdir,omitempty"`
-	Shell    string `json:"shell,omitempty"`
-	ExitCode *int   `json:"exitCode,omitempty"`
-	Message  string `json:"message,omitempty"`
-}
-
-func writeJSON(conn *websocket.Conn, message serverMessage) error {
+func writeJSON(conn *websocket.Conn, message model.TerminalStreamMessage) error {
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	return conn.WriteJSON(message)
 }
 
 func sendError(conn *websocket.Conn, err error) {
-	_ = writeJSON(conn, serverMessage{Type: "error", Message: err.Error()})
+	_ = writeJSON(conn, model.TerminalStreamMessage{Type: "error", Message: err.Error()})
 }
 
 func proxyTerminal(ctx context.Context, browser, remote *websocket.Conn, authorize func() error) error {
@@ -57,6 +49,10 @@ func proxyTerminal(ctx context.Context, browser, remote *websocket.Conn, authori
 	forward := func(from, to *websocket.Conn, check func() error) {
 		for {
 			kind, data, err := from.ReadMessage()
+			if websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+				done <- to.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(writeTimeout))
+				return
+			}
 			if err == nil && check != nil {
 				err = check()
 			}
@@ -121,7 +117,7 @@ func relay(ctx context.Context, conn *websocket.Conn, p *process, workdir string
 		}
 	}()
 
-	if err := writeJSON(conn, serverMessage{Type: "ready", Workdir: workdir, Shell: p.shell}); err != nil {
+	if err := writeJSON(conn, model.TerminalStreamMessage{Type: "ready", Workdir: workdir, Shell: p.shell}); err != nil {
 		return err
 	}
 	conn.SetReadLimit(maxFrameSize)
@@ -191,7 +187,7 @@ func relay(ctx context.Context, conn *websocket.Conn, p *process, workdir string
 		sendError(conn, waitErr)
 		return waitErr
 	}
-	if err := writeJSON(conn, serverMessage{Type: "exit", ExitCode: &exitCode}); err != nil {
+	if err := writeJSON(conn, model.TerminalStreamMessage{Type: "exit", ExitCode: &exitCode}); err != nil {
 		return err
 	}
 	return conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(writeTimeout))

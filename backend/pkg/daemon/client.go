@@ -226,6 +226,7 @@ func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host H
 	if cfg.Credential == "" || cfg.EnvironmentID == "" || cfg.Installation == "" {
 		return errors.New("pair this daemon before starting it")
 	}
+	host.SSHRelay = worker.sshPort != 0
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	streams := &clientStreams{slots: semaphore.NewWeighted(maxDaemonStreams), restart: c.Restart, cancel: cancel}

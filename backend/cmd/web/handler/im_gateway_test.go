@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanlv/sophia/backend/pkg/messaging"
-	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/config"
 	imservice "github.com/fanlv/sophia/backend/services/im"
 	jobsvc "github.com/fanlv/sophia/backend/services/job"
@@ -78,12 +77,11 @@ func (r *fakeMediaReplier) ReplyMedia(_ context.Context, messageID string, media
 
 type imTaskSettings struct {
 	config.SettingsService
-	agentID    string
-	aiProvider *model.IMSessionAIProviderConfig
+	settings model.Settings
 }
 
-func (s *imTaskSettings) GetIMConfig() (string, *model.IMSessionAIProviderConfig) {
-	return s.agentID, s.aiProvider
+func (s *imTaskSettings) GetSettings() (*model.Settings, error) {
+	return &s.settings, nil
 }
 
 type imTaskStore struct {
@@ -219,9 +217,10 @@ func TestBuildQueuedJobTaskWiresIMClientMessageID(t *testing.T) {
 	}
 	g := &imGateway{
 		h: &Handler{
-			settingsService:   &imTaskSettings{aiProvider: &model.IMSessionAIProviderConfig{AIProviderID: "codex"}},
-			aiProviderCatalog: new(catalog.Service),
-			jobService:        &imTaskJobService{job: &model.Job{ID: jobID}},
+			settingsService: &imTaskSettings{settings: model.Settings{
+				AgentRoles: model.AgentRoles{model.AgentRoleIMSession: "another-agent"},
+			}},
+			jobService: &imTaskJobService{job: &model.Job{ID: jobID, AgentID: agentID}},
 		},
 		store: &imTaskStore{mapping: mapping},
 	}
@@ -238,6 +237,9 @@ func TestBuildQueuedJobTaskWiresIMClientMessageID(t *testing.T) {
 	}
 	if task.req.ClientMessageID == msg.MessageID {
 		t.Fatalf("request used raw provider message ID without source namespace: %q", task.req.ClientMessageID)
+	}
+	if task.jobID != jobID || task.req.AIProviderType != "" || task.req.ModelID != "" || task.req.ACPThoughtLevel != "" {
+		t.Fatalf("IM should continue the existing job with its saved configuration: %+v", task)
 	}
 }
 

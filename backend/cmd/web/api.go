@@ -170,6 +170,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	api.POST("/recent-dirs", permit(auth.PermissionRecentDirsWrite), h.AddRecentDir)
 
 	api.POST("/terminal", permit(auth.PermissionTerminalOpen), h.TerminalPrepare)
+	api.POST("/terminal/ssh", permit(auth.PermissionTerminalOpen), h.TerminalPrepareSSH)
 	api.GET("/terminal/environments", permit(auth.PermissionTerminalOpen), h.TerminalEnvironments)
 	api.GET("/terminal/:terminalId", permit(auth.PermissionTerminalOpen), h.TerminalConnect)
 
@@ -192,12 +193,8 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	settings.PATCH("/general", permit(auth.PermissionConfigWrite), h.SaveGeneralSettings)
 	settings.GET("/file-link-origin", permit(auth.PermissionFileRead, auth.PermissionSystemManage), h.GetFileLinkOrigin)
 	settings.PUT("/language", permit(auth.PermissionConfigWrite), h.SaveLanguage)
-	settings.GET("/title-generation-ai-provider", permit(auth.PermissionConfigRead), h.GetTitleGenerationAIProvider)
-	settings.PUT("/title-generation-ai-provider", permit(auth.PermissionConfigWrite), h.SaveTitleGenerationAIProvider)
-	settings.GET("/group-reply-ai-provider", permit(auth.PermissionConfigRead), h.GetGroupReplyAIProvider)
-	settings.PUT("/group-reply-ai-provider", permit(auth.PermissionConfigWrite), h.SaveGroupReplyAIProvider)
-	settings.GET("/im-session-ai-provider", permit(auth.PermissionConfigRead), h.GetIMSessionAIProvider)
-	settings.PUT("/im-session-ai-provider", permit(auth.PermissionConfigWrite), h.SaveIMSessionAIProvider)
+	settings.GET("/agent-roles", permit(auth.PermissionConfigRead), h.GetAgentRoles)
+	settings.PUT("/agent-roles", permit(auth.PermissionConfigWrite), h.SaveAgentRoles)
 	settings.PUT("/ai-provider/:aiProviderId/env", permit(auth.PermissionConfigWrite), h.SaveAIProviderEnvVars)
 	settings.GET("/ai-provider/:aiProviderId/proxy", permit(auth.PermissionConfigRead), h.GetAIProviderProxyBinding)
 	settings.PUT("/ai-provider/:aiProviderId/proxy", permit(auth.PermissionConfigWrite), h.SaveAIProviderProxyBinding)

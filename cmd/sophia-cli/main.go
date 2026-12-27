@@ -8,6 +8,7 @@
 //		sophia-cli ai-provider <list> [flags]
 //		sophia-cli wechat <send|accounts> [flags]
 //		sophia-cli apns send [flags]
+//		sophia-cli ssh <environments|connect|proxy> [flags]
 //
 //	  - workflow manages the CLI workflow library.
 //	  - schedule manages cron-scheduled graph-workflow runs.
@@ -38,6 +39,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 )
 
 // errUsage marks a command-line usage problem (unknown/missing command). The
@@ -58,6 +60,7 @@ Groups:
   ai-provider  List installed ACP AI providers (read-only)
   wechat     WeChat helpers (send proactive messages via the backend)
   apns       Send a message to your registered iOS devices
+  ssh        Connect to paired execution environments with OpenSSH
   auth       Login, inspect, or clear the current user session
 
 Run "sophia-cli <group> -h" for a group's commands, or
@@ -92,6 +95,8 @@ func main() {
 		err = runWeChatGroup(args)
 	case "apns":
 		err = runAPNSGroup(args)
+	case "ssh":
+		err = runSSHGroup(args)
 	case "auth":
 		err = runAuthGroup(args)
 	case "-h", "--help", "help":
@@ -112,6 +117,10 @@ func main() {
 		// its usage text; exit with the conventional usage-error code 2.
 		if errors.Is(err, errUsage) {
 			os.Exit(2)
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() >= 0 {
+			os.Exit(exit.ExitCode())
 		}
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)

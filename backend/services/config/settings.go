@@ -15,7 +15,6 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
-	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -26,9 +25,7 @@ type SettingsService interface {
 	SaveSettings(s *model.Settings) error
 	SaveGeneralSettings(update model.GeneralSettingsUpdate) (fileLinkOrigin string, err error)
 	SaveLanguage(language string) error
-	SaveTitleGenerationAIProvider(config *model.AIProviderRoleConfig) error
-	SaveGroupReplyAIProvider(config *model.AIProviderRoleConfig) error
-	SaveIMSessionAIProvider(aiProvider *model.IMSessionAIProviderConfig) error
+	SaveAgentRoles(updates model.AgentRoles) (*model.Settings, error)
 	SaveACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (version int64, changed bool, err error)
 	SaveACPProxyBinding(aiProviderID string, bound bool) (version int64, changed bool, err error)
 	StageACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (int64, error)
@@ -38,8 +35,6 @@ type SettingsService interface {
 	GetACPEnvVersion(aiProviderType string) int64
 	GetLarkConfig() (appID, appSecret string)
 	GetLarkIMSenderIDs() (adminSenderID, sophiaSenderID string)
-	GetIMConfig() (agentID string, aiProvider *model.IMSessionAIProviderConfig)
-	GetGroupReplyAIProvider() *model.AIProviderRoleConfig
 
 	// WeChat admin whitelist — populated via scan-to-login + first-contact
 	// approval (see doc_wechat_integration.md §5.1). WeChat does not have a
@@ -55,9 +50,7 @@ type settingsServiceImpl struct {
 	repo              repository.SettingsRepo
 	aiProviderCatalog *catalog.Service
 	proxyAddress      func() string
-	// settingsMu serialises every read-modify-write sequence so independent
-	// AI Provider-role endpoints and stale general-settings pages cannot overwrite
-	// one another.
+	// settingsMu serialises read-modify-write sequences across settings editors.
 	// The repo has its own RWMutex that makes each Get/Save atomic, but
 	// that is not enough for compound operations.
 	settingsMu sync.Mutex
@@ -104,12 +97,14 @@ func (s *settingsServiceImpl) SaveSettings(settings *model.Settings) error {
 		settings.DebugHandoffPrompts = current.DebugHandoffPrompts
 		settings.EndHookScript = current.EndHookScript
 		settings.EndHookSkipWhenWatched = current.EndHookSkipWhenWatched
-		// AI Provider role settings have dedicated owners. Preserve the latest
+		// Role settings have a dedicated editor. Preserve the latest
 		// service-side values so an old or concurrently opened general page
 		// cannot overwrite them with a stale snapshot.
-		settings.TitleGenerationAIProvider = cloneAIProviderRoleConfig(current.TitleGenerationAIProvider)
-		settings.GroupReplyAIProvider = cloneAIProviderRoleConfig(current.GroupReplyAIProvider)
-		settings.IMSessionAIProvider = cloneIMSessionAIProviderConfig(current.IMSessionAIProvider)
+		settings.AgentRoles = maps.Clone(current.AgentRoles)
+		settings.TitleGenerationAIProvider = current.TitleGenerationAIProvider
+		settings.GroupReplyAIProvider = current.GroupReplyAIProvider
+		settings.IMSessionAIProvider = current.IMSessionAIProvider
+		settings.IMAgentID = current.IMAgentID
 		settings.ACPEnvVars = cloneACPEnvVarMap(current.ACPEnvVars)
 		settings.ACPEnvVersions = cloneInt64Map(current.ACPEnvVersions)
 		settings.ACPProxyBindings = maps.Clone(current.ACPProxyBindings)
@@ -200,8 +195,11 @@ func (s *settingsServiceImpl) validateEnvironmentAIProvider(aiProviderID string)
 	if !found {
 		return fmt.Errorf("validate ACP environment AIProviderID %q failed: AI Provider does not exist", aiProviderID)
 	}
-	if err := validateAIProviderRoleEntry(entry, false); err != nil {
-		return fmt.Errorf("validate ACP environment AIProviderID %q failed: %w", aiProviderID, err)
+	if entry.Deprecated {
+		return fmt.Errorf("validate ACP environment AIProviderID %q failed: AI Provider is deprecated", aiProviderID)
+	}
+	if entry.Lifecycle != model.AIProviderLifecycleActive {
+		return fmt.Errorf("validate ACP environment AIProviderID %q failed: AI Provider lifecycle is %q, want %q", aiProviderID, entry.Lifecycle, model.AIProviderLifecycleActive)
 	}
 	return nil
 }
@@ -385,90 +383,41 @@ func (s *settingsServiceImpl) ClearAIProviderSettings(aiProviderID string) error
 	return s.repo.Save(settings)
 }
 
-func (s *settingsServiceImpl) SaveTitleGenerationAIProvider(config *model.AIProviderRoleConfig) error {
-	return s.saveOneShotAIProvider(config, "title generation", func(settings *model.Settings, config *model.AIProviderRoleConfig) {
-		settings.TitleGenerationAIProvider = config
-	})
-}
-
-func (s *settingsServiceImpl) SaveGroupReplyAIProvider(config *model.AIProviderRoleConfig) error {
-	return s.saveOneShotAIProvider(config, "group reply", func(settings *model.Settings, config *model.AIProviderRoleConfig) {
-		settings.GroupReplyAIProvider = config
-	})
-}
-
-func (s *settingsServiceImpl) saveOneShotAIProvider(
-	config *model.AIProviderRoleConfig,
-	role string,
-	apply func(*model.Settings, *model.AIProviderRoleConfig),
-) error {
-	next := cloneAIProviderRoleConfig(config)
-	if next != nil {
-		next.AIProviderID = strings.TrimSpace(next.AIProviderID)
-	}
-	aiProviderID := ""
-	if next != nil {
-		aiProviderID = next.AIProviderID
-	}
-	if aiProviderID == "" {
-		next = nil
-	} else {
-		entry, found, err := s.findAIProvider(context.Background(), aiProviderID)
-		if err != nil {
-			return fmt.Errorf("validate %s AI Provider %q failed: %w", role, aiProviderID, err)
-		}
-		if !found {
-			return fmt.Errorf("validate %s AI Provider failed: AIProviderID %q does not exist", role, aiProviderID)
-		}
-		if err := validateAIProviderRoleEntry(entry, true); err != nil {
-			return fmt.Errorf("validate %s AI Provider %q failed: %w", role, aiProviderID, err)
-		}
-		if err := s.validateAIProviderAvailable(entry); err != nil {
-			return fmt.Errorf("validate %s AI Provider %q failed: %w", role, aiProviderID, err)
-		}
-	}
-
+func (s *settingsServiceImpl) SaveAgentRoles(updates model.AgentRoles) (*model.Settings, error) {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	settings, err := s.repo.Get()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	apply(settings, next)
-	return s.repo.Save(settings)
-}
-
-func (s *settingsServiceImpl) SaveIMSessionAIProvider(aiProvider *model.IMSessionAIProviderConfig) error {
-	next := cloneIMSessionAIProviderConfig(aiProvider)
-	if next != nil {
-		next.AIProviderID = strings.TrimSpace(next.AIProviderID)
-		if next.AIProviderID == "" {
-			next = nil
+	if len(updates) == 0 {
+		return settings, nil
+	}
+	if settings.AgentRoles == nil {
+		settings.AgentRoles = make(model.AgentRoles)
+	}
+	for role, agentID := range updates {
+		switch role {
+		case model.AgentRoleTitleGeneration:
+			settings.TitleGenerationAIProvider = nil
+		case model.AgentRoleGroupReply:
+			settings.GroupReplyAIProvider = nil
+		case model.AgentRoleIMSession:
+			settings.IMSessionAIProvider = nil
+			settings.IMAgentID = ""
+		default:
+			return nil, fmt.Errorf("unknown Agent role %q", role)
+		}
+		if agentID == "" {
+			delete(settings.AgentRoles, role)
 		} else {
-			entry, found, err := s.findAIProvider(context.Background(), next.AIProviderID)
-			if err != nil {
-				return fmt.Errorf("validate IM session AI Provider %q failed: %w", next.AIProviderID, err)
-			}
-			if !found {
-				return fmt.Errorf("validate IM session AI Provider failed: AIProviderID %q does not exist", next.AIProviderID)
-			}
-			if err := validateAIProviderRoleEntry(entry, false); err != nil {
-				return fmt.Errorf("validate IM session AI Provider %q failed: %w", next.AIProviderID, err)
-			}
-			if err := s.validateAIProviderAvailable(entry); err != nil {
-				return fmt.Errorf("validate IM session AI Provider %q failed: %w", next.AIProviderID, err)
-			}
+			settings.AgentRoles[role] = agentID
 		}
 	}
-
-	s.settingsMu.Lock()
-	defer s.settingsMu.Unlock()
-	settings, err := s.repo.Get()
-	if err != nil {
-		return err
+	if err := s.repo.Save(settings); err != nil {
+		return nil, err
 	}
-	settings.IMSessionAIProvider = next
-	return s.repo.Save(settings)
+	return settings, nil
 }
 
 func (s *settingsServiceImpl) GetACPEnvVars(aiProviderType string) map[string]string {
@@ -627,69 +576,6 @@ func (s *settingsServiceImpl) findAIProvider(ctx context.Context, identifier str
 	return s.aiProviderCatalog.Resolve(ctx, identifier)
 }
 
-func validateAIProviderRoleEntry(entry catalog.ResolvedAIProvider, requireHeadless bool) error {
-	if entry.Deprecated {
-		return fmt.Errorf("AI Provider is deprecated")
-	}
-	if entry.Lifecycle != model.AIProviderLifecycleActive {
-		return fmt.Errorf("AI Provider lifecycle is %q, want %q", entry.Lifecycle, model.AIProviderLifecycleActive)
-	}
-	if requireHeadless && !entry.SupportsHeadlessPrint {
-		return fmt.Errorf("AI Provider does not support one-shot text generation")
-	}
-	return nil
-}
-
-func (s *settingsServiceImpl) validateAIProviderAvailable(entry catalog.ResolvedAIProvider) error {
-	status := (aiproviderinstall.Checker{}).Check(aiproviderinstall.Definition{
-		Bin:        entry.Definition.Bin,
-		ACPProgram: entry.Definition.ACPProgram,
-	})
-	if !status.Installed {
-		return fmt.Errorf("AI Provider is not installed: %s", status.Error)
-	}
-	settings, err := s.repo.Get()
-	if err != nil {
-		return fmt.Errorf("read AI Provider environment version failed: %w", err)
-	}
-	envVersion := settings.ACPEnvVersions[entry.AIProviderID]
-	validation, matched := probe.CachedAIProviderValidation(entry.AIProviderID, entry.Revision, envVersion)
-	if !matched {
-		return fmt.Errorf(
-			"AI Provider availability is pending validation: AIProviderID=%q revision=%q envVersion=%d",
-			entry.AIProviderID,
-			entry.Revision,
-			envVersion,
-		)
-	}
-	if !validation.Success {
-		return fmt.Errorf(
-			"AI Provider is unavailable: AIProviderID=%q revision=%q envVersion=%d error=%s",
-			entry.AIProviderID,
-			entry.Revision,
-			envVersion,
-			validation.Error,
-		)
-	}
-	return nil
-}
-
-func cloneAIProviderRoleConfig(in *model.AIProviderRoleConfig) *model.AIProviderRoleConfig {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	return &out
-}
-
-func cloneIMSessionAIProviderConfig(in *model.IMSessionAIProviderConfig) *model.IMSessionAIProviderConfig {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	return &out
-}
-
 func (s *settingsServiceImpl) GetLarkConfig() (appID, appSecret string) {
 	settings, err := s.repo.Get()
 	if err != nil {
@@ -706,24 +592,6 @@ func (s *settingsServiceImpl) GetLarkIMSenderIDs() (adminSenderID, sophiaSenderI
 		return "", ""
 	}
 	return settings.LarkIMAdminSenderID, settings.LarkIMSophiaSenderID
-}
-
-func (s *settingsServiceImpl) GetIMConfig() (agentID string, aiProvider *model.IMSessionAIProviderConfig) {
-	settings, err := s.GetSettings()
-	if err != nil {
-		logger.Error("[settings] GetIMConfig: read failed: %v", err)
-		return "", nil
-	}
-	return settings.IMAgentID, cloneIMSessionAIProviderConfig(settings.IMSessionAIProvider)
-}
-
-func (s *settingsServiceImpl) GetGroupReplyAIProvider() *model.AIProviderRoleConfig {
-	settings, err := s.GetSettings()
-	if err != nil {
-		logger.Error("[settings] GetGroupReplyAIProvider: read failed: %v", err)
-		return nil
-	}
-	return cloneAIProviderRoleConfig(settings.GroupReplyAIProvider)
 }
 
 func (s *settingsServiceImpl) GetWeChatAdminIDs() []string {

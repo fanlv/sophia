@@ -7,7 +7,7 @@ import { FormDialog } from './FormDialog';
 import { RefreshButton } from './RefreshButton';
 import { listExecutionEnvironments } from '../api/executionEnvironments';
 import { TimerConfiguration, TimerIcon } from './TimerPresentation';
-import { TimerExecutionRow, TimerPlanRow, TimerRecords, type TimerExecution } from './TimerRecords';
+import { TimerExecutionRows, TimerPlanRow, TimerRecords, type TimerExecution } from './TimerRecords';
 import './TimerManagement.css';
 
 const views = ['plans', 'executions'] as const;
@@ -35,7 +35,7 @@ function TimerFilter({ label, allLabel, value, options, onChange }: {
 
   return (
     <label className="timer-filter" data-active={value ? true : undefined} title={value ? displayValue : undefined}>
-      {value && <span className="timer-filter-label" aria-hidden="true">{label}</span>}
+      <TimerIcon name="filter" />
       <span className="timer-filter-value" aria-hidden="true">{displayValue}</span>
       <span className="dropdown-chevron" aria-hidden="true" />
       <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
@@ -215,28 +215,43 @@ export default function TimerManagement({ permissions }: { permissions: string[]
       {view === 'plans' && canWrite && addTimerButton}
     </div>
   );
-  const refreshButton = (
-    <RefreshButton
-      className="timer-refresh"
-      label={t('timers.refresh')}
-      showLabel
-      loading={historyLoading}
-      disabled={historyLoading}
-      onClick={refresh}
-    />
-  );
-
   return (
     <main className="timer-page">
-      <div className="timer-toolbar timer-shell">
-        <nav className="timer-tabs" aria-label={t('timers.title')}>
-          {views.map(tab => (
-            <button className="timer-tab" type="button" key={tab} aria-current={view === tab ? 'page' : undefined} onClick={() => navigate(tab)}>
-              <TimerIcon name={viewIcons[tab]} />{t(`timers.${tab}`)}
-            </button>
-          ))}
-        </nav>
-        {canWrite && view === 'plans' && (loading || hasRecords || planError) && addTimerButton}
+      <div className="timer-shell">
+        <div className="timer-toolbar">
+          <nav className="timer-tabs" aria-label={t('timers.title')}>
+            {views.map(tab => (
+              <button className="timer-tab" type="button" key={tab} aria-current={view === tab ? 'page' : undefined} onClick={() => navigate(tab)}>
+                <TimerIcon name={viewIcons[tab]} />{t(`timers.${tab}`)}
+              </button>
+            ))}
+          </nav>
+          {canWrite && view === 'plans' && (loading || hasRecords || planError) && addTimerButton}
+          {showHistoryList && (
+            <div className="timer-history-tools">
+              <div className="timer-list-filters" role="group" aria-label={t('timers.filters.label')}>
+                <TimerFilter
+                  label={t('timers.plans')}
+                  allLabel={t('timers.filters.allTimers')}
+                  value={scheduleId}
+                  options={timers.map(timer => ({ value: timer.id, label: timer.name }))}
+                  onChange={value => navigate('executions', value)}
+                />
+                {scheduleId && (
+                  <button type="button" className="timer-button timer-button-quiet" onClick={() => navigate('executions')}>{t('timers.resetFilters')}</button>
+                )}
+              </div>
+              <RefreshButton
+                className="timer-refresh"
+                label={t('timers.refresh')}
+                showLabel
+                loading={historyLoading}
+                disabled={historyLoading}
+                onClick={refresh}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="timer-scroll" ref={scrollRef} tabIndex={-1}>
@@ -312,39 +327,10 @@ export default function TimerManagement({ permissions }: { permissions: string[]
             </TimerRecords>
           )}
 
-          {showHistoryList && (
-            <TimerRecords
-              view="executions"
-              showColumns={showRows}
-              showJobColumn={canReadJobs}
-              toolbar={
-                <div className="timer-list-toolbar">
-                  <div className="timer-list-filters" role="group" aria-label={t('timers.filters.label')}>
-                    <TimerFilter
-                      label={t('timers.plans')}
-                      allLabel={t('timers.filters.allTimers')}
-                      value={scheduleId}
-                      options={timers.map(timer => ({ value: timer.id, label: timer.name }))}
-                      onChange={value => navigate('executions', value)}
-                    />
-                    {scheduleId && (
-                      <button type="button" className="timer-button timer-button-quiet" onClick={() => navigate('executions')}>{t('timers.resetFilters')}</button>
-                    )}
-                  </div>
-                  {refreshButton}
-                </div>
-              }
-            >
+          {showHistoryList && (showRows || recordState) && (
+            <TimerRecords view="executions" showColumns={showRows} showJobColumn={canReadJobs}>
               {!showRows && recordState}
-              {showRows && visibleExecutions.map(item => (
-                <TimerExecutionRow
-                  key={item.id}
-                  record={item}
-                  agentName={agentName(item.agentId)}
-                  fallbackZone={timers.find(timer => timer.id === item.scheduleId)?.timeZone}
-                  canReadJobs={canReadJobs}
-                />
-              ))}
+              {showRows && <TimerExecutionRows records={visibleExecutions} timers={timers} agentName={agentName} canReadJobs={canReadJobs} />}
             </TimerRecords>
           )}
           {showHistoryList && (nextCursor || (historyLoading && cursor)) && (

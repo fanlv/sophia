@@ -1,6 +1,7 @@
 package job
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -306,18 +307,25 @@ func (s *serviceImpl) runInteractive(ctx context.Context, job *model.Job, runner
 
 	sessionID := opts.SessionID
 	if sessionID == "" {
+		config := model.SessionOverrides{
+			AIProviderType:    opts.AIProviderType,
+			AIProviderBinding: opts.AIProviderBinding,
+			ModelID:           opts.ModelID,
+			ACPMode:           opts.ACPMode,
+			ACPThoughtLevel:   opts.ACPThoughtLevel,
+		}
 		s.mu.RLock()
-		carryContext := job.Mode == model.JobModeInteractive &&
-			len(job.SessionIDs) > 0 && (opts.AIProviderBinding != nil || opts.AIProviderType != "")
+		if job.Mode == model.JobModeInteractive {
+			config.CarryConversationContext = len(job.SessionIDs) > 0 && (opts.AIProviderBinding != nil || opts.AIProviderType != "")
+			if len(job.SessionIDs) == 0 && opts.AIProviderType == "" {
+				config.AIProviderType = job.InitialAIProviderID
+				config.ModelID = cmp.Or(opts.ModelID, job.FirstModelID)
+				config.ACPMode = cmp.Or(opts.ACPMode, job.InitialACPMode)
+				config.ACPThoughtLevel = cmp.Or(opts.ACPThoughtLevel, job.InitialACPThoughtLevel)
+			}
+		}
 		s.mu.RUnlock()
-		sid, err := s.initAndAttachSession(ctx, job, runner, &model.SessionOverrides{
-			AIProviderType:           opts.AIProviderType,
-			AIProviderBinding:        opts.AIProviderBinding,
-			ModelID:                  opts.ModelID,
-			ACPMode:                  opts.ACPMode,
-			ACPThoughtLevel:          opts.ACPThoughtLevel,
-			CarryConversationContext: carryContext,
-		})
+		sid, err := s.initAndAttachSession(ctx, job, runner, &config)
 		if err != nil {
 			logger.Errorf(ctx, "[interactive] init session failed: jobId=%s err=%v", job.ID, err)
 			// Interactive runs never write Progress.Results — failJob persists

@@ -582,6 +582,7 @@ struct SophiaRecordStatus: View {
     let title: String
     let tint: Color
     var isRunning = false
+    var emphasized = true
 
     var body: some View {
         HStack(spacing: 4) {
@@ -591,9 +592,9 @@ struct SophiaRecordStatus: View {
                 .foregroundStyle(SophiaTheme.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, emphasized ? 7 : 0)
         .padding(.vertical, 3)
-        .background(tint.opacity(0.12), in: Capsule())
+        .background(tint.opacity(emphasized ? 0.12 : 0), in: Capsule())
     }
 }
 

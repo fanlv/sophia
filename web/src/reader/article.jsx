@@ -7,6 +7,7 @@ import { Dialog, IconButton } from './controls.jsx';
 import { directKey, localTarget, query, useReaderScope } from './data.js';
 import { computeMarkdownLayout } from './comments-core.js';
 import { MermaidBlock } from './mermaid.jsx';
+import './prose.css';
 
 class ParseBoundary extends Component {
   state = { failed: false };

@@ -524,7 +524,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
 
         openAIProviderSettings("settings-ai-provider-roles", title: "角色分工")
-        XCTAssertTrue(app.buttons["ai-provider-role-title-ai-provider"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ai-provider-role-titleGeneration-agent"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
 

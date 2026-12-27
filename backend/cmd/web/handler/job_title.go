@@ -210,18 +210,13 @@ func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input j
 
 		logger.Debugf(ctx, "[title] goroutine entered: jobId=%s rootCtxNil=%v rootCtxErr=%v", jobID, h.rootCtx == nil, ctx.Err())
 
-		// Log resolved AI Provider config once at start so operators can correlate
-		// timeout/failure logs with the active title AI Provider configuration.
 		settings, settingsErr := h.settingsService.GetSettings()
 		if settingsErr != nil {
 			logger.Errorf(ctx, "[title] get settings failed in goroutine: jobId=%s err=%v", jobID, settingsErr)
 			return
 		}
-		if settings.TitleGenerationAIProvider != nil {
-			logger.Debugf(ctx, "[title] using AI Provider: jobId=%s aiProviderId=%s timeout=%s maxRetries=%d",
-				jobID, settings.TitleGenerationAIProvider.AIProviderID, titleGenerationTimeout, maxRetries)
-		} else {
-			logger.Infof(ctx, "[title] no title AI Provider configured, skipping: jobId=%s", jobID)
+		if settings.AgentRoles[model.AgentRoleTitleGeneration] == "" && settings.TitleGenerationAIProvider == nil {
+			logger.Infof(ctx, "[title] no title Agent configured, skipping: jobId=%s", jobID)
 			return
 		}
 
@@ -292,28 +287,25 @@ func (h *Handler) doUpdateJobTitle(ctx context.Context, jobID string, input jobT
 		return fmt.Errorf("get settings failed: %w", err)
 	}
 
-	titleAIProvider := settings.TitleGenerationAIProvider
-	if titleAIProvider == nil || titleAIProvider.AIProviderID == "" {
-		logger.Infof(ctx, "[title] no title AI Provider configured, returning nil: jobId=%s", jobID)
+	agentID := settings.AgentRoles[model.AgentRoleTitleGeneration]
+	legacy := settings.TitleGenerationAIProvider
+	if agentID == "" && (legacy == nil || legacy.AIProviderID == "") {
 		return nil
 	}
-
-	logger.Debugf(ctx, "[title] creating timeout ctx: jobId=%s aiProviderId=%s timeout=%s", jobID, titleAIProvider.AIProviderID, titleGenerationTimeout)
 
 	ctx, cancel := context.WithTimeout(ctx, titleGenerationTimeout)
 	defer cancel()
 
-	logger.Debugf(ctx, "[title] calling generateText: jobId=%s aiProviderId=%s modelId=%s thought=%s",
-		jobID, titleAIProvider.AIProviderID, titleAIProvider.ModelID, titleAIProvider.ACPThoughtLevel)
+	logger.Debugf(ctx, "[title] generating: jobId=%s agentId=%s timeout=%s", jobID, agentID, titleGenerationTimeout)
 	start := time.Now()
-	if h.jobService != nil {
+	if agentID == "" && h.jobService != nil {
 		if job, ok := h.jobService.Get(jobID); ok {
 			ctx = h.withExecutionEnvironment(ctx, job.EnvironmentID)
 		}
 	}
-	title, err := h.generateText(ctx, *titleAIProvider, input.systemPrompt, input.userMessage)
+	title, err := h.generateRoleText(ctx, agentID, legacy, input.systemPrompt, input.userMessage)
 	if err != nil {
-		return fmt.Errorf("generate title failed (aiProviderId=%s elapsed=%s): %w", titleAIProvider.AIProviderID, time.Since(start).Round(time.Millisecond), err)
+		return fmt.Errorf("generate title failed (elapsed=%s): %w", time.Since(start).Round(time.Millisecond), err)
 	}
 
 	logger.Infof(ctx, "[title] generated: jobId=%s title=%q", jobID, title)

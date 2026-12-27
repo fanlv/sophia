@@ -71,11 +71,14 @@ type providerState struct {
 }
 
 func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
+	sshPort, err := configuredSSHPort()
+	if err != nil {
+		return Runner{}, err
+	}
 	state := &providerState{
 		root: ctx, file: filepath.Join(stateDir, "providers.json"), catalog: catalog.NewBuiltinService(),
 		generation: make(map[string]int64),
 	}
-	var err error
 	state.config, err = repository.ReadDaemonProviderConfig(state.file)
 	if err != nil {
 		return Runner{}, fmt.Errorf("load local daemon Provider configuration: %w", err)
@@ -114,7 +117,7 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 		return providerProcessEnv(id, state.GetACPEnvVars(id))
 	})
 	probe.SetEnvVersionProvider(state.GetACPEnvVersion)
-	return Runner{StateDir: stateDir, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx, stateDir)}, nil
+	return Runner{StateDir: stateDir, sshPort: sshPort, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx, stateDir)}, nil
 }
 
 func (s *providerState) environment(id string) map[string]string {

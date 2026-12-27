@@ -1,6 +1,7 @@
-import { useId, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScheduleInfo, TimerJobReference } from '../types';
+import { timerExecutionTimestamp } from '../utils/timers';
 import { TimerField, TimerIcon, TimerSchedule, TimerStatus, TimerTime } from './TimerPresentation';
 import './RecordList.css';
 
@@ -27,9 +28,8 @@ const columns = {
   executions: ['name', 'triggered', 'started', 'finished', 'state', 'job'],
 };
 
-export function TimerRecords({ view, toolbar, showColumns = true, showJobColumn = false, children }: {
+export function TimerRecords({ view, showColumns = true, showJobColumn = false, children }: {
   view: keyof typeof columns;
-  toolbar?: ReactNode;
   showColumns?: boolean;
   showJobColumn?: boolean;
   children: ReactNode;
@@ -37,7 +37,6 @@ export function TimerRecords({ view, toolbar, showColumns = true, showJobColumn 
   const { t } = useTranslation();
   return (
     <div className="timer-records record-list-surface" data-view={view} data-job-column={showJobColumn || undefined}>
-      {toolbar}
       {showColumns && (
         <div className="timer-columns record-list-columns record-list-grid" aria-hidden="true">
           {columns[view].filter(column => column !== 'job' || showJobColumn).map(column => <span key={column}>{t(`timers.${column}`)}</span>)}
@@ -87,16 +86,18 @@ export function TimerPlanRow({ timer, agentName, workflowName, canReadJobs, expa
 
   return (
     <article className="timer-record">
-      <div className="timer-entry record-list-row record-list-grid">
+      <div className="timer-entry timer-plan-row record-list-row record-list-grid">
         <button type="button" className="record-list-row-target" aria-labelledby={titleId} aria-controls={expanded ? detailId : undefined} aria-expanded={expanded} onClick={onToggle} />
         <RecordTitle title={timer.name} meta={[t(`timers.${kind}`), agentName].filter(Boolean).join(' · ')} icon={kind} labelId={titleId} />
-        <RecordCell label={t('timers.nextRun')} className="timer-next-run"><TimerTime value={timer.nextRunAt} zone={timer.timeZone} /></RecordCell>
-        <RecordCell label={t('timers.plan')}>
-          <TimerSchedule timer={timer} />
-          <span className="timer-meta">{[t(timer.runAt ? 'timers.single' : 'timers.repeat'), timer.timeZone].filter(Boolean).join(' · ')}</span>
-        </RecordCell>
-        <RecordCell label={t('timers.state')}><TimerStatus value={planState} /></RecordCell>
-        <RecordCell label={t('timers.lastStatus')}>
+        <div className="timer-plan-facts">
+          <RecordCell label={t('timers.nextRun')} className="timer-next-run"><TimerTime value={timer.nextRunAt} zone={timer.timeZone} stacked /></RecordCell>
+          <RecordCell label={t('timers.plan')}>
+            <TimerSchedule timer={timer} />
+            <span className="timer-meta">{[t(timer.runAt ? 'timers.single' : 'timers.repeat'), timer.timeZone].filter(Boolean).join(' · ')}</span>
+          </RecordCell>
+        </div>
+        <RecordCell label={t('timers.state')} className="timer-plan-state"><TimerStatus value={planState} /></RecordCell>
+        <RecordCell label={t('timers.lastStatus')} className="timer-plan-result">
           <span className="timer-latest-result">
             <TimerStatus value={timer.lastStatus} />
             {latestJob && (
@@ -160,14 +161,56 @@ function TimerJobAction({ record }: { record: TimerExecution }) {
   return <a className="timer-button timer-job-action" href={href} target="_blank" rel="noopener noreferrer">{t('timers.job')}<TimerIcon name="open" /></a>;
 }
 
-export function TimerExecutionRow({ record, agentName, fallbackZone, canReadJobs }: {
+export function TimerExecutionRows({ records, timers, agentName, canReadJobs }: {
+  records: TimerExecution[];
+  timers: ScheduleInfo[];
+  agentName: (id?: string) => string | undefined;
+  canReadJobs: boolean;
+}) {
+  const { i18n } = useTranslation();
+  const dayFormatter = new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: 'full', timeZone: 'UTC' });
+  const timerZones = new Map(timers.map(timer => [timer.id, timer.timeZone]));
+  let previousDay: string | undefined;
+
+  return records.map(record => {
+    const zone = record.configuration?.timeZone || timerZones.get(record.scheduleId);
+    const trigger = timerExecutionTimestamp(record.triggeredAt, zone);
+    const day = trigger?.day;
+    const startsDay = day && day !== previousDay;
+    previousDay = day;
+    return (
+      <Fragment key={record.id}>
+        {startsDay && (
+          <h2 className="timer-execution-day">
+            <TimerIcon name="calendar" />
+            <time dateTime={day}>{dayFormatter.format(new Date(`${day}T00:00:00Z`))}</time>
+          </h2>
+        )}
+        <TimerExecutionRow record={record} agentName={agentName(record.agentId)} zone={zone} trigger={trigger} canReadJobs={canReadJobs} />
+      </Fragment>
+    );
+  });
+}
+
+type ExecutionTimestamp = ReturnType<typeof timerExecutionTimestamp>;
+
+function ExecutionTime({ value, timestamp, day }: { value?: string; timestamp: ExecutionTimestamp; day?: string }) {
+  if (!timestamp) return value ? <span>{value}</span> : <span className="timer-muted">—</span>;
+  return (
+    <time className="timer-time" dateTime={timestamp.dateTime} title={timestamp.label} aria-label={timestamp.label}>
+      {timestamp.day === day ? timestamp.clock : timestamp.label}
+    </time>
+  );
+}
+
+function TimerExecutionRow({ record, agentName, zone, trigger, canReadJobs }: {
   record: TimerExecution;
   agentName?: string;
-  fallbackZone?: string;
+  zone?: string;
+  trigger: ExecutionTimestamp;
   canReadJobs: boolean;
 }) {
   const { t } = useTranslation();
-  const zone = record.configuration?.timeZone || fallbackZone;
   const meta = [
     t(`timers.${record.kind}`, { defaultValue: record.kind }),
     t(`timers.${record.trigger}`, { defaultValue: record.trigger }),
@@ -179,11 +222,21 @@ export function TimerExecutionRow({ record, agentName, fallbackZone, canReadJobs
     <article className="timer-record" data-testid={`timer-execution-${record.id}`}>
       <div className="timer-entry timer-execution-row record-list-row record-list-grid">
         <RecordTitle title={record.name} meta={meta} icon={record.kind === 'prompt' ? 'prompt' : 'graph'} />
-        <RecordCell label={t('timers.triggered')}><TimerTime value={record.triggeredAt} zone={zone} execution /></RecordCell>
-        <RecordCell label={t('timers.started')}><TimerTime value={record.startedAt} zone={zone} execution /></RecordCell>
-        <RecordCell label={t('timers.finished')}><TimerTime value={record.finishedAt} zone={zone} execution /></RecordCell>
-        <RecordCell label={t('timers.state')} className="timer-execution-state"><TimerStatus value={record.status} /></RecordCell>
-        {canReadJobs && <TimerJobAction record={record} />}
+        <div className="timer-execution-times">
+          <RecordCell label={t('timers.triggered')} className="timer-execution-trigger">
+            <ExecutionTime value={record.triggeredAt} timestamp={trigger} day={trigger?.day} />
+          </RecordCell>
+          <RecordCell label={t('timers.started')}>
+            <ExecutionTime value={record.startedAt} timestamp={timerExecutionTimestamp(record.startedAt, zone)} day={trigger?.day} />
+          </RecordCell>
+          <RecordCell label={t('timers.finished')}>
+            <ExecutionTime value={record.finishedAt} timestamp={timerExecutionTimestamp(record.finishedAt, zone)} day={trigger?.day} />
+          </RecordCell>
+        </div>
+        <div className="timer-execution-result">
+          <RecordCell label={t('timers.state')}><TimerStatus value={record.status} /></RecordCell>
+          {canReadJobs && <TimerJobAction record={record} />}
+        </div>
         {errors && (
           <details className="timer-execution-error">
             <summary>{t('timers.executionError')}</summary>

@@ -57,7 +57,7 @@ SKILL_NAME ?= sophia-workflow
 SKILL_SOURCE ?= $(CURDIR)/skill
 SKILLS_CLI ?= npx --yes skills
 SKILL_AI_PROVIDERS ?= claude-code codex opencode trae trae-cn
-PROJECT_SKILL_NAMES := sophia-workflow sophia-schedule sophia-notify sophia-job
+PROJECT_SKILL_NAMES := sophia-workflow sophia-schedule sophia-notify sophia-job sophia-ssh
 # Map legacy Quartet names and the former WeChat skill to their current names.
 INSTALL_SKILL_NAME = $(patsubst sophia-wechat,sophia-notify,$(patsubst quartet-%,sophia-%,$(SKILL_NAME)))
 SKILL_AI_PROVIDER_FLAGS = $(foreach aiProvider,$(SKILL_AI_PROVIDERS),--agent "$(aiProvider)")

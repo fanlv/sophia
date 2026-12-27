@@ -8,8 +8,8 @@
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
     'Noto Color Emoji';
-  --font-sans: 'Avenir Next', 'HYWenHei-55S', '汉仪文黑-55S', var(--font-system);
-  --font-heading: 'Avenir Next', 'HYWenHei-65W', '汉仪文黑-65W', var(--font-sans);
+  --font-sans: var(--font-ui, 'Avenir Next'), 'HYWenHei-55S', '汉仪文黑-55S', var(--font-system);
+  --font-heading: var(--font-ui, 'Avenir Next'), 'HYWenHei-65W', '汉仪文黑-65W', var(--font-sans);
   --font-mono: 'SFMono-Regular', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
   --text-caption: 0.75rem;
   --text-control: 0.8125rem;
@@ -149,6 +149,10 @@
 
   --ai-provider-action-disabled: var(--elevated);
   --on-ai-provider-action-disabled: var(--muted-2);
+}
+
+:root[data-ui-font] {
+  font-synthesis: weight style;
 }
 
 /* Dark appearance is selected through the root data-theme attribute. */

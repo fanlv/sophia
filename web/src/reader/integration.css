@@ -13,6 +13,11 @@
 .reader-push-filters { flex: 1; }
 .reader-push-filter-row .icon-btn { width: 32px; justify-content: center; }
 .reader-push-list { --pad: 0px; padding-top: 6px; }
+.reader-push-placeholder { display: grid; gap: 2px; margin-top: 2px; }
+.reader-push-placeholder > div { display: grid; align-content: center; gap: 6px; min-height: 52px; padding-inline: 8px; }
+.reader-push-placeholder > div::before, .reader-push-placeholder > div::after { content: ''; border-radius: 4px; background: var(--stroke); }
+.reader-push-placeholder > div::before { width: 72%; height: 10px; }
+.reader-push-placeholder > div::after { width: 36%; height: 7px; }
 .reader-push-list .reader-push-title { height: auto; min-height: 52px; margin-top: 2px; padding: 7px 8px; gap: 6px; }
 .reader-push-label { display: grid; flex: 1; gap: 1px; min-width: 0; }
 .reader-push-label strong {

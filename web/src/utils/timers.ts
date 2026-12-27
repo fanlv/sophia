@@ -10,11 +10,16 @@ export async function timerFetch<T>(path: string, method = 'GET', body?: object,
   return JSON.parse(raw) as T;
 }
 
-export function timerDate(value: string | number, zone?: string, locale?: string) {
+export function timerDate(
+  value: string | number,
+  zone?: string,
+  locale?: string,
+  style: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' },
+) {
   const date = new Date(value);
   try {
     return date.toLocaleString(locale, {
-      dateStyle: 'medium', timeStyle: 'short', ...(zone && zone !== 'Local' && { timeZone: zone }),
+      ...style, ...(zone && zone !== 'Local' && { timeZone: zone }),
     });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
@@ -22,7 +27,11 @@ export function timerDate(value: string | number, zone?: string, locale?: string
   }
 }
 
-export function timerExecutionDate(date: Date, zone?: string) {
+export function timerExecutionTimestamp(value?: string, zone?: string) {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+
   const options: Intl.DateTimeFormatOptions = {
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -36,8 +45,14 @@ export function timerExecutionDate(date: Date, zone?: string) {
   }
   const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
   const currentYear = formatter.formatToParts(new Date()).find(part => part.type === 'year')?.value;
-  const datePrefix = parts.year === currentYear ? '' : parts.year.padStart(4, '0') + '-';
-  return `${datePrefix}${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  const day = `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
+  const clock = `${parts.hour}:${parts.minute}:${parts.second}`;
+  return {
+    day,
+    clock,
+    label: `${parts.year === currentYear ? day.slice(5) : day} ${clock}`,
+    dateTime: date.toISOString(),
+  };
 }
 
 export function cronToHuman(expr: string, t: TFunction): string {

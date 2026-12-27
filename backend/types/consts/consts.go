@@ -27,6 +27,7 @@ const ()
 const (
 	EnvKeyTimeZone                = "TZ"                           // process local time zone used when timer time zones are omitted
 	EnvKeyCLISessionFile          = "SOPHIA_CLI_SESSION_FILE"      // override the client credential store path
+	EnvKeyDaemonSSHPort           = "SOPHIA_DAEMON_SSH_PORT"       // daemon loopback SSH port, default 22 and 0 to disable
 	EnvKeyACPProbeConcurrency     = "SOPHIA_ACP_PROBE_CONCURRENCY" // maximum concurrent disposable ACP probes per process
 	EnvKeyACPGroup                = "SOPHIA_ACP_GROUP"             // private group ID set by the macOS provider launcher
 	EnvKeyPathOnly                = "SOPHIA_PATH_ONLY"             // only resolve commands from PATH, without user installation fallbacks

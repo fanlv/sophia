@@ -77,6 +77,7 @@ type pairingCode struct {
 
 type peer struct {
 	conn     *websocket.Conn
+	sshRelay bool
 	writeMu  sync.Mutex
 	lastSeen atomic.Int64
 }
@@ -223,6 +224,9 @@ func (s *Service) status(id string, value model.ExecutionEnvironment) model.Exec
 	p := s.peers[id]
 	if p != nil {
 		value.LastSeen = p.lastSeen.Load()
+		if p.sshRelay {
+			value.Capabilities = append(value.Capabilities, daemon.OpSSH)
+		}
 	}
 	if value.Status == "" {
 		value.Status = "offline"
@@ -264,11 +268,18 @@ func (s *Service) Ready(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, _, err := s.ready(id)
+	_, _, err := s.ready(id, "")
 	return err
 }
 
-func (s *Service) ready(id string) (repository.EnvironmentRecord, *peer, error) {
+func (s *Service) ReadySSH(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _, err := s.ready(id, daemon.OpSSH)
+	return err
+}
+
+func (s *Service) ready(id, operation string) (repository.EnvironmentRecord, *peer, error) {
 	record, found := s.state.Records[id]
 	if !found {
 		return record, nil, fmt.Errorf("%w: %q", ErrNotFound, id)
@@ -279,6 +290,9 @@ func (s *Service) ready(id string) (repository.EnvironmentRecord, *peer, error) 
 	p := s.peers[id]
 	if p == nil {
 		return record, nil, fmt.Errorf("%w: %q", ErrOffline, record.Name)
+	}
+	if operation == daemon.OpSSH && !p.sshRelay {
+		return record, nil, fmt.Errorf("%w: %q does not advertise SSH relay support; check its daemon version and SSH port setting", ErrInactive, record.Name)
 	}
 	return record, p, nil
 }
@@ -505,7 +519,7 @@ func (s *Service) updateLocked(id string, options Options, revoke bool) (model.E
 
 func (s *Service) closeStreamsLocked(id string, terminalsOnly bool) {
 	for conn, pending := range s.active {
-		if pending.environmentID == id && (!terminalsOnly || pending.operation == daemon.OpTerminal) {
+		if pending.environmentID == id && (!terminalsOnly || pending.operation == daemon.OpTerminal || pending.operation == daemon.OpSSH) {
 			_ = conn.Close()
 			delete(s.active, conn)
 		}
@@ -554,7 +568,7 @@ func (s *Service) Serve(ctx context.Context, id, token, peerIP string, conn *web
 	if !validateHello(host) {
 		return fmt.Errorf("%w: unsupported daemon host or protocol", ErrInvalid)
 	}
-	p := &peer{conn: conn}
+	p := &peer{conn: conn, sshRelay: host.SSHRelay}
 	p.lastSeen.Store(time.Now().UnixMilli())
 	s.mu.Lock()
 	if !s.accepts(id, token) {
@@ -645,7 +659,7 @@ func (s *Service) Open(ctx context.Context, id string, request daemon.Request, v
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	s.mu.Lock()
-	record, p, err := s.ready(id)
+	record, p, err := s.ready(id, request.Operation)
 	if err != nil {
 		s.mu.Unlock()
 		return nil, err
@@ -755,7 +769,7 @@ func (s *Service) ResolveDirectory(ctx context.Context, id, directory string, te
 func (s *Service) RememberDirectory(id, dir string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	record, _, err := s.ready(id)
+	record, _, err := s.ready(id, "")
 	if err != nil {
 		return err
 	}

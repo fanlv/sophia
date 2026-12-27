@@ -739,6 +739,26 @@
       "light": "浅色模式",
       "dark": "深色模式"
     },
+    "uiFont": {
+      "label": "界面字体",
+      "default": "Sophia 默认",
+      "preview": "字体预览",
+      "sampleChinese": "把想法变成作品",
+      "groups": {
+        "chinese": "中文字体",
+        "sans": "无衬线",
+        "serif": "衬线",
+        "mono": "等宽"
+      },
+      "names": {
+        "noto-sans-sc": "思源黑体 SC",
+        "noto-serif-sc": "思源宋体 SC",
+        "lxgw-wenkai": "霞鹜文楷",
+        "zcool-xiaowei": "站酷小薇体",
+        "zcool-qingke-huangyou": "站酷庆科黄油体",
+        "ma-shan-zheng": "马善政楷书"
+      }
+    },
     "categories": {
       "account": "账号与偏好",
       "ui": "UI 设置",
@@ -1206,11 +1226,17 @@
       "fileLinkOrigin": "Sophia 入口地址",
       "fileLinkOriginDesc": "用于文件预览和分享链接，留空时使用当前访问地址。添加环境时优先使用这里配置的 HTTPS 地址。",
       "debugHandoffPrompts": "交接提示词调试",
-      "debugHandoffPromptsDesc": "开启后，切换 AI 提供商时会记录实际发送的完整提示词，可从对应消息打开查看。",
-      "aiProviderRoles": "AI 提供商角色配置",
-      "titleGenerationAIProvider": "标题生成 AI 提供商",
-      "groupReplyAIProvider": "群聊回复 AI 提供商",
-      "imSessionAIProvider": "IM 会话 AI 提供商"
+      "debugHandoffPromptsDesc": "开启后，切换 AI 提供商时会记录实际发送的完整提示词，可从对应消息打开查看。"
+    },
+    "agentRoles": {
+      "title": "角色 Agent 配置",
+      "description": "各角色使用所选 Agent 的执行环境和默认 AI 配置。",
+      "titleGeneration": "标题生成",
+      "groupReply": "群聊回复",
+      "imSession": "IM 会话",
+      "legacy": "沿用旧配置",
+      "unavailable": "Agent 不可用（{{id}}）",
+      "noProvider": "{{name}}（未设置默认 AI 提供商）"
     },
     "shellNotifications": {
       "endHookScript": "任务结束默认 Hook（Shell）",

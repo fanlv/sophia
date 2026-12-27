@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/adaptor"
@@ -18,6 +19,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/environments"
+	"github.com/fanlv/sophia/backend/services/terminal"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
@@ -72,6 +74,35 @@ func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusCreated, model.TerminalPrepareResponse{ID: id, Workdir: dir, EnvironmentID: environmentID})
+}
+
+func (h *Handler) TerminalPrepareSSH(_ context.Context, c *app.RequestContext) {
+	var req model.TerminalSSHRequest
+	if err := c.BindJSON(&req); err != nil {
+		httputil.BadRequest(c, fmt.Sprintf("invalid SSH relay request: %v", err))
+		return
+	}
+	id := strings.TrimSpace(req.EnvironmentID)
+	if model.ExecutionEnvironmentID(id) == model.LocalEnvironmentID {
+		httputil.BadRequest(c, "SSH relay requires a paired remote execution environment ID")
+		return
+	}
+	if !h.requireEnvironment(c, id, environments.Terminal) {
+		return
+	}
+	if err := h.environments.ReadySSH(id); err != nil {
+		httputil.MapError(c, err, environmentErrors)
+		return
+	}
+	principal, _ := CurrentPrincipal(c)
+	session := sha256.Sum256(c.Cookie(auth.CookieName))
+	ticket, err := h.terminalService.PrepareSSH(principal.User.ID, session, id)
+	if err != nil {
+		c.JSON(http.StatusTooManyRequests, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusCreated, model.TerminalPrepareResponse{ID: ticket, EnvironmentID: id})
 }
 
 type terminalLocation struct {
@@ -192,11 +223,13 @@ func (h *Handler) TerminalConnect(ctx context.Context, c *app.RequestContext) {
 		}
 		return nil
 	}
-	openRemote := func(ctx context.Context, id, dir, scope string, size model.TerminalSize) (*websocket.Conn, func(), error) {
-		payload, _ := json.Marshal(size)
-		stream, err := h.environments.Open(ctx, id, daemon.Request{
-			Operation: daemon.OpTerminal, Path: dir, Scope: scope, Data: payload,
-		}, nil)
+	openRemote := func(ctx context.Context, target terminal.RemoteTarget) (*websocket.Conn, func(), error) {
+		request := daemon.Request{Operation: daemon.OpSSH}
+		if !target.SSH {
+			payload, _ := json.Marshal(target.Size)
+			request = daemon.Request{Operation: daemon.OpTerminal, Path: target.Workdir, Scope: target.Scope, Data: payload}
+		}
+		stream, err := h.environments.Open(ctx, target.EnvironmentID, request, nil)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -20,13 +20,10 @@ const (
 )
 
 type ticket struct {
-	userID      string
-	session     [32]byte
-	workdir     string
-	environment string
-	scope       string
-	size        model.TerminalSize
-	expires     time.Time
+	userID  string
+	session [32]byte
+	target  RemoteTarget
+	expires time.Time
 }
 
 // Service limits pending and connected terminals. A ticket is single-use and
@@ -41,6 +38,14 @@ func (s *Service) Prepare(userID string, session [32]byte, workdir string, size 
 }
 
 func (s *Service) PrepareForEnvironment(userID string, session [32]byte, workdir, environment, scope string, size model.TerminalSize) (string, error) {
+	return s.prepare(userID, session, RemoteTarget{EnvironmentID: environment, Workdir: workdir, Scope: scope, Size: size})
+}
+
+func (s *Service) PrepareSSH(userID string, session [32]byte, environment string) (string, error) {
+	return s.prepare(userID, session, RemoteTarget{EnvironmentID: environment, SSH: true})
+}
+
+func (s *Service) prepare(userID string, session [32]byte, target RemoteTarget) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -63,7 +68,7 @@ func (s *Service) PrepareForEnvironment(userID string, session [32]byte, workdir
 		s.tickets = make(map[string]ticket)
 	}
 	id := uuid.NewString()
-	s.tickets[id] = ticket{userID: userID, session: session, workdir: workdir, environment: environment, scope: scope, size: size, expires: now.Add(ticketLifetime)}
+	s.tickets[id] = ticket{userID: userID, session: session, target: target, expires: now.Add(ticketLifetime)}
 	return id, nil
 }
 
@@ -85,7 +90,15 @@ func (s *Service) release(id string) {
 	delete(s.tickets, id)
 }
 
-type RemoteDialer func(context.Context, string, string, string, model.TerminalSize) (*websocket.Conn, func(), error)
+type RemoteTarget struct {
+	EnvironmentID string
+	Workdir       string
+	Scope         string
+	Size          model.TerminalSize
+	SSH           bool
+}
+
+type RemoteDialer func(context.Context, RemoteTarget) (*websocket.Conn, func(), error)
 
 func (s *Service) Serve(ctx context.Context, conn *websocket.Conn, id string, session [32]byte, check func(string) error, open RemoteDialer) {
 	defer conn.Close()
@@ -100,32 +113,44 @@ func (s *Service) Serve(ctx context.Context, conn *websocket.Conn, id string, se
 		sendError(conn, err)
 		return
 	}
-	authorize := func() error { return check(t.environment) }
+	target := t.target
+	authorize := func() error { return check(target.EnvironmentID) }
 	if err := authorize(); err != nil {
 		sendError(conn, err)
 		return
 	}
-	if t.environment != model.LocalEnvironmentID {
-		remote, closeRemote, err := open(ctx, t.environment, t.workdir, t.scope, t.size)
+	if target.EnvironmentID != model.LocalEnvironmentID {
+		remote, closeRemote, err := open(ctx, target)
 		if err != nil {
 			sendError(conn, err)
 			return
 		}
 		defer closeRemote()
+		if target.SSH {
+			if err := authorize(); err != nil {
+				sendError(conn, err)
+				return
+			}
+			if err := writeJSON(conn, model.TerminalStreamMessage{Type: "ready"}); err != nil {
+				return
+			}
+			logger.Infof(ctx, "[terminal] opened SSH relay user=%s environment=%s", t.userID, target.EnvironmentID)
+			defer logger.Infof(ctx, "[terminal] closed SSH relay user=%s environment=%s", t.userID, target.EnvironmentID)
+		}
 		if err := proxyTerminal(ctx, conn, remote, authorize); err != nil {
-			logger.Debugf(ctx, "[terminal] remote session ended user=%s environment=%s: %v", t.userID, t.environment, err)
+			logger.Debugf(ctx, "[terminal] remote session ended user=%s environment=%s: %v", t.userID, target.EnvironmentID, err)
 		}
 		return
 	}
-	p, err := startProcess(t.workdir, t.size)
+	p, err := startProcess(target.Workdir, target.Size)
 	if err != nil {
-		logger.Warnf(ctx, "[terminal] start user=%s workdir=%q: %v", t.userID, t.workdir, err)
+		logger.Warnf(ctx, "[terminal] start user=%s workdir=%q: %v", t.userID, target.Workdir, err)
 		sendError(conn, err)
 		return
 	}
-	logger.Infof(ctx, "[terminal] opened user=%s workdir=%q shell=%q", t.userID, t.workdir, p.shell)
-	defer logger.Infof(ctx, "[terminal] closed user=%s workdir=%q", t.userID, t.workdir)
-	if err := relay(ctx, conn, p, t.workdir, authorize); err != nil {
+	logger.Infof(ctx, "[terminal] opened user=%s workdir=%q shell=%q", t.userID, target.Workdir, p.shell)
+	defer logger.Infof(ctx, "[terminal] closed user=%s workdir=%q", t.userID, target.Workdir)
+	if err := relay(ctx, conn, p, target.Workdir, authorize); err != nil {
 		logger.Debugf(ctx, "[terminal] session ended user=%s: %v", t.userID, err)
 	}
 }

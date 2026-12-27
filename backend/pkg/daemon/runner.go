@@ -20,6 +20,7 @@ import (
 // Runner owns host-side operations for an execution environment.
 type Runner struct {
 	StateDir       string
+	sshPort        uint16
 	businessEnv    map[string]string
 	providersState *providerState
 	skills         *skills.Service
@@ -68,6 +69,8 @@ func (r Runner) Serve(ctx context.Context, req Request, conn *websocket.Conn) er
 		return r.providerRequest(ctx, req, conn)
 	case OpStageAttachment:
 		return r.stageAttachment(req, conn)
+	case OpSSH:
+		return r.serveSSH(ctx, conn)
 	case OpTerminal:
 		dir, err := r.executionDirectory(req)
 		if err != nil {

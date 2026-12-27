@@ -14,6 +14,7 @@ import { installFrontendLogForwarder } from './utils/frontend-log'
 import { normalizeAgentUrl, readerInboxPath } from './utils/appRoute'
 import { migrateAgentStorage } from './utils/agentMigration'
 import { installAuthFetch } from './utils/authFetch'
+import { restoreUIFontPreference } from './utils/uiFont'
 
 markBootStage('main-module-executing')
 
@@ -313,6 +314,9 @@ if (view === 'pushMessages') {
   if (view === 'file-preview' && pageUrl.searchParams.get('fileShareToken') && pageUrl.searchParams.has('path')) {
     pageUrl.searchParams.delete('path')
     window.history.replaceState(window.history.state, '', pageUrl)
+  }
+  if (view !== 'terminal' || pageUrl.searchParams.get('embedded') !== '1') {
+    restoreUIFontPreference()
   }
   normalizeAgentUrl()
   migrateAgentStorage()

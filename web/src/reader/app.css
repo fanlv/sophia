@@ -264,6 +264,7 @@ progress::-moz-progress-bar { background: var(--mark); }
 .scrim, .scrim:hover:not(:disabled), dialog::backdrop { background: #12233d42; backdrop-filter: blur(2px); }
 .scrim:active:not(:disabled) { transform: none; }
 .state { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); gap: 12px; text-align: center; }
+.app > .state { width: 100%; }
 .state > svg { width: 32px; height: 32px; color: var(--mark); }
 .state h2 { color: var(--text); font-size: 20px; margin: 0; }
 .state p { margin: -2px 0 10px; }

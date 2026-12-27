@@ -9,97 +9,80 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-func (h *Handler) GetTitleGenerationAIProvider(ctx context.Context, c *app.RequestContext) {
+func (h *Handler) GetAgentRoles(_ context.Context, c *app.RequestContext) {
 	settings, err := h.settingsService.GetSettings()
 	if err != nil {
 		httputil.InternalError(c, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, map[string]any{
-		"code":   0,
-		"config": settings.TitleGenerationAIProvider,
-	})
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, agentRoleSettingsResponse(settings))
 }
 
-func (h *Handler) SaveTitleGenerationAIProvider(ctx context.Context, c *app.RequestContext) {
-	var req model.AIProviderRoleConfig
+func (h *Handler) SaveAgentRoles(ctx context.Context, c *app.RequestContext) {
+	var req struct {
+		AgentIDs model.AgentRoles `json:"agentIds"`
+	}
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	release, ok := h.acquireAIProviderSettingWrite(c, req.AIProviderID)
-	if !ok {
-		return
+	for role, agentID := range req.AgentIDs {
+		switch role {
+		case model.AgentRoleTitleGeneration, model.AgentRoleGroupReply, model.AgentRoleIMSession:
+		default:
+			httputil.BadRequest(c, fmt.Sprintf("unknown Agent role %q", role))
+			return
+		}
+		agentID = strings.TrimSpace(agentID)
+		req.AgentIDs[role] = agentID
+		if agentID == "" {
+			continue
+		}
+		entry, err := h.agents.Get(agentID)
+		if err != nil {
+			httputil.MapError(c, err, agentErrorMappings)
+			return
+		}
+		if !h.requireEnvironment(c, entry.Directory.EnvironmentID, environments.Execute) {
+			return
+		}
+		if entry.Config.DefaultAIProvider == "" {
+			httputil.BadRequest(c, fmt.Sprintf("set a default AI Provider for Agent %q", entry.Config.Name))
+			return
+		}
+		if _, err := h.resolveRoleAIProvider(ctx, entry.Config.DefaultAIProvider, role != model.AgentRoleIMSession); err != nil {
+			httputil.BadRequest(c, fmt.Sprintf("Agent %q cannot be assigned to %s: %v", entry.Config.Name, role, err))
+			return
+		}
 	}
-	defer release()
-	if err := h.settingsService.SaveTitleGenerationAIProvider(&req); err != nil {
-		httputil.BadRequest(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, map[string]any{"code": 0})
-}
-
-func (h *Handler) GetGroupReplyAIProvider(ctx context.Context, c *app.RequestContext) {
-	settings, err := h.settingsService.GetSettings()
+	settings, err := h.settingsService.SaveAgentRoles(req.AgentIDs)
 	if err != nil {
 		httputil.InternalError(c, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, map[string]any{
-		"code":   0,
-		"config": settings.GroupReplyAIProvider,
-	})
+	c.JSON(http.StatusOK, agentRoleSettingsResponse(settings))
 }
 
-func (h *Handler) SaveGroupReplyAIProvider(ctx context.Context, c *app.RequestContext) {
-	var req model.AIProviderRoleConfig
-	if err := c.BindJSON(&req); err != nil {
-		httputil.BadRequest(c, "invalid request: "+err.Error())
-		return
+func agentRoleSettingsResponse(settings *model.Settings) model.AgentRoleSettingsResponse {
+	response := model.AgentRoleSettingsResponse{AgentIDs: settings.AgentRoles}
+	if response.AgentIDs == nil {
+		response.AgentIDs = model.AgentRoles{}
 	}
-	release, ok := h.acquireAIProviderSettingWrite(c, req.AIProviderID)
-	if !ok {
-		return
+	if cfg := settings.TitleGenerationAIProvider; cfg != nil && cfg.AIProviderID != "" {
+		response.LegacyRoles = append(response.LegacyRoles, model.AgentRoleTitleGeneration)
 	}
-	defer release()
-	if err := h.settingsService.SaveGroupReplyAIProvider(&req); err != nil {
-		httputil.BadRequest(c, err.Error())
-		return
+	if cfg := settings.GroupReplyAIProvider; cfg != nil && cfg.AIProviderID != "" {
+		response.LegacyRoles = append(response.LegacyRoles, model.AgentRoleGroupReply)
 	}
-	c.JSON(http.StatusOK, map[string]any{"code": 0})
-}
-
-func (h *Handler) GetIMSessionAIProvider(ctx context.Context, c *app.RequestContext) {
-	settings, err := h.settingsService.GetSettings()
-	if err != nil {
-		httputil.InternalError(c, err.Error())
-		return
+	if cfg := settings.IMSessionAIProvider; cfg != nil && cfg.AIProviderID != "" {
+		response.LegacyRoles = append(response.LegacyRoles, model.AgentRoleIMSession)
 	}
-	c.JSON(http.StatusOK, map[string]any{
-		"code":   0,
-		"config": settings.IMSessionAIProvider,
-	})
-}
-
-func (h *Handler) SaveIMSessionAIProvider(ctx context.Context, c *app.RequestContext) {
-	var req model.IMSessionAIProviderConfig
-	if err := c.BindJSON(&req); err != nil {
-		httputil.BadRequest(c, "invalid request: "+err.Error())
-		return
-	}
-	release, ok := h.acquireAIProviderSettingWrite(c, req.AIProviderID)
-	if !ok {
-		return
-	}
-	defer release()
-	if err := h.settingsService.SaveIMSessionAIProvider(&req); err != nil {
-		httputil.BadRequest(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, map[string]any{"code": 0})
+	return response
 }
 
 func (h *Handler) SaveAIProviderEnvVars(ctx context.Context, c *app.RequestContext) {

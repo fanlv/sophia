@@ -14,10 +14,12 @@ import (
 )
 
 type imIdempotencyRunner struct {
-	calls atomic.Int32
+	calls     atomic.Int32
+	overrides chan model.SessionOverrides
 }
 
-func (*imIdempotencyRunner) InitSession(context.Context, string, *model.SessionOverrides) (string, error) {
+func (r *imIdempotencyRunner) InitSession(_ context.Context, _ string, overrides *model.SessionOverrides) (string, error) {
+	r.overrides <- *overrides
 	return "session-im", nil
 }
 
@@ -30,7 +32,10 @@ func (*imIdempotencyRunner) SessionModelID(string) string { return "" }
 
 func TestIMFirstMessageRedeliveryReusesJobAndRunsAIProviderOnce(t *testing.T) {
 	t.Setenv("LOCAL_MEMORY", t.TempDir())
-	ws := &model.AgentSummary{ID: "agent-im", Workdir: t.TempDir()}
+	ws := &model.AgentSummary{
+		ID: "agent-im", Workdir: t.TempDir(), DefaultAIProvider: "codex",
+		DefaultModel: "model-1", DefaultThoughtLevel: "high",
+	}
 	agents := &createJobAgentService{agent: ws}
 	jobs, err := job.NewService()
 	if err != nil {
@@ -39,20 +44,15 @@ func TestIMFirstMessageRedeliveryReusesJobAndRunsAIProviderOnce(t *testing.T) {
 	gateway := &imGateway{h: &Handler{
 		agentService:      agents,
 		jobService:        jobs,
-		settingsService:   &imTaskSettings{agentID: ws.ID},
 		recentDirsService: createJobRecentDirsService{},
 	}}
 	msg := &messaging.Message{Platform: messaging.PlatformLark, ChatID: "chat-1", MessageID: "msg-1", Content: "hello"}
-	mappingWithoutJob := &model.IMJobMapping{Platform: "lark", ChatID: "chat-1", AgentID: ws.ID}
-	config := &model.IMSessionAIProviderConfig{ModelID: "model-1"}
-
-	first, _, err := gateway.resolveJob(context.Background(), msg, nil, config, "codex")
+	first, err := gateway.resolveJob(context.Background(), msg, nil, ws.ID, nil)
 	if err != nil {
 		t.Fatalf("first resolveJob: %v", err)
 	}
-	// Redelivery still has no saved JobID. Even with a agent mapping,
-	// it must recover the durable Job created on the first delivery.
-	second, _, err := gateway.resolveJob(context.Background(), msg, mappingWithoutJob, config, "codex")
+	// A redelivery can arrive before the mapping was saved and after the role changed.
+	second, err := gateway.resolveJob(context.Background(), msg, nil, "another-agent", nil)
 	if err != nil {
 		t.Fatalf("redelivery resolveJob: %v", err)
 	}
@@ -68,16 +68,21 @@ func TestIMFirstMessageRedeliveryReusesJobAndRunsAIProviderOnce(t *testing.T) {
 	}
 
 	opts := &job.SendMessageOptions{
-		SessionID:       "session-im",
 		ClientMessageID: imClientMessageID(msg),
 		Messages:        []*chatmessage.Message{chatmessage.UserMessage(msg.Content)},
-		AIProviderType:  "codex",
-		ModelID:         config.ModelID,
 	}
-	runner := &imIdempotencyRunner{}
+	runner := &imIdempotencyRunner{overrides: make(chan model.SessionOverrides, 1)}
 	firstSend, err := jobs.SendMessage(context.Background(), first.ID, runner, opts)
 	if err != nil || !firstSend.Started() {
 		t.Fatalf("first SendMessage=(%#v,%v), want started", firstSend, err)
+	}
+	select {
+	case overrides := <-runner.overrides:
+		if overrides.AIProviderType != ws.DefaultAIProvider || overrides.ModelID != ws.DefaultModel || overrides.ACPThoughtLevel != ws.DefaultThoughtLevel {
+			t.Fatalf("session did not inherit the Agent configuration: %+v", overrides)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the first IM session")
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {

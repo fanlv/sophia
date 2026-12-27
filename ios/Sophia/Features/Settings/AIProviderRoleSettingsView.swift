@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// 标题生成与群回复使用支持单次文本生成的 AI 提供商。
-private enum AIProviderRole: String, CaseIterable, Identifiable {
-    case title
+private enum AgentRole: String, CaseIterable, Identifiable {
+    case titleGeneration
     case groupReply
     case imSession
 
@@ -10,48 +9,9 @@ private enum AIProviderRole: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .title: "标题生成 AI 提供商"
-        case .groupReply: "群聊回复 AI 提供商"
-        case .imSession: "IM 会话 AI 提供商"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .title: "为新对话生成标题，走一次性无会话执行。"
-        case .groupReply: "群聊里被 @ 时回复，走一次性无会话执行。"
-        case .imSession: "IM 私聊创建或续接交互式 Job 时使用。"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .title: "text.badge.plus"
-        case .groupReply: "bubble.left.and.bubble.right"
-        case .imSession: "person.crop.circle.badge.checkmark"
-        }
-    }
-
-    /// 单次文本生成角色根据 AI 提供商声明的能力筛选。
-    var requiresHeadlessPrint: Bool { self != .imSession }
-}
-
-private enum AIProviderRolePickerTarget: Identifiable {
-    case aiProvider(AIProviderRole)
-    case model(AIProviderRole)
-    case thoughtLevel(AIProviderRole)
-
-    var id: String {
-        switch self {
-        case .aiProvider(let role): "aiProvider-\(role.rawValue)"
-        case .model(let role): "model-\(role.rawValue)"
-        case .thoughtLevel(let role): "thought-level-\(role.rawValue)"
-        }
-    }
-
-    var role: AIProviderRole {
-        switch self {
-        case .aiProvider(let role), .model(let role), .thoughtLevel(let role): role
+        case .titleGeneration: "标题生成"
+        case .groupReply: "群聊回复"
+        case .imSession: "IM 会话"
         }
     }
 }
@@ -59,53 +19,58 @@ private enum AIProviderRolePickerTarget: Identifiable {
 @MainActor
 struct AIProviderRoleSettingsView: View {
     @EnvironmentObject private var model: AppModel
-    @StateObject private var thoughtLevels = AIProviderThoughtLevelStore()
-
-    /// “选择 AI 提供商”弹窗副标题要显示的版本号与用量。全局单例，跨弹窗复用缓存与节流。
-    @ObservedObject private var aiProviderUsageSummaries = AIProviderUsageSummaryStore.shared
-
-    @State private var aiProviders: [AIProviderSummary] = []
-    @State private var headlessAIProviderIDs: Set<String> = []
-    @State private var configs: [String: AIProviderRoleConfig] = [:]
+    @State private var agents: [AgentSummary] = []
+    @State private var settings: AgentRoleSettingsResponse?
+    @State private var updates: [String: String] = [:]
     @State private var isLoading = true
     @State private var loadError = ""
     @State private var isSaving = false
     @State private var message: AIProviderSettingsMessage?
-    @State private var picker: AIProviderRolePickerTarget?
+    @State private var picker: AgentRole?
 
+    private let legacySelection = ":legacy"
     private var canWrite: Bool { model.can("config.write") }
 
     var body: some View {
         Group {
             if isLoading {
-                AIProviderSettingsLoadingView(title: "正在加载 AI 提供商角色…")
-            } else if !loadError.isEmpty && aiProviders.isEmpty {
+                AIProviderSettingsLoadingView(title: "正在加载角色配置…")
+            } else if !loadError.isEmpty {
                 AIProviderSettingsLoadFailure(detail: loadError) { Task { await load() } }
             } else {
                 editor
             }
         }
         .background(SophiaTheme.canvas)
-        .task { await initialLoad() }
-        .sheet(item: $picker) { target in
-            pickerSheet(target)
+        .task {
+            if settings == nil { await load() }
+        }
+        .sheet(item: $picker) { role in
+            SophiaChoiceSheet(
+                title: role.title,
+                choices: agentChoices(for: role),
+                selection: Binding(
+                    get: { selection(for: role) },
+                    set: { select($0, for: role) }
+                ),
+                accessibilityPrefix: "ai-provider-role-\(role.id)-picker"
+            )
         }
     }
 
     private var editor: some View {
         ScrollView {
-            LazyVStack(spacing: 12) {
-                AIProviderSettingsCard("AI 提供商角色", systemImage: "person.2.badge.gearshape") {
-                    aiProviderSettingsHint("这三个角色由后端自动触发，和手动新建对话时的选择互不影响。")
-                    if !canWrite {
-                        aiProviderSettingsHint("当前账号没有 config.write 权限，只能查看角色配置。")
-                    }
-                }
-                if !loadError.isEmpty {
-                    AIProviderSettingsMessageView(kind: .failure, text: loadError)
-                }
-                ForEach(AIProviderRole.allCases) { role in
-                    roleCard(role)
+            AIProviderSettingsCard("角色 Agent 配置", systemImage: "person.2.badge.gearshape") {
+                aiProviderSettingsHint("各角色使用所选 Agent 的执行环境和默认 AI 配置。")
+                ForEach(AgentRole.allCases) { role in
+                    let id = selection(for: role)
+                    AIProviderSettingsSelectionRow(
+                        title: role.title,
+                        value: agentName(id),
+                        placeholder: id.isEmpty || id == legacySelection,
+                        identifier: "ai-provider-role-\(role.id)-agent"
+                    ) { picker = role }
+                    .disabled(!canWrite || isSaving)
                 }
             }
             .padding(.horizontal, 18)
@@ -117,317 +82,95 @@ struct AIProviderRoleSettingsView: View {
                     title: "保存角色配置",
                     savingTitle: "正在保存…",
                     isSaving: isSaving,
-                    isEnabled: true,
+                    isEnabled: !updates.isEmpty,
                     message: message,
                     identifier: "ai-provider-role-save",
-                    action: { save() }
+                    action: { Task { await save() } }
                 )
             }
         }
     }
 
-    private func roleCard(_ role: AIProviderRole) -> some View {
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        let pool = aiProviderPool(for: role)
-        let selected = pool.first { $0.aiProviderId == config.aiProviderId }
-        return AIProviderSettingsCard(role.title, systemImage: role.icon) {
-            aiProviderSettingsHint(role.detail)
-            AIProviderSettingsSelectionRow(
-                title: "提供商",
-                value: aiProviderDisplayName(config.aiProviderId, pool: pool),
-                placeholder: config.aiProviderId.isEmpty,
-                identifier: "ai-provider-role-\(role.rawValue)-ai-provider"
-            ) { picker = .aiProvider(role) }
-            if pool.isEmpty {
-                aiProviderSettingsHint(role.requiresHeadlessPrint
-                    ? "当前没有支持单次文本生成的可用 AI 提供商。"
-                    : "当前没有可用的 AI 提供商。")
-            }
-            if let selected, !(selected.models?.availableModels ?? []).isEmpty {
-                AIProviderSettingsSelectionRow(
-                    title: "模型",
-                    value: modelName(effectiveModelID(role), aiProvider: selected),
-                    placeholder: effectiveModelID(role).isEmpty,
-                    identifier: "ai-provider-role-\(role.rawValue)-model"
-                ) { picker = .model(role) }
-            }
-            if selected != nil, !thoughtLevelOptions(role).isEmpty {
-                AIProviderSettingsSelectionRow(
-                    title: "思考等级",
-                    value: config.acpThoughtLevel.isEmpty
-                        ? "跟随默认"
-                        : optionName(config.acpThoughtLevel, in: thoughtLevelOptions(role)),
-                    placeholder: config.acpThoughtLevel.isEmpty,
-                    identifier: "ai-provider-role-\(role.rawValue)-thought-level"
-                ) { picker = .thoughtLevel(role) }
-            }
-            thoughtLevelStatus(role)
-        }
+    private func savedSelection(for role: AgentRole) -> String {
+        settings?.agentIds[role.id] ?? (settings?.legacyRoles?.contains(role.id) == true ? legacySelection : "")
     }
 
-    @ViewBuilder
-    private func thoughtLevelStatus(_ role: AIProviderRole) -> some View {
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        if let aiProvider = aiProviderPool(for: role).first(where: { $0.aiProviderId == config.aiProviderId }) {
-            let modelID = effectiveModelID(role)
-            if !modelID.isEmpty {
-                if thoughtLevels.isLoading(aiProviderType: aiProvider.type, modelID: modelID) {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small).tint(SophiaTheme.secondaryText)
-                        Text("正在读取该模型的思考等级…")
-                            .font(.sophia(.detail))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                    }
-                }
-                if let detail = thoughtLevels.error(aiProviderType: aiProvider.type, modelID: modelID) {
-                    AIProviderSettingsMessageView(kind: .failure, text: detail)
-                }
-            }
-        }
+    private func selection(for role: AgentRole) -> String {
+        updates[role.id] ?? savedSelection(for: role)
     }
 
-    @ViewBuilder
-    private func pickerSheet(_ target: AIProviderRolePickerTarget) -> some View {
-        let role = target.role
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        let pool = aiProviderPool(for: role)
-        let selected = pool.first { $0.aiProviderId == config.aiProviderId }
-        switch target {
-        case .aiProvider:
-            SophiaChoiceSheet(
-                title: "选择 AI 提供商",
-                choices: aiProviderChoices(role),
-                selection: Binding(
-                    get: { config.aiProviderId },
-                    set: { newValue in selectAIProvider(role, aiProviderId: newValue) }
-                ),
-                accessibilityPrefix: "ai-provider-role-\(role.rawValue)-ai-provider-option"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
-            .task { await loadAIProviderUsageSummaries(role) }
-        case .model:
-            SophiaChoiceSheet(
-                title: "选择模型",
-                choices: (selected?.models?.availableModels ?? []).map {
-                    SophiaChoice(id: $0.modelId, title: $0.name, detail: $0.description)
-                },
-                selection: Binding(
-                    get: { effectiveModelID(role) },
-                    set: { newValue in
-                        updateConfig(role) { current in
-                            current.modelId = newValue
-                            current.acpThoughtLevel = ""
-                        }
-                    }
-                ),
-                accessibilityPrefix: "ai-provider-role-\(role.rawValue)-model-option"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
-        case .thoughtLevel:
-            SophiaChoiceSheet(
-                title: "选择思考等级",
-                choices: [SophiaChoice(id: "", title: "跟随默认")]
-                    + thoughtLevelOptions(role).map {
-                        SophiaChoice(id: $0.id, title: $0.name, detail: $0.description)
-                    },
-                selection: Binding(
-                    get: { config.acpThoughtLevel },
-                    set: { newValue in updateConfig(role) { $0.acpThoughtLevel = newValue } }
-                ),
-                accessibilityPrefix: "ai-provider-role-\(role.rawValue)-thought-level-option"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
-        }
+    private func select(_ value: String, for role: AgentRole) {
+        updates[role.id] = value == savedSelection(for: role) ? nil : value
+        message = nil
     }
 
-    // MARK: 选项
-
-    private func aiProviderPool(for role: AIProviderRole) -> [AIProviderSummary] {
-        guard role.requiresHeadlessPrint else { return aiProviders }
-        return aiProviders.filter { headlessAIProviderIDs.contains($0.aiProviderId) }
+    private func agentName(_ id: String) -> String {
+        if id.isEmpty { return "未设置" }
+        if id == legacySelection { return "沿用旧配置" }
+        return agents.first { $0.id == id }?.displayName ??
+            String(format: "Agent 不可用（%@）".localizedForApp, id)
     }
 
-    /// 保存过但当前不可用的 AI 提供商仍然列出来，避免用户看不到已生效的配置。
-    private func aiProviderChoices(_ role: AIProviderRole) -> [SophiaChoice] {
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        let pool = aiProviderPool(for: role)
+    private func agentChoices(for role: AgentRole) -> [SophiaChoice] {
         var choices = [SophiaChoice(id: "", title: "未设置")]
-        if !config.aiProviderId.isEmpty, !pool.contains(where: { $0.aiProviderId == config.aiProviderId }) {
-            choices.append(SophiaChoice(id: config.aiProviderId, title: config.aiProviderId, detail: "当前不可用"))
+        if savedSelection(for: role) == legacySelection {
+            choices.append(SophiaChoice(id: legacySelection, title: "沿用旧配置"))
         }
-        choices.append(contentsOf: pool.map { aiProvider in
-            .aiProvider(
-                id: aiProvider.aiProviderId,
-                title: aiProvider.displayName.isEmpty ? aiProvider.aiProviderId : aiProvider.displayName,
-                command: aiProvider.aiProviderId,
-                usage: aiProviderUsageSummaries.summary(aiProvider: aiProvider),
-                retry: { Task { await loadAIProviderUsageSummaries(role) } }
+        let id = selection(for: role)
+        if !id.isEmpty && id != legacySelection && !agents.contains(where: { $0.id == id }) {
+            choices.append(SophiaChoice(id: id, title: agentName(id), disabled: true))
+        }
+        choices += agents.map { agent in
+            let hasProvider = !(agent.defaultAIProvider ?? "").isEmpty
+            return SophiaChoice(
+                id: agent.id,
+                title: agent.displayName,
+                detail: hasProvider ? nil : "未设置默认 AI 提供商",
+                disabled: !hasProvider,
+                tint: SophiaTheme.agentTint(agent)
             )
-        })
-        return choices
-    }
-
-    /// 打开“选择 AI 提供商”弹窗时读取每个 AI 提供商的版本号与用量：先出缓存，再后台刷新。
-    /// 失败不占用节流窗口，所以行内“重试”按钮直接再调一次。
-    private func loadAIProviderUsageSummaries(_ role: AIProviderRole) async {
-        await aiProviderUsageSummaries.load(aiProviders: aiProviderPool(for: role), model: model)
-    }
-
-    private func aiProviderDisplayName(_ aiProviderId: String, pool: [AIProviderSummary]) -> String {
-        guard !aiProviderId.isEmpty else { return "未设置".localizedForApp }
-        guard let aiProvider = pool.first(where: { $0.aiProviderId == aiProviderId }) else { return aiProviderId }
-        return aiProvider.displayName.isEmpty ? aiProvider.aiProviderId : aiProvider.displayName
-    }
-
-    private func effectiveModelID(_ role: AIProviderRole) -> String {
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        if !config.modelId.isEmpty { return config.modelId }
-        let pool = aiProviderPool(for: role)
-        return pool.first { $0.aiProviderId == config.aiProviderId }?.models?.currentModelId ?? ""
-    }
-
-    private func modelName(_ modelID: String, aiProvider: AIProviderSummary) -> String {
-        guard !modelID.isEmpty else { return "未设置".localizedForApp }
-        return aiProvider.models?.availableModels.first { $0.modelId == modelID }?.name ?? modelID
-    }
-
-    private func optionName(_ optionID: String, in options: [AIProviderOption]) -> String {
-        options.first { $0.id == optionID }?.name ?? optionID
-    }
-
-    private func thoughtLevelOptions(_ role: AIProviderRole) -> [AIProviderOption] {
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        guard let aiProvider = aiProviderPool(for: role).first(where: { $0.aiProviderId == config.aiProviderId }) else { return [] }
-        let modelID = effectiveModelID(role)
-        guard !modelID.isEmpty else { return [] }
-        return thoughtLevels.state(aiProviderType: aiProvider.type, modelID: modelID)?.availableThoughtLevels ?? []
-    }
-
-    // MARK: 编辑
-
-    private func updateConfig(_ role: AIProviderRole, _ transform: (inout AIProviderRoleConfig) -> Void) {
-        var current = configs[role.rawValue] ?? AIProviderRoleConfig()
-        transform(&current)
-        configs[role.rawValue] = current
-        message = nil
-        refreshThoughtLevels(role)
-    }
-
-    /// 切换提供商时使用它的模型和思考等级，清除旧提供商的会话模式。
-    private func selectAIProvider(_ role: AIProviderRole, aiProviderId: String) {
-        let pool = aiProviderPool(for: role)
-        guard let aiProvider = pool.first(where: { $0.aiProviderId == aiProviderId }) else {
-            configs[role.rawValue] = AIProviderRoleConfig(aiProviderId: aiProviderId)
-            message = nil
-            return
         }
-        configs[role.rawValue] = AIProviderRoleConfig(
-            aiProviderId: aiProviderId,
-            modelId: aiProvider.models?.currentModelId ?? aiProvider.modelId,
-            acpThoughtLevel: aiProvider.thoughtLevels?.currentThoughtLevelId ?? ""
-        )
-        message = nil
-        refreshThoughtLevels(role)
-    }
-
-    private func refreshThoughtLevels(_ role: AIProviderRole) {
-        let config = configs[role.rawValue] ?? AIProviderRoleConfig()
-        guard let aiProvider = aiProviderPool(for: role).first(where: { $0.aiProviderId == config.aiProviderId }) else { return }
-        let modelID = effectiveModelID(role)
-        guard !modelID.isEmpty else { return }
-        thoughtLevels.load(
-            aiProviderType: aiProvider.type,
-            modelID: modelID,
-            fallback: modelID == aiProvider.models?.currentModelId ? aiProvider.thoughtLevels : nil,
-            using: model
-        )
-    }
-
-    // MARK: 数据
-
-    private func initialLoad() async {
-        guard aiProviders.isEmpty else { return }
-        await load()
+        return choices
     }
 
     private func load() async {
         isLoading = true
         loadError = ""
-        message = nil
+        defer { isLoading = false }
         do {
             if model.isRunningUITests {
-                async let aiProviderRequest = model.aiProviderCatalog()
-                async let catalogRequest = model.managedAIProviderCatalogItems()
-                let (aiProviderList, catalogItems) = try await (aiProviderRequest, catalogRequest)
-                aiProviders = aiProviderList.filter(\.available)
-                headlessAIProviderIDs = Set(catalogItems.filter(\.supportsHeadlessPrint).map(\.aiProviderId))
-                let fixture = AIProviderRoleConfig(
-                    aiProviderId: aiProviders.first?.aiProviderId ?? "",
-                    modelId: aiProviders.first?.models?.currentModelId ?? "",
-                    acpThoughtLevel: "medium"
-                )
-                configs = Dictionary(uniqueKeysWithValues: AIProviderRole.allCases.map { ($0.rawValue, fixture) })
+                agents = model.agents
+                settings = AgentRoleSettingsResponse(code: 0, agentIds: [:], legacyRoles: nil)
             } else {
                 let client = try model.apiClient()
-                async let aiProviderRequest = client.aiProviders()
-                async let catalogRequest = client.aiProviderCatalogItems()
-                async let titleRequest = client.titleGenerationAIProvider()
-                async let groupRequest = client.groupReplyAIProvider()
-                async let imRequest = client.imSessionAIProvider()
-                let (aiProviderResponse, catalogResponse, titleResponse, groupResponse, imResponse) =
-                    try await (aiProviderRequest, catalogRequest, titleRequest, groupRequest, imRequest)
-
-                aiProviders = aiProviderResponse.aiProviderList.filter(\.available)
-                headlessAIProviderIDs = Set(
-                    (catalogResponse.aiProviders ?? [])
-                        .filter(\.supportsHeadlessPrint)
-                        .map(\.aiProviderId)
-                )
-                configs = [
-                    AIProviderRole.title.rawValue: titleResponse.config ?? AIProviderRoleConfig(),
-                    AIProviderRole.groupReply.rawValue: groupResponse.config ?? AIProviderRoleConfig(),
-                    AIProviderRole.imSession.rawValue: imResponse.config ?? AIProviderRoleConfig(),
-                ]
+                async let agentList = client.agents()
+                async let roles = client.agentRoleSettings()
+                let (list, current) = try await (agentList, roles)
+                guard !Task.isCancelled else { return }
+                agents = list.agents
+                settings = current
             }
-            for role in AIProviderRole.allCases { refreshThoughtLevels(role) }
         } catch {
-            loadError = aiProviderSettingsErrorDetail(error)
+            if !Task.isCancelled { loadError = aiProviderSettingsErrorDetail(error) }
         }
-        isLoading = false
     }
 
-    private func save() {
+    private func save() async {
+        guard canWrite, !isSaving, !updates.isEmpty else { return }
         isSaving = true
         message = nil
-        let titleConfig = configs[AIProviderRole.title.rawValue] ?? AIProviderRoleConfig()
-        let groupConfig = configs[AIProviderRole.groupReply.rawValue] ?? AIProviderRoleConfig()
-        let imConfig = configs[AIProviderRole.imSession.rawValue] ?? AIProviderRoleConfig()
-        Task { @MainActor in
-            var failures: [String] = []
-            do {
-                _ = try await model.apiClient().saveTitleGenerationAIProvider(titleConfig)
-            } catch {
-                failures.append("\(AIProviderRole.title.title.localizedForApp)：\(aiProviderSettingsErrorDetail(error))")
-            }
-            do {
-                _ = try await model.apiClient().saveGroupReplyAIProvider(groupConfig)
-            } catch {
-                failures.append("\(AIProviderRole.groupReply.title.localizedForApp)：\(aiProviderSettingsErrorDetail(error))")
-            }
-            do {
-                _ = try await model.apiClient().saveIMSessionAIProvider(imConfig)
-            } catch {
-                failures.append("\(AIProviderRole.imSession.title.localizedForApp)：\(aiProviderSettingsErrorDetail(error))")
-            }
-            if failures.isEmpty {
-                message = .success("已保存".localizedForApp)
+        defer { isSaving = false }
+        do {
+            if model.isRunningUITests {
+                let saved = settings?.agentIds.merging(updates) { _, new in new } ?? updates
+                settings = AgentRoleSettingsResponse(code: 0, agentIds: saved, legacyRoles: nil)
             } else {
-                message = .failure(failures.joined(separator: "\n"))
+                settings = try await model.apiClient().saveAgentRoleSettings(updates)
             }
-            isSaving = false
+            updates = [:]
+            message = .success("已保存".localizedForApp)
+        } catch {
+            message = .failure(aiProviderSettingsErrorDetail(error))
         }
     }
 }

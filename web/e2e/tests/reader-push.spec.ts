@@ -26,6 +26,45 @@ async function markRead(request: APIRequestContext, message: { id: string; creat
   return response.json() as Promise<{ readAt: number }>
 }
 
+test('Reader shows inbox loading in the reading area and keeps titles visible during refresh', async ({ page, request }) => {
+  await push(request, '推送加载检查')
+  const list = titles(page)
+  const loading = page.getByRole('main').getByRole('status')
+  const row = list.getByRole('button', { name: /推送加载检查/ })
+  const inboxRequest = (url: URL) => url.pathname === endpoint
+  const initialList = Promise.withResolvers<void>()
+  await page.route(inboxRequest, async route => {
+    await initialList.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    await page.goto(inbox)
+    await expect(loading).toHaveText(/加载中|Loading/)
+    await expect(list).toHaveAttribute('aria-busy', 'true')
+    await expect(list.getByRole('status')).toHaveCount(0)
+  } finally {
+    initialList.resolve()
+  }
+  await expect(row).toBeVisible()
+  await expect(loading).toHaveCount(0)
+
+  const refreshedList = Promise.withResolvers<void>()
+  await page.route(inboxRequest, async route => {
+    await refreshedList.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    const sidebar = page.getByRole('complementary', { name: /^(收件箱|Inbox)$/ })
+    await sidebar.getByRole('button', { name: /^(刷新|Refresh)$/ }).click()
+    await expect(list).toHaveAttribute('aria-busy', 'true')
+    await expect(row).toBeVisible()
+    await expect(loading).toHaveCount(0)
+  } finally {
+    refreshedList.resolve()
+  }
+  await expect(list).toHaveAttribute('aria-busy', 'false')
+})
+
 test('Reader lists push titles by status and saves explicit read receipts', async ({ page, request }) => {
   const archived = await push(request, '已读日报')
   const selected = await push(request, '未读项目报告', [

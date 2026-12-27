@@ -265,8 +265,12 @@
     padding-inline: 12px;
   }
 
-  #root :is(.home-input-container, .timer-shell) {
+  #root .home-input-container {
     padding-inline: 12px 6px;
+  }
+
+  #root .timer-shell {
+    padding-inline: 12px;
   }
 
   #root .graph-page-main {

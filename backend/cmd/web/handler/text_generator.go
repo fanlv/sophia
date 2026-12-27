@@ -7,27 +7,63 @@ import (
 
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
+	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/textgen"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleConfig, prompt, content string) (string, error) {
-	resolved, found, err := h.aiProviderCatalog.Resolve(ctx, role.AIProviderID)
+func (h *Handler) resolveRoleAIProvider(ctx context.Context, id string, headless bool) (catalog.ResolvedAIProvider, error) {
+	resolved, found, err := h.aiProviderCatalog.Resolve(ctx, id)
 	if err != nil {
-		return "", fmt.Errorf("resolve one-shot AIProviderID %q failed: %w", role.AIProviderID, err)
+		return resolved, fmt.Errorf("resolve AI Provider %q: %w", id, err)
 	}
 	if !found {
-		return "", fmt.Errorf("resolve one-shot AIProviderID %q failed: AI Provider does not exist", role.AIProviderID)
+		return resolved, fmt.Errorf("AI Provider %q does not exist", id)
 	}
 	if resolved.Deprecated {
-		return "", fmt.Errorf("one-shot AIProviderID %q is deprecated", resolved.AIProviderID)
+		return resolved, fmt.Errorf("AI Provider %q is deprecated", resolved.AIProviderID)
 	}
 	if resolved.Lifecycle != model.AIProviderLifecycleActive {
-		return "", fmt.Errorf("one-shot AIProviderID %q lifecycle is %q, want %q", resolved.AIProviderID, resolved.Lifecycle, model.AIProviderLifecycleActive)
+		return resolved, fmt.Errorf("AI Provider %q lifecycle is %q, want %q", resolved.AIProviderID, resolved.Lifecycle, model.AIProviderLifecycleActive)
 	}
-	if !resolved.SupportsHeadlessPrint {
-		return "", fmt.Errorf("one-shot AIProviderID %q does not support one-shot text generation", resolved.AIProviderID)
+	if headless && !resolved.SupportsHeadlessPrint {
+		return resolved, fmt.Errorf("AI Provider %q does not support one-shot text generation", resolved.AIProviderID)
+	}
+	return resolved, nil
+}
+
+func (h *Handler) generateRoleText(ctx context.Context, agentID string, legacy *model.AIProviderRoleConfig, prompt, content string) (string, error) {
+	if agentID == "" {
+		if legacy == nil || legacy.AIProviderID == "" {
+			return "", fmt.Errorf("no Agent is configured for this role")
+		}
+		return h.generateText(ctx, *legacy, prompt, content)
+	}
+	entry, err := h.agents.Get(agentID)
+	if err != nil {
+		return "", fmt.Errorf("load role Agent %q: %w", agentID, err)
+	}
+	if entry.Config.DefaultAIProvider == "" {
+		return "", fmt.Errorf("set a default AI Provider for Agent %q", entry.Config.Name)
+	}
+	environmentID := model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
+	ctx = h.withExecutionEnvironment(ctx, environmentID)
+	text, err := h.generateText(ctx, model.AIProviderRoleConfig{
+		AIProviderID:    entry.Config.DefaultAIProvider,
+		ModelID:         entry.Config.DefaultModel,
+		ACPThoughtLevel: entry.Config.DefaultThoughtLevel,
+	}, prompt, content)
+	if err != nil {
+		return "", fmt.Errorf("Agent %q on environment %q: %w", entry.Config.Name, environmentID, err)
+	}
+	return text, nil
+}
+
+func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleConfig, prompt, content string) (string, error) {
+	resolved, err := h.resolveRoleAIProvider(ctx, role.AIProviderID, true)
+	if err != nil {
+		return "", err
 	}
 	binding := model.AIProviderRuntimeBinding{
 		AIProviderID: resolved.AIProviderID,
@@ -35,7 +71,8 @@ func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleCon
 		RuntimeKey:   resolved.RuntimeKey,
 		Definition:   resolved.Definition,
 	}
-	releaseExecution, ok := h.aiProviderExecutions.acquireExecution(binding.AIProviderID)
+	environmentID := executionEnvironment(ctx)
+	releaseExecution, ok := h.aiProviderExecutions.acquireExecution(providerExecutionKey(environmentID, binding.AIProviderID))
 	if !ok {
 		return "", fmt.Errorf("one-shot AIProviderID %q cannot execute: AI Provider deletion or credential update is in progress", binding.AIProviderID)
 	}
@@ -45,13 +82,13 @@ func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleCon
 	}
 
 	role.AIProviderID = binding.AIProviderID
-	if id := executionEnvironment(ctx); id != model.LocalEnvironmentID {
+	if environmentID != model.LocalEnvironmentID {
 		data, err := json.Marshal(daemon.GenerateTextInput{Role: role, Prompt: prompt, Content: content})
 		if err != nil {
 			return "", err
 		}
 		var text string
-		err = h.environments.RunCommand(ctx, id, daemon.Request{
+		err = h.environments.RunCommand(ctx, environmentID, daemon.Request{
 			Operation: daemon.OpGenerateText, Provider: role.AIProviderID, Data: data,
 		}, &text)
 		return text, err

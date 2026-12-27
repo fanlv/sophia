@@ -346,6 +346,7 @@ Claude Code 要求后端的 `PATH` 中同时能找到 `claude` 和 `claude-agent
 | `SOPHIA_PATH_ONLY` | 否 | 设为 `1` 时仅从 `PATH` 查找 CLI，跳过用户安装目录的兜底查找 |
 | `SOPHIA_MESSAGES_CACHE_BYTES` | 否 | 消息历史内存缓存预算；设为 `0` 可关闭 |
 | `SOPHIA_BASE_URL` | 否 | `sophia-cli` 使用的后端地址，默认先探测本机 HTTPS 443，再尝试 HTTP 8090 |
+| `SOPHIA_DAEMON_SSH_PORT` | 否 | 远端 daemon 连接本机 `127.0.0.1` 的 SSH 端口，默认 22。设为 0 关闭中继 |
 
 登录结果、已认证会话的来源和写请求结果按 UTC 日期追加到 `$LOCAL_MEMORY/var/sophia/state/auth/audit/`。旧安装使用 `var/quartet` 下的对应目录。审计记录使用独立的会话编号。
 
@@ -422,10 +423,10 @@ HTTP handler 只负责参数校验、鉴权与服务编排，业务规则由 ser
 | `backend/pkg` | ACP、即时通讯、文件存储、日志和通用基础设施 |
 | `backend/types/model` | 共享请求、响应与领域模型 |
 | `backend/types/path` | 配置、业务数据和运行状态的统一路径规则 |
-| `cmd/sophia-cli` | 通过认证 API 管理工作流、定时任务、Agent、Job、AI 提供商与微信 |
+| `cmd/sophia-cli` | 管理工作流、定时任务、Agent、Job、AI 提供商与微信，以及连接远端环境 SSH |
 | `web` | React 前端 |
 | `ios` | 面向个人局域网使用的原生 SwiftUI 客户端（Sophia） |
-| `skill` | 由 `sophia-cli` 驱动的工作流、定时任务与微信 Skill |
+| `skill` | 由 `sophia-cli` 驱动的项目 Skill |
 
 ## CLI 与项目 Skill
 
@@ -442,6 +443,7 @@ make install-project-tools
 - `sophia-schedule`：管理 Prompt 和图工作流定时器，并查询执行历史。
 - `sophia-notify` 用于推送通知和运行结果，默认发 APNs，用户指定微信时通过 iLink 发送。
 - `sophia-job` 用于新建和继续对话、等待指定轮次、读取 Session 历史，以及管理 Job 和队列。
+- `sophia-ssh` 用于登录 Sophia 的远端执行环境和运行 SSH 命令。
 
 CLI 还可以列出 Agent 和已安装的 AI 提供商。只安装一套项目 Skill 时，显式指定其名称。
 
@@ -449,7 +451,18 @@ CLI 还可以列出 Agent 和已安装的 AI 提供商。只安装一套项目 S
 make install-skill SKILL_NAME=sophia-workflow
 ```
 
-同一命令也接受 `sophia-schedule`、`sophia-notify` 和 `sophia-job`。
+同一命令也接受 `sophia-schedule`、`sophia-notify`、`sophia-job` 和 `sophia-ssh`。
+
+### 连接远端环境 SSH
+
+```sh
+sophia-cli auth login
+sophia-cli ssh environments --json
+sophia-cli ssh connect --env '<environment-id>' --user '<ssh-user>'
+sophia-cli ssh connect --env '<environment-id>' --user '<ssh-user>' --batch -- 'pwd'
+```
+
+使用已获终端授权且在线的配对环境。远端需运行支持 SSH 中继的 daemon 和 SSH 服务，macOS 可通过「远程登录」开启 SSH。主端 CLI 通过 OpenSSH 的 `ProxyCommand` 与远端 SSH 服务连接，按环境 ID 校验主机密钥。连接选项随命令传入，使用 `--identity` 可指定密钥，使用 `--ssh-config` 可指定要读取的 OpenSSH 配置文件。
 
 ## 开发
 

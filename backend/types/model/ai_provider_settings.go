@@ -1,17 +1,32 @@
 package model
 
-// AIProviderRoleConfig identifies an AI Provider used by a one-shot role. The runtime
-// definition is resolved from the AI Provider catalog when the role is executed.
-// ModelID and ACPThoughtLevel override the CLI defaults when supported by the
-// selected AI Provider.
+type AgentRole string
+
+const (
+	AgentRoleTitleGeneration AgentRole = "titleGeneration"
+	AgentRoleGroupReply      AgentRole = "groupReply"
+	AgentRoleIMSession       AgentRole = "imSession"
+)
+
+// AgentRoles stores Agent IDs. In an update, an omitted role is kept and an
+// empty ID clears the role.
+type AgentRoles map[AgentRole]string
+
+type AgentRoleSettingsResponse struct {
+	Code        int         `json:"code"`
+	AgentIDs    AgentRoles  `json:"agentIds"`
+	LegacyRoles []AgentRole `json:"legacyRoles,omitempty"`
+}
+
+// AIProviderRoleConfig carries the resolved one-shot CLI options. Older
+// installations also store these options directly on the role.
 type AIProviderRoleConfig struct {
 	AIProviderID    string `json:"ai_provider_id"`
 	ModelID         string `json:"model_id,omitempty"`
 	ACPThoughtLevel string `json:"acp_thought_level,omitempty"`
 }
 
-// IMSessionAIProviderConfig is the ACP configuration used when an IM private chat
-// creates or continues an interactive Job.
+// IMSessionAIProviderConfig retains the options saved before IM roles used Agents.
 type IMSessionAIProviderConfig struct {
 	AIProviderID    string `json:"ai_provider_id"`
 	ModelID         string `json:"model_id,omitempty"`

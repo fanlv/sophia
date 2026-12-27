@@ -954,10 +954,10 @@ test('switches language from settings in real browser', async ({ page }) => {
   await expect(page.locator('[data-settings-tab="lark"]')).toHaveCount(0)
   await expect(page.locator('[data-settings-tab="wechat"]')).toHaveCount(0)
   await page.locator('[data-settings-tab="notifications"]').click()
-  await expect(page.locator('[data-settings-subtab="lark"]')).toBeVisible()
-  await expect(page.locator('[data-settings-subtab="wechat"]')).toBeVisible()
-  await expect(page.locator('[data-settings-subtab="apns"]')).toBeVisible()
-  await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'lark')
+  await expect(settings.getByRole('tablist', { name: '通知与集成' }).getByRole('tab')).toHaveText([
+    'APNs 推送', 'Lark 配置', '微信配置', 'Shell 通知',
+  ])
+  await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'apns')
   await page.locator('[data-settings-subtab="wechat"]').click()
   await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'wechat')
   await expect(page.getByTestId('settings-modal').locator('footer').getByRole('button', { name: '退出登录' })).toBeVisible()

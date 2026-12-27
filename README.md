@@ -417,6 +417,7 @@ Sophia requires both `claude` and `claude-agent-acp` for Claude Code, and both
 | `SOPHIA_PATH_ONLY` | No | Set to `1` to resolve CLIs using only `PATH` and skip fallback user installation directories. |
 | `SOPHIA_MESSAGES_CACHE_BYTES` | No | In-memory message-history cache budget; `0` disables it |
 | `SOPHIA_BASE_URL` | No | Backend URL for `sophia-cli`. Defaults to automatic loopback discovery on HTTPS 443, then HTTP 8090 |
+| `SOPHIA_DAEMON_SSH_PORT` | No | Loopback SSH port on a daemon host. Defaults to 22. Set to 0 to disable the relay |
 
 Sophia appends login outcomes, authenticated session sources, and write request outcomes by UTC date in `$LOCAL_MEMORY/var/sophia/state/auth/audit/`. Legacy installations use the corresponding directory under `var/quartet`. Audit entries use separate session identifiers.
 
@@ -512,10 +513,10 @@ The root `go.mod` covers the backend, the CLI, and the iOS Go contract tests.
 | `backend/pkg` | ACP, messaging, file storage, logging, and common infrastructure |
 | `backend/types/model` | Shared request, response, and domain models |
 | `backend/types/path` | Canonical paths for configuration, business data, and runtime state |
-| `cmd/sophia-cli` | Authenticated workflow, schedule, Agent, job, AI Provider, and WeChat CLI |
+| `cmd/sophia-cli` | Authenticated CLI for Sophia automation and remote environment SSH |
 | `web` | React frontend |
 | `ios` | Native SwiftUI client (Sophia) for personal LAN use |
-| `skill` | Workflow, schedule, and WeChat skills driven by `sophia-cli` |
+| `skill` | Project skills driven by `sophia-cli` |
 
 ## CLI and Project Skills
 
@@ -536,6 +537,7 @@ The command installs `sophia-cli` to `~/.local/bin` by default and registers:
   default and supports WeChat through iLink when requested.
 - `sophia-job` for starting and continuing conversations, waiting for a specific
   reply, reading Session history, and managing Jobs and their queues.
+- `sophia-ssh` for logging into paired execution environments and running SSH commands.
 
 The CLI also lists Agents and installed AI Providers.
 To install only one project skill, set its name explicitly:
@@ -544,7 +546,23 @@ To install only one project skill, set its name explicitly:
 make install-skill SKILL_NAME=sophia-workflow
 ```
 
-The same command accepts `sophia-schedule`, `sophia-notify`, or `sophia-job`.
+The same command accepts `sophia-schedule`, `sophia-notify`, `sophia-job`, or `sophia-ssh`.
+
+### SSH to an execution environment
+
+```sh
+sophia-cli auth login
+sophia-cli ssh environments --json
+sophia-cli ssh connect --env '<environment-id>' --user '<ssh-user>'
+sophia-cli ssh connect --env '<environment-id>' --user '<ssh-user>' --batch -- 'pwd'
+```
+
+The environment must be paired, online, and accessible with terminal permission.
+Its daemon must support SSH relay and its SSH server must accept loopback
+connections. On macOS, the SSH server is available through Remote Login.
+The CLI passes connection options to OpenSSH through `ProxyCommand` and
+uses the environment ID as part of the host key alias. Use `--identity` to
+select a key or `--ssh-config` to read a specific OpenSSH client configuration.
 
 ## Development
 

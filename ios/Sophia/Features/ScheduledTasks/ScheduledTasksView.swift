@@ -165,6 +165,9 @@ struct ScheduledTasksView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(SophiaTheme.canvas)
+        .overlay(alignment: .bottom) {
+            Divider().overlay(SophiaTheme.divider).padding(.horizontal, 16)
+        }
     }
 
     @ViewBuilder
@@ -203,20 +206,6 @@ struct ScheduledTasksView: View {
                     }
 
                     LazyVStack(spacing: 0) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("全部任务")
-                                .font(.sophia(.detail, weight: .semibold))
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer(minLength: 8)
-                            Text("\(schedules.count) 个")
-                                .font(.sophia(.compact).monospacedDigit())
-                        }
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(SophiaTheme.elevated.opacity(0.48))
-                        Divider().overlay(SophiaTheme.divider)
-
                         ForEach(schedules) { schedule in
                             let latestJobID = model.can("job.read") ? schedule.latestJob?.jobId : nil
                             ScheduleCard(
@@ -229,7 +218,7 @@ struct ScheduledTasksView: View {
                             )
                             if schedule.id != schedules.last?.id {
                                 Divider().overlay(SophiaTheme.divider)
-                                    .padding(.leading, 12)
+                                    .padding(.horizontal, 12)
                             }
                         }
                     }
@@ -384,7 +373,7 @@ private struct ScheduleCard: View {
             : AnyLayout(HStackLayout(spacing: 0))
         HStack(spacing: 0) {
             Button(action: onShowActions) {
-                HStack(alignment: .top, spacing: 11) {
+                HStack(alignment: .top, spacing: 8) {
                     TimerRecordIcon(kind: schedule.kind)
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -394,24 +383,16 @@ private struct ScheduleCard: View {
                                 .foregroundStyle(SophiaTheme.primaryText)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            SophiaRecordStatus(title: timerPlanStatus(schedule), tint: statusColor)
+                            SophiaRecordStatus(title: timerPlanStatus(schedule), tint: statusColor, emphasized: false)
                                 .layoutPriority(1)
                         }
 
-                        if let nextRunAt = schedule.nextRunAt, schedule.enabled {
-                            Label {
-                                Text("下次 \(scheduleDate(nextRunAt, zone: schedule.timeZone))")
-                                    .monospacedDigit()
-                            } icon: {
-                                Image(systemName: "clock")
+                        if (schedule.nextRunAt != nil && schedule.enabled) || schedule.runCount > 0 || schedule.lastStatus != nil {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 10) { activityFields }
+                                    .fixedSize(horizontal: true, vertical: false)
+                                VStack(alignment: .leading, spacing: 2) { activityFields }
                             }
-                            .font(.sophia(.compact, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                        } else if schedule.runCount > 0 {
-                            Text("已运行 \(schedule.runCount) 次")
-                                .font(.sophia(.compact))
-                                .foregroundStyle(SophiaTheme.secondaryText)
                         }
 
                         Text([timerPlan(schedule), workflowName].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -432,27 +413,11 @@ private struct ScheduleCard: View {
 
             actionsLayout {
                 if let latestJobID {
-                    Button { onOpenJob(latestJobID) } label: {
-                        Group {
-                            if isOpeningLatestJob {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(SophiaTheme.accentDeep)
-                            } else {
-                                Image(systemName: "arrow.up.right")
-                                    .font(.sophia(.detail, weight: .semibold))
-                                    .foregroundStyle(SophiaTheme.accentDeep)
-                                    .padding(7)
-                                    .background(SophiaTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isOpeningLatestJob)
-                    .accessibilityLabel(AppLanguage.localizedFormat("查看%@最近执行的 Job", schedule.name))
-                    .accessibilityIdentifier("schedule-latest-job-\(schedule.id)")
+                    TimerJobButton(
+                        isOpening: isOpeningLatestJob,
+                        label: Text(AppLanguage.localizedFormat("查看%@最近执行的 Job", schedule.name)),
+                        identifier: "schedule-latest-job-\(schedule.id)"
+                    ) { onOpenJob(latestJobID) }
                 }
 
                 Button(action: onShowActions) {
@@ -470,12 +435,37 @@ private struct ScheduleCard: View {
         .padding(.trailing, 4)
     }
 
+    @ViewBuilder
+    private var activityFields: some View {
+        if let nextRunAt = schedule.nextRunAt, schedule.enabled {
+            Label {
+                Text("下次 \(scheduleDate(nextRunAt, zone: schedule.timeZone))")
+                    .monospacedDigit()
+            } icon: {
+                Image(systemName: "clock")
+            }
+            .font(.sophia(.compact, weight: .semibold))
+            .foregroundStyle(SophiaTheme.primaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        } else if schedule.runCount > 0 {
+            Text("已运行 \(schedule.runCount) 次")
+                .font(.sophia(.compact))
+                .foregroundStyle(SophiaTheme.secondaryText)
+        }
+        if let lastStatus = schedule.lastStatus, !lastStatus.isEmpty {
+            TimerExecutionBadge(status: lastStatus)
+        }
+    }
+
     private var scheduleAccessibilityLabel: String {
         var values = [schedule.name, workflowName, timerPlan(schedule), timerPlanStatus(schedule)]
         if let nextRunAt = schedule.nextRunAt, schedule.enabled {
             values.append(AppLanguage.localizedFormat("下次 %@", scheduleDate(nextRunAt, zone: schedule.timeZone)))
         } else if schedule.runCount > 0 {
             values.append(AppLanguage.localizedFormat("已运行 %lld 次", Int64(schedule.runCount)))
+        }
+        if let lastStatus = schedule.lastStatus, !lastStatus.isEmpty {
+            values.append(timerExecutionStatus(lastStatus))
         }
         return values.joined(separator: "，")
     }
@@ -495,13 +485,38 @@ private struct TimerRecordIcon: View {
         let isPrompt = kind == "prompt"
         Image(systemName: isPrompt ? "terminal" : "point.3.connected.trianglepath.dotted")
             .font(.sophia(.control, weight: .semibold))
-            .foregroundStyle(isPrompt ? SophiaTheme.secondaryText : SophiaTheme.accentDeep)
-            .frame(width: 32, height: 32)
-            .background(
-                isPrompt ? SophiaTheme.elevated : SophiaTheme.accent.opacity(0.10),
-                in: RoundedRectangle(cornerRadius: 8)
-            )
+            .foregroundStyle(isPrompt ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+            .frame(width: 28, height: 28)
+            .background(SophiaTheme.elevated.opacity(0.5), in: .rect(cornerRadius: 7))
+            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(SophiaTheme.divider) }
             .accessibilityHidden(true)
+    }
+}
+
+private struct TimerJobButton: View {
+    let isOpening: Bool
+    let label: Text
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isOpening {
+                    ProgressView().controlSize(.small).tint(SophiaTheme.accentDeep)
+                } else {
+                    Image(systemName: "arrow.up.right")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isOpening)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1242,6 +1257,7 @@ private struct TimerHistoryQuery: Equatable {
 private struct TimerHistoryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
     let schedules: [ScheduleInfo]
     @Binding var scheduleID: String
     let openingJobID: String?
@@ -1328,7 +1344,9 @@ private struct TimerHistoryView: View {
             ? schedules.first { $0.id == scheduleID }?.name ?? scheduleID
             : "全部定时器".localizedForApp
         return Button { isChoosingSchedule = true } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .accessibilityHidden(true)
                 Text(title)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 Image(systemName: "chevron.down")
@@ -1338,9 +1356,10 @@ private struct TimerHistoryView: View {
             .foregroundStyle(isActive ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(isActive ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.surface, in: Capsule())
+            .background(isActive ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.surface, in: .rect(cornerRadius: 8))
             .overlay {
-                Capsule().strokeBorder(isActive ? SophiaTheme.accent.opacity(0.3) : SophiaTheme.divider)
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(isActive ? SophiaTheme.accent.opacity(0.3) : SophiaTheme.divider)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -1358,25 +1377,56 @@ private struct TimerHistoryView: View {
     }
 
     private var executionList: some View {
-        let rows = visibleExecutions
+        let rows = visibleExecutions.map { execution in
+            let zone = execution.configuration?.timeZone ?? schedules.first { $0.id == execution.scheduleId }?.timeZone
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
+            let day = execution.triggeredAt.flatMap(timerDateValue).map {
+                calendar.dateComponents([.year, .month, .day], from: $0)
+            }
+            return (execution: execution, calendar: calendar, day: day)
+        }
         return LazyVStack(spacing: 0) {
-            ForEach(rows) { execution in
+            ForEach(Array(rows.enumerated()), id: \.element.execution.id) { index, row in
+                if index > 0 {
+                    Divider().overlay(SophiaTheme.divider)
+                }
+                if let day = row.day, index == 0 || rows[index - 1].day != day {
+                    dayHeader(day)
+                    Divider().overlay(SophiaTheme.divider)
+                }
                 TimerExecutionRow(
-                    execution: execution,
-                    timeZone: execution.configuration?.timeZone ?? schedules.first { $0.id == execution.scheduleId }?.timeZone,
-                    isOpeningJob: openingJobID != nil && openingJobID == execution.linkedJobID,
+                    execution: row.execution,
+                    calendar: row.calendar,
+                    day: row.day,
+                    isOpeningJob: openingJobID != nil && openingJobID == row.execution.linkedJobID,
                     openJob: openJob,
                     showError: { detail in
                         error = PresentedError(title: "查看完整错误".localizedForApp, detail: detail)
                     }
                 )
-                if execution.id != rows.last?.id {
-                    Divider().overlay(SophiaTheme.divider)
-                        .padding(.leading, 12)
-                }
             }
         }
         .sophiaRecordListStyle()
+    }
+
+    private func dayHeader(_ day: DateComponents) -> some View {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let date = calendar.date(from: day)
+        let format = Date.FormatStyle(date: .complete, time: .omitted, locale: locale, calendar: calendar, timeZone: .gmt)
+        return Label {
+            Text(date?.formatted(format) ?? "")
+        } icon: {
+            Image(systemName: "calendar").accessibilityHidden(true)
+        }
+        .font(.sophia(.compact, weight: .semibold))
+        .foregroundStyle(SophiaTheme.accentDeep)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(SophiaTheme.planBadgeBackground)
+        .accessibilityAddTraits(.isHeader)
     }
 
     @MainActor
@@ -1416,7 +1466,8 @@ private struct TimerExecutionRow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let execution: TimerExecution
-    let timeZone: String?
+    let calendar: Calendar
+    let day: DateComponents?
     let isOpeningJob: Bool
     let openJob: (String) -> Void
     let showError: (String) -> Void
@@ -1425,8 +1476,8 @@ private struct TimerExecutionRow: View {
         let titleLayout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
                 TimerRecordIcon(kind: execution.kind)
                 VStack(alignment: .leading, spacing: 3) {
                     titleLayout {
@@ -1441,33 +1492,18 @@ private struct TimerExecutionRow: View {
                         .font(.sophia(.compact))
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
-            }
-
-            HStack(alignment: .center, spacing: 4) {
-                executionTimes
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 if model.can("job.read"), let jobID = execution.linkedJobID {
-                    Button { openJob(jobID) } label: {
-                        Group {
-                            if isOpeningJob {
-                                ProgressView().controlSize(.small).tint(SophiaTheme.accentDeep)
-                            } else {
-                                Image(systemName: "arrow.up.right")
-                                    .font(.sophia(.detail, weight: .semibold))
-                                    .foregroundStyle(SophiaTheme.accentDeep)
-                                    .padding(7)
-                                    .background(SophiaTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    TimerJobButton(isOpening: isOpeningJob, label: Text("打开 Job"), identifier: "timer-open-job-\(execution.id)") {
+                        openJob(jobID)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isOpeningJob)
-                    .accessibilityLabel("打开 Job")
-                    .accessibilityIdentifier("timer-open-job-\(execution.id)")
                 }
             }
+
+            executionTimes
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(SophiaTheme.elevated.opacity(0.45), in: .rect(cornerRadius: 7))
 
             let errors = [execution.error, execution.detailsError].compactMap { $0 }.filter { !$0.isEmpty }
             if !errors.isEmpty {
@@ -1483,7 +1519,7 @@ private struct TimerExecutionRow: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("timer-execution-\(execution.id)")
     }
@@ -1503,19 +1539,21 @@ private struct TimerExecutionRow: View {
 
     @ViewBuilder
     private var timeFields: some View {
-        timeField("触发时间", timestamp: execution.triggeredAt)
+        timeField("触发时间", timestamp: execution.triggeredAt, emphasized: true)
         timeField("开始时间", timestamp: execution.startedAt)
         timeField("结束时间", timestamp: execution.finishedAt)
     }
 
-    private func timeField(_ title: LocalizedStringKey, timestamp: String?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func timeField(_ title: LocalizedStringKey, timestamp: String?, emphasized: Bool = false) -> some View {
+        let time = timerExecutionDate(timestamp, calendar: calendar, compactOn: day)
+        return VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.sophia(.compact))
                 .foregroundStyle(SophiaTheme.secondaryText)
-            Text(timerExecutionDate(timestamp, zone: timeZone))
-                .font(.sophia(.compact, weight: .semibold).monospacedDigit())
+            Text(time.display)
+                .font(.sophia(.compact, weight: emphasized ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(SophiaTheme.primaryText)
+                .accessibilityLabel(Text(time.full))
         }
         .accessibilityElement(children: .combine)
     }
@@ -1528,7 +1566,8 @@ private struct TimerExecutionBadge: View {
         SophiaRecordStatus(
             title: timerExecutionStatus(status),
             tint: SophiaTheme.statusColor(status),
-            isRunning: status == "running"
+            isRunning: status == "running",
+            emphasized: status != "completed" && status != "stopped"
         )
         .layoutPriority(1)
     }
@@ -1553,20 +1592,19 @@ private extension TimerExecution {
     }
 }
 
-private func timerExecutionDate(_ value: String?, zone: String?) -> String {
-    guard let value, !value.isEmpty else { return "—" }
-    guard let date = timerDateValue(value) else { return value }
-    let timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = timeZone
+private func timerExecutionDate(_ value: String?, calendar: Calendar, compactOn day: DateComponents?) -> (display: String, full: String) {
+    guard let value, !value.isEmpty else { return ("—", "—") }
+    guard let date = timerDateValue(value) else { return (value, value) }
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.calendar = calendar
-    formatter.timeZone = timeZone
+    formatter.timeZone = calendar.timeZone
     formatter.dateFormat = calendar.isDate(date, equalTo: .now, toGranularity: .year)
         ? "MM-dd HH:mm:ss"
         : "yyyy-MM-dd HH:mm:ss"
-    return formatter.string(from: date)
+    let full = formatter.string(from: date)
+    let sameDay = day == calendar.dateComponents([.year, .month, .day], from: date)
+    return (sameDay ? String(full.suffix(8)) : full, full)
 }
 
 private func timerExecutionStatus(_ status: String) -> String {

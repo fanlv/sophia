@@ -211,7 +211,9 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   const execution = page.getByTestId(`timer-execution-${results[1].id}`)
   const executionTimes = execution.locator('time')
   await expect(execution.getByRole('button', { name })).toHaveCount(0)
-  await expect(executionTimes).toHaveText(Array.from({ length: 3 }, () => /^\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/))
+  await expect(executionTimes).toHaveCount(3)
+  await expect(executionTimes.first()).toHaveText(/^\d{2}:\d{2}:\d{2}$/)
+  await expect(page.locator('.timer-execution-day').first()).toBeVisible()
   const desktopViewport = page.viewportSize()!
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(execution.getByText('Started at', { exact: true })).toBeVisible()
@@ -224,7 +226,7 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     const json = cursor === 'next-page' ? { executions: [results[0]], nextCursor: '' } : {
       executions: [{
-        ...results[1], triggeredAt: '2020-12-31T23:59:59Z', startedAt: null, finishedAt: null,
+        ...results[1], triggeredAt: '2020-12-31T23:59:59Z', startedAt: null, finishedAt: '2021-01-02T00:01:00+08:00',
         configuration: { timeZone: 'Asia/Shanghai' },
       }],
       nextCursor: 'next-page',
@@ -232,10 +234,13 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
     return route.fulfill({ json })
   })
   await page.reload()
-  await expect(executionTimes).toHaveText(['2021-01-01 07:59:59'])
+  await expect(page.locator('.timer-execution-day')).toHaveText('Friday, January 1, 2021')
+  await expect(executionTimes).toHaveText(['07:59:59', '2021-01-02 00:01:00'])
+  await expect(executionTimes.first()).toHaveAttribute('aria-label', '2021-01-01 07:59:59')
   await page.getByRole('button', { name: 'Load more', exact: true }).click()
   await expect(page.getByTestId(`timer-execution-${results[0].id}`)).toBeVisible()
   await expect(jobLinks).toHaveCount(2)
+  await expect(page.locator('.timer-execution-day')).toHaveCount(2)
   await page.goto('/')
   await showNewConversation(page)
   await expect(page.getByTestId('task-list-button')).toBeVisible()

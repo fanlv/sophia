@@ -68,6 +68,7 @@ type Settings struct {
 	// instead of each browser origin keeping its own.
 	Language string `json:"language,omitempty"`
 
+	AgentRoles                AgentRoles                  `json:"agent_roles,omitempty"`
 	TitleGenerationAIProvider *AIProviderRoleConfig       `json:"title_generation_ai_provider,omitempty"`
 	GroupReplyAIProvider      *AIProviderRoleConfig       `json:"group_reply_ai_provider,omitempty"`
 	IMSessionAIProvider       *IMSessionAIProviderConfig  `json:"im_session_ai_provider,omitempty"`

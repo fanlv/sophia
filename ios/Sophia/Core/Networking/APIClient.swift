@@ -1054,39 +1054,20 @@ struct APIClient: @unchecked Sendable {
         }
     }
 
-    func titleGenerationAIProvider() async throws -> AIProviderRoleConfigResponse {
-        try await request(path: "api/v1/config/settings/title-generation-ai-provider")
-    }
-
-    func groupReplyAIProvider() async throws -> AIProviderRoleConfigResponse {
-        try await request(path: "api/v1/config/settings/group-reply-ai-provider")
-    }
-
-    func imSessionAIProvider() async throws -> AIProviderRoleConfigResponse {
-        try await request(path: "api/v1/config/settings/im-session-ai-provider")
-    }
-
-    func saveTitleGenerationAIProvider(_ config: AIProviderRoleConfig) async throws -> AIProviderCodeResponse {
+    func agentRoleSettings() async throws -> AgentRoleSettingsResponse {
         try await request(
-            path: "api/v1/config/settings/title-generation-ai-provider",
-            method: "PUT",
-            body: AIProviderRoleSaveRequest(config: config, includeMode: false)
+            path: "api/v1/config/settings/agent-roles",
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            validate: { $0.code == 0 ? nil : "返回 code=\($0.code)。" }
         )
     }
 
-    func saveGroupReplyAIProvider(_ config: AIProviderRoleConfig) async throws -> AIProviderCodeResponse {
+    func saveAgentRoleSettings(_ agentIds: [String: String]) async throws -> AgentRoleSettingsResponse {
         try await request(
-            path: "api/v1/config/settings/group-reply-ai-provider",
+            path: "api/v1/config/settings/agent-roles",
             method: "PUT",
-            body: AIProviderRoleSaveRequest(config: config, includeMode: false)
-        )
-    }
-
-    func saveIMSessionAIProvider(_ config: AIProviderRoleConfig) async throws -> AIProviderCodeResponse {
-        try await request(
-            path: "api/v1/config/settings/im-session-ai-provider",
-            method: "PUT",
-            body: AIProviderRoleSaveRequest(config: config, includeMode: true)
+            body: AgentRoleSettingsUpdate(agentIds: agentIds),
+            validate: { $0.code == 0 ? nil : "返回 code=\($0.code)。" }
         )
     }
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
 import '../i18n';
@@ -8,12 +8,12 @@ import { AuthGate } from '../components/AuthGate';
 import { installAuthFetch } from '../utils/authFetch';
 import { readerInboxPath, readerPath } from '../utils/appRoute';
 import { createReaderScope, ReaderScope } from './data.js';
-import { Reader } from './Reader.jsx';
+import PushInbox from './PushInbox.jsx';
+import './app.css';
 import './integration.css';
 
-const PushInbox = lazy(() => import('./PushInbox.jsx'));
-
 function ReaderPage({ userId, canReadPush, canShare }) {
+  const [FileReader, setFileReader] = useState(null);
   const [environments, setEnvironments] = useState([]);
   const [environmentId, setEnvironmentId] = useState('');
   const [error, setError] = useState('');
@@ -23,10 +23,11 @@ function ReaderPage({ userId, canReadPush, canShare }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    listExecutionEnvironments(controller.signal).then(items => {
+    Promise.all([listExecutionEnvironments(controller.signal), import('./Reader.jsx')]).then(([items, { Reader }]) => {
       if (controller.signal.aborted) return;
       const available = items.filter(item => item.id === 'local' || item.roots?.length);
       const requested = new URLSearchParams(window.location.search).get('environmentId');
+      setFileReader(() => Reader);
       setEnvironments(available);
       setEnvironmentId(requested || selection.load('environment', 'local'));
     }).catch(err => {
@@ -45,12 +46,12 @@ function ReaderPage({ userId, canReadPush, canShare }) {
     setEnvironmentId(id);
   }
 
-  if (!environmentId) return <div className="app"><div className="state" role="status">
+  if (!FileReader || !environmentId) return <div className="app"><div className="state" role="status">
     {error ? <><p>{error}</p><button className="secondary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新读取</button></> : '正在读取…'}
   </div></div>;
 
   return <ReaderScope.Provider value={scope}>
-    <Reader key={environmentId} environments={environments} environmentId={environmentId} onEnvironmentChange={selectEnvironment}
+    <FileReader key={environmentId} environments={environments} environmentId={environmentId} onEnvironmentChange={selectEnvironment}
       canReadPush={canReadPush} canShare={canShare}/>
   </ReaderScope.Provider>;
 }
@@ -58,9 +59,7 @@ function ReaderPage({ userId, canReadPush, canShare }) {
 function PushPage({ userId, canReadFiles, canShare }) {
   const scope = useMemo(() => createReaderScope(userId, 'push'), [userId]);
   return <ReaderScope.Provider value={scope}>
-    <Suspense fallback={<div className="app"><div className="state" role="status">正在读取…</div></div>}>
-      <PushInbox canReadFiles={canReadFiles} canShare={canShare}/>
-    </Suspense>
+    <PushInbox canReadFiles={canReadFiles} canShare={canShare}/>
   </ReaderScope.Provider>;
 }
 

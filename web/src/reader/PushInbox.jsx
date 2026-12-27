@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { Bell, Check, FileWarning, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { loadPushMessage, loadPushMessages, markPushMessageRead, requestPushMessageShare } from '../api/pushMessages';
 import { readerInboxPath } from '../utils/appRoute';
-import { Article } from './article.jsx';
 import { IconButton } from './controls.jsx';
 import { useMatches, useStored } from './data.js';
 import { ThemeContext } from './mermaid.jsx';
@@ -44,13 +43,12 @@ export default function PushInbox({ canReadFiles, canShare }) {
   const list = useRef(null);
   const sidebar = !focus && (mobile ? draw === 'sidebar' : !collapsed);
   const floating = compact || focus;
-  const message = selectedId === detail?.id ? detail.message : undefined;
+  const { Article, message, error: detailError } = selectedId === detail?.id ? detail : {};
   const messageShare = useMemo(() => ({
     lookup: signal => requestPushMessageShare(message, 'GET', signal),
     create: signal => requestPushMessageShare(message, 'POST', signal),
     revoke: (_token, signal) => requestPushMessageShare(message, 'DELETE', signal),
   }), [message]);
-  const detailError = selectedId === detail?.id ? detail.error : '';
   const read = item => Boolean(item.readAt || receipts[messageVersion(item)]);
   const summary = message || page?.messages.find(item => item.id === selectedId);
   const data = useMemo(() => message && ({
@@ -92,9 +90,9 @@ export default function PushInbox({ canReadFiles, canShare }) {
   useEffect(() => {
     if (!selectedId) return;
     const request = new AbortController();
-    loadPushMessage(selectedId, request.signal).then(value => {
+    Promise.all([loadPushMessage(selectedId, request.signal), import('./article.jsx')]).then(([value, { Article }]) => {
       if (request.signal.aborted) return;
-      setDetail({ id: selectedId, message: value });
+      setDetail({ id: selectedId, message: value, Article });
       if (value.readAt) {
         const key = messageVersion(value);
         setReceipts(previous => previous[key] ? previous : { ...previous, [key]: value.readAt });
@@ -191,6 +189,9 @@ export default function PushInbox({ canReadFiles, canShare }) {
   }, [draw, focus, mobile, source]);
 
   const visible = (page?.messages ?? []).filter(item => filter === 'all' || (filter === 'read') === read(item));
+  const waitingForList = loading && !page;
+  const listErrorInReadingArea = listError && !page && !selectedId && (!mobile || !sidebar);
+  const readingError = detailError || (listErrorInReadingArea ? listError : '');
   const formatDate = new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: 'short', timeStyle: 'short' });
   const headingCount = source ? 0 : reading.sections.length;
   const showOutline = headingCount > 0 && (!floating || draw === 'outline');
@@ -215,7 +216,10 @@ export default function PushInbox({ canReadFiles, canShare }) {
           </IconButton>
         </div>
       </div>
-      <nav className="tree reader-push-list" aria-label={t('pushMessages.titleList')} ref={list}>
+      <nav className="tree reader-push-list" aria-label={t('pushMessages.titleList')} aria-busy={loading} ref={list}>
+        {waitingForList && <div className="reader-push-placeholder" aria-hidden="true">
+          <div/><div/><div/>
+        </div>}
         {visible.map(item => {
           const isRead = read(item);
           return <button className="file-name reader-push-title" type="button" key={messageVersion(item)}
@@ -227,8 +231,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
             <span className="reader-push-status">{t(isRead ? 'pushMessages.read' : 'pushMessages.unread')}</span>
           </button>;
         })}
-        {loading && <p className="tree-note" role="status">{t('common.loading')}</p>}
-        {listError && <pre className="reader-error" role="alert">{listError}</pre>}
+        {listError && !listErrorInReadingArea && <pre className="reader-error" role="alert">{listError}</pre>}
         {!loading && !listError && !visible.length && !page?.nextCursor && <p className="tree-note tree-empty">{t('pushMessages.' + emptyLabels[filter])}</p>}
         {page?.nextCursor && <button type="button" className="more-files" disabled={loading}
           onClick={() => void fetchList(page.nextCursor)}>{t('pushMessages.loadMore')}</button>}
@@ -251,9 +254,9 @@ export default function PushInbox({ canReadFiles, canShare }) {
         <main id="reading" tabIndex={0} aria-label="阅读区" ref={view}>
           <ThemeContext.Provider value={prefs.theme}>
             {data ? <Article key={messageVersion(message)} documentTitle={message.title} data={data} source={source} navigate={navigate} notify={notify}/>
-              : detailError ? <div className="state"><FileWarning/><pre className="reader-error" role="alert">{detailError}</pre>
-                  <button type="button" className="secondary" onClick={reloadMessage}>{t('common.retry')}</button></div>
-              : selectedId ? <div className="state" role="status"><LoaderCircle className="spin"/>{t('common.loading')}</div>
+              : readingError ? <div className="state"><FileWarning/><pre className="reader-error" role="alert">{readingError}</pre>
+                  <button type="button" className="secondary" onClick={detailError ? reloadMessage : () => void fetchList()}>{t('common.retry')}</button></div>
+              : selectedId || waitingForList ? <div className="state" role="status"><LoaderCircle className="spin"/>{t('common.loading')}</div>
               : <div className="state"><Bell/><p>{t('pushMessages.select')}</p></div>}
           </ThemeContext.Provider>
         </main>

@@ -758,6 +758,18 @@
       "light": "Light mode",
       "dark": "Dark mode"
     },
+    "uiFont": {
+      "label": "Interface font",
+      "default": "Sophia default",
+      "preview": "Font preview",
+      "sampleChinese": "把想法变成作品",
+      "groups": {
+        "chinese": "Chinese",
+        "sans": "Sans serif",
+        "serif": "Serif",
+        "mono": "Monospace"
+      }
+    },
     "categories": {
       "account": "Account & Preferences",
       "ui": "UI Settings",
@@ -1233,11 +1245,17 @@
       "fileLinkOrigin": "Sophia entry address",
       "fileLinkOriginDesc": "Used for file preview and share links. Leave blank to use the current address. When adding an environment, Sophia prefers the HTTPS address configured here.",
       "debugHandoffPrompts": "Debug handoff prompts",
-      "debugHandoffPromptsDesc": "Record the complete prompt sent when switching AI providers. Open the corresponding message to view it.",
-      "aiProviderRoles": "AI Provider Roles",
-      "titleGenerationAIProvider": "Title Generation AI Provider",
-      "groupReplyAIProvider": "Group Reply AI Provider",
-      "imSessionAIProvider": "IM Session AI Provider"
+      "debugHandoffPromptsDesc": "Record the complete prompt sent when switching AI providers. Open the corresponding message to view it."
+    },
+    "agentRoles": {
+      "title": "Role Agents",
+      "description": "Each role uses the selected Agent’s execution environment and default AI settings.",
+      "titleGeneration": "Title generation",
+      "groupReply": "Group replies",
+      "imSession": "IM sessions",
+      "legacy": "Keep previous configuration",
+      "unavailable": "Agent unavailable ({{id}})",
+      "noProvider": "{{name}} (no default AI provider)"
     },
     "shellNotifications": {
       "endHookScript": "Task end default hook (Shell)",

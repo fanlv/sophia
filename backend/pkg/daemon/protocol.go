@@ -21,6 +21,8 @@ const (
 	WriteTimeout      = 10 * time.Second
 	Heartbeat         = 10 * time.Second
 	ControlLimit      = 2 << 20
+	StreamFrameLimit  = 64 << 10
+	SSHInputEOF       = "eof"
 
 	OpStat             = "stat"
 	OpResolveWorkdir   = "resolve-workdir"
@@ -32,6 +34,7 @@ const (
 	OpGit              = "git"
 	OpACP              = "acp"
 	OpTerminal         = "terminal"
+	OpSSH              = "ssh"
 	OpProviders        = "providers"
 	OpStageAttachment  = "stage-attachment"
 	OpShell            = "shell"
@@ -56,6 +59,7 @@ type Hello struct {
 	Arch     string `json:"arch"`
 	User     string `json:"user"`
 	Version  string `json:"version"`
+	SSHRelay bool   `json:"sshRelay,omitempty"`
 }
 
 func HostInfo(version string) Hello {
@@ -197,7 +201,7 @@ func (s *Stream) Read(buf []byte) (int, error) {
 func (s *Stream) Write(data []byte) (int, error) {
 	written := 0
 	for len(data) > 0 {
-		size := min(len(data), 64<<10)
+		size := min(len(data), StreamFrameLimit)
 		_ = s.Conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
 		if err := s.Conn.WriteMessage(websocket.BinaryMessage, data[:size]); err != nil {
 			return written, err

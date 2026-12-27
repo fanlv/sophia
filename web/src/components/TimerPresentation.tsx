@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import type { ScheduleInfo } from '../types';
-import { cronToHuman, timerDate, timerExecutionDate } from '../utils/timers';
+import { cronToHuman, timerDate } from '../utils/timers';
 import { ClockIcon } from './ComposerIcons';
 import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
 
@@ -13,6 +13,7 @@ const iconPaths = {
   plus: 'M12 5v14m-7-7h14',
   chevron: 'm9 6 6 6-6 6',
   calendar: 'M8 3v4m8-4v4M4 11h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
+  filter: 'M4 6h16M7 12h10m-7 6h4',
   play: 'm8 5 11 7-11 7V5Z',
   open: 'M13 5h6v6m0-6-8 8m7 1v5H5V6h5',
   check: 'm5 12 4 4L19 6',
@@ -38,12 +39,19 @@ export function TimerStatus({ value }: { value?: string }) {
   return <span className="record-list-status" data-status={value}>{t(`timers.status.${value}`, { defaultValue: value })}</span>;
 }
 
-export function TimerTime({ value, zone, execution }: { value?: string | number; zone?: string; execution?: boolean }) {
+export function TimerTime({ value, zone, stacked }: { value?: string | number; zone?: string; stacked?: boolean }) {
   const { i18n } = useTranslation();
   if (!value) return <span className="timer-muted">—</span>;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return <span>{value}</span>;
-  return <time className="timer-time" dateTime={date.toISOString()}>{execution ? timerExecutionDate(date, zone) : timerDate(value, zone, i18n.resolvedLanguage)}</time>;
+  const locale = i18n.resolvedLanguage;
+  const text = timerDate(value, zone, locale, stacked ? { timeStyle: 'short' } : undefined);
+  const day = stacked ? timerDate(value, zone, locale, { dateStyle: 'medium' }) : undefined;
+  return (
+    <time className="timer-time" dateTime={date.toISOString()}>
+      {text}{day && day !== text && <span className="timer-meta timer-date"> {day}</span>}
+    </time>
+  );
 }
 
 export function TimerSchedule({ timer }: { timer: ScheduleInfo }) {
