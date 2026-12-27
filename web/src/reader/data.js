@@ -109,33 +109,6 @@ export function dirAncestors(rootDir, targetDir) {
   return list;
 }
 
-export function mergeOpenedDirs(dirs, newDir) {
-  const existing = dirs.find(d => isPathInside(newDir, d));
-  if (existing) return { dirs, root: existing, changed: false };
-  const firstSub = dirs.findIndex(d => isPathInside(d, newDir));
-  if (firstSub >= 0) {
-    const next = [];
-    dirs.forEach((d, idx) => {
-      if (idx === firstSub) next.push(newDir);
-      else if (!isPathInside(d, newDir)) next.push(d);
-    });
-    return { dirs: next, root: newDir, changed: true };
-  }
-  return { dirs: [newDir, ...dirs], root: newDir, changed: true };
-}
-
-export function promoteOpenedDir(dirs, oldDir, parentDir) {
-  if (!parentDir || oldDir === parentDir) return { dirs, root: oldDir };
-  const ancestor = dirs.find(d => d !== oldDir && isPathInside(parentDir, d));
-  if (ancestor) return { dirs: dirs.filter(d => d !== oldDir), root: ancestor };
-  const next = [];
-  for (const d of dirs) {
-    if (d === oldDir) next.push(parentDir);
-    else if (!isPathInside(d, parentDir)) next.push(d);
-  }
-  return { dirs: next, root: parentDir };
-}
-
 export function disambiguateDirs(items, home) {
   const counts = new Map();
   for (const item of items) counts.set(item.name, (counts.get(item.name) || 0) + 1);

@@ -116,6 +116,60 @@ func (h *Handler) ReaderLibrary(ctx context.Context, c *app.RequestContext) {
 	readerResponse(ctx, c, map[string]any{"roots": roots, "home": browser.Home}, err)
 }
 
+func (h *Handler) ReaderOpenedDirs(ctx context.Context, c *app.RequestContext) {
+	browser, scope, ok := h.readerContext(ctx, c)
+	if !ok {
+		return
+	}
+	method := string(c.Method())
+	if method != http.MethodGet {
+		if !h.lockUserData(c, scope.UserID) {
+			return
+		}
+		defer h.userDataMu.RUnlock()
+	}
+	var result struct {
+		OpenedDirs []string `json:"openedDirs"`
+		Path       string   `json:"path,omitempty"`
+	}
+	var err error
+	switch method {
+	case http.MethodGet:
+		result.OpenedDirs, err = h.readerLibrary.OpenedDirs(scope)
+	case http.MethodPost:
+		var req struct {
+			Path     string `json:"path"`
+			Replaces string `json:"replaces"`
+		}
+		if !bindReaderJSON(c, &req, 16384) {
+			return
+		}
+		name, pathErr := reader.AbsolutePath(req.Path)
+		if pathErr != nil {
+			writeReaderError(ctx, c, pathErr)
+			return
+		}
+		entry, statErr := browser.FS.Stat(ctx, name)
+		if statErr != nil {
+			writeReaderError(ctx, c, statErr)
+			return
+		}
+		result.Path = entry.Path
+		result.OpenedDirs, err = h.readerLibrary.OpenDirectory(scope, entry, req.Replaces)
+	case http.MethodPut:
+		var req struct {
+			Paths []string `json:"paths"`
+		}
+		if !bindReaderJSON(c, &req, 1<<20) {
+			return
+		}
+		result.OpenedDirs, err = h.readerLibrary.ImportOpenedDirs(scope, req.Paths)
+	case http.MethodDelete:
+		result.OpenedDirs, err = h.readerLibrary.RemoveOpenedDir(scope, c.Query("path"))
+	}
+	readerResponse(ctx, c, result, err)
+}
+
 func (h *Handler) ReaderIndex(ctx context.Context, c *app.RequestContext) {
 	browser, scope, ok := h.readerContext(ctx, c)
 	if !ok {

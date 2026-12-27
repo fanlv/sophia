@@ -46,6 +46,9 @@ func (l *Library) AddRoot(scope repository.ReaderScope, entry Entry) ([]model.Re
 			}
 		}
 		state.Roots = slices.Insert(state.Roots, 0, model.ReaderRoot{ID: uuid.NewString(), Name: entry.Name, Path: entry.Path})
+		state.OpenedDirs = slices.DeleteFunc(state.OpenedDirs, func(dir string) bool {
+			return insideDirectory(dir, entry.Path)
+		})
 		return nil
 	})
 	return state.Roots, err

@@ -144,7 +144,7 @@ function OpenedDirectory({ dirPath, level, ctx }) {
         </IconButton>
         {level === 0 && <>
           <IconButton label={parent ? `返回上一级：${formatPath(parent, ctx.home)}` : '已在根目录'} className="dir-promote"
-            disabled={!parent || busy} onClick={() => ctx.promote(dirPath)}>
+            disabled={!parent || busy} onClick={() => ctx.promote(dirPath, parent)}>
             <ArrowUp/>
           </IconButton>
           <IconButton label={`移除目录 ${name}`} className="dir-remove" onClick={() => ctx.remove(dirPath)}>

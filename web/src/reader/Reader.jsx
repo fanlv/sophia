@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, FileWarning, FolderOpen, LoaderCircle, Plus, X } from 'lucide-react';
 import { createFileShare, getFileShare, revokeFileShare } from '../api/fileShare';
-import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, makeDirectFile, makeTree, mergeOpenedDirs, pathBaseName, promoteOpenedDir, query, useMatches, useReaderScope, useStored } from './data.js';
+import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, makeDirectFile, makeTree, pathBaseName, query, useMatches, useReaderScope, useStored } from './data.js';
 import { DirectoryDialog, Finder } from './controls.jsx';
 import { Sidebar } from './sidebar.jsx';
 import { Toolbar, defaultPrefs } from './toolbar.jsx';
@@ -18,7 +18,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const compact = useMatches('(max-width: 1120px)');
   const [roots, setRoots] = useState([]);
   const [home, setHome] = useState('');
-  const [openedDirs, setOpenedDirs] = useStored('openedDirs', []);
+  const [openedDirs, setOpenedDirs] = useState([]);
   const [openedExpanded, setOpenedExpanded] = useStored('openedFolders', []);
   const [dirCache, setDirCache] = useState({});
   const [dirLoading, setDirLoading] = useState({});
@@ -47,14 +47,14 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const commentJump = useRef(() => {});
   const scan = useRef(null);
   const opening = useRef(null);
+  const openedDirsLifetime = useRef(null);
+  const openedDirsQueue = useRef(Promise.resolve());
   const dirReqs = useRef(new Map());
   const prefetched = useRef({ key: '', tick: -1 });
   const initialUrlPath = useRef(new URLSearchParams(window.location.search).get('path') || '');
   const activeRef = useRef('');
   const openedDirsRef = useRef(openedDirs);
-  openedDirsRef.current = openedDirs;
   const openedExpandedRef = useRef(openedExpanded);
-  openedExpandedRef.current = openedExpanded;
   const dirCacheRef = useRef(dirCache);
   dirCacheRef.current = dirCache;
   const showHiddenRef = useRef(showHidden);
@@ -128,6 +128,63 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const reading = useReading(view, readingKey, source ? '' : cursor.anchor, notify);
   const toc = reading.sections.length > 0;
 
+  const expandDirs = useCallback(dirs => {
+    openedExpandedRef.current = dirs;
+    setOpenedExpanded(dirs);
+  }, []);
+
+  const applyOpenedDirs = useCallback(next => {
+    const previous = openedDirsRef.current;
+    if (previous.length === next.length && previous.every((dir, i) => dir === next[i])) return false;
+    openedDirsRef.current = next;
+    setOpenedDirs(next);
+    const covered = path => next.some(dir => isPathInside(path, dir));
+    const removed = previous.filter(dir => !covered(dir));
+    if (removed.length) {
+      const keep = path => !removed.some(dir => isPathInside(path, dir)) || covered(path);
+      for (const [path, controller] of dirReqs.current) {
+        if (keep(path)) continue;
+        controller.abort();
+        dirReqs.current.delete(path);
+      }
+      expandDirs(openedExpandedRef.current.filter(keep));
+      setDirLoading(prev => Object.fromEntries(Object.entries(prev).filter(([path]) => keep(path))));
+      setDirCache(prev => {
+        const cache = Object.fromEntries(Object.entries(prev).filter(([path]) => keep(path)));
+        dirCacheRef.current = cache;
+        return cache;
+      });
+    }
+    return true;
+  }, [expandDirs]);
+
+  const requestOpenedDirs = useCallback((endpoint = 'opened-dirs', options = {}) => {
+    const signal = openedDirsLifetime.current?.signal;
+    if (!signal || signal.aborted) return Promise.resolve(null);
+    // Apply snapshots in request order, including reads triggered by focus or refresh.
+    const request = openedDirsQueue.current.then(async () => {
+      if (signal.aborted) return null;
+      try {
+        let result = await api(endpoint, { ...options, signal });
+        if (signal.aborted) return null;
+        if (!options.method && result.openedDirs === null) {
+          const legacy = load('openedDirs', []);
+          const paths = Array.isArray(legacy) ? legacy.filter(path => typeof path === 'string') : [];
+          if (paths.length) {
+            result = await api('opened-dirs', { method: 'PUT', body: JSON.stringify({ paths }), signal });
+          }
+        }
+        if (signal.aborted) return null;
+        return { ...result, changed: applyOpenedDirs(result.openedDirs ?? []) };
+      } catch (e) {
+        if (signal.aborted) return null;
+        throw e;
+      }
+    });
+    openedDirsQueue.current = request.catch(() => {});
+    return request;
+  }, [api, load, applyOpenedDirs]);
+
   const loadDir = useCallback(async (dirPath, { hidden = showHiddenRef.current, silent = false } = {}) => {
     if (!dirPath) return null;
     dirReqs.current.get(dirPath)?.abort();
@@ -179,100 +236,72 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     if (notifyDone) notify('目录已刷新');
   }, [loadDir, notify]);
 
-  const ensureOpenedDir = useCallback((targetDir, { preloaded = null, hidden = showHiddenRef.current, forceReload = false } = {}) => {
-    if (!targetDir) return;
-    const merged = mergeOpenedDirs(openedDirsRef.current, targetDir);
-    if (merged.changed) {
-      openedDirsRef.current = merged.dirs;
-      setOpenedDirs(merged.dirs);
-    }
+  const expandOpenedPath = useCallback((targetDir, { preloaded = null, hidden = showHiddenRef.current } = {}) => {
+    const root = openedDirsRef.current.find(dir => isPathInside(targetDir, dir));
+    if (!root) return;
     if (preloaded) {
       dirCacheRef.current = { ...dirCacheRef.current, [targetDir]: preloaded };
       setDirCache(prev => ({ ...prev, [targetDir]: preloaded }));
     }
-    const chain = dirAncestors(merged.root, targetDir);
-    setOpenedExpanded(prev => {
-      const next = [...new Set([...prev, ...chain])];
-      openedExpandedRef.current = next;
-      return next;
-    });
+    const chain = dirAncestors(root, targetDir);
+    expandDirs([...new Set([...openedExpandedRef.current, ...chain])]);
     for (const dirPath of chain) {
       if (dirPath === targetDir && preloaded) continue;
-      if (forceReload || !dirCacheRef.current[dirPath] || dirCacheRef.current[dirPath].error) {
+      if (!dirCacheRef.current[dirPath] || dirCacheRef.current[dirPath].error) {
         loadDir(dirPath, { hidden, silent: true });
       }
     }
-  }, [loadDir]);
+  }, [loadDir, expandDirs]);
+
+  const ensureOpenedDir = useCallback(async (targetDir, { explicit = false, ...options } = {}) => {
+    if (explicit || !openedDirsRef.current.some(dir => isPathInside(targetDir, dir))) {
+      const result = await requestOpenedDirs('opened-dirs', { method: 'POST', body: JSON.stringify({ path: targetDir }) });
+      if (!result) return false;
+      targetDir = result.path;
+    }
+    expandOpenedPath(targetDir, options);
+    return true;
+  }, [requestOpenedDirs, expandOpenedPath]);
+
+  const browseDir = useCallback(dir => {
+    ensureOpenedDir(dir).catch(e => notify(e.message));
+  }, [ensureOpenedDir, notify]);
 
   const toggleOpenedDir = useCallback(dirPath => {
     const isOpen = openedExpandedRef.current.includes(dirPath);
     if (isOpen) {
-      const next = openedExpandedRef.current.filter(p => p !== dirPath);
-      openedExpandedRef.current = next;
-      setOpenedExpanded(next);
+      expandDirs(openedExpandedRef.current.filter(p => p !== dirPath));
       return;
     }
-    const next = [...openedExpandedRef.current, dirPath];
-    openedExpandedRef.current = next;
-    setOpenedExpanded(next);
+    expandDirs([...openedExpandedRef.current, dirPath]);
     if (!dirCacheRef.current[dirPath] || dirCacheRef.current[dirPath].error) {
       loadDir(dirPath);
     }
-  }, [loadDir]);
+  }, [loadDir, expandDirs]);
 
-  const promoteDir = useCallback(async (oldRootDir, targetParent = null) => {
-    const parent = targetParent || dirCacheRef.current[oldRootDir]?.parent;
+  const promoteDir = useCallback(async (oldRootDir, parent) => {
     if (!parent || parent === oldRootDir || !isPathInside(oldRootDir, parent)) return;
     if (!await loadDir(parent) || !openedDirsRef.current.includes(oldRootDir)) return;
-    const promoted = promoteOpenedDir(openedDirsRef.current, oldRootDir, parent);
-    openedDirsRef.current = promoted.dirs;
-    setOpenedDirs(promoted.dirs);
-    const chain = dirAncestors(promoted.root, oldRootDir);
-    setOpenedExpanded(prev => {
-      const next = [...new Set([...prev, ...chain])];
-      openedExpandedRef.current = next;
-      return next;
-    });
-    for (const dirPath of chain) {
-      if (!dirCacheRef.current[dirPath] || dirCacheRef.current[dirPath].error) {
-        loadDir(dirPath);
-      }
+    try {
+      const result = await requestOpenedDirs('opened-dirs', {
+        method: 'POST', body: JSON.stringify({ path: parent, replaces: oldRootDir }),
+      });
+      if (result) expandOpenedPath(oldRootDir);
+    } catch (e) {
+      notify(e.message);
     }
-  }, [loadDir]);
+  }, [loadDir, requestOpenedDirs, expandOpenedPath, notify]);
 
-  const removeOpenedDir = useCallback(rootDir => {
-    const remaining = openedDirsRef.current.filter(d => d !== rootDir);
-    openedDirsRef.current = remaining;
-    setOpenedDirs(remaining);
-    const stillCovered = p => remaining.some(r => isPathInside(p, r));
-    for (const [reqPath, controller] of dirReqs.current) {
-      if (isPathInside(reqPath, rootDir) && !stillCovered(reqPath)) {
-        controller.abort();
-        dirReqs.current.delete(reqPath);
-      }
+  const removeOpenedDir = useCallback(async rootDir => {
+    const endpoint = 'opened-dirs?' + new URLSearchParams({ path: rootDir });
+    try {
+      if (!await requestOpenedDirs(endpoint, { method: 'DELETE' })) return;
+    } catch (e) {
+      notify(e.message);
+      return;
     }
-    setDirLoading(prev => {
-      let changed = false;
-      const next = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (isPathInside(k, rootDir) && !stillCovered(k)) { changed = true; continue; }
-        next[k] = v;
-      }
-      return changed ? next : prev;
-    });
-    setOpenedExpanded(prev => {
-      const next = prev.filter(p => !isPathInside(p, rootDir) || stillCovered(p));
-      openedExpandedRef.current = next;
-      return next;
-    });
-    setDirCache(prev => {
-      const next = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (!isPathInside(k, rootDir) || stillCovered(k)) next[k] = v;
-      }
-      dirCacheRef.current = next;
-      return next;
-    });
+    const remaining = openedDirsRef.current;
+    const stillCovered = p => remaining.some(r => isPathInside(p, r));
     notify(`已移除目录「${pathBaseName(rootDir)}」，原文件未改动`);
     const curKey = activeRef.current;
     if (isDirectKey(curKey)) {
@@ -301,7 +330,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         }));
       }
     }
-  }, [load, notify]);
+  }, [requestOpenedDirs, load, notify]);
 
   const openDirectPath = useCallback(async (rawInput, { silentToast = false } = {}) => {
     opening.current?.abort();
@@ -320,19 +349,21 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         showHiddenRef.current = true;
         setShowHidden(true);
       }
+      const libraryKey = result.kind === 'file' && fullPathToLibKeyRef.current.get(result.path);
+      const inLibrary = libraryKey && !openedDirsRef.current.some(root => isPathInside(result.path, root));
+      if (!inLibrary && !await ensureOpenedDir(result.dir, { explicit: true, preloaded: result.listing, hidden: nextHidden })) return '';
+      if (controller.signal.aborted) return '';
       setModal(''); setSource(false); setFocus(false);
       if (!mobile) setCollapsed(false);
       if (result.kind === 'file') {
-        const existingLibKey = fullPathToLibKeyRef.current.get(result.path);
-        if (existingLibKey && !openedDirsRef.current.some(root => isPathInside(result.path, root))) {
+        if (inLibrary) {
           setDraw('');
           setLocateTick(t => t + 1);
-          setCursor(prev => prev.key === existingLibKey
+          setCursor(prev => prev.key === libraryKey
             ? { ...prev, anchor: '' }
-            : { key: existingLibKey, anchor: '', past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
+            : { key: libraryKey, anchor: '', past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
           return '';
         }
-        ensureOpenedDir(result.dir, { preloaded: result.listing, hidden: nextHidden });
         if (result.showHidden) reloadOpenedDirs({ hidden: true });
         const nextFile = makeDirectFile(result.path);
         prefetched.current = { key: nextFile.key, tick: reloadTick };
@@ -345,7 +376,6 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
           ? { ...prev, anchor: '' }
           : { key: nextFile.key, anchor: '', past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
       } else {
-        ensureOpenedDir(result.dir, { preloaded: result.listing, hidden: nextHidden });
         const pick = result.listing.files.find(item => /^readme\.md$/i.test(item.name)) || result.listing.files[0];
         if (pick) {
           const nextKey = directKey(pick.path);
@@ -371,7 +401,8 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     scan.current = controller;
     const signal = controller.signal;
     try {
-      const info = catalog || await api('library', { signal });
+      const [info] = await Promise.all([catalog || api('library', { signal }), requestOpenedDirs()]);
+      if (signal.aborted) return;
       if (info.home) setHome(info.home);
       const trees = await Promise.all(info.roots.map(async root => {
         try { return makeTree(root, await api('index?' + query(root.id), { signal })); }
@@ -384,15 +415,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       const last = load('recent', [])[0] || '';
       const first = [...next.values()].find(item => item.root.id === addedId);
       setRoots(trees);
-      if (addedId) {
-        const addedRoot = info.roots.find(r => r.id === addedId);
-        if (addedRoot && openedDirsRef.current.some(d => isPathInside(d, addedRoot.path))) {
-          const pruned = openedDirsRef.current.filter(d => !isPathInside(d, addedRoot.path));
-          openedDirsRef.current = pruned;
-          setOpenedDirs(pruned);
-        }
-      }
-      if (!catalog && !addedId && openedDirsRef.current.length) reloadOpenedDirs();
+      if (!catalog) reloadOpenedDirs();
       const pendingUrlPath = !addedId && !catalog ? initialUrlPath.current : '';
       if (pendingUrlPath) initialUrlPath.current = '';
       let openedDirectFromUrl = false;
@@ -409,7 +432,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
           return { key, anchor: '', past: prev.past.filter(hasKey), future: prev.future.filter(hasKey) };
         });
         if (!addedId && isDirectKey(resolvedKey)) {
-          ensureOpenedDir(makeDirectFile(resolvedKey.slice(DIRECT_PREFIX.length)).dir);
+          expandOpenedPath(makeDirectFile(resolvedKey.slice(DIRECT_PREFIX.length)).dir);
         }
       }
       const keep = k => isDirectKey(k) || info.roots.some(r => k.startsWith(r.id + '/'));
@@ -423,11 +446,31 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       if (catalog) setDraw('');
     } catch (e) {
       if (!signal.aborted) setIssue(e.message);
-    } finally { if (!signal.aborted) setLoading(false); }
-  }, [api, load, roots.length, openDirectPath, reloadOpenedDirs, ensureOpenedDir, notify]);
+    } finally {
+      if (!signal.aborted) {
+        scan.current = null;
+        setLoading(false);
+      }
+    }
+  }, [api, load, roots.length, openDirectPath, reloadOpenedDirs, requestOpenedDirs, expandOpenedPath, notify]);
   useEffect(() => {
+    const lifetime = new AbortController();
+    openedDirsLifetime.current = lifetime;
     rescan();
+    async function syncOnReturn() {
+      if (document.hidden || scan.current) return;
+      try {
+        if ((await requestOpenedDirs())?.changed) reloadOpenedDirs();
+      } catch (e) {
+        notify(e.message);
+      }
+    }
+    window.addEventListener('focus', syncOnReturn);
+    document.addEventListener('visibilitychange', syncOnReturn);
     return () => {
+      lifetime.abort();
+      window.removeEventListener('focus', syncOnReturn);
+      document.removeEventListener('visibilitychange', syncOnReturn);
       scan.current?.abort();
       opening.current?.abort();
       for (const controller of dirReqs.current.values()) controller.abort();
@@ -584,7 +627,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     if (isDirectKey(key)) {
       const target = makeDirectFile(key.slice(DIRECT_PREFIX.length));
       setModal(''); setDraw(''); setSource(false);
-      ensureOpenedDir(target.dir);
+      browseDir(target.dir);
       setLocateTick(t => t + 1);
       if (active === key) {
         if (anchor) reading.jump.current(anchor);
@@ -601,7 +644,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       return;
     }
     setCursor(prev => ({ key, anchor, past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] }));
-  }, [files, active, ensureOpenedDir, notify]);
+  }, [files, active, browseDir, notify]);
   const hideSide = useCallback(() => mobile ? setDraw('') : setCollapsed(true), [mobile]);
   const toggleHidden = useCallback(() => {
     const next = !showHiddenRef.current;
@@ -609,15 +652,12 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     setShowHidden(next);
     reloadOpenedDirs({ hidden: next });
   }, [reloadOpenedDirs]);
-  const collapseAllOpened = useCallback(() => {
-    openedExpandedRef.current = [];
-    setOpenedExpanded([]);
-  }, []);
+  const collapseAllOpened = useCallback(() => expandDirs([]), [expandDirs]);
   const locateCurrent = useCallback(() => {
     if (!file) return;
-    if (file.direct) ensureOpenedDir(file.dir);
+    if (file.direct) browseDir(file.dir);
     setLocateTick(t => t + 1);
-  }, [file, ensureOpenedDir]);
+  }, [file, browseDir]);
   useEffect(() => { setDraw(''); }, [mobile, compact]);
   function perform(key) {
     switch (key) {
@@ -629,7 +669,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         setSource(false);
         if (isDirectKey(nextKey)) {
           const target = makeDirectFile(nextKey.slice(DIRECT_PREFIX.length));
-          ensureOpenedDir(target.dir);
+          browseDir(target.dir);
         }
         setLocateTick(t => t + 1);
         setCursor({ key: nextKey, anchor: '', [from]: cursor[from].slice(0, -1), [to]: [...cursor[to], active] });
@@ -697,7 +737,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       modal={setModal} hide={hideSide} mobile={mobile} visible={sidebar} loading={loading || anyDirLoading} refresh={refresh}
       openedDirs={openedDirs} openedExpanded={openedExpanded} dirCache={dirCache} dirLoading={dirLoading}
       toggleOpenedDir={toggleOpenedDir} promoteDir={promoteDir} removeOpenedDir={removeOpenedDir}
-      openBrowseDir={dir => ensureOpenedDir(dir)} collapseAllOpened={collapseAllOpened}
+      openBrowseDir={browseDir} collapseAllOpened={collapseAllOpened}
       locateCurrent={locateCurrent} locateTick={locateTick} showHidden={showHidden} toggleHidden={toggleHidden} copyPath={dir => copyText(dir, '目录路径')}/>
     <div className="workspace">
       <Toolbar file={file} home={home} source={source} star={star} focus={focus} prefs={prefs} adjust={patch => setPrefs(prev => ({ ...prev, ...patch }))}

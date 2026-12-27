@@ -26,6 +26,22 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const title = (page: Page) => page.locator('.article-title')
 const tree = (page: Page) => page.getByRole('navigation', { name: '目录树' })
 
+type ReaderAccount = Awaited<ReturnType<typeof addReaderUser>>
+const readerCookie = (account: ReaderAccount) => ({
+  name: 'quartet_session', value: account.headers.Cookie.split('=')[1], url: e2eFrontendURL,
+})
+const directoryTest = test.extend<{ directoryAccount: ReaderAccount }>({
+  directoryAccount: [async ({ page, request }, fixtureUse) => {
+    const account = await addReaderUser(request, ['file.read'])
+    try {
+      await page.context().addCookies([readerCookie(account)])
+      await fixtureUse(account)
+    } finally {
+      await account.dispose()
+    }
+  }, { auto: true }],
+})
+
 async function fixture(prefix: string) {
   return realpath(await mkdtemp(path.join(process.env.QUARTET_E2E_RUN_DIR!, 'local-memory', `reader-${prefix}-`)))
 }
@@ -98,8 +114,9 @@ test('Reader opens in its own tab and enforces sessions, CSRF, and file permissi
   const anonymous = await browser.newContext({ baseURL: e2eFrontendURL })
   try {
     const routes = {
-      GET: ['library', 'index', 'fs/list', 'fs/file', 'file', 'image', 'comments'],
-      POST: ['library', 'fs/open', 'comments'], PATCH: ['comments'], PUT: ['comments'], DELETE: ['library', 'comments'],
+      GET: ['library', 'opened-dirs', 'index', 'fs/list', 'fs/file', 'file', 'image', 'comments'],
+      POST: ['library', 'opened-dirs', 'fs/open', 'comments'], PATCH: ['comments'], PUT: ['opened-dirs', 'comments'],
+      DELETE: ['library', 'opened-dirs', 'comments'],
     }
     for (const [method, endpoints] of Object.entries(routes)) {
       for (const endpoint of endpoints) {
@@ -116,6 +133,7 @@ test('Reader opens in its own tab and enforces sessions, CSRF, and file permissi
     await protectedPage.getByTestId('auth-gate-submit-button').click()
     await expect(title(protectedPage)).toHaveText('登录验证')
     expect((await anonymous.request.post(readerApi('fs/open'), { data: { path: file } })).status()).toBe(403)
+    expect((await anonymous.request.delete(readerApi('opened-dirs', { path: dir }))).status()).toBe(403)
     await anonymous.clearCookies()
     await button(protectedPage, '刷新目录和正文').click()
     await expect(protectedPage.getByTestId('auth-gate')).toHaveAttribute('data-stage', 'login')
@@ -127,6 +145,7 @@ test('Reader opens in its own tab and enforces sessions, CSRF, and file permissi
   const restricted = await addReaderUser(request, ['agent.read'])
   try {
     expect((await request.get(readerApi('library'), { headers: restricted.headers })).status()).toBe(403)
+    expect((await request.get(readerApi('opened-dirs'), { headers: restricted.headers })).status()).toBe(403)
   } finally {
     await restricted.dispose()
   }
@@ -272,7 +291,7 @@ test('Reader preserves Markdown rendering, reading controls, and responsive layo
   expect(external).toEqual([])
 })
 
-test('Reader browses multiple directories, persists the library, and refreshes files', async ({ page }) => {
+directoryTest('Reader browses multiple directories, persists the library, and refreshes files', async ({ page }) => {
   await clipboardFixture(page)
   const dir = await fixture('folders')
   const saved = path.join(dir, '常驻文库')
@@ -357,6 +376,70 @@ test('Reader browses multiple directories, persists the library, and refreshes f
   expect(await readFile(path.join(saved, 'README.md'), 'utf8')).toContain('# 常驻文档')
   await button(page, '移除目录 笔记').click()
   await expect(page.locator('.tree-empty')).toBeVisible()
+})
+
+directoryTest('Reader imports and shares opened directories across browser contexts', async ({ page, browser, request, directoryAccount }) => {
+  const dir = await fixture('sync-folders')
+  const legacyDir = path.join(dir, '旧目录')
+  const firstDir = path.join(dir, '桌面目录')
+  const secondDir = path.join(dir, '另一端目录')
+  await Promise.all([legacyDir, firstDir, secondDir].map(name => mkdir(name)))
+  const firstFile = path.join(firstDir, 'README.md')
+  const secondFile = path.join(secondDir, 'README.md')
+  await Promise.all([writeFile(firstFile, '# 桌面说明'), writeFile(secondFile, '# 另一端说明')])
+  const storageKey = `sophia.reader.${directoryAccount.userId}.local.openedDirs`
+  await page.addInitScript(({ key, path }) => {
+    localStorage.setItem(key, JSON.stringify([path]))
+  }, { key: storageKey, path: legacyDir })
+
+  const session = { headers: directoryAccount.headers }
+  const sharedDirs = async () => {
+    const response = await request.get(readerApi('opened-dirs'), session)
+    expect(response.ok(), await response.text()).toBe(true)
+    return (await response.json()).openedDirs as string[] | null
+  }
+  const peer = await browser.newContext({ baseURL: e2eFrontendURL, locale: 'zh-CN' })
+  try {
+    await peer.addCookies([readerCookie(directoryAccount)])
+    const other = await peer.newPage()
+    await other.goto('/reader/')
+    await expect(other.locator('.tree-empty')).toBeVisible()
+    expect(await sharedDirs()).toBeNull()
+
+    await page.goto('/reader/')
+    await expect(button(page, '旧目录')).toBeVisible()
+    expect(await sharedDirs()).toEqual([legacyDir])
+    const adminDirs = await request.get(readerApi('opened-dirs'))
+    expect((await adminDirs.json()).openedDirs ?? []).not.toContain(legacyDir)
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(button(other, '旧目录')).toBeVisible()
+    expect(await other.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull()
+
+    await Promise.all([openPath(page, firstFile), openPath(other, secondFile)])
+    await expect(title(page)).toHaveText('桌面说明')
+    await expect(title(other)).toHaveText('另一端说明')
+    expect((await sharedDirs())?.sort()).toEqual([legacyDir, firstDir, secondDir].sort())
+
+    await button(other, '刷新目录和正文').click()
+    await expect(button(other, '桌面目录')).toBeVisible()
+    await tree(other).locator('.opened-folder.root').filter({ has: button(other, '另一端目录') })
+      .getByRole('button', { name: /^返回上一级/ }).click()
+    await expect(other.locator('.opened-folder.root')).toHaveCount(1)
+    expect(await sharedDirs()).toEqual([dir])
+
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.locator('.opened-folder.root')).toHaveCount(1)
+    await expect(button(page, `移除目录 ${path.basename(dir)}`)).toBeVisible()
+    await button(page, `移除目录 ${path.basename(dir)}`).click()
+    await expect(page.locator('.tree-empty')).toBeVisible()
+    await other.reload()
+    await expect(other.locator('.tree-empty')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('.tree-empty')).toBeVisible()
+    expect(await sharedDirs()).toEqual([])
+  } finally {
+    await peer.close()
+  }
 })
 
 test('Reader decodes text and applies file, image, and saved-root boundaries', async ({ page, request }) => {
@@ -639,6 +722,7 @@ test('Reader uses the selected environment for its library, comments and shares'
     expect((await request.get(readerApi('fs/file', { environmentId: id, path: remoteFile }), {
       headers: restricted.headers,
     })).status()).toBe(403)
+    expect((await request.get(readerApi('opened-dirs', { environmentId: id }), { headers: restricted.headers })).status()).toBe(403)
 
     await page.goto(pageForFile(path.join(localRoot, '本机.md')))
     await expect(title(page)).toHaveText('本机文档')
@@ -653,6 +737,8 @@ test('Reader uses the selected environment for its library, comments and shares'
     await expect.poll(() => page.getByRole('img', { name: '配图' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
     await openPath(page, './子目录')
     await expect(title(page)).toHaveText('远程笔记')
+    expect((await (await request.get(readerApi('opened-dirs', { environmentId: id }))).json()).openedDirs).toEqual([remoteRoot])
+    expect((await (await request.get(readerApi('opened-dirs'))).json()).openedDirs).toContain(localRoot)
     await expect(button(page, '子目录')).toHaveAttribute('aria-expanded', 'true')
     await button(page, '笔记.md').click()
     await expect(title(page)).toHaveText('远程笔记')
@@ -661,6 +747,7 @@ test('Reader uses the selected environment for its library, comments and shares'
     await addLibraryDirectory(page, remoteRoot)
     await expect(button(page, '管理目录 远程文库')).toBeVisible()
     await expect(title(page)).toHaveText('远程说明')
+    expect((await (await request.get(readerApi('opened-dirs', { environmentId: id }))).json()).openedDirs).toEqual([])
 
     const parameters = { path: remoteFile, environmentId: id }
     const saved = await request.post(readerApi('comments', parameters), {

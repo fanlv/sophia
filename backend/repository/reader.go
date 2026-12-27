@@ -13,8 +13,9 @@ import (
 )
 
 type ReaderState struct {
-	Roots    []model.ReaderRoot               `json:"roots"`
-	Comments map[string][]model.ReaderComment `json:"comments,omitempty"`
+	Roots      []model.ReaderRoot               `json:"roots"`
+	OpenedDirs []string                         `json:"openedDirs"` // nil until initialized by a client
+	Comments   map[string][]model.ReaderComment `json:"comments,omitempty"`
 }
 
 type ReaderScope struct {
