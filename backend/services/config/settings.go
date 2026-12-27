@@ -404,7 +404,6 @@ func (s *settingsServiceImpl) SaveAgentRoles(updates model.AgentRoles) (*model.S
 			settings.GroupReplyAIProvider = nil
 		case model.AgentRoleIMSession:
 			settings.IMSessionAIProvider = nil
-			settings.IMAgentID = ""
 		default:
 			return nil, fmt.Errorf("unknown Agent role %q", role)
 		}

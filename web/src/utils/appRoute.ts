@@ -82,7 +82,7 @@ export function updateUrlWithJobId(jobId: string, { homeAgentId }: { homeAgentId
   if (homeAgentId) {
     window.history.replaceState({ homeAgentId }, '', url.toString());
   } else {
-    window.history.pushState({ fromGroupChat: false }, '', url.toString());
+    window.history.pushState({}, '', url.toString());
   }
 }
 

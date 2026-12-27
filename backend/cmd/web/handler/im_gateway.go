@@ -1137,12 +1137,19 @@ func (g *imGateway) handleCommand(ctx context.Context, msg *messaging.Message, c
 		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "操作失败，请重试。")
 		return
 	}
-	settings, err := g.h.settingsService.GetSettings()
-	if err != nil {
-		g.replyToMessage(ctx, msg.Platform, msg.MessageID, "读取 IM 角色配置失败: "+err.Error())
-		return
+	var defaultAgentID string
+	if mapping == nil || mapping.AgentID == "" {
+		settings, err := g.h.settingsService.GetSettings()
+		if err != nil {
+			logger.Errorf(ctx, "[im] read role settings: %v", err)
+		} else {
+			defaultAgentID = settings.AgentRoles[model.AgentRoleIMSession]
+			if defaultAgentID == "" && settings.IMSessionAIProvider != nil {
+				defaultAgentID = settings.IMAgentID
+			}
+		}
 	}
-	wsID, err := g.resolveAgentID(mapping, firstNonEmptyString(settings.AgentRoles[model.AgentRoleIMSession], settings.IMAgentID))
+	wsID, err := g.resolveAgentID(mapping, defaultAgentID)
 	if err != nil {
 		logger.Errorf(ctx, "[im] resolve default Agent: %v", err)
 	}
@@ -1275,7 +1282,7 @@ func (g *imGateway) handleGroupChat(ctx context.Context, msg *messaging.Message)
 	logger.Debugf(ctx, "[im] group chat prompt len=%d", len(prompt))
 
 	if agentID == "" {
-		if id, agentErr := g.resolveAgentID(nil, firstNonEmptyString(settings.AgentRoles[model.AgentRoleIMSession], settings.IMAgentID)); agentErr == nil {
+		if id, agentErr := g.resolveAgentID(nil, settings.IMAgentID); agentErr == nil {
 			if ws, ok := g.h.agentService.Find(id); ok {
 				ctx = g.h.withExecutionEnvironment(ctx, ws.EnvironmentID)
 			}

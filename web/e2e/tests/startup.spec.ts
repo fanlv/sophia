@@ -1075,6 +1075,9 @@ test('sidebar tools stay available while switching pages and jobs', async ({ pag
   await dialog.getByRole('link', { name: 'E2E Other Agent Job' }).click()
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', other.jobId)
   await expect(page).toHaveURL(url => url.searchParams.get('jobId') === other.jobId && !url.searchParams.has('view'))
+  await page.getByRole('button', { name: 'Back to home' }).click()
+  await expect(page).toHaveURL('/')
+  await expectAgentReady(page)
 })
 
 test('home resumes the last opened conversation in each agent', async ({ page, request }, testInfo) => {
@@ -1132,10 +1135,10 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
   await expect(header).toContainText('E2E Lab Conversation')
 
   await page.getByRole('button', { name: 'Back to home' }).click()
-  await expectHomeReady(page)
-  await expect(page).toHaveURL(url => url.searchParams.get('view') === 'newConversation')
+  await expect(page).toHaveURL('/')
+  await expectAgentReady(page)
   await page.reload()
-  await expectHomeReady(page)
+  await expectAgentReady(page)
 
   const deleted = await request.delete(`/api/v1/job/${labChat.jobId}`, { headers: labChat.headers })
   expect(deleted.ok(), await deleted.text()).toBeTruthy()
@@ -1174,13 +1177,13 @@ test('agent links load a Job when the browser has no conversation history', asyn
 
   // Older clients used this same agent URL for the empty composer.
   await page.getByRole('button', { name: 'Back to home' }).click()
-  await expectHomeReady(page)
+  await expectAgentReady(page)
   await page.evaluate(link => history.replaceState({ newConversation: true }, '', link), agentLink)
   await page.reload()
   await expect(page.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Back to home' }).click()
-  await expectHomeReady(page)
+  await expectAgentReady(page)
   await page.evaluate(link => {
     history.replaceState({ newConversation: true }, '', link)
     history.pushState({}, '', link + '&view=newConversation')

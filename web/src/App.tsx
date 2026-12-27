@@ -435,18 +435,16 @@ function AgentApp() {
     setHomeRefreshKey(key => key + 1);
   }, [cancelHomeJobLookup, currentAgent?.id, resetInitialChat]);
 
+  const showGroupChatHome = useCallback(() => {
+    window.history.pushState({}, '', '/');
+    setAgentView(undefined);
+    showAgentHome();
+  }, [showAgentHome]);
+
   const handleBackFromChat = useCallback(() => {
     const url = new URL(window.location.href);
     if (!url.searchParams.has('timerExecutionId')) {
-      const { fromGroupChat, homeAgentId } = window.history.state ?? {};
-      if ((fromGroupChat === false || homeAgentId) && canRestoreHomeConversation && currentAgent?.id) {
-        handleStartNewChat();
-        return;
-      }
-      for (const name of ['view', 'agentId', 'jobId', 'sessionId']) url.searchParams.delete(name);
-      window.history.pushState({}, '', url);
-      setAgentView(undefined);
-      showAgentHome();
+      showGroupChatHome();
       return;
     }
     url.searchParams.delete('jobId');
@@ -458,18 +456,17 @@ function AgentApp() {
     resetInitialChat();
     setCurrentJobId(undefined);
     setShowChat(false);
-  }, [canRestoreHomeConversation, currentAgent?.id, handleStartNewChat, showAgentHome, resetInitialChat]);
+  }, [showGroupChatHome, resetInitialChat]);
 
   const handleSelectJob = useCallback(async (jobId: string, jobAgentId?: string, sessionId?: string) => {
     if (!(await canLeaveAgentView())) return;
-    const fromGroupChat = isGroupChatHomeUrl();
     cancelHomeJobLookup();
     setMissingJobNotice(null);
     if (jobAgentId !== currentAgent?.id) {
       setCurrentAgent(agentFromCache(jobAgentId));
     }
     const url = jobListEntryUrl(jobId, sessionId);
-    window.history.pushState({ fromGroupChat }, '', url.href);
+    window.history.pushState({}, '', url.href);
     setAgentView(undefined);
     resetInitialChat();
     setInitialSessionId(sessionId);
@@ -902,9 +899,7 @@ function AgentApp() {
   }, [cancelHomeJobLookup, canLeaveAgentView, currentJobId, currentAgent?.id, showChat, showAgentHome, agentView]);
   const handleOpenGroupChat = async () => {
     if (isGroupChatHomeUrl() || !(await canLeaveAgentView())) return;
-    updateUrlWithAgentView();
-    setAgentView(undefined);
-    showAgentHome();
+    showGroupChatHome();
   };
   const handleGraphDirtyChange = useCallback((dirty: boolean) => {
     graphDirtyRef.current = dirty;

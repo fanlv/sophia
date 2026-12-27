@@ -114,9 +114,9 @@ sophia-daemon-cli service status
 
 | 功能 | 多环境规则 | 当前入口 |
 | --- | --- | --- |
-| 单次 AI 生成 | Job 标题在 Job 环境解析配置的标题 Provider，不可用时使用现有标题回退。无 Job 的 IM 快捷回复使用接收 Agent 的环境。 | [标题生成](../../backend/cmd/web/handler/job_title.go) · [单次生成](../../backend/cmd/web/handler/text_generator.go) |
+| 单次 AI 生成 | 标题生成和 IM 群聊回复分别使用角色所选 Agent 的执行环境、默认 Provider、模型和思考级别。生成失败时，Job 标题沿用原有回退机制。 | [标题生成](../../backend/cmd/web/handler/job_title.go) · [单次生成](../../backend/cmd/web/handler/text_generator.go) |
 | 项目与全局 Skills | 项目 Skills 的列表、补全、安装、更新和移除按 Agent 或 Job 的实际环境与目录生效，全局 Skills 使用所选环境的执行用户目录。Sophia 仓库的项目工具安装由服务主机执行。远端 Skill 或 Hook 调用 `sophia-cli` 时，使用原 Sophia 的地址及相应业务授权。配对凭证仅用于设备连接和回报。 | [Skills 入口](../../backend/cmd/web/handler/skills.go) · [CLI 连接](../../cmd/sophia-cli/client.go) |
-| IM、推送和消息预设 | 新 IM 会话用绑定或所选 Agent，继续同一会话按原任务执行。远端生成的图片或文件从对应环境读取后，由 Sophia 投递。预设消息的文件引用按收件任务解析，推送跳转到原 Job 或 Session。Sophia 管理 IM 登录、出站队列和推送归档。 | [IM 网关](../../backend/cmd/web/handler/im_gateway.go) · [推送消息](../../backend/cmd/web/handler/push_messages.go) |
+| IM、推送和消息预设 | 新 IM 私聊默认使用角色所选 Agent 的执行环境、默认 Provider、模型和思考级别。可在私聊中通过 `/agent use` 指定 Agent，继续同一会话按原任务执行。远端生成的图片或文件从对应环境读取后，由 Sophia 投递。预设消息的文件引用按收件任务解析，推送跳转到原 Job 或 Session。Sophia 管理 IM 登录、出站队列和推送归档。 | [IM 网关](../../backend/cmd/web/handler/im_gateway.go) · [推送消息](../../backend/cmd/web/handler/push_messages.go) |
 | 历史与观测 | 任务列表汇总当前 Sophia 保存的任务。所有收藏会话显示在同一列表中。定时执行记录和日志可按实际执行环境筛选。所有环境的用量统计统一保存在 Sophia 本机并汇总展示。环境停用后仍可读 Sophia 保存的记录。环境详情显示工作目录可达性、CPU、内存、磁盘、运行数量及适用的并发限制。Sophia 自身的系统统计以服务主机为目标。 | [统计](../../backend/cmd/web/handler/stats.go) |
 | 存储与清理 | Sophia 管理服务主机的存储。删除任务或清理历史时，执行环境回收该任务的运行状态和临时文件，项目目录由用户管理。目标暂时离线时记录待清理状态，恢复并核对授权后处理。 | [存储](../../backend/cmd/web/handler/storage.go) |
 | 服务级配置与运维 | 用户、权限、登录、Job 历史、工作流定义和 Sophia 服务升级由 Sophia 管理。环境安装、升级和重启由对应执行机的 daemon 生命周期管理。 | [服务与设置路由](../../backend/cmd/web/api.go) · [Sophia 服务重启](../../backend/services/runtime/restart.go) |

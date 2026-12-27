@@ -206,6 +206,12 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   const [jobPage] = await Promise.all([page.waitForEvent('popup'), jobLinks.first().click()])
   await expect(jobPage.getByTestId('job-chat')).toHaveAttribute('data-job-id', results[1].jobId!)
   await expect(jobPage.getByText('Timer received: Summarize the timer test', { exact: false }).last()).toBeVisible()
+  await jobPage.getByRole('button', { name: 'Back to home' }).click()
+  await expect(jobPage).toHaveURL(url => url.searchParams.get('view') === 'timers'
+    && url.searchParams.get('timerScheduleId') === schedule.id
+    && url.searchParams.get('timerExecutionId') === results[1].id
+    && !url.searchParams.has('jobId'))
+  await expect(jobPage.getByTestId(`timer-execution-${results[1].id}`)).toBeVisible()
   await expect(jobLinks).toHaveCount(2)
   await jobPage.close()
   const execution = page.getByTestId(`timer-execution-${results[1].id}`)
