@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileAttachment } from '../types';
 import { projectComposerMentions } from '../utils/fileMentions';
@@ -23,6 +23,7 @@ interface UserMessageNavigatorProps {
 }
 
 const MAX_MARKS = 5;
+const DRAG_THRESHOLD = 8;
 
 export function UserMessageNavigator({
   entries, timeline, content, onJump, onLoadEarlier, loadingEarlier,
@@ -30,9 +31,11 @@ export function UserMessageNavigator({
   const { t } = useTranslation();
   const [openMode, setOpenMode] = useState<'hover' | 'pinned'>();
   const [currentID, setCurrentID] = useState<string>();
+  const [triggerPosition, setTriggerPosition] = useState(0.5);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const triggerDrag = useRef<{ pointerID: number; startX: number; startY: number; position: number; moved: boolean }>(null);
   const previousFirstRow = useRef<HTMLElement | null>(null);
   const lastScrollTop = useRef(0);
   const requestedAtTop = useRef(false);
@@ -140,9 +143,36 @@ export function UserMessageNavigator({
     onLoadEarlier();
   };
 
+  const moveTrigger = (button: HTMLButtonElement, position: number, distance: number) => {
+    const travel = (root.current?.clientHeight ?? 0) - button.offsetHeight;
+    if (travel > 0) setTriggerPosition(Math.min(1, Math.max(0, position + distance / travel)));
+  };
+
+  const startTriggerDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    triggerDrag.current = {
+      pointerID: event.pointerId, startX: event.clientX, startY: event.clientY,
+      position: triggerPosition, moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const updateTriggerDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = triggerDrag.current;
+    if (drag?.pointerID !== event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const distance = event.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.startX, distance) < DRAG_THRESHOLD) return;
+      drag.moved = true;
+      setOpenMode((mode) => mode === 'hover' ? undefined : mode);
+    }
+    moveTrigger(event.currentTarget, drag.position, distance);
+  };
+
   const label = t('chat.userMessageNavigator.label');
   return (
     <div className="user-message-navigation" data-open={open} ref={root}
+      style={{ '--user-message-navigation-position': `${triggerPosition * 100}%` } as CSSProperties}
       onPointerLeave={() => {
         if (!list.current?.contains(document.activeElement)) {
           setOpenMode((mode) => mode === 'hover' ? undefined : mode);
@@ -154,10 +184,21 @@ export function UserMessageNavigator({
     >
       <button type="button" className="user-message-navigation-trigger" ref={trigger}
         aria-label={label} aria-expanded={open} aria-controls={open ? listID : undefined}
+        onPointerDown={startTriggerDrag}
+        onPointerMove={updateTriggerDrag}
         onPointerEnter={(event) => {
           if (event.pointerType === 'mouse') setOpenMode((mode) => mode ?? 'hover');
         }}
-        onClick={() => setOpenMode((mode) => mode === 'pinned' ? undefined : 'pinned')}>
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          const height = event.currentTarget.offsetHeight;
+          moveTrigger(event.currentTarget, triggerPosition, event.key === 'ArrowUp' ? -height : height);
+        }}
+        onClick={(event) => {
+          if (event.detail > 0 && triggerDrag.current?.moved) return;
+          setOpenMode((mode) => mode === 'pinned' ? undefined : 'pinned');
+        }}>
         {Array.from({ length: markCount }, (_, index) => (
           <span key={index} aria-hidden="true" data-current={firstMark + index === activeIndex} />
         ))}

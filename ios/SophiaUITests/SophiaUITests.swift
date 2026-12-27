@@ -417,6 +417,13 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(composer.exists)
         XCTAssertGreaterThan(trigger.frame.height, 60)
         XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
+        let initialY = trigger.frame.midY
+        let handle = trigger.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: -12, dy: -100)))
+        XCTAssertEqual(trigger.frame.midY, initialY - 100, accuracy: 8)
+        XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
+        XCTAssertFalse(list.exists)
+
         let composerLocation = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
             dx: composer.frame.midX - app.frame.minX,
             dy: composer.frame.midY - app.frame.minY

@@ -76,6 +76,19 @@ test('group chat opens the message navigator from the side marks and pages on sc
   await expect(panel).toBeVisible()
   await page.mouse.move(0, 0)
   await expect(panel).toHaveCount(0)
+
+  const initialBounds = (await trigger.boundingBox())!
+  const x = initialBounds.x + initialBounds.width / 2
+  const y = initialBounds.y + initialBounds.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 12, y - 100, { steps: 8 })
+  await page.mouse.up()
+  await expect(panel).toHaveCount(0)
+  const movedBounds = (await trigger.boundingBox())!
+  expect(movedBounds.x).toBeCloseTo(initialBounds.x)
+  expect(movedBounds.y).toBeCloseTo(initialBounds.y - 100, 0)
+
   await trigger.click()
 
   const entries = panel.locator('.user-message-navigation-entries')

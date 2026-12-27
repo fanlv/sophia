@@ -61,6 +61,9 @@ struct ChatUserMessageNavigator: View {
     }
 
     private static let buttonWidth: CGFloat = 44
+    private static let buttonHeight: CGFloat = 72
+    private static let panelPadding: CGFloat = 5
+    private static let panelMargin: CGFloat = 6
     private static let animation = Animation.easeInOut(duration: 0.2)
 
     let entries: [ChatUserMessageLink]
@@ -75,6 +78,8 @@ struct ChatUserMessageNavigator: View {
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var scaledRowHeight: CGFloat = 44
     @State private var isOpen = false
+    @State private var buttonPosition: CGFloat = 0.5
+    @GestureState private var buttonDragOffset: CGFloat = 0
     @State private var scrollPhase: ScrollPhase = .idle
     @State private var requestedDuringScroll = false
     @State private var earlierAnchor: EarlierPageAnchor?
@@ -87,6 +92,8 @@ struct ChatUserMessageNavigator: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let buttonTravel = max(0, geometry.size.height - Self.buttonHeight)
+            let position = movedButtonPosition(by: buttonDragOffset, travel: buttonTravel)
             ZStack(alignment: .trailing) {
                 if isOpen {
                     SophiaTheme.dialogBackdrop
@@ -97,10 +104,14 @@ struct ChatUserMessageNavigator: View {
                         .transition(.opacity)
                 }
                 HStack(spacing: 0) {
-                    toggleButton
+                    toggleButton(travel: buttonTravel)
+                        .offset(y: (position - 0.5) * buttonTravel)
                     if isOpen {
-                        panel(availableHeight: geometry.size.height - 12)
+                        let availableListHeight = max(0, geometry.size.height - 2 * (Self.panelPadding + Self.panelMargin))
+                        let listHeight = min(CGFloat(min(6, max(1, entries.count))) * rowHeight, availableListHeight)
+                        panel(listHeight: listHeight)
                             .frame(width: min(300, max(0, geometry.size.width - Self.buttonWidth)))
+                            .offset(y: (position - 0.5) * (availableListHeight - listHeight))
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
@@ -120,7 +131,7 @@ struct ChatUserMessageNavigator: View {
         .onDisappear { setOpen(false) }
     }
 
-    private var toggleButton: some View {
+    private func toggleButton(travel: CGFloat) -> some View {
         Button {
             if !isOpen { onOpen() }
             setOpen(!isOpen)
@@ -128,20 +139,41 @@ struct ChatUserMessageNavigator: View {
             Image(systemName: isOpen ? "chevron.compact.right" : "chevron.compact.left")
                 .font(.chat(.headline, weight: .semibold))
                 .foregroundStyle(SophiaTheme.secondaryText)
-                .frame(width: 24, height: 72)
-                .background(SophiaTheme.elevated, in: .rect(topLeadingRadius: 12, bottomLeadingRadius: 12))
+                .frame(width: 24, height: Self.buttonHeight)
+                .background(SophiaTheme.elevated.opacity(0.65), in: .rect(topLeadingRadius: 12, bottomLeadingRadius: 12))
                 .frame(width: Self.buttonWidth, alignment: .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .updating($buttonDragOffset) { value, offset, _ in
+                    offset = value.translation.height
+                }
+                .onEnded { value in
+                    buttonPosition = movedButtonPosition(by: value.translation.height, travel: travel)
+                }
+        )
         .accessibilityLabel(isOpen ? "关闭".localizedForApp : "跳转到用户消息".localizedForApp)
         .accessibilityIdentifier("\(accessibilityPrefix)-user-message-navigation")
+        .accessibilityActions {
+            if travel > 0, buttonPosition > 0 {
+                Button("上移") { buttonPosition = movedButtonPosition(by: -Self.buttonHeight, travel: travel) }
+            }
+            if travel > 0, buttonPosition < 1 {
+                Button("下移") { buttonPosition = movedButtonPosition(by: Self.buttonHeight, travel: travel) }
+            }
+        }
     }
 
-    private func panel(availableHeight: CGFloat) -> some View {
+    private func movedButtonPosition(by distance: CGFloat, travel: CGFloat) -> CGFloat {
+        guard travel > 0 else { return buttonPosition }
+        return min(1, max(0, buttonPosition + distance / travel))
+    }
+
+    private func panel(listHeight: CGFloat) -> some View {
         let selectedID = (entries.first { $0.id == currentID } ?? entries.last)?.id
         let shape = RoundedRectangle(cornerRadius: 12)
-        let listHeight = min(CGFloat(min(6, max(1, entries.count))) * rowHeight, max(0, availableHeight - 10))
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -215,7 +247,7 @@ struct ChatUserMessageNavigator: View {
                 if !loading && earlierAnchor?.firstID == entries.first?.id { earlierAnchor = nil }
             }
         }
-        .padding(5)
+        .padding(Self.panelPadding)
         .background(SophiaTheme.surface, in: shape)
         .overlay {
             shape.strokeBorder(SophiaTheme.divider)
