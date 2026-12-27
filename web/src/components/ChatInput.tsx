@@ -14,7 +14,7 @@ import { uploadChatAttachment, usePendingAttachments, type UploadedAttachment } 
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
-import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
+import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
 import type { MessagePreset } from '../utils/messagePresets';
 import { DurationBadge } from './DurationBadge';
 import { ClockIcon } from './ComposerIcons';
@@ -43,6 +43,9 @@ interface ChatInputProps {
   readOnly?: boolean;
   placeholder?: string;
   configurationPending?: boolean;
+  configurationUpdating?: boolean;
+  configurationError?: string | null;
+  loadingThoughtLevels?: boolean;
   aiProviders?: AIProviderInfo[];
   selectedAIProviderIndex?: number;
   aiProviderLabel?: string;
@@ -95,6 +98,9 @@ export function ChatInput({
   readOnly = false,
   placeholder,
   configurationPending = false,
+  configurationUpdating = false,
+  configurationError,
+  loadingThoughtLevels,
   aiProviders,
   selectedAIProviderIndex,
   aiProviderLabel,
@@ -534,35 +540,25 @@ export function ChatInput({
           configuration={<>
             {environmentPicker}
             {aiProviders && (
-              <AIProviderPicker
-                label={t('groupChat.provider')}
-                value={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
-                valueLabel={aiProviderLabel}
+              <ChatModelConfigurationPicker
+                providerId={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
+                providerLabel={aiProviderLabel}
+                modelId={effectiveModelId ?? undefined}
+                models={selectedAIProvider?.models?.availableModels}
+                thoughtLevelId={effectiveThoughtLevelId ?? undefined}
+                levels={!selectedAIProvider?.models || selectedAIProvider.models.currentModelId === effectiveModelId
+                  ? selectedAIProvider?.thoughtLevels?.availableThoughtLevels : undefined}
                 aiProviders={onSelectAIProvider ? aiProviders.filter((provider) => provider.available !== false) : aiProviders}
-                disabled={!onSelectAIProvider || interactionDisabled || configurationPending}
-                onChange={id => {
+                disabled={controlsDisabled}
+                updating={configurationUpdating}
+                loadingThoughtLevels={loadingThoughtLevels}
+                error={configurationError}
+                onSelectProvider={!interactionDisabled && onSelectAIProvider ? id => {
                   const index = aiProviders.findIndex(aiProvider => (aiProvider.ai_provider_id || aiProvider.type) === id);
-                  if (index >= 0) onSelectAIProvider?.(index);
-                }}
-              />
-            )}
-            {selectedAIProvider?.models?.availableModels?.length && onSelectModel ? (
-              <ModelPicker
-                label={t('groupChat.model')}
-                value={effectiveModelId ?? ''}
-                models={selectedAIProvider.models.availableModels}
-                disabled={controlsDisabled || configurationPending}
-                onChange={onSelectModel}
-              />
-            ) : null}
-            {!!selectedAIProvider?.thoughtLevels?.availableThoughtLevels?.length && onSelectThoughtLevel && (
-              <ThoughtLevelPicker
-                label={t('groupChat.thoughtLevel')}
-                value={effectiveThoughtLevelId ?? ''}
-                levels={selectedAIProvider.thoughtLevels.availableThoughtLevels}
-                includeDefault={false}
-                disabled={interactionDisabled || configurationPending}
-                onChange={onSelectThoughtLevel}
+                  if (index >= 0) onSelectAIProvider(index);
+                } : undefined}
+                onSelectModel={onSelectModel}
+                onSelectThoughtLevel={interactionDisabled ? undefined : onSelectThoughtLevel}
               />
             )}
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (

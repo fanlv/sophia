@@ -27,9 +27,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var reply: GroupChatMessage?
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var homeEnvironment = ""
-    @State private var homeWorkdirs: [String: String] = [:]
     @State private var replyEnvironment = ""
-    @State private var replyWorkdir: String?
     @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @State private var choicesByAgent: [String: ConfigurationChoices] = [:]
     @State private var toolAgentID = ""
@@ -38,7 +36,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var attachmentImportCount = 0
     @State private var showsMessageLibrary = false
     @State private var sentMessageHistory: [SentMessageHistoryItem] = []
-    @State private var configurationPicker: ChatLaunchConfigurationPicker?
+    @State private var showsConfiguration = false
+    @State private var configurationError: PresentedError?
+    @State private var linkedThoughtLevels: (selection: ThoughtLevelSelection, state: AIProviderThoughtLevelState?)?
     @State private var isSending = false
     @State private var localMessages: [LocalMessage] = []
     @State private var sendError: APIError?
@@ -213,7 +213,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return agents.filter { mentionedIDs.contains($0.id) }
     }
     private var replyWorkdirLookup: AgentWorkdirLookup? {
-        guard let reply, changesEnvironment, replyWorkdir == nil else { return nil }
+        guard let reply, changesEnvironment else { return nil }
         return workdirLookup(for: agents.first { $0.id == reply.agentId }, environment: environmentID)
     }
     private var workdirLookups: [AgentWorkdirLookup] {
@@ -221,7 +221,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         if reply != nil { return replyWorkdirLookup.map { [$0] } ?? [] }
         guard !homeEnvironment.isEmpty else { return [] }
         return destinationAgents.compactMap { agent in
-            guard homeEnvironment != (agent.environmentId ?? "local"), homeWorkdirs[agent.id] == nil else { return nil }
+            guard homeEnvironment != (agent.environmentId ?? "local") else { return nil }
             return workdirLookup(for: agent, environment: homeEnvironment)
         }
     }
@@ -230,13 +230,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
     private func directory(for agent: AgentSummary, environment: String) -> String? {
         guard environment != (agent.environmentId ?? "local") else { return agent.workdir }
-        if let selected = homeWorkdirs[agent.id] { return selected }
         if let lookup = workdirLookup(for: agent, environment: environment) { return resolvedWorkdirs[lookup]?.workdir }
         return agent.workdir
     }
     private var workdir: String? {
         if let reply {
-            if changesEnvironment, let replyWorkdir { return replyWorkdir }
             if let lookup = replyWorkdirLookup { return resolvedWorkdirs[lookup]?.workdir }
             return reply.workdir
         }
@@ -275,7 +273,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
     private var sendDisabled: Bool {
         let text = ChatComposerReferences(draft, includeAgents: reply == nil).withoutAgents
-        return isSending || isImportingAttachments
+        return isSending || isImportingAttachments || isLinkingThoughtLevels
             || workdirLookups.contains { resolvedWorkdirs[$0]?.workdir == nil }
             || (reply != nil && changesEnvironment && (replyProviderOverride == nil || workdir?.isEmpty != false))
             || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
@@ -294,13 +292,21 @@ struct GroupChatHomeView<HomeActions: View>: View {
         var thoughtLevelID: String?
     }
 
+    private struct ThoughtLevelSelection: Hashable {
+        let generation: UInt64
+        let environmentID: String
+        let providerType: String
+        let modelID: String
+    }
+
     private var choices: ConfigurationChoices? { choicesByAgent[primaryID ?? ""] }
 
     private func setConfigurationChoices(_ choices: ConfigurationChoices) {
         choicesByAgent[choices.primaryID ?? ""] = choices
     }
 
-    private func launchConfiguration(for agent: AgentSummary?, choices: ConfigurationChoices? = nil) -> LaunchConfiguration {
+    private func launchConfiguration(for agent: AgentSummary?, choices: ConfigurationChoices? = nil,
+                                     useLinkedThoughtLevels: Bool = false) -> LaunchConfiguration {
         guard let agent else { return LaunchConfiguration(provider: nil, model: "", thought: "") }
         let targetEnvironmentID = homeEnvironment.isEmpty ? agent.environmentId ?? "local" : homeEnvironment
         let available = providers(in: targetEnvironmentID).filter(\.available)
@@ -313,11 +319,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let model = chosenModel
             ?? defaultModel.flatMap { id in models.contains(where: { $0.modelId == id }) ? id : nil }
             ?? provider?.models?.currentModelId ?? provider?.modelId ?? ""
-        let levels = provider?.thoughtLevels?.availableThoughtLevels ?? []
+        let state = useLinkedThoughtLevels ? thoughtLevels(for: provider, modelID: model) : provider?.thoughtLevels
+        let levels = state?.availableThoughtLevels ?? []
         let defaultThought = provider == defaultProvider && chosenModel == nil ? agent.defaultThoughtLevel : nil
         let thought = choices?.thoughtLevelID
             ?? defaultThought.flatMap { id in levels.contains(where: { $0.id == id }) ? id : nil }
-            ?? provider?.thoughtLevels?.currentThoughtLevelId ?? ""
+            ?? state?.currentThoughtLevelId ?? ""
         return LaunchConfiguration(provider: provider, model: model, thought: thought)
     }
 
@@ -339,7 +346,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var configuration: LaunchConfiguration {
-        guard let reply else { return launchConfiguration(for: target, choices: choices) }
+        guard let reply else { return launchConfiguration(for: target, choices: choices, useLinkedThoughtLevels: true) }
         let overrideID = replyProviderOverride
         let provider = if let overrideID {
             providerCatalog.first { $0.id == overrideID }
@@ -348,16 +355,57 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         let model = choices?.modelID ?? (!changesEnvironment && overrideID == nil ? reply.modelId : nil)
             ?? provider?.models?.currentModelId ?? provider?.modelId ?? ""
-        let thought = choices?.thoughtLevelID ?? (!changesEnvironment && overrideID == nil ? reply.thoughtLevel : nil)
-            ?? provider?.thoughtLevels?.currentThoughtLevelId ?? ""
+        let replyThought = !changesEnvironment && overrideID == nil && choices?.modelID == nil ? reply.thoughtLevel : nil
+        let thought = choices?.thoughtLevelID ?? replyThought
+            ?? thoughtLevels(for: provider, modelID: model)?.currentThoughtLevelId ?? ""
         return LaunchConfiguration(provider: provider, model: model, thought: thought)
     }
 
     private var provider: AIProviderSummary? { configuration.provider }
     private var availableModels: [AIProviderModel] { provider?.models?.availableModels ?? [] }
-    private var availableLevels: [AIProviderOption] { provider?.thoughtLevels?.availableThoughtLevels ?? [] }
+    private var availableLevels: [AIProviderOption] { thoughtLevels(for: provider, modelID: selectedModel)?.availableThoughtLevels ?? [] }
     private var selectedModel: String { configuration.model }
     private var selectedThought: String { configuration.thought }
+
+    private var thoughtLevelSelection: ThoughtLevelSelection? {
+        guard canSend, loadContext.active, loadContext.connected, let provider, provider.available,
+              availableModels.contains(where: { $0.modelId == selectedModel }) else { return nil }
+        return ThoughtLevelSelection(generation: loadContext.generation, environmentID: environmentID,
+                                     providerType: provider.type, modelID: selectedModel)
+    }
+
+    private var isLinkingThoughtLevels: Bool {
+        guard let selection = thoughtLevelSelection else { return false }
+        return linkedThoughtLevels?.selection != selection
+    }
+
+    private func thoughtLevels(for provider: AIProviderSummary?, modelID: String) -> AIProviderThoughtLevelState? {
+        guard let provider else { return nil }
+        let selection = ThoughtLevelSelection(generation: loadContext.generation, environmentID: environmentID,
+                                              providerType: provider.type, modelID: modelID)
+        if let linkedThoughtLevels, linkedThoughtLevels.selection == selection { return linkedThoughtLevels.state }
+        return provider.models == nil || provider.models?.currentModelId == modelID ? provider.thoughtLevels : nil
+    }
+
+    private func refreshThoughtLevels(for selection: ThoughtLevelSelection?) async {
+        guard let selection, linkedThoughtLevels?.selection != selection else { return }
+        let fallback = thoughtLevels(for: provider, modelID: selection.modelID)
+        do {
+            let state = try await model.relinkACPThoughtLevels(
+                aiProviderType: selection.providerType, modelID: selection.modelID, environmentID: selection.environmentID
+            )
+            guard !Task.isCancelled, thoughtLevelSelection == selection else { return }
+            linkedThoughtLevels = (selection, state)
+        } catch {
+            guard !Task.isCancelled, thoughtLevelSelection == selection else { return }
+            linkedThoughtLevels = (selection, fallback)
+            if showsConfiguration {
+                configurationError = PresentedError(chatConfigurationError: error)
+            } else {
+                model.present(error)
+            }
+        }
+    }
 
     private var nextCursor: String? {
         guard let cursor = history.pages.last?.nextCursor, !cursor.isEmpty else { return nil }
@@ -652,7 +700,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             jobEnabled = false
             environments = []
             homeEnvironment = ""
-            homeWorkdirs = [:]
             resetTarget()
             loadError = nil
             serverClock.reset()
@@ -679,15 +726,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $configurationPicker) { picker in
-            SophiaChoiceSheet(
-                title: picker.title,
-                choices: configurationChoices(for: picker),
-                selection: configurationSelection(for: picker),
-                accessibilityPrefix: "group-chat-\(picker.rawValue)-option"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
+        .task(id: thoughtLevelSelection) {
+            await refreshThoughtLevels(for: thoughtLevelSelection)
         }
     }
 
@@ -1198,13 +1238,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     environments: environments,
                     selection: Binding(get: { environmentSelection }, set: selectEnvironment),
                     defaultEnvironmentID: defaultEnvironmentID, identifier: "group-chat-execution-environment",
-                    usesReplyDefault: reply != nil,
-                    directory: changesEnvironment && model.can("file.read") && (target != nil || reply != nil)
-                        ? ChatExecutionTarget(environmentID: environmentID, workdir: workdir) : nil,
-                    onDirectoryChange: { path in
-                        if reply != nil { replyWorkdir = path }
-                        else if let target { homeWorkdirs[target.id] = path }
-                    }
+                    usesReplyDefault: reply != nil
                 )
                 composerConfiguration
                 ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
@@ -1266,65 +1300,29 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @ViewBuilder
     private var composerConfiguration: some View {
         if reply != nil || (target != nil && provider != nil) {
-            let providerLabel = provider?.displayName ?? replyProviderOverride ?? reply?.aiProviderId ?? "选择 AI 提供商".localizedForApp
-            configurationButton(.aiProvider, label: ComposerMetadataChip(
-                aiProviderIconUrl: provider?.iconUrl, text: providerLabel,
-                accessibilityLabel: "AIProvider，\(providerLabel)"
-            ))
-            .disabled(providers.isEmpty)
-            if !availableModels.isEmpty || !selectedModel.isEmpty {
-                let label = availableModels.first { $0.modelId == selectedModel }?.name
-                    ?? (selectedModel.isEmpty ? "选择模型".localizedForApp : selectedModel)
-                configurationButton(.model, label: ComposerMetadataChip(icon: "cpu", text: label, accessibilityLabel: "模型，\(label)"))
-                    .disabled(availableModels.isEmpty)
-            }
-            if !availableLevels.isEmpty || choices?.thoughtLevelID?.isEmpty == false || (reply != nil && !selectedThought.isEmpty) {
-                let label = availableLevels.first { $0.id == selectedThought }?.name
-                    ?? (selectedThought.isEmpty ? "选择思考等级".localizedForApp : selectedThought)
-                configurationButton(.thoughtLevel, label: ComposerMetadataChip(icon: "brain.head.profile", text: label, accessibilityLabel: "思考等级，\(label)"))
-                    .disabled(availableLevels.isEmpty)
-            }
-        }
-    }
-
-    private func configurationButton(_ picker: ChatLaunchConfigurationPicker, label: ComposerMetadataChip) -> some View {
-        Button {
-            composerFocused = false
-            configurationPicker = picker
-        } label: {
-            label.chatComposerTapTarget()
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(picker == .aiProvider ? "group-chat-ai-options" : "group-chat-\(picker.rawValue)-selector")
-    }
-
-    private func configurationChoices(for picker: ChatLaunchConfigurationPicker) -> [SophiaChoice] {
-        switch picker {
-        case .aiProvider:
-            providers.map { SophiaChoice(id: $0.id, title: $0.displayName) }
-        case .model:
-            availableModels.map(SophiaChoice.composerModel)
-        case .thoughtLevel:
-            availableLevels.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.description) }
-        }
-    }
-
-    private func configurationSelection(for picker: ChatLaunchConfigurationPicker) -> Binding<String> {
-        switch picker {
-        case .aiProvider:
-            Binding(get: { provider?.id ?? replyProviderOverride ?? reply?.aiProviderId ?? "" }, set: {
-                guard $0 != provider?.id else { return }
-                setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: $0))
-            })
-        case .model:
-            Binding(get: { selectedModel }, set: {
-                setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID, modelID: $0))
-            })
-        case .thoughtLevel:
-            Binding(get: { selectedThought }, set: {
-                setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID,
-                                                            modelID: choices?.modelID, thoughtLevelID: $0))
-            })
+            let providerID = provider?.id ?? replyProviderOverride ?? reply?.aiProviderId ?? ""
+            let modelID = selectedModel
+            let thoughtID = selectedThought
+            let thoughtChoices = availableLevels.isEmpty ? [] : [SophiaChoice(id: "", title: "默认")]
+                + availableLevels.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.description) }
+            ChatModelConfigurationPicker(
+                isPresented: $showsConfiguration, error: $configurationError,
+                identifier: "group-chat-model-configuration", providerIconURL: provider?.iconUrl,
+                provider: .init(selection: providerID, name: provider?.displayName ?? providerID,
+                                choices: providers.map { SophiaChoice(id: $0.id, title: $0.displayName) },
+                                select: { setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: $0)) }),
+                model: .init(selection: modelID,
+                             name: AIProviderConfigurationDisplay.modelName(modelID, aiProviderReference: providerID, aiProviders: providerCatalog),
+                             choices: availableModels.map(SophiaChoice.composerModel),
+                             select: { setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID, modelID: $0)) }),
+                thoughtLevel: .init(selection: thoughtID,
+                                    name: thoughtChoices.first { $0.id == thoughtID }?.title.localizedForApp ?? (thoughtID.isEmpty ? nil : thoughtID),
+                                    choices: thoughtChoices,
+                                    select: { setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID,
+                                                                                            modelID: choices?.modelID, thoughtLevelID: $0)) },
+                                    isLoading: isLinkingThoughtLevels),
+                dismissKeyboard: { composerFocused = false }
+            )
         }
     }
 
@@ -1416,7 +1414,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func resetTarget() {
         reply = nil
         replyEnvironment = ""
-        replyWorkdir = nil
         choicesByAgent = [:]
         toolAgentID = ""
     }
@@ -1426,10 +1423,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         choicesByAgent = [:]
         if reply != nil {
             replyEnvironment = id
-            replyWorkdir = nil
         } else {
             homeEnvironment = id
-            homeWorkdirs = [:]
         }
     }
 
@@ -1901,7 +1896,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let override = targetEnvironment != agentEnvironment
             return (agent: identity, directory: agent.flatMap { directory(for: $0, environment: targetEnvironment) } ?? "",
                     environmentID: targetEnvironment, overrideDirectory: override, version: agent?.bindingVersion,
-                    configuration: launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id]))
+                    configuration: id == target?.id ? configuration
+                        : launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id]))
         } : []
         if currentReply == nil, ids.first?.isEmpty == true {
             model.present(APIError(summary: "Agent 不可用", detail: "请在设置中选择主 Agent，或用 @ 选择本次对话的 Agent。".localizedForApp))

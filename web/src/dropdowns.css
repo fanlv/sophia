@@ -207,6 +207,91 @@ button.model-tag {
   overscroll-behavior: contain;
 }
 
+.chat-input-options > .chat-model-selector.chat-model-configuration,
+.chat-input-options > .chat-model-configuration > .model-tag {
+  max-width: min(20rem, 100%);
+}
+
+.chat-model-configuration .configuration-picker-menu {
+  width: min(22rem, calc(100vw - 24px));
+  scroll-padding-top: 60px;
+}
+
+.chat-model-configuration .mobile-dropdown-sheet {
+  max-height: 65dvh;
+  scroll-padding-top: 60px;
+}
+
+.chat-model-configuration-fields {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  padding: 4px 0 8px;
+  background: var(--surface);
+}
+
+.chat-model-configuration-field {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  gap: 2px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--elevated);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.chat-model-configuration-field strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-control);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.chat-model-configuration-field[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
+}
+
+.chat-model-configuration-field:not(:disabled, [aria-pressed='true']):hover {
+  background: var(--surface-hover);
+}
+
+.chat-model-configuration-field:disabled {
+  cursor: default;
+}
+
+.chat-model-configuration-status {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-model-configuration-status[role='alert'] {
+  color: var(--danger);
+}
+
+.chat-model-configuration .model-dropdown-item[aria-disabled='true'] {
+  cursor: wait;
+}
+
 .model-dropdown-empty {
   padding: 16px;
   text-align: center;
@@ -404,6 +489,10 @@ button.model-dropdown-item:focus-visible {
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+  .chat-model-configuration button.model-dropdown-item {
+    min-height: 44px;
+  }
+
   /* The painted surface stays compact inside the full touch target. */
   .chat-input-options .model-tag,
   .chat-input-options .model-tag:hover:not(:disabled, .disabled) {

@@ -329,6 +329,9 @@
   "chat": {
     "placeholder": "What can I help you?",
     "selectModel": "Select model",
+    "modelConfiguration": "Model configuration",
+    "updatingModelConfiguration": "Updating model configuration…",
+    "loadingThoughtLevels": "Loading thinking levels…",
     "slashCommands": "Commands",
     "slashSkills": "Skills",
     "fileMention": {
@@ -581,7 +584,6 @@
   "executionEnvironments": {
     "followAgent": "Use Agent default",
     "followConversation": "Use conversation environment",
-    "chatWorkdir": "Choose working directory",
     "chatHandoff": "Execution environment changed from {{from}} to {{to}}",
     "add": "Add environment",
     "refresh": "Refresh environments",
@@ -750,9 +752,15 @@
       }
     },
     "title": "Settings",
-    "darkMode": "Dark mode",
+    "appearance": {
+      "label": "Appearance",
+      "system": "Follow system",
+      "light": "Light mode",
+      "dark": "Dark mode"
+    },
     "categories": {
       "account": "Account & Preferences",
+      "ui": "UI Settings",
       "notifications": "Notifications & Integrations",
       "aiProviders": "AI Providers",
       "agent": "Agents & Resources",
@@ -2405,8 +2413,6 @@
     "filters": {
       "label": "Filter records",
       "allTimers": "All timers",
-      "allAgents": "All agents",
-      "allStatuses": "All statuses",
       "noMatches": "No records match these filters"
     },
     "resetFilters": "Clear filters",

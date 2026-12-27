@@ -1316,14 +1316,9 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/schedule/\(id)/run", method: "POST", body: TimerRunRequest(clientRequestId: intent, expectedApproval: expectedApproval))
     }
 
-    func timerExecutions(
-        scheduleId: String, agentId: String, status: String, cursor: String, environmentID: String = ""
-    ) async throws -> TimerExecutionPage {
+    func timerExecutions(scheduleId: String, cursor: String) async throws -> TimerExecutionPage {
         try await request(path: "api/v1/schedule/executions", query: [
             URLQueryItem(name: "scheduleId", value: scheduleId),
-            URLQueryItem(name: "agentId", value: agentId),
-            URLQueryItem(name: "environmentId", value: environmentID),
-            URLQueryItem(name: "status", value: status),
             URLQueryItem(name: "cursor", value: cursor)
         ])
     }

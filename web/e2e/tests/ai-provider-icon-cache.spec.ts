@@ -31,13 +31,15 @@ test.describe('AI Provider icon rendering', () => {
 
     // AI Provider discovery is asynchronous. Wait for the loading/empty placeholder
     // to become an interactive selector before clicking it.
-    const selector = page.locator('.chat-model-selector .model-tag:not(.disabled)').first()
+    const selector = page.locator('.chat-model-configuration .model-tag').first()
     await expect(selector).toBeVisible({ timeout: 15_000 })
     await selector.click()
-    await expect(page.locator('.model-dropdown')).toBeVisible()
+    const panel = page.locator('.chat-model-configuration .model-dropdown')
+    await panel.locator('.chat-model-configuration-field').first().click()
+    await expect(panel).toBeVisible()
 
     // Every dropdown item with an icon should render either an <img> or an emoji <span>
-    const items = page.locator('.model-dropdown-item')
+    const items = panel.locator('.model-dropdown-item')
     const count = await items.count()
     expect(count).toBeGreaterThan(0)
 
@@ -89,7 +91,7 @@ test.describe('AI Provider icon rendering', () => {
     await openAppWithAuth(page)
 
     // The model-tag (selected AI Provider display) should render icon properly
-    const tag = page.locator('.chat-model-selector .model-tag').first()
+    const tag = page.locator('.chat-model-configuration .model-tag').first()
     await expect(tag).toBeVisible()
 
     const tagImg = tag.locator('img.model-tag-icon')

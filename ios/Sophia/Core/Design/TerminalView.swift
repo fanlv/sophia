@@ -55,6 +55,7 @@ struct TerminalToolbarButton: View {
     var body: some View {
         if model.can("terminal.open") {
             Button {
+                sophiaDismissKeyboard()
                 presentsTerminal = true
             } label: {
                 Image(systemName: "terminal")
@@ -99,7 +100,7 @@ struct TerminalView: View {
                 ErrorDetailView(error: error)
             }
         }
-        .sophiaCenteredNavigationDialog { dismiss() }
+        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
         .task {
             do {
                 let client = try model.apiClient()

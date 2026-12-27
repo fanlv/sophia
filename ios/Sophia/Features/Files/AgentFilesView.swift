@@ -16,6 +16,7 @@ struct AgentDirectoryToolbarButton: View {
 
     var body: some View {
         Button {
+            sophiaDismissKeyboard()
             presentsDirectory = true
         } label: {
             Image(systemName: "folder")
@@ -101,7 +102,7 @@ struct AgentDirectoryBrowserView: View {
                 }
         }
         .id(environmentGeneration)
-        .sophiaCenteredNavigationDialog(onSwipeToDismiss: routes.isEmpty ? { dismiss() } : nil)
+        .sophiaCenteredDialog(onSwipeToDismiss: routes.isEmpty ? { dismiss() } : nil)
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .task(id: environmentRefresh) { await loadEnvironments() }
         .sheet(isPresented: $showsAuthorizedRoots) {

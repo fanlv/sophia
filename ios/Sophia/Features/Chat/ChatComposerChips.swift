@@ -45,9 +45,6 @@ struct ChatExecutionEnvironmentControls: View {
     let defaultEnvironmentID: String
     let identifier: String
     var usesReplyDefault = false
-    var directory: ChatExecutionTarget?
-    var onDirectoryChange: ((String) -> Void)?
-    @State private var showsDirectoryPicker = false
 
     var body: some View {
         ExecutionEnvironmentPicker(
@@ -55,37 +52,7 @@ struct ChatExecutionEnvironmentControls: View {
             defaultChoice: (usesReplyDefault ? "使用会话环境" : "跟随 Agent", defaultEnvironmentID),
             usesComposerStyle: true,
             canSelect: { $0.canExecute != false && $0.status == "online" },
-            identifier: identifier,
-            selectedOptionAccessory: directoryAction
-        )
-    }
-
-    private var directoryAction: AnyView? {
-        guard let directory, let onDirectoryChange else { return nil }
-        return AnyView(
-            Button { showsDirectoryPicker = true } label: {
-                Label("选择工作目录", systemImage: "folder")
-                    .font(.sophia(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accentDeep)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("\(identifier)-directory")
-            .sheet(isPresented: $showsDirectoryPicker) {
-                let roots = environments.first { $0.id == directory.environmentID }?.roots ?? []
-                let root = roots.first { root in
-                    guard let workdir = directory.workdir else { return false }
-                    return root == "/" || workdir == root || workdir.hasPrefix(root + "/")
-                } ?? roots.first ?? "/"
-                DirectoryPathPickerView(
-                    variableName: "工作目录", rootDirectory: root, initialPath: directory.workdir ?? root,
-                    allowsFileSelection: false, navigationTitle: "选择工作目录", rootLabel: "浏览根目录",
-                    accessibilityIdentifierPrefix: "\(identifier)-directory-picker", environmentID: directory.environmentID,
-                    onSelect: onDirectoryChange
-                )
-                .presentationDetents([.large])
-                .sophiaSheetStyle()
-            }
+            identifier: identifier
         )
     }
 }
@@ -651,10 +618,8 @@ struct ChatComposerHistoryButton: View {
     }
 }
 
-enum ChatLaunchConfigurationPicker: String, Identifiable {
-    case aiProvider
-    case model
-    case thoughtLevel
+enum ChatLaunchConfigurationPicker: String, CaseIterable, Identifiable {
+    case aiProvider, model, thoughtLevel
 
     var id: String { rawValue }
 
@@ -664,6 +629,150 @@ enum ChatLaunchConfigurationPicker: String, Identifiable {
         case .model: "选择模型"
         case .thoughtLevel: "选择思考等级"
         }
+    }
+
+    var fieldTitle: String {
+        switch self {
+        case .aiProvider: "AI 提供商"
+        case .model: "模型"
+        case .thoughtLevel: "思考等级"
+        }
+    }
+}
+
+struct ChatModelConfigurationPicker: View {
+    struct Section {
+        let selection: String
+        let name: String?
+        var choices: [SophiaChoice] = []
+        var allowsSelection = true
+        let select: (String) -> Void
+        var isLoading = false
+
+        var canBrowse: Bool { isLoading || (allowsSelection && choices.contains { !$0.disabled }) }
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var field = ChatLaunchConfigurationPicker.model
+    @Binding var isPresented: Bool
+    @Binding var error: PresentedError?
+    let identifier: String
+    let providerIconURL: String?
+    let provider: Section
+    let model: Section
+    let thoughtLevel: Section
+    var isUpdating = false
+    let dismissKeyboard: () -> Void
+    var loadProviderDetails: (() async -> Void)?
+
+    private func section(_ field: ChatLaunchConfigurationPicker) -> Section {
+        switch field {
+        case .aiProvider: provider
+        case .model: model
+        case .thoughtLevel: thoughtLevel
+        }
+    }
+
+    private var activeField: ChatLaunchConfigurationPicker? {
+        if section(field).canBrowse { return field }
+        return ChatLaunchConfigurationPicker.allCases.first { section($0).canBrowse }
+    }
+
+    private var summary: String {
+        [provider.name, model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Button {
+            dismissKeyboard()
+            isPresented = true
+        } label: {
+            ComposerMetadataChip(
+                aiProviderIconUrl: providerIconURL,
+                text: summary.isEmpty ? "模型配置".localizedForApp : summary,
+                accessibilityLabel: "模型配置".localizedForApp,
+                showsDisclosure: activeField != nil
+            )
+            .chatComposerTapTarget()
+        }
+        .buttonStyle(.plain)
+        .disabled(activeField == nil && error == nil)
+        .accessibilityLabel("模型配置")
+        .accessibilityValue(summary)
+        .accessibilityIdentifier(identifier)
+        .sheet(isPresented: $isPresented) {
+            let current = activeField ?? .aiProvider
+            let active = section(current)
+            SophiaChoiceSheet(
+                title: "模型配置",
+                choices: active.isLoading || !active.allowsSelection ? [] : active.choices,
+                selection: Binding(
+                    get: { active.selection },
+                    set: { if $0 != active.selection { active.select($0) } }
+                ),
+                accessibilityPrefix: "\(identifier)-\(current.rawValue)-option",
+                statusMessage: isUpdating ? "正在更新模型配置…" : active.isLoading ? "正在刷新思考等级…" : nil,
+                dismissOnSelection: false,
+                header: AnyView(fields),
+                choicesDisabled: isUpdating
+            )
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+            .sophiaSheetStyle()
+            .accessibilityAction(.escape) { isPresented = false }
+            .sheet(item: $error) { ErrorDetailView(error: $0) }
+            .task(id: current) {
+                if current == .aiProvider { await loadProviderDetails?() }
+            }
+        }
+    }
+
+    private var fields: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 4))
+        return layout {
+            ForEach(ChatLaunchConfigurationPicker.allCases) { target in
+                let item = section(target)
+                if target == .aiProvider || item.name?.isEmpty == false || item.canBrowse {
+                    fieldButton(target, section: item)
+                }
+            }
+        }
+    }
+
+    private func fieldButton(_ target: ChatLaunchConfigurationPicker, section item: Section) -> some View {
+        let selected = activeField == target
+        return Button { field = target } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(target.fieldTitle.localizedForApp)
+                    .font(.sophia(.compact))
+                    .foregroundStyle(selected ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                Text(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "—")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 8)
+            .background(selected ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                if selected { RoundedRectangle(cornerRadius: 8).strokeBorder(SophiaTheme.accentDeep, lineWidth: 1) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!item.canBrowse)
+        .accessibilityLabel(target.fieldTitle.localizedForApp)
+        .accessibilityValue(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("\(identifier)-\(target.rawValue)-tab")
+    }
+}
+
+extension PresentedError {
+    init(chatConfigurationError error: Error) {
+        let apiError = error as? APIError
+        self.init(title: apiError?.summary ?? "操作失败", detail: apiError?.detail ?? String(describing: error))
     }
 }
 
@@ -805,19 +914,22 @@ struct ComposerMetadataChip: View {
     let aiProviderIconUrl: String?
     let text: String
     let accessibilityLabel: String
+    let showsDisclosure: Bool
 
     init(icon: String, text: String, accessibilityLabel: String) {
         self.icon = icon
         aiProviderIconUrl = nil
         self.text = text
         self.accessibilityLabel = accessibilityLabel
+        showsDisclosure = false
     }
 
-    init(aiProviderIconUrl: String?, text: String, accessibilityLabel: String) {
+    init(aiProviderIconUrl: String?, text: String, accessibilityLabel: String, showsDisclosure: Bool = false) {
         icon = nil
         self.aiProviderIconUrl = aiProviderIconUrl
         self.text = text
         self.accessibilityLabel = accessibilityLabel
+        self.showsDisclosure = showsDisclosure
     }
 
     private var resolvedSystemIcon: String? {
@@ -838,6 +950,11 @@ struct ComposerMetadataChip: View {
             Text(text)
                 .font(.chat(.detail, weight: .medium))
                 .lineLimit(1)
+            if showsDisclosure {
+                Image(systemName: "chevron.down")
+                    .font(.chat(.compact, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
         }
         .foregroundStyle(SophiaTheme.secondaryText)
         .padding(.horizontal, 9)

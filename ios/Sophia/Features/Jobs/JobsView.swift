@@ -546,7 +546,7 @@ struct SessionFavoritesDialog: View {
         NavigationStack {
             favoritesPage
         }
-        .sophiaCenteredNavigationDialog { dismiss() }
+        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
         .sheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
@@ -721,7 +721,7 @@ struct TaskListDialog: View {
         NavigationStack {
             taskListPage
         }
-        .sophiaCenteredNavigationDialog { dismiss() }
+        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
         .sheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }

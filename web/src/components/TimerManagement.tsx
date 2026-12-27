@@ -6,7 +6,6 @@ import { ScheduleEditModal, type TimerOptions } from './ScheduleEditModal';
 import { FormDialog } from './FormDialog';
 import { RefreshButton } from './RefreshButton';
 import { listExecutionEnvironments } from '../api/executionEnvironments';
-import { ExecutionEnvironmentPicker } from './ExecutionEnvironmentPicker';
 import { TimerConfiguration, TimerIcon } from './TimerPresentation';
 import { TimerExecutionRow, TimerPlanRow, TimerRecords, type TimerExecution } from './TimerRecords';
 import './TimerManagement.css';
@@ -14,7 +13,6 @@ import './TimerManagement.css';
 const views = ['plans', 'executions'] as const;
 type View = typeof views[number];
 const viewIcons = { plans: 'clock', executions: 'history' } as const;
-const statusOptions = ['accepted', 'dispatching', 'pending', 'running', 'awaitingInput', 'recovering', 'completed', 'failed', 'stopped', 'timedOut', 'interrupted', 'skipped', 'missed'];
 const initialOptions: TimerOptions = { agents: [], workflows: [] };
 const base = '/api/v1/schedule';
 
@@ -56,9 +54,6 @@ export default function TimerManagement({ permissions }: { permissions: string[]
   const canReadAgents = permissions.includes('agent.read');
   const canReadWorkflows = permissions.includes('workflow.read');
   const [{ view, scheduleId }, setFilters] = useState(locationFilters);
-  const [agent, setAgent] = useState('');
-  const [environment, setEnvironment] = useState('');
-  const [status, setStatus] = useState('');
   const [timers, setTimers] = useState<ScheduleInfo[]>([]);
   const [executions, setExecutions] = useState<TimerExecution[]>([]);
   const [options, setOptions] = useState<TimerOptions>(initialOptions);
@@ -89,13 +84,6 @@ export default function TimerManagement({ permissions }: { permissions: string[]
     window.history.replaceState({}, '', url);
     setCursor('');
     setFilters({ view: tab, scheduleId: plan });
-  };
-
-  const showTimerHistory = (plan = '') => {
-    setAgent('');
-    setEnvironment('');
-    setStatus('');
-    navigate('executions', plan);
   };
 
   useEffect(() => {
@@ -133,9 +121,6 @@ export default function TimerManagement({ permissions }: { permissions: string[]
     const query = new URLSearchParams();
     if (scheduleId) query.set('scheduleId', scheduleId);
     if (cursor) query.set('cursor', cursor);
-    if (agent) query.set('agentId', agent);
-    if (environment) query.set('environmentId', environment);
-    if (status) query.set('status', status);
     const load = async () => {
       try {
         const data = await timerFetch<{ executions: TimerExecution[]; nextCursor: string }>(`${base}/executions?${query}`, 'GET', undefined, controller.signal);
@@ -155,7 +140,7 @@ export default function TimerManagement({ permissions }: { permissions: string[]
     void load();
     const poll = !cursor ? window.setInterval(() => { if (!document.hidden) void load(); }, 4000) : undefined;
     return () => { controller.abort(); window.clearInterval(poll); };
-  }, [view, agent, environment, status, scheduleId, cursor, revision]);
+  }, [view, scheduleId, cursor, revision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -188,7 +173,7 @@ export default function TimerManagement({ permissions }: { permissions: string[]
         intents.current.set(timer.id, clientRequestId);
         await timerFetch(`${path}/run`, 'POST', { clientRequestId, expectedApproval: timer.approvalPreview });
         intents.current.delete(timer.id);
-        showTimerHistory(timer.id);
+        navigate('executions', timer.id);
       } else if (action === 'delete') {
         await timerFetch(path, 'DELETE');
         setSelection('');
@@ -208,14 +193,11 @@ export default function TimerManagement({ permissions }: { permissions: string[]
   const agentName = (id?: string) => options.agents.find(item => item.id === id)?.title || id;
   const workflowName = (id?: string) => options.workflows.find(item => item.id === id)?.name || id;
   const showHistoryList = view === 'executions';
-  const visibleExecutions = executions.filter(item => (
-    (!scheduleId || item.scheduleId === scheduleId) && (!agent || item.agentId === agent) && (!environment || item.environmentId === environment) && (!status || item.status === status)
-  ));
-  const hasFilters = Boolean(scheduleId || agent || environment || status);
+  const visibleExecutions = scheduleId ? executions.filter(item => item.scheduleId === scheduleId) : executions;
   const loading = view === 'plans' ? planLoading : historyLoading && !cursor;
   const hasRecords = view === 'plans' ? timers.length > 0 : visibleExecutions.length > 0;
   const showRows = !loading && hasRecords;
-  const emptyMessageKey = showHistoryList && hasFilters ? 'timers.filters.noMatches' : `timers.emptyState.${view}`;
+  const emptyMessageKey = showHistoryList && scheduleId ? 'timers.filters.noMatches' : `timers.emptyState.${view}`;
   const addTimerButton = (
     <button type="button" className="timer-button timer-button-primary" onClick={() => setEditor(null)}>
       <TimerIcon name="plus" />{t('timers.add')}
@@ -287,7 +269,7 @@ export default function TimerManagement({ permissions }: { permissions: string[]
                     actions={
                       <>
                         <div className="timer-actions">
-                          <button className="timer-button" type="button" onClick={() => showTimerHistory(timer.id)}><TimerIcon name="history" />{t('timers.executions')}</button>
+                          <button className="timer-button" type="button" onClick={() => navigate('executions', timer.id)}><TimerIcon name="history" />{t('timers.executions')}</button>
                         </div>
                         {(canWrite || canRun) && (
                           <div className="timer-actions">
@@ -345,28 +327,8 @@ export default function TimerManagement({ permissions }: { permissions: string[]
                       options={timers.map(timer => ({ value: timer.id, label: timer.name }))}
                       onChange={value => navigate('executions', value)}
                     />
-                    {canReadAgents && (
-                      <TimerFilter
-                        label={t('timers.agent')}
-                        allLabel={t('timers.filters.allAgents')}
-                        value={agent}
-                        options={options.agents.map(item => ({ value: item.id, label: item.title || item.id }))}
-                        onChange={value => { setCursor(''); setAgent(value); }}
-                      />
-                    )}
-                    {((options.environments?.length ?? 0) > 1 || environment) && (
-                      <ExecutionEnvironmentPicker environments={options.environments ?? []} value={environment} allowAll compact
-                        onChange={value => { setCursor(''); setEnvironment(value); }} />
-                    )}
-                    <TimerFilter
-                      label={t('timers.state')}
-                      allLabel={t('timers.filters.allStatuses')}
-                      value={status}
-                      options={statusOptions.map(value => ({ value, label: t(`timers.status.${value}`, { defaultValue: value }) }))}
-                      onChange={value => { setCursor(''); setStatus(value); }}
-                    />
-                    {hasFilters && (
-                      <button type="button" className="timer-button timer-button-quiet" onClick={() => showTimerHistory()}>{t('timers.resetFilters')}</button>
+                    {scheduleId && (
+                      <button type="button" className="timer-button timer-button-quiet" onClick={() => navigate('executions')}>{t('timers.resetFilters')}</button>
                     )}
                   </div>
                   {refreshButton}

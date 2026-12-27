@@ -3,10 +3,10 @@ import SwiftUI
 struct ScheduledTasksView: View {
     struct Selection {
         var tab: ScheduledTasksTab = .plans
-        var executionFilters = TimerHistoryFilters()
+        var historyScheduleID = ""
 
         mutating func showHistory(scheduleID: String) {
-            executionFilters = TimerHistoryFilters(scheduleID: scheduleID)
+            historyScheduleID = scheduleID
             tab = .executions
         }
     }
@@ -39,8 +39,7 @@ struct ScheduledTasksView: View {
             case .executions:
                 TimerHistoryView(
                     schedules: schedules,
-                    environments: environments,
-                    filters: $selection.executionFilters,
+                    scheduleID: $selection.historyScheduleID,
                     openingJobID: openingJobID,
                     openJob: openJob
                 )
@@ -1235,15 +1234,8 @@ private func timerPlanStatus(_ schedule: ScheduleInfo) -> String {
     }
 }
 
-struct TimerHistoryFilters: Equatable {
-    var scheduleID = ""
-    var agentID = ""
-    var environmentID = ""
-    var status = ""
-}
-
 private struct TimerHistoryQuery: Equatable {
-    let filters: TimerHistoryFilters
+    let scheduleID: String
     let connectionRevision: UInt64
 }
 
@@ -1251,8 +1243,7 @@ private struct TimerHistoryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let schedules: [ScheduleInfo]
-    let environments: [ExecutionEnvironmentInfo]
-    @Binding var filters: TimerHistoryFilters
+    @Binding var scheduleID: String
     let openingJobID: String?
     let openJob: (String) -> Void
 
@@ -1262,10 +1253,10 @@ private struct TimerHistoryView: View {
     @State private var requestID = UUID()
     @State private var isLoading = true
     @State private var error: PresentedError?
-    @State private var filter: TimerHistoryFilter?
+    @State private var isChoosingSchedule = false
 
     private var query: TimerHistoryQuery {
-        TimerHistoryQuery(filters: filters, connectionRevision: model.connectionRevision)
+        TimerHistoryQuery(scheduleID: scheduleID, connectionRevision: model.connectionRevision)
     }
 
     private var visibleExecutions: [TimerExecution] {
@@ -1275,7 +1266,7 @@ private struct TimerHistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                filterBar
+                scheduleFilterButton
                 if !visibleExecutions.isEmpty {
                     executionList
                 }
@@ -1318,49 +1309,25 @@ private struct TimerHistoryView: View {
         .task(id: query) {
             if loadedQuery != query { await load(reset: true) }
         }
-        .sheet(item: $filter) { field in
-            SophiaChoiceSheet(title: field.title, choices: choices(field), selection: binding(field),
-                                accessibilityPrefix: "timer-history-choice")
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
+        .sheet(isPresented: $isChoosingSchedule) {
+            SophiaChoiceSheet(
+                title: "选择定时器", choices: scheduleChoices, selection: $scheduleID,
+                accessibilityPrefix: "timer-history-choice"
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
         }
         .sheet(item: $error) {
             ErrorDetailView(error: $0)
         }
     }
 
-    private var filterBar: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            filterButton(
-                filters.scheduleID.isEmpty
-                    ? "全部定时器".localizedForApp
-                    : schedules.first { $0.id == filters.scheduleID }?.name ?? filters.scheduleID,
-                field: .schedule, isActive: !filters.scheduleID.isEmpty
-            )
-            filterButton(
-                filters.agentID.isEmpty
-                    ? "全部Agent".localizedForApp
-                    : model.agents.first { $0.id == filters.agentID }?.displayName ?? filters.agentID,
-                field: .agent, isActive: !filters.agentID.isEmpty
-            )
-            if environments.count > 1 || !filters.environmentID.isEmpty {
-                ExecutionEnvironmentPicker(environments: environments, selection: $filters.environmentID,
-                                           allowsAll: true, identifier: "timer-filter-environment",
-                                           choiceIdentifier: "timer-history-choice")
-            }
-            filterButton(
-                filters.status.isEmpty ? "全部状态".localizedForApp : timerExecutionStatus(filters.status),
-                field: .status, isActive: !filters.status.isEmpty
-            )
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func filterButton(_ title: String, field: TimerHistoryFilter, isActive: Bool) -> some View {
-        Button { filter = field } label: {
+    private var scheduleFilterButton: some View {
+        let isActive = !scheduleID.isEmpty
+        let title = isActive
+            ? schedules.first { $0.id == scheduleID }?.name ?? scheduleID
+            : "全部定时器".localizedForApp
+        return Button { isChoosingSchedule = true } label: {
             HStack(spacing: 5) {
                 Text(title)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -1379,31 +1346,15 @@ private struct TimerHistoryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(field.title)))
+        .accessibilityLabel("选择定时器")
         .accessibilityValue(Text(title))
-        .accessibilityIdentifier("timer-filter-\(field.rawValue)")
+        .accessibilityIdentifier("timer-filter-schedule")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func choices(_ field: TimerHistoryFilter) -> [SophiaChoice] {
+    private var scheduleChoices: [SophiaChoice] {
         let all = SophiaChoice(id: "", title: "全部".localizedForApp)
-        switch field {
-        case .schedule: return [all] + schedules.map { SophiaChoice(id: $0.id, title: $0.name) }
-        case .agent: return [all] + model.agents.map { SophiaChoice(id: $0.id, title: $0.displayName) }
-        case .status:
-            let values = [
-                "accepted", "dispatching", "pending", "running", "awaitingInput", "recovering",
-                "completed", "failed", "stopped", "timedOut", "interrupted", "skipped", "missed"
-            ]
-            return [all] + values.map { SophiaChoice(id: $0, title: timerExecutionStatus($0)) }
-        }
-    }
-
-    private func binding(_ field: TimerHistoryFilter) -> Binding<String> {
-        switch field {
-        case .schedule: return $filters.scheduleID
-        case .agent: return $filters.agentID
-        case .status: return $filters.status
-        }
+        return [all] + schedules.map { SophiaChoice(id: $0.id, title: $0.name) }
     }
 
     private var executionList: some View {
@@ -1439,9 +1390,7 @@ private struct TimerHistoryView: View {
         do {
             let client = try model.apiClient()
             let page = try await client.timerExecutions(
-                scheduleId: requestedQuery.filters.scheduleID, agentId: requestedQuery.filters.agentID,
-                status: requestedQuery.filters.status, cursor: reset ? "" : nextCursor,
-                environmentID: requestedQuery.filters.environmentID
+                scheduleId: requestedQuery.scheduleID, cursor: reset ? "" : nextCursor
             )
             guard requestID == id, query == requestedQuery, !Task.isCancelled else { return }
             if reset {
@@ -1618,18 +1567,6 @@ private func timerExecutionDate(_ value: String?, zone: String?) -> String {
         ? "MM-dd HH:mm:ss"
         : "yyyy-MM-dd HH:mm:ss"
     return formatter.string(from: date)
-}
-
-private enum TimerHistoryFilter: String, Identifiable {
-    case schedule, agent, status
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .schedule: "选择定时器"
-        case .agent: "选择运行空间"
-        case .status: "选择执行状态"
-        }
-    }
 }
 
 private func timerExecutionStatus(_ status: String) -> String {

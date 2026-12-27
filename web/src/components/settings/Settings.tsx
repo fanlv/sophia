@@ -32,6 +32,14 @@ const categoryDefs = [
     ],
   },
   {
+    key: 'ui',
+    labelKey: 'settings.categories.ui',
+    icon: '🎨',
+    tabs: [
+      { key: 'ui', labelKey: 'settings.categories.ui' },
+    ],
+  },
+  {
     key: 'notifications',
     labelKey: 'settings.categories.notifications',
     icon: '🔔',
@@ -116,7 +124,6 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
   const [messagePresetsDirty, setMessagePresetsDirty] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const [darkMode, setDarkMode] = useState(() => document.documentElement.dataset.theme === 'dark');
   const contentRef = useRef<HTMLDivElement>(null);
   const activeCategoryRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -126,17 +133,6 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
 
   const requestClose = async () => {
     if (await confirmLeavingTab()) onClose();
-  };
-
-  const changeTheme = (dark: boolean) => {
-    setDarkMode(dark);
-    const theme = dark ? 'dark' : 'light';
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('quartet-theme', theme);
-    } catch {
-      // Keep the theme applied to this page if browser storage is unavailable.
-    }
   };
 
   const logout = async () => {
@@ -229,16 +225,6 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
           {principal && (
             <footer className="settings-footer">
               {logoutError && <pre className="settings-logout-error" role="alert">{logoutError}</pre>}
-              <label className="settings-theme-toggle">
-                <input
-                  className="settings-switch"
-                  type="checkbox"
-                  role="switch"
-                  checked={darkMode}
-                  onChange={event => changeTheme(event.target.checked)}
-                />
-                {t('settings.darkMode')}
-              </label>
               <button type="button" className="settings-btn settings-btn-danger" disabled={accountBusy} onClick={() => void logout()}>
                 {t('auth.logout')}
               </button>

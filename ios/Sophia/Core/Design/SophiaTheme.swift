@@ -798,14 +798,9 @@ extension View {
         .presentationBackground(SophiaTheme.dialogBackdrop)
     }
 
-    func sophiaCenteredNavigationDialog(onSwipeToDismiss: (() -> Void)?) -> some View {
-        toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .sophiaCenteredDialog(onSwipeToDismiss: onSwipeToDismiss)
-    }
-
     func sophiaDialogRoot(_ title: Text, closeIdentifier: String, onClose: @escaping () -> Void) -> some View {
-        background(SophiaTheme.canvas)
+        accessibilityAction(.escape) { onClose() }
+            .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -814,7 +809,6 @@ extension View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .accessibilityAction(.escape) { onClose() }
     }
 
     /// Keeps navigation titles on the same typeface and size as the dashboard's
@@ -1530,6 +1524,8 @@ struct SophiaChoiceSheet: View {
     let accessibilityPrefix: String
     let statusMessage: String?
     let dismissOnSelection: Bool
+    let header: AnyView?
+    let choicesDisabled: Bool
 
     /// 行内 `footnote` 对应的完整错误。用弹窗内的二级 sheet 展示，
     /// 避免和根视图的错误 sheet 抢同一个 presentation。
@@ -1542,7 +1538,9 @@ struct SophiaChoiceSheet: View {
         selection: Binding<String>,
         accessibilityPrefix: String,
         statusMessage: String? = nil,
-        dismissOnSelection: Bool = true
+        dismissOnSelection: Bool = true,
+        header: AnyView? = nil,
+        choicesDisabled: Bool = false
     ) {
         self.title = title
         self.choices = choices
@@ -1551,30 +1549,37 @@ struct SophiaChoiceSheet: View {
         self.accessibilityPrefix = accessibilityPrefix
         self.statusMessage = statusMessage
         self.dismissOnSelection = dismissOnSelection
+        self.header = header
+        self.choicesDisabled = choicesDisabled
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let statusMessage {
-                        Text(statusMessage.localizedForApp)
-                            .font(.sophia(.detail))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .padding(.horizontal, 4)
-                    }
-                    if !sections.isEmpty {
-                        ForEach(sections.indices, id: \.self) { index in
-                            let section = sections[index]
-                            choiceGroup(section.choices, title: section.title?.localizedForApp)
+            VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, 20)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let statusMessage {
+                            Text(statusMessage.localizedForApp)
+                                .font(.sophia(.detail))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .padding(.horizontal, 4)
                         }
-                    } else {
-                        choiceGroup(choices)
+                        if !sections.isEmpty {
+                            ForEach(sections.indices, id: \.self) { index in
+                                let section = sections[index]
+                                choiceGroup(section.choices, title: section.title?.localizedForApp)
+                            }
+                        } else if !choices.isEmpty {
+                            choiceGroup(choices)
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .id(accessibilityPrefix)
             }
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(title)
@@ -1712,7 +1717,7 @@ struct SophiaChoiceSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(choice.disabled)
+            .disabled(choice.disabled || choicesDisabled)
             .opacity(choice.disabled ? 0.45 : 1)
             .accessibilityLabel(choiceLabel(choice))
             .accessibilityAddTraits(selected ? .isSelected : [])

@@ -9,10 +9,9 @@ export interface ChoicePickerProps {
   disabled?: boolean;
   emptyLabel?: string;
   valueLabel?: string;
-  menuAction?: { label: string; leading?: ReactNode; onClick: () => void };
 }
 
-interface ChoiceOption {
+export interface ChoiceOption {
   value: string;
   label: string;
   leading?: ReactNode;
@@ -23,7 +22,7 @@ interface ChoiceOption {
 
 export function ChoicePicker({
   id, label, value, onChange, disabled, options, emptyLabel, valueLabel, leading, trailing, className, preferBelow = false, mobileTitle,
-  iconGrid = false, menuAction,
+  iconGrid = false, menuHeader, menuStatus, dismissOnSelection = true, optionsLocked = false,
 }: ChoicePickerProps & {
   options: ChoiceOption[];
   leading?: ReactNode;
@@ -32,13 +31,16 @@ export function ChoicePicker({
   preferBelow?: boolean;
   mobileTitle?: string;
   iconGrid?: boolean;
+  menuHeader?: ReactNode;
+  menuStatus?: ReactNode;
+  dismissOnSelection?: boolean;
+  optionsLocked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find(item => item.value === value);
   const defaults: ChoiceOption[] = emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : [];
   if (defaults.length && value && !selected) defaults.push({ value, label: valueLabel || value });
-  const hasMenuAction = !!menuAction;
-  const canChoose = !disabled && (options.some(option => !option.disabled) || defaults.length > 0 || hasMenuAction);
+  const canChoose = !disabled && (options.some(option => !option.disabled) || defaults.length > 0 || !!menuHeader);
   if (open && !canChoose) setOpen(false);
   const isOpen = open && canChoose;
   const isMobile = useIsMobile();
@@ -112,7 +114,7 @@ export function ChoicePicker({
     positionMenu();
     if (focusMenuOnOpen.current) {
       focusMenuOnOpen.current = false;
-      const active = menu?.querySelector<HTMLButtonElement>('button:not(:disabled)[aria-pressed="true"]');
+      const active = menu?.querySelector<HTMLButtonElement>('.model-dropdown-item:not(:disabled)[aria-pressed="true"]');
       (active ?? menu?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
     }
     window.addEventListener('resize', positionMenu);
@@ -125,12 +127,13 @@ export function ChoicePicker({
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [isOpen, isMobile, preferBelow, options.length, hasMenuAction]);
+  }, [isOpen, isMobile, preferBelow, options.length]);
 
   const moveOptionFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && !(iconGrid && horizontal)) return;
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    if (!(event.target instanceof Element) || !event.target.closest('.model-dropdown-item')) return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.model-dropdown-item:not(:disabled)'));
     const index = items.findIndex(item => item === event.target);
     const last = items.length - 1;
     const grid = iconGrid && !horizontal && event.currentTarget.querySelector('.choice-picker-icon-options');
@@ -157,8 +160,13 @@ export function ChoicePicker({
         className={`model-dropdown-item${active ? ' active' : ''}${option.disabled ? ' disabled' : ''}`}
         aria-label={iconGrid ? option.label : undefined}
         aria-pressed={active}
+        aria-disabled={optionsLocked || undefined}
         disabled={option.disabled}
-        onClick={() => { onChange(option.value); closeAndFocus(); }}
+        onClick={() => {
+          if (optionsLocked) return;
+          onChange(option.value);
+          if (dismissOnSelection) closeAndFocus();
+        }}
       >
         {option.leading}
         {!iconGrid && <span className="model-dropdown-info">
@@ -177,13 +185,9 @@ export function ChoicePicker({
 
   const items = isOpen && [...defaults, ...options].map(renderOption);
   const menuItems = <>
+    {menuHeader}
+    {menuStatus}
     {iconGrid ? <div className="choice-picker-icon-options">{items}</div> : items}
-    {menuAction && (
-      <button className="model-dropdown-item" type="button" onClick={() => { closeAndFocus(); menuAction.onClick(); }}>
-        {menuAction.leading}
-        <span className="model-dropdown-name">{menuAction.label}</span>
-      </button>
-    )}
   </>;
 
   return (
@@ -197,6 +201,7 @@ export function ChoicePicker({
         ref={triggerRef}
         type="button"
         className="model-tag"
+        title={valueLabel}
         aria-label={label}
         aria-describedby={valueId}
         aria-expanded={isOpen}

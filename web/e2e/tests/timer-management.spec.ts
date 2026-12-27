@@ -196,6 +196,9 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   await json(request.delete(`${endpoint}/${schedule.id}`))
   await page.goto(`/?view=timers&timerTab=executions&timerScheduleId=${schedule.id}`)
   await expect(page.locator('.timer-tabs').getByRole('button')).toHaveText(['Timers', 'Executions'])
+  const filters = page.getByRole('group', { name: 'Filter records' })
+  await expect(filters.getByRole('combobox')).toHaveValue(schedule.id)
+  await expect(filters.getByRole('button')).toHaveText(['Clear filters'])
   await expect(page.locator('.timer-columns > span')).toHaveText(['Name', 'Triggered at', 'Started at', 'Finished at', 'Status', 'Job'])
   const jobLinks = page.getByRole('link', { name: 'Job', exact: true })
   await expect(jobLinks).toHaveCount(2)
@@ -217,17 +220,22 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   const measured = await executions(request, schedule.id)
   expect(measured.map(entry => entry.id)).toEqual(results.map(entry => entry.id).reverse())
 
-  await page.route(url => url.pathname === `${endpoint}/executions`, route => route.fulfill({
-    json: {
+  await page.route(url => url.pathname === `${endpoint}/executions`, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    const json = cursor === 'next-page' ? { executions: [results[0]], nextCursor: '' } : {
       executions: [{
         ...results[1], triggeredAt: '2020-12-31T23:59:59Z', startedAt: null, finishedAt: null,
         configuration: { timeZone: 'Asia/Shanghai' },
       }],
-      nextCursor: '',
-    },
-  }))
+      nextCursor: 'next-page',
+    }
+    return route.fulfill({ json })
+  })
   await page.reload()
   await expect(executionTimes).toHaveText(['2021-01-01 07:59:59'])
+  await page.getByRole('button', { name: 'Load more', exact: true }).click()
+  await expect(page.getByTestId(`timer-execution-${results[0].id}`)).toBeVisible()
+  await expect(jobLinks).toHaveCount(2)
   await page.goto('/')
   await showNewConversation(page)
   await expect(page.getByTestId('task-list-button')).toBeVisible()

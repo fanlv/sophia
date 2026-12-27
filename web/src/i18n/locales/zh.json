@@ -325,6 +325,9 @@
   "chat": {
     "placeholder": "有什么可以帮你的？",
     "selectModel": "选择模型",
+    "modelConfiguration": "模型配置",
+    "updatingModelConfiguration": "正在更新模型配置…",
+    "loadingThoughtLevels": "正在刷新思考等级…",
     "slashCommands": "命令",
     "slashSkills": "Skills",
     "fileMention": {
@@ -564,7 +567,6 @@
   "executionEnvironments": {
     "followAgent": "跟随 Agent",
     "followConversation": "使用会话环境",
-    "chatWorkdir": "选择工作目录",
     "chatHandoff": "执行环境从 {{from}} 切换到 {{to}}",
     "add": "添加环境",
     "refresh": "刷新执行环境",
@@ -731,9 +733,15 @@
       }
     },
     "title": "设置",
-    "darkMode": "深色模式",
+    "appearance": {
+      "label": "外观",
+      "system": "跟随系统",
+      "light": "浅色模式",
+      "dark": "深色模式"
+    },
     "categories": {
       "account": "账号与偏好",
+      "ui": "UI 设置",
       "notifications": "通知与集成",
       "aiProviders": "AI 提供商",
       "agent": "Agent 与资源",
@@ -2364,8 +2372,6 @@
     "filters": {
       "label": "筛选记录",
       "allTimers": "全部定时器",
-      "allAgents": "全部Agent",
-      "allStatuses": "全部状态",
       "noMatches": "暂无符合筛选条件的记录"
     },
     "resetFilters": "清除筛选",

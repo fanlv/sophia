@@ -678,27 +678,32 @@ final class SophiaUITests: XCTestCase {
             screenshot: "Conversation"
         )
 
-        let modelSelector = app.buttons["chat-model-selector"]
-        XCTAssertTrue(modelSelector.isEnabled)
-        modelSelector.tap()
-        let modelOption = app.buttons["chat-configuration-option-gpt-5.4"]
+        let configuration = app.buttons["chat-model-configuration"]
+        XCTAssertTrue(configuration.isEnabled)
+        configuration.tap()
+        let modelOption = app.buttons["chat-model-configuration-model-option-gpt-5.4"]
         XCTAssertTrue(modelOption.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.navigationBars["选择模型"].exists)
+        let panel = app.navigationBars["模型配置"]
+        XCTAssertTrue(panel.exists)
         modelOption.tap()
-        XCTAssertTrue(app.staticTexts["GPT-5.4"].waitForExistence(timeout: 2))
-
-        app.buttons["chat-thought-level-selector"].tap()
-        XCTAssertTrue(app.navigationBars["选择思考等级"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.buttons["深入"].waitForExistence(timeout: 2))
-        app.buttons["深入"].tap()
-        XCTAssertTrue(app.staticTexts["深入"].waitForExistence(timeout: 2))
+        app.buttons["chat-model-configuration-thoughtLevel-tab"].tap()
+        let high = app.buttons["chat-model-configuration-thoughtLevel-option-high"]
+        XCTAssertTrue(high.waitForExistence(timeout: 2))
+        high.tap()
+        XCTAssertTrue(panel.exists)
+        panel.swipeDown()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        let selected = configuration.value as? String ?? ""
+        XCTAssertTrue(selected.contains("GPT-5.4"))
+        XCTAssertTrue(selected.contains("深入"))
 
         app.buttons["chat-message-history"].tap()
         let preset = app.buttons["message-preset-ios-ui-test-review"]
         XCTAssertTrue(preset.waitForExistence(timeout: 2))
         preset.tap()
-        XCTAssertTrue(app.staticTexts["GPT-5.6"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["深入"].exists)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "GPT-5.6"), object: configuration)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 3), .completed)
+        XCTAssertTrue((configuration.value as? String ?? "").contains("深入"))
     }
 
     func testChatAttachmentMenuAnchorsAboveComposerButton() {
@@ -923,11 +928,11 @@ final class SophiaUITests: XCTestCase {
         app.buttons["new-conversation-button"].tap()
         let message = app.textViews["new-conversation-message"]
         XCTAssertTrue(message.waitForExistence(timeout: 3))
-        let aiProviderSelector = app.buttons["new-task-aiProvider-selector"]
-        let modelSelector = app.buttons["new-task-model-selector"]
-        XCTAssertTrue(aiProviderSelector.waitForExistence(timeout: 3))
-        XCTAssertTrue(aiProviderSelector.label.contains("TraeCode"))
-        XCTAssertTrue(modelSelector.label.contains("GPT-5.6"))
+        let configuration = app.buttons["new-task-model-configuration"]
+        XCTAssertTrue(configuration.waitForExistence(timeout: 3))
+        let selected = configuration.value as? String ?? ""
+        XCTAssertTrue(selected.contains("TraeCode"))
+        XCTAssertTrue(selected.contains("GPT-5.6"))
         checkComposerLayout(
             historyID: "new-task-message-history",
             attachmentID: "new-task-attachment-menu",
@@ -935,16 +940,19 @@ final class SophiaUITests: XCTestCase {
             screenshot: "Home"
         )
 
-        aiProviderSelector.tap()
-        XCTAssertTrue(app.navigationBars["选择 AI 提供商"].waitForExistence(timeout: 3))
-        app.buttons["new-task-aiProvider-option-trae"].tap()
-
-        modelSelector.tap()
-        XCTAssertTrue(app.navigationBars["选择模型"].waitForExistence(timeout: 3))
-        let model = app.buttons["new-task-model-option-gpt-5.4"]
+        configuration.tap()
+        let panel = app.navigationBars["模型配置"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        app.buttons["new-task-model-configuration-aiProvider-tab"].tap()
+        app.buttons["new-task-model-configuration-aiProvider-option-trae"].tap()
+        app.buttons["new-task-model-configuration-model-tab"].tap()
+        let model = app.buttons["new-task-model-configuration-model-option-gpt-5.4"]
         XCTAssertTrue(model.waitForExistence(timeout: 3))
         model.tap()
-        XCTAssertTrue(modelSelector.label.contains("GPT-5.4"))
+        XCTAssertTrue(panel.exists)
+        panel.swipeDown()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        XCTAssertTrue((configuration.value as? String ?? "").contains("GPT-5.4"))
         XCTAssertFalse(app.scrollViews["chat-timeline"].exists)
 
         let prompt = "验证新建对话主路径"
@@ -1260,6 +1268,9 @@ final class SophiaUITests: XCTestCase {
         let executionID = String(record.identifier.dropFirst("timer-execution-".count))
         let openJob = app.buttons["timer-open-job-\(executionID)"]
         let scheduleFilter = app.buttons["timer-filter-schedule"]
+        let filters = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-filter-"))
+        XCTAssertEqual(filters.count, 1)
+        XCTAssertEqual(scheduleFilter.value as? String, "全部定时器")
         XCTAssertTrue(openJob.exists)
 
         plans.tap()

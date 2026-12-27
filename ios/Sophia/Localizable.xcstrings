@@ -5508,16 +5508,6 @@
         }
       }
     },
-    "全部状态" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All statuses"
-          }
-        }
-      }
-    },
     "暂无执行记录" : {
       "localizations" : {
         "en" : {
@@ -5614,16 +5604,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Select timer"
-          }
-        }
-      }
-    },
-    "选择执行状态" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select status"
           }
         }
       }
@@ -17965,6 +17945,22 @@
         }
       }
     },
+    "模型配置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model configuration"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型配置"
+          }
+        }
+      }
+    },
     "厂商上报" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -18130,7 +18126,6 @@
       }
     },
     "正在刷新思考等级…" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18142,6 +18137,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在刷新思考等级…"
+          }
+        }
+      }
+    },
+    "正在更新模型配置…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating model configuration…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新模型配置…"
           }
         }
       }
@@ -23536,23 +23547,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择此项并关闭弹窗"
-          }
-        }
-      }
-    },
-    "选择运行空间" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose Run Agent"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择运行空间"
           }
         }
       }

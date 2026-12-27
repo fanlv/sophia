@@ -88,7 +88,8 @@ struct NewConversationView: View {
     @State private var pendingAttachments: [PendingUpload] = []
     @State private var attachmentImportCount = 0
     @State private var showsMessageLibrary = false
-    @State private var picker: ChatLaunchConfigurationPicker?
+    @State private var showsConfiguration = false
+    @State private var configurationError: PresentedError?
     @State private var loading = true
     @State private var waitingForValidation = false
     @State private var validationTimedOut = false
@@ -96,7 +97,6 @@ struct NewConversationView: View {
     @State private var composerFocused = false
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var environmentSelection = ""
-    @State private var selectedDirectory: String?
     @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @State private var providerEnvironmentID: String?
 
@@ -106,11 +106,10 @@ struct NewConversationView: View {
     private var providerUsageNamespace: String { environmentID == "local" ? model.serverAddress : model.serverAddress + "#" + environmentID }
     private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
     private var workdirLookup: AgentWorkdirLookup? {
-        guard changesEnvironment, selectedDirectory == nil, model.connectionState.isConnected else { return nil }
+        guard changesEnvironment, model.connectionState.isConnected else { return nil }
         return .forAgent(agent, environmentID: environmentID, revision: model.connectionRevision)
     }
     private var workdir: String {
-        if changesEnvironment, let selectedDirectory { return selectedDirectory }
         if let workdirLookup { return resolvedWorkdirs[workdirLookup]?.workdir ?? "" }
         return agent?.workdir ?? ""
     }
@@ -127,15 +126,6 @@ struct NewConversationView: View {
     private var aiProviderName: String {
         guard let aiProvider else { return "选择 AI 提供商" }
         return aiProvider.displayName.isEmpty ? aiProvider.type : aiProvider.displayName
-    }
-    private var modelName: String {
-        availableModels.first(where: { $0.modelId == modelID })?.name
-            ?? (modelID.isEmpty ? "选择模型" : modelID)
-    }
-    private var thoughtLevelName: String {
-        if isLinkingThoughtLevels { return "正在刷新…" }
-        return linkedThoughtLevels?.availableThoughtLevels.first(where: { $0.id == thoughtLevelID })?.name
-            ?? (thoughtLevelID.isEmpty ? "跟随 AI 提供商" : thoughtLevelID)
     }
     private var thoughtLevelSelection: NewConversationAIProviderModelSelection? {
         guard let aiProvider, aiProvider.available, !modelID.isEmpty, aiProvider.models != nil else { return nil }
@@ -209,20 +199,6 @@ struct NewConversationView: View {
             model.saveNewConversationDraft(content, in: agentID)
         }
         .sheet(item: $localError) { ErrorDetailView(error: $0) }
-        .sheet(item: $picker) { picker in
-            SophiaChoiceSheet(
-                title: picker.title,
-                choices: choices(for: picker),
-                selection: selectionBinding(for: picker),
-                accessibilityPrefix: "new-task-\(picker.rawValue)-option"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
-            .task {
-                guard picker == .aiProvider else { return }
-                await loadAIProviderUsageSummaries()
-            }
-        }
         .sheet(isPresented: $showsMessageLibrary) {
             MessagePresetHistorySheet(
                 currentMessage: $message,
@@ -262,14 +238,10 @@ struct NewConversationView: View {
                     environments: environments,
                     selection: Binding(get: { environmentSelection }, set: { id in
                         environmentSelection = id
-                        selectedDirectory = nil
                         hasExplicitConfigurationSelection = false
                         pendingPresetThoughtLevel = nil
                     }),
-                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment",
-                    directory: changesEnvironment && model.can("file.read")
-                        ? ChatExecutionTarget(environmentID: environmentID, workdir: workdir.isEmpty ? nil : workdir) : nil,
-                    onDirectoryChange: { selectedDirectory = $0 }
+                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment"
                 )
                 configurationControls
                 ChatComposerDurationChip(label: "0ms")
@@ -350,39 +322,22 @@ struct NewConversationView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("new-task-reload-ai-providers")
             } else {
-                configurationButton(.aiProvider, label: ComposerMetadataChip(
-                    aiProviderIconUrl: aiProvider?.iconUrl,
-                    text: aiProviderName.localizedForApp,
-                    accessibilityLabel: "AIProvider，\(aiProviderName.localizedForApp)"
-                ))
-                configurationButton(.model, label: ComposerMetadataChip(
-                    icon: "cpu",
-                    text: modelName.localizedForApp,
-                    accessibilityLabel: "模型，\(modelName.localizedForApp)"
-                ))
-                .disabled(availableModels.isEmpty)
-
-                if isLinkingThoughtLevels || linkedThoughtLevels?.availableThoughtLevels.isEmpty == false {
-                    configurationButton(.thoughtLevel, label: ComposerMetadataChip(
-                        icon: isLinkingThoughtLevels ? "arrow.trianglehead.2.clockwise.rotate.90" : "brain.head.profile",
-                        text: thoughtLevelName.localizedForApp,
-                        accessibilityLabel: "思考等级，\(thoughtLevelName.localizedForApp)"
-                    ))
-                    .disabled(isLinkingThoughtLevels)
-                }
+                ChatModelConfigurationPicker(
+                    isPresented: $showsConfiguration, error: $configurationError,
+                    identifier: "new-task-model-configuration", providerIconURL: aiProvider?.iconUrl,
+                    provider: .init(selection: aiProviderID, name: aiProviderName.localizedForApp,
+                                    choices: providerChoices, select: selectAIProvider),
+                    model: .init(selection: modelID,
+                                 name: AIProviderConfigurationDisplay.modelName(modelID, aiProviderReference: aiProviderID, aiProviders: aiProviders),
+                                 choices: availableModels.map(SophiaChoice.composerModel), select: selectModel),
+                    thoughtLevel: .init(selection: thoughtLevelID,
+                                        name: thoughtLevelChoices.first { $0.id == thoughtLevelID }?.title.localizedForApp,
+                                        choices: thoughtLevelChoices, select: selectThoughtLevel, isLoading: isLinkingThoughtLevels),
+                    dismissKeyboard: { composerFocused = false },
+                    loadProviderDetails: loadAIProviderUsageSummaries
+                )
             }
         }
-    }
-
-    private func configurationButton(_ target: ChatLaunchConfigurationPicker, label: ComposerMetadataChip) -> some View {
-        Button {
-            composerFocused = false
-            picker = target
-        } label: {
-            label.chatComposerTapTarget()
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("new-task-\(target.rawValue)-selector")
     }
 
     @ViewBuilder
@@ -658,7 +613,11 @@ struct NewConversationView: View {
             )
             linkedThoughtLevelSelection = selection
             thoughtLevelID = ""
-            present(error)
+            if showsConfiguration {
+                configurationError = PresentedError(chatConfigurationError: error)
+            } else {
+                present(error)
+            }
         }
     }
 
@@ -667,27 +626,24 @@ struct NewConversationView: View {
         return candidate
     }
 
-    private func choices(for picker: ChatLaunchConfigurationPicker) -> [SophiaChoice] {
-        switch picker {
-        case .aiProvider:
-            return aiProviders.map { item in
-                let name = item.displayName.isEmpty ? item.type : item.displayName
-                return .aiProvider(
-                    id: item.id,
-                    title: name,
-                    command: item.type,
-                    note: item.available ? nil : item.availabilityLabel,
-                    disabled: !item.available && item.id != aiProviderID,
-                    usage: aiProviderUsageSummaries.summary(aiProvider: item, namespace: providerUsageNamespace),
-                    retry: { Task { await loadAIProviderUsageSummaries() } }
-                )
-            }
-        case .model:
-            return availableModels.map(SophiaChoice.composerModel)
-        case .thoughtLevel:
-            return [SophiaChoice(id: "", title: "跟随 AI 提供商", detail: "使用 AI 提供商自身的默认思考等级")]
-                + (linkedThoughtLevels?.availableThoughtLevels ?? []).map { SophiaChoice(id: $0.id, title: $0.name) }
+    private var providerChoices: [SophiaChoice] {
+        aiProviders.map { item in
+            .aiProvider(
+                id: item.id,
+                title: item.displayName.isEmpty ? item.type : item.displayName,
+                command: item.type,
+                note: item.available ? nil : item.availabilityLabel,
+                disabled: !item.available && item.id != aiProviderID,
+                usage: aiProviderUsageSummaries.summary(aiProvider: item, namespace: providerUsageNamespace),
+                retry: { Task { await loadAIProviderUsageSummaries() } }
+            )
         }
+    }
+
+    private var thoughtLevelChoices: [SophiaChoice] {
+        guard let levels = linkedThoughtLevels?.availableThoughtLevels, !levels.isEmpty else { return [] }
+        return [SophiaChoice(id: "", title: "跟随 AI 提供商", detail: "使用 AI 提供商自身的默认思考等级")]
+            + levels.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.description) }
     }
 
     /// 打开“选择 AI 提供商”弹窗时读取每个 AI 提供商的版本号与用量：先出缓存，再后台刷新。
@@ -696,20 +652,12 @@ struct NewConversationView: View {
         await aiProviderUsageSummaries.load(aiProviders: aiProviders, model: model, environmentID: environmentID == "local" ? nil : environmentID)
     }
 
-    private func selectionBinding(for picker: ChatLaunchConfigurationPicker) -> Binding<String> {
-        switch picker {
-        case .aiProvider:
-            return Binding(get: { aiProviderID }, set: { selectAIProvider($0) })
-        case .model:
-            return Binding(get: { modelID }, set: { selectModel($0) })
-        case .thoughtLevel:
-            return Binding(get: { thoughtLevelID }, set: {
-                hasExplicitConfigurationSelection = true
-                pendingPresetThoughtLevel = nil
-                thoughtLevelID = $0
-                rememberCurrentConfiguration()
-            })
-        }
+    private func selectThoughtLevel(_ id: String) {
+        hasExplicitConfigurationSelection = true
+        pendingPresetThoughtLevel = nil
+        preferredThoughtLevelID = id
+        thoughtLevelID = id
+        rememberCurrentConfiguration()
     }
 
     private func create() async {

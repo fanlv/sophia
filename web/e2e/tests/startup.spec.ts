@@ -371,6 +371,8 @@ for (const switchProvider of [false, true]) {
     }))
     await page.route('**/api/v1/ai-provider/list', route =>
       route.fulfill({ json: { code: 0, job_enable: true, ai_provider_list: aiProviders } }))
+    await page.route('**/api/v1/ai-provider/config', route =>
+      route.fulfill({ json: { code: 0, thoughtLevels: aiProviders[0].thoughtLevels } }))
     await page.route('**/api/v1/config/message-presets/global', route =>
       route.fulfill({ json: { code: 0, revision: 'test-presets', config: { messages: [preset, textOnly] } } }))
     await page.route(url => url.pathname === '/api/v1/job/group-chat', route =>
@@ -387,8 +389,8 @@ for (const switchProvider of [false, true]) {
     const draft = 'Existing draft'
     await composer.fill(draft)
     const footer = groupChat.getByTestId('chat-input-footer')
-    const providerPicker = footer.getByRole('button', { name: 'AI provider' })
-    await expect(providerPicker).toHaveText('Original Provider')
+    const modelPicker = footer.getByRole('button', { name: 'Model configuration', exact: true })
+    await expect(modelPicker).toContainText('Original Provider · Original Model')
     const library = footer.getByRole('button', { name: 'Presets and history' })
     const presets = groupChat.getByRole('listbox', { name: 'Presets and history' })
     await library.click()
@@ -398,9 +400,7 @@ for (const switchProvider of [false, true]) {
     const content = [draft, preset.content, textOnly.content].join('\n\n')
     await expect(composer).toHaveValue(content)
     await expect(groupChat.locator('.group-chat-quote-preview')).toHaveText(quote.content)
-    await expect(providerPicker).toHaveText(switchProvider ? 'Preset Provider' : 'Original Provider')
-    await expect(footer.getByRole('button', { name: 'Model' })).toHaveText('Preset Model')
-    await expect(footer.getByRole('button', { name: 'Thinking level' })).toHaveText('High')
+    await expect(modelPicker).toHaveText(`${switchProvider ? 'Preset Provider' : 'Original Provider'} · Preset Model · High`)
 
     const [sent] = await Promise.all([
       page.waitForRequest(request => new URL(request.url()).pathname === messagePath && request.method() === 'POST'),
@@ -467,8 +467,8 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await openAppWithAuth(page, `/?jobId=${e2eHandoffJobID}`)
   const chat = page.getByTestId('job-chat')
   const footer = chat.getByTestId('chat-input-footer')
-  const providerPicker = footer.getByRole('button', { name: 'AI provider', exact: true })
-  await expect(providerPicker).toHaveText('Codex')
+  const modelPicker = footer.getByRole('button', { name: 'Model configuration', exact: true })
+  await expect(modelPicker).toContainText('Codex · Original Model')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
   await footer.getByRole('button', { name: 'Switch Codex account' }).click()
   const activated = page.waitForRequest(request => new URL(request.url()).pathname === activatePath && request.method() === 'POST')
@@ -488,9 +488,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   const configuration = (await preview).postDataJSON()
   expect(configuration).toMatchObject({ aiProviderType: 'codebuddy', model: 'preset-model', thoughtLevel: 'high' })
   expect(configuration.sessionId).toBeUndefined()
-  await expect(providerPicker).toHaveText('CodeBuddy')
-  await expect(footer.getByRole('button', { name: 'Model', exact: true })).toHaveText('Preset Model')
-  await expect(footer.getByRole('button', { name: 'Thinking level' })).toHaveText('High')
+  await expect(modelPicker).toHaveText('CodeBuddy · Preset Model · High')
   const codeBuddyQuota = footer.locator('[data-testid="ai-provider-usage-card"][data-provider="codebuddy"]')
   const refreshUsage = codeBuddyQuota.getByRole('button', { name: 'Refresh', exact: true })
   await emptyUsage
@@ -1126,7 +1124,7 @@ test('home resumes the last opened conversation in each agent', async ({ page, r
   await page.getByRole('button', { name: 'New Chat', exact: true }).click()
   await expect(page).toHaveURL(url => url.searchParams.get('agentId') === lab.agentId
     && url.searchParams.get('view') === 'newConversation' && !url.searchParams.has('jobId'))
-  const provider = page.getByRole('button', { name: 'Select AI Provider', exact: true })
+  const provider = page.getByRole('button', { name: 'Model configuration', exact: true })
   await provider.click()
   await expect(provider).toHaveAttribute('aria-expanded', 'true')
   expect(creates).toHaveLength(0)

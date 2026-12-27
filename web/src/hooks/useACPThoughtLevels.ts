@@ -24,8 +24,9 @@ export function useACPThoughtLevels(
   modelId: string,
   enabled = true,
   cachedState: SessionThoughtLevelState | null = null,
+  environmentId?: string,
 ): LinkedThoughtLevels {
-  const key = enabled && aiProviderType && modelId ? `${aiProviderType}::${modelId}` : '';
+  const key = enabled && aiProviderType && modelId ? JSON.stringify([environmentId, aiProviderType, modelId]) : '';
   const cachedStateRef = useRef(cachedState);
   cachedStateRef.current = cachedState;
   const [result, setResult] = useState<LinkedThoughtLevels>(emptyResult);
@@ -43,7 +44,7 @@ export function useACPThoughtLevels(
       loading: true,
       error: '',
     }));
-    void relinkACPThoughtLevels(aiProviderType, modelId).then((state) => {
+    void relinkACPThoughtLevels(aiProviderType, modelId, environmentId).then((state) => {
       if (!cancelled) setResult({ key, state, loading: false, error: '' });
     }).catch((err) => {
       if (!cancelled) {
@@ -59,7 +60,7 @@ export function useACPThoughtLevels(
     return () => {
       cancelled = true;
     };
-  }, [aiProviderType, key, modelId]);
+  }, [aiProviderType, environmentId, key, modelId]);
 
-  return result.key === key ? result : { ...emptyResult, key, state: cachedState };
+  return result.key === key ? result : { ...emptyResult, key, state: cachedState, loading: !!key };
 }

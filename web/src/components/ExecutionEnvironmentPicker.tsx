@@ -101,7 +101,7 @@ export function ExecutionEnvironmentLabel({ id, environment, language }: {
 
 export function ExecutionEnvironmentPicker({
   id, label, environments, value, onChange, disabled, allowAll, canSelect, compact, className, language,
-  placeholder, includeUnlistedLocal = true, defaultChoice, composer, menuAction,
+  placeholder, includeUnlistedLocal = true, defaultChoice, composer,
 }: Omit<ChoicePickerProps, 'label' | 'emptyLabel' | 'valueLabel'> & {
   label?: string;
   environments: ExecutionEnvironment[];
@@ -147,7 +147,7 @@ export function ExecutionEnvironmentPicker({
   const title = label ?? t('executionEnvironments.title');
   const isPlaceholder = !value && placeholder !== undefined;
   return (
-    <ChoicePicker id={id} label={title} mobileTitle={title} value={value} options={options} menuAction={menuAction}
+    <ChoicePicker id={id} label={title} mobileTitle={title} value={value} options={options}
       className={['execution-environment-picker', compact && 'execution-environment-picker-compact',
         isPlaceholder && 'execution-environment-picker-placeholder', composer && 'execution-environment-picker-composer', className].filter(Boolean).join(' ')}
       valueLabel={isPlaceholder ? placeholder : !value ? defaultName : undefined}

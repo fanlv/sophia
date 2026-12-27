@@ -6,22 +6,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Sophia</title>
     <script>
-      try {
+      (() => {
         const params = new URLSearchParams(window.location.search);
-        if (params.get('view') === 'terminal' && params.get('embedded') === '1') {
-          const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
-          const applyTheme = () => {
-            document.documentElement.dataset.theme = systemTheme.matches ? 'dark' : 'light';
-          };
-          applyTheme();
-          systemTheme.addEventListener('change', applyTheme);
-        } else {
-          const theme = window.localStorage.getItem('quartet-theme');
-          if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+        const embeddedTerminal = params.get('view') === 'terminal' && params.get('embedded') === '1';
+        const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+        const storageKey = 'quartet-theme';
+        let preference = 'system';
+        if (!embeddedTerminal) {
+          try {
+            const saved = window.localStorage.getItem(storageKey);
+            if (saved === 'light' || saved === 'dark') preference = saved;
+          } catch {
+            // Follow the system if browser storage is unavailable.
+          }
         }
-      } catch {
-        // The initial appearance is light if browser storage is unavailable.
-      }
+
+        const applyTheme = () => {
+          const systemAppearance = systemTheme.matches ? 'dark' : 'light';
+          document.documentElement.dataset.theme = preference === 'system' ? systemAppearance : preference;
+        };
+        applyTheme();
+        systemTheme.addEventListener('change', () => {
+          if (preference === 'system') applyTheme();
+        });
+
+        if (embeddedTerminal) return;
+        window.__sophiaTheme = {
+          get preference() { return preference; },
+          setPreference(value) {
+            preference = value;
+            applyTheme();
+            try {
+              window.localStorage.setItem(storageKey, value);
+            } catch {
+              // Keep the preference for this page if browser storage is unavailable.
+            }
+          },
+        };
+      })();
     </script>
     <style>
       :root[data-theme="dark"] {

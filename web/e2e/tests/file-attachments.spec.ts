@@ -54,6 +54,9 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     code: 0,
     codebuddy: { version: 'v1.0.0', cost: 25, quota: 100, cost_text: '25', quota_text: '100', used_percent: 25 },
   } }))
+  await page.route(url => url.pathname === '/api/v1/job/group-chat', route => route.fulfill({
+    json: { messages: [], nextCursor: '', revision: 'attachment-layout' },
+  }))
   await page.route('**/api/v1/job/create', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ jobId: jobID, status: 'created', createdAt: Date.now() }),
   }))
@@ -78,9 +81,8 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   }))
 
   const usageAfterResources = '.system-stats-rings + [data-testid="ai-provider-usage-card"]'
-  const actionsAfterRefresh = `${usageAfterResources}:has(> .refresh-button) + .chat-input-actions`
-  const attachmentAfterHistory = `${actionsAfterRefresh} > :has(> .history-btn) ~ .upload-btn`
-  const sendAfterActions = `${attachmentAfterHistory} + .send-btn`
+  const attachmentAfterHistory = `${usageAfterResources} > .chat-input-actions > :has(> .history-btn) ~ .upload-btn`
+  const sendAfterActions = `${attachmentAfterHistory} + .refresh-button + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
   const groupComposer = page.locator('.group-chat-composer')
@@ -97,8 +99,8 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await showNewConversation(page)
   await expect(page.getByRole('button', { name: /upload image or file/i })).toBeVisible()
   const homeComposer = page.locator('.home-input-container')
-  await expect(homeComposer.getByRole('button', { name: 'Select AI Provider', exact: true })).toHaveText('E2E AI Provider')
-  const homeModel = homeComposer.getByRole('button', { name: 'Select model' })
+  const homeModel = homeComposer.getByRole('button', { name: 'Model configuration', exact: true })
+  await expect(homeModel).toHaveText('E2E AI Provider · E2E Model')
   await homeModel.click()
   await expect(homeComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -133,15 +135,15 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await expect(chatInput).toHaveCSS('height', groupInputStyle.height)
   await expect(chatInput).toHaveCSS('padding', groupInputStyle.padding)
   await expect(chatComposer.getByTestId('job-agent-control')).toHaveCount(0)
-  await expect(chatComposer.getByRole('button', { name: 'AI provider', exact: true })).toHaveText('E2E AI Provider')
-  const chatModel = chatComposer.getByRole('button', { name: 'Model', exact: true })
+  const chatModel = chatComposer.getByRole('button', { name: 'Model configuration', exact: true })
+  await expect(chatModel).toHaveText('E2E AI Provider · E2E Model')
   await chatModel.click()
   await expect(chatComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model' })).toBeVisible()
   await page.keyboard.press('Escape')
   const chatUsage = chatComposer.locator(usageAfterResources)
   await expect(chatUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(chatUsage).not.toContainText('v1.0.0')
-  await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')
+  await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .refresh-button + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')
 
   const fileLink = page.getByRole('link', { name: /quartet-e2e-notes.txt/i })
   await expect(fileLink).toHaveAttribute('download', 'quartet-e2e-notes.txt')

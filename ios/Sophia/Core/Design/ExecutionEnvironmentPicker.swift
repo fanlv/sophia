@@ -140,7 +140,6 @@ struct ExecutionEnvironmentPicker: View {
     let identifier: String
     var choiceIdentifier: String?
     var onOpen: (() -> Void)?
-    var selectedOptionAccessory: AnyView?
 
     private var selected: ExecutionEnvironmentInfo? { environments.first { $0.id == selection } }
     private var defaultEnvironment: ExecutionEnvironmentInfo? { environments.first { $0.id == defaultChoice?.environmentID } }
@@ -161,8 +160,7 @@ struct ExecutionEnvironmentPicker: View {
             let id = defaultChoice.environmentID
             rows.append(SophiaChoice(id: "", title: defaultChoice.title,
                                      detail: ExecutionEnvironmentLabel.name(for: id, environment: defaultEnvironment),
-                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: defaultEnvironment),
-                                     supplementaryContent: selection.isEmpty ? selectedOptionAccessory : nil))
+                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: defaultEnvironment)))
         } else if allowsAll {
             rows.append(choice(id: "", environment: nil))
         }
@@ -182,8 +180,7 @@ struct ExecutionEnvironmentPicker: View {
             id: id, title: ExecutionEnvironmentLabel.name(for: id, environment: environment),
             detail: environment?.deviceSummary, status: environment?.statusIndicator,
             disabled: id != selection && environment.map { !canSelect($0) } == true,
-            systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment),
-            supplementaryContent: id == selection ? selectedOptionAccessory : nil
+            systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment)
         )
     }
 

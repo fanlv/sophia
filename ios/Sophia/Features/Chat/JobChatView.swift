@@ -1,21 +1,6 @@
 import SwiftUI
 import UIKit
 
-private enum ChatConfigurationPicker: String, Identifiable {
-    case aiProvider
-    case model
-    case thoughtLevel
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .aiProvider: "选择 AI 提供商"
-        case .model: "选择模型"
-        case .thoughtLevel: "选择思考等级"
-        }
-    }
-}
-
 private struct ChatAIProviderModelSelection: Hashable {
     let jobID: String
     let aiProviderType: String
@@ -62,7 +47,6 @@ struct JobChatView<HomeActions: View>: View {
     @State private var loadedProviderEnvironmentID: String?
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var draftEnvironment: String?
-    @State private var draftWorkdir: String?
     @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.taskListChatID) private var taskListChatID
@@ -110,7 +94,8 @@ struct JobChatView<HomeActions: View>: View {
     @State private var thoughtLevelRequestID: UUID?
     @State private var loadedAIProviderCatalog: StreamRequest?
     @State private var changingACPConfiguration = false
-    @State private var configurationPicker: ChatConfigurationPicker?
+    @State private var showsConfiguration = false
+    @State private var configurationError: PresentedError?
     @State private var gitBranch = ""
     @State private var linkOpener = ChatLinkOpener()
     @State private var webDestination: ChatWebDestination?
@@ -302,30 +287,6 @@ struct JobChatView<HomeActions: View>: View {
                 onApplyPreset: { preset, _ in
                     Task { await applyPresetConfiguration(preset) }
                 }
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
-        }
-        .sheet(item: $configurationPicker) { picker in
-            SophiaChoiceSheet(
-                title: picker.title,
-                choices: configurationOptions(for: picker),
-                selection: Binding(
-                    get: { configurationSelectionID(for: picker) ?? "" },
-                    set: { id in
-                        Task {
-                            switch picker {
-                            case .aiProvider:
-                                selectAIProvider(id)
-                            case .model:
-                                await selectModel(id)
-                            case .thoughtLevel:
-                                await selectThoughtLevel(id)
-                            }
-                        }
-                    }
-                ),
-                accessibilityPrefix: "chat-configuration-option"
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
@@ -975,7 +936,7 @@ struct JobChatView<HomeActions: View>: View {
 
                 ChatComposerInput(
                     placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused,
-                    workdir: composerWorkdir, environmentID: composerEnvironmentID, jobID: changesLocation ? nil : route.summary.id
+                    workdir: composerWorkdir, environmentID: composerEnvironmentID, jobID: changesEnvironment ? nil : route.summary.id
                 )
 
                 ChatComposerToolbar {
@@ -983,10 +944,7 @@ struct JobChatView<HomeActions: View>: View {
                         ChatExecutionEnvironmentControls(
                             environments: environments,
                             selection: Binding(get: { environmentSelection }, set: selectExecutionEnvironment),
-                            defaultEnvironmentID: defaultEnvironmentID, identifier: "chat-execution-environment",
-                            directory: changesEnvironment && !environmentSelection.isEmpty && appModel.can("file.read")
-                                ? ChatExecutionTarget(environmentID: composerEnvironmentID, workdir: composerWorkdir) : nil,
-                            onDirectoryChange: { draftWorkdir = $0 }
+                            defaultEnvironmentID: defaultEnvironmentID, identifier: "chat-execution-environment"
                         )
                         .disabled(chat.loading || changingACPConfiguration)
                     }
@@ -1064,58 +1022,29 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var composerContext: some View {
-        let providerChip = ComposerMetadataChip(
-            aiProviderIconUrl: selectedAIProvider?.iconUrl ?? (chat.draftAIProvider == nil ? chat.aiProviderDisplayIconUrl : nil),
-            text: composerAIProviderLabel,
-            accessibilityLabel: "AIProvider，\(composerAIProviderLabel)"
+        let providerSection = ChatModelConfigurationPicker.Section(
+            selection: selectedAIProvider?.id ?? "", name: composerAIProviderLabel,
+            choices: providerChoices, allowsSelection: canSelectAIProvider, select: selectAIProvider
+        )
+        let modelSection = ChatModelConfigurationPicker.Section(
+            selection: composerModelID ?? "", name: modelDisplayLabel,
+            choices: availableModels.map(SophiaChoice.composerModel), allowsSelection: !aiProviderSendDisabled,
+            select: { id in Task { await selectModel(id) } }
+        )
+        let thoughtSection = ChatModelConfigurationPicker.Section(
+            selection: composerThoughtLevelID ?? "", name: thoughtLevelDisplayLabel,
+            choices: availableThoughtLevels.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.description) },
+            allowsSelection: !aiProviderSendDisabled, select: { id in Task { await selectThoughtLevel(id) } },
+            isLoading: isRefreshingThoughtLevels
         )
         return Group {
-            if canSelectAIProvider {
-                Button {
-                    composerFocused = false
-                    configurationPicker = .aiProvider
-                } label: {
-                    providerChip.chatComposerTapTarget()
-                }
-                .buttonStyle(.plain)
-                .disabled(changingACPConfiguration)
-                .accessibilityIdentifier("chat-ai-provider-selector")
-            } else {
-                providerChip
-            }
-            Button {
-                composerFocused = false
-                configurationPicker = .model
-            } label: {
-                ComposerMetadataChip(
-                    icon: changingACPConfiguration ? "arrow.trianglehead.2.clockwise.rotate.90" : "cpu",
-                    text: modelDisplayLabel,
-                    accessibilityLabel: "模型，\(modelDisplayLabel)"
-                )
-                .chatComposerTapTarget()
-            }
-            .buttonStyle(.plain)
-            .disabled(aiProviderSendDisabled || availableModels.isEmpty || changingACPConfiguration)
-            .accessibilityIdentifier("chat-model-selector")
-            if !availableThoughtLevels.isEmpty || thoughtLevelDisplayLabel != nil {
-                let thoughtLevel = isRefreshingThoughtLevels
-                    ? "正在刷新思考等级…".localizedForApp
-                    : thoughtLevelDisplayLabel ?? "思考等级"
-                Button {
-                    composerFocused = false
-                    configurationPicker = .thoughtLevel
-                } label: {
-                    ComposerMetadataChip(
-                        icon: changingACPConfiguration ? "arrow.trianglehead.2.clockwise.rotate.90" : thoughtLevelIcon,
-                        text: thoughtLevel,
-                        accessibilityLabel: thoughtLevelAccessibilityLabel
-                    )
-                    .chatComposerTapTarget()
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSelectThoughtLevel)
-                .accessibilityIdentifier("chat-thought-level-selector")
-            }
+            ChatModelConfigurationPicker(
+                isPresented: $showsConfiguration, error: $configurationError,
+                identifier: "chat-model-configuration",
+                providerIconURL: selectedAIProvider?.iconUrl ?? (chat.draftAIProvider == nil ? chat.aiProviderDisplayIconUrl : nil),
+                provider: providerSection, model: modelSection, thoughtLevel: thoughtSection,
+                isUpdating: changingACPConfiguration, dismissKeyboard: { composerFocused = false }
+            )
             if route.summary.mode == "graph" {
                 if chat.isRunning && chat.showsDuration {
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -1231,7 +1160,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var aiProviderRuntimeType: String? {
-        selectedAIProvider?.type ?? (changesLocation ? nil : chat.aiProviderRuntimeType)
+        selectedAIProvider?.type ?? (changesEnvironment ? nil : chat.aiProviderRuntimeType)
     }
 
     private func catalogProvider(_ reference: String?) -> AIProviderSummary? {
@@ -1300,21 +1229,6 @@ struct JobChatView<HomeActions: View>: View {
         thoughtLevelSelection != nil && configuredThoughtLevelSelection != thoughtLevelSelection
     }
 
-    private var thoughtLevelIcon: String {
-        isRefreshingThoughtLevels ? "arrow.trianglehead.2.clockwise.rotate.90" : "brain.head.profile"
-    }
-
-    private var canSelectThoughtLevel: Bool {
-        !aiProviderSendDisabled && !availableThoughtLevels.isEmpty && !changingACPConfiguration && !isRefreshingThoughtLevels
-    }
-
-    private var thoughtLevelAccessibilityLabel: String {
-        if isRefreshingThoughtLevels {
-            return "正在刷新思考等级"
-        }
-        return thoughtLevelDisplayLabel.map { "思考等级，\($0)" } ?? "思考等级"
-    }
-
     private var activeAIProvider: AIProviderSummary? {
         guard let reference = chat.aiProviderReferenceForDisplay else { return nil }
         return catalogProvider(chat.aiProviderDisplayInfo?.aiProviderId ?? reference) ?? catalogProvider(reference)
@@ -1325,7 +1239,7 @@ struct JobChatView<HomeActions: View>: View {
         if let draftAIProvider = chat.draftAIProvider {
             return catalogProvider(draftAIProvider.id)
         }
-        if changesLocation {
+        if changesEnvironment {
             if let activeAIProvider, activeAIProvider.available { return activeAIProvider }
             if let fallback = catalogProvider(agent?.defaultAIProvider), fallback.available { return fallback }
             return providerCatalog.first(where: \.available)
@@ -1340,12 +1254,12 @@ struct JobChatView<HomeActions: View>: View {
 
     private var composerModelID: String? {
         if let draftAIProvider = chat.draftAIProvider { return draftAIProvider.modelID }
-        return changesLocation ? selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId : chat.modelIDForDisplay
+        return changesEnvironment ? selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId : chat.modelIDForDisplay
     }
 
     private var composerThoughtLevelID: String? {
         if let draftAIProvider = chat.draftAIProvider { return draftAIProvider.thoughtLevelID }
-        return changesLocation
+        return changesEnvironment
             ? currentConfiguredThoughtLevels?.currentThoughtLevelId ?? selectedAIProvider?.thoughtLevels?.currentThoughtLevelId
             : chat.thoughtLevelIDForDisplay
     }
@@ -1359,7 +1273,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private var aiProviderUnavailable: Bool {
         if let selectedAIProvider { return !selectedAIProvider.available }
-        if changesLocation { return aiProviderCatalogLoaded }
+        if changesEnvironment { return aiProviderCatalogLoaded }
         if chat.draftAIProvider != nil { return aiProviderCatalogLoaded }
         if chat.aiProviderDisplayInfo?.deleted == true { return true }
         return aiProviderCatalogLoaded && (
@@ -1393,34 +1307,14 @@ struct JobChatView<HomeActions: View>: View {
         displayedThoughtLevels?.availableThoughtLevels ?? []
     }
 
-    private func configurationOptions(for picker: ChatConfigurationPicker) -> [SophiaChoice] {
-        switch picker {
-        case .aiProvider:
-            return providerCatalog.map { provider in
-                SophiaChoice(
-                    id: provider.id,
-                    title: provider.displayName.isEmpty ? provider.type : provider.displayName,
-                    detail: provider.available ? nil : provider.availabilityLabel,
-                    disabled: !provider.available
-                )
-            }
-        case .model:
-            return availableModels.map(SophiaChoice.composerModel)
-        case .thoughtLevel:
-            return availableThoughtLevels.map {
-                SophiaChoice(id: $0.id, title: $0.name, detail: $0.description)
-            }
-        }
-    }
-
-    private func configurationSelectionID(for picker: ChatConfigurationPicker) -> String? {
-        switch picker {
-        case .aiProvider:
-            return selectedAIProvider?.id
-        case .model:
-            return composerModelID
-        case .thoughtLevel:
-            return composerThoughtLevelID
+    private var providerChoices: [SophiaChoice] {
+        providerCatalog.map { provider in
+            SophiaChoice(
+                id: provider.id,
+                title: provider.displayName.isEmpty ? provider.type : provider.displayName,
+                detail: provider.available ? nil : provider.availabilityLabel,
+                disabled: !provider.available
+            )
         }
     }
 
@@ -1456,7 +1350,6 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var composerWorkdir: String? {
-        if let draftWorkdir { return draftWorkdir }
         if let workdirLookup { return resolvedWorkdirs[workdirLookup]?.workdir }
         if changesEnvironment, composerEnvironmentID == defaultEnvironmentID, let agent, !agent.workdir.isEmpty {
             return agent.workdir
@@ -1465,12 +1358,11 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var workdirLookup: AgentWorkdirLookup? {
-        guard changesEnvironment, draftWorkdir == nil, appModel.phase == .connected, appModel.can("job.execute") else { return nil }
+        guard changesEnvironment, appModel.phase == .connected, appModel.can("job.execute") else { return nil }
         return .forAgent(agent, environmentID: composerEnvironmentID, revision: appModel.connectionRevision)
     }
 
     private var changesEnvironment: Bool { composerEnvironmentID != (jobEnvironmentID ?? "local") }
-    private var changesLocation: Bool { changesEnvironment || composerWorkdir != agentWorkdir }
 
     private var providerCatalog: [AIProviderSummary] {
         if composerEnvironmentID == "local" { return appModel.aiProviderCatalogSnapshot }
@@ -1509,7 +1401,7 @@ struct JobChatView<HomeActions: View>: View {
         guard canSelectAIProvider, id != selectedAIProvider?.id,
               let provider = providerCatalog.first(where: { $0.id == id && $0.available }) else { return }
         let defaultModel = provider.models?.currentModelId ?? provider.modelId
-        let useCurrentConfiguration = !changesLocation && activeAIProvider?.id == id
+        let useCurrentConfiguration = !changesEnvironment && activeAIProvider?.id == id
         chat.draftAIProvider = useCurrentConfiguration ? nil : DraftAIProviderConfiguration(
             id: id, modelID: defaultModel.isEmpty ? nil : defaultModel, thoughtLevelID: provider.thoughtLevels?.currentThoughtLevelId
         )
@@ -1522,7 +1414,6 @@ struct JobChatView<HomeActions: View>: View {
     private func selectExecutionEnvironment(_ id: String) {
         composerFocused = false
         draftEnvironment = id
-        draftWorkdir = nil
         clearComposerConfiguration()
     }
 
@@ -1607,7 +1498,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private func selectThoughtLevel(_ thoughtLevelID: String) async {
-        guard thoughtLevelID != composerThoughtLevelID else { return }
+        guard thoughtLevelID != composerThoughtLevelID, !isRefreshingThoughtLevels else { return }
         await applyACPConfiguration(
             target: .thoughtLevel,
             modelID: composerModelID,
@@ -1652,7 +1543,7 @@ struct JobChatView<HomeActions: View>: View {
             thoughtLevelRequestID = nil
             if chat.draftAIProvider != nil {
                 chat.draftAIProvider?.thoughtLevelID = currentThoughtLevelID.isEmpty ? nil : currentThoughtLevelID
-            } else if !changesLocation {
+            } else if !changesEnvironment {
                 chat.reconcileThoughtLevelID(currentThoughtLevelID)
             }
         } catch is CancellationError {
@@ -1665,7 +1556,7 @@ struct JobChatView<HomeActions: View>: View {
             )
             configuredThoughtLevelSelection = selection
             thoughtLevelRequestID = nil
-            appModel.present(error)
+            presentConfigurationError(error)
         }
     }
 
@@ -1677,7 +1568,7 @@ struct JobChatView<HomeActions: View>: View {
         guard !aiProviderSendDisabled, !changingACPConfiguration else { return }
         let provider = selectedAIProvider
         let targetEnvironment = composerEnvironmentID
-        let draft = chat.draftAIProvider ?? (changesLocation ? provider.map {
+        let draft = chat.draftAIProvider ?? (changesEnvironment ? provider.map {
             DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
         } : nil)
         let sessionID = draft == nil ? chat.configurationSessionID : nil
@@ -1731,6 +1622,14 @@ struct JobChatView<HomeActions: View>: View {
         } catch is CancellationError {
             return
         } catch {
+            presentConfigurationError(error)
+        }
+    }
+
+    private func presentConfigurationError(_ error: Error) {
+        if showsConfiguration {
+            configurationError = PresentedError(chatConfigurationError: error)
+        } else {
             appModel.present(error)
         }
     }
@@ -1779,7 +1678,7 @@ struct JobChatView<HomeActions: View>: View {
             appModel.present(error)
         }
         let execution = route.summary.mode == "graph" ? nil : ChatExecutionTarget(environmentID: composerEnvironmentID, workdir: composerWorkdir)
-        let configuration = changesLocation ? selectedAIProvider.map {
+        let configuration = changesEnvironment ? selectedAIProvider.map {
             DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
         } : nil
         guard chat.enqueueDraft(text: text, attachments: attachments, executionTarget: execution, providerConfiguration: configuration) != nil else { return }
@@ -1796,7 +1695,6 @@ struct JobChatView<HomeActions: View>: View {
         let jobID = route.summary.id
         guard restoredPersistentDraftJobID != jobID else { return }
         draftEnvironment = nil
-        draftWorkdir = nil
         pendingAttachments = []
         draft = appModel.jobConversationDraft(jobID: jobID)
         restoredPersistentDraftJobID = jobID

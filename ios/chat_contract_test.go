@@ -122,12 +122,11 @@ func TestExistingChatCanSwitchModelAndThoughtLevelAndShowsAgentContext(t *testin
 	models := iosSource(t, "Sophia/Core/Models/APIModels.swift")
 
 	for _, contract := range []string{
-		`SophiaChoiceSheet(`,
-		`choices: configurationOptions(for: picker)`,
-		`accessibilityPrefix: "chat-configuration-option"`,
+		`ChatModelConfigurationPicker(`,
+		`identifier: "chat-model-configuration"`,
 		`availableModels.map(SophiaChoice.composerModel)`,
-		`accessibilityIdentifier("chat-model-selector")`,
-		`accessibilityIdentifier("chat-thought-level-selector")`,
+		`await selectModel(id)`,
+		`await selectThoughtLevel(id)`,
 		`appModel.setACPConfig(SetACPConfigRequest(`,
 		`sessionId: sessionID`,
 		`ChatComposerAgentFooter(`,
@@ -141,9 +140,10 @@ func TestExistingChatCanSwitchModelAndThoughtLevelAndShowsAgentContext(t *testin
 		}
 	}
 	for _, contract := range []string{
-		`SophiaChoiceSheet(`,
-		`configurationButton(.aiProvider,`,
-		`configurationButton(.model,`,
+		`ChatModelConfigurationPicker(`,
+		`identifier: "new-task-model-configuration"`,
+		`select: selectAIProvider`,
+		`select: selectModel`,
 		`availableModels.map(SophiaChoice.composerModel)`,
 	} {
 		if !strings.Contains(home, contract) {

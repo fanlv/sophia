@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { GeneralSettings } from './GeneralSettings';
 import { AccountSettings } from './AccountSettings';
+import { UISettings } from './UISettings';
 import { UserManagement } from './UserManagement';
 import { RoleManagement } from './RoleManagement';
 import { PromptSettings } from './PromptSettings';
@@ -49,6 +50,8 @@ export function SettingsPanel({
       return <MessagePresetSettings onDirtyChange={onMessagePresetsDirtyChange} />;
     case 'account':
       return <AccountSettings busy={accountBusy} onBusyChange={onAccountBusyChange} />;
+    case 'ui':
+      return <UISettings />;
     case 'users':
       return <UserManagement />;
     case 'roles':

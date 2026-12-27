@@ -105,11 +105,16 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     const provider = {
       ai_provider_id: 'mobile-fixture', type: 'codex', display_name: 'Test provider',
       model_id: 'quick', available: true,
-      models: { availableModels: [{ modelId: 'quick', name: 'Quick model' }], currentModelId: 'quick' },
-      thoughtLevels: { availableThoughtLevels: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], currentThoughtLevelId: 'high' },
+      models: { availableModels: [{ modelId: 'quick', name: 'Quick model' }, { modelId: 'deep', name: 'Deep model' }], currentModelId: 'quick' },
+      thoughtLevels: { availableThoughtLevels: [{ id: 'high', name: 'High' }], currentThoughtLevelId: 'high' },
     }
     await page.route('**/api/v1/ai-provider/list', route => route.fulfill({
       json: { code: 0, job_enable: true, ai_provider_list: [provider] },
+    }))
+    await page.route('**/api/v1/ai-provider/config', route => route.fulfill({
+      json: { code: 0, thoughtLevels: route.request().postDataJSON().model === 'quick' ? provider.thoughtLevels : {
+        availableThoughtLevels: [{ id: 'medium', name: 'Medium' }, { id: 'max', name: 'Max' }], currentThoughtLevelId: 'medium',
+      } },
     }))
     await page.route('**/api/v1/ai-provider/usage?type=codex', route => route.fulfill({
       json: {
@@ -125,7 +130,8 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     const timeline = await openGroupChat(page)
 
     const footer = page.getByTestId('chat-input-footer')
-    const thinking = footer.getByRole('button', { name: 'Thinking level', exact: true })
+    const trigger = footer.getByRole('button', { name: 'Model configuration', exact: true })
+    const panel = page.locator('.chat-model-configuration .mobile-dropdown-sheet')
     const refresh = footer.getByRole('button', { name: 'Refresh', exact: true })
     const send = footer.getByRole('button', { name: 'Send', exact: true })
     const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
@@ -135,36 +141,33 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
       await expect(timeline).toHaveCSS('width', `${width}px`)
       await expect(messageNavigator).toHaveCSS('width', '44px')
       await expect(messageNavigator).toHaveCSS('height', '44px')
-      for (const label of ['AI provider', 'Model', 'Thinking level']) {
-        const trigger = footer.getByRole('button', { name: label, exact: true })
-        await expect(trigger).toBeVisible()
-        const bounds = await trigger.boundingBox()
-        expect(bounds?.height).toBeGreaterThanOrEqual(44)
-        expect(bounds?.width).toBeGreaterThanOrEqual(44)
-        expect(await trigger.evaluate(node => getComputedStyle(node, '::before').height)).toBe('28px')
-        await trigger.tap({ position: { x: 22, y: 3 } })
-        await expect(page.locator('.mobile-dropdown-sheet')).toBeInViewport()
-        await page.keyboard.press('Escape')
-        await expect(trigger).toBeFocused()
-      }
+      await expect(trigger).toBeVisible()
+      const bounds = await trigger.boundingBox()
+      expect(bounds?.height).toBeGreaterThanOrEqual(44)
+      expect(bounds?.width).toBeGreaterThanOrEqual(44)
+      expect(await trigger.evaluate(node => getComputedStyle(node, '::before').height)).toBe('28px')
+      await trigger.tap({ position: { x: 22, y: 3 } })
+      await expect(panel).toBeInViewport()
+      await page.keyboard.press('Escape')
+      await expect(trigger).toBeFocused()
       for (const button of [refresh, send]) {
         await expect(button).toHaveCSS('width', '44px')
         await expect(button).toHaveCSS('height', '44px')
       }
-      const [refreshBox, sendBox, providerBox, modelBox] = await Promise.all([
-        refresh.boundingBox(), send.boundingBox(),
-        footer.getByRole('button', { name: 'AI provider', exact: true }).boundingBox(),
-        footer.getByRole('button', { name: 'Model', exact: true }).boundingBox(),
-      ])
+      const [refreshBox, sendBox] = await Promise.all([refresh.boundingBox(), send.boundingBox()])
       expect(sendBox!.y).toBeCloseTo(refreshBox!.y)
-      expect(sendBox!.x - refreshBox!.x - refreshBox!.width).toBeCloseTo(modelBox!.x - providerBox!.x - providerBox!.width)
+      expect(sendBox!.x - refreshBox!.x - refreshBox!.width).toBeCloseTo(await footer.evaluate(footer => parseFloat(getComputedStyle(footer).columnGap)))
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
 
-    await thinking.tap()
-    await page.locator('.mobile-dropdown-sheet').getByRole('button', { name: 'Max', exact: true }).tap()
-    await expect(thinking).toHaveText('Max')
-    await expect(page.locator('.mobile-dropdown-sheet')).toHaveCount(0)
+    await trigger.tap()
+    await panel.getByRole('button', { name: 'Deep model', exact: true }).tap()
+    await panel.getByRole('button', { name: 'Thinking level', exact: true }).tap()
+    await expect(panel.getByRole('button', { name: 'High', exact: true })).toHaveCount(0)
+    await panel.getByRole('button', { name: 'Max', exact: true }).tap()
+    await expect(panel.getByRole('button', { name: 'Max', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await expect(trigger).toHaveText('Test provider · Deep model · Max')
 
     await expect(messageNavigator.locator('span')).toHaveCount(2)
     await messageNavigator.tap()
