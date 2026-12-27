@@ -623,12 +623,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
     clearAttachments();
     fileMention.close();
     closeSlash();
-    requestAnimationFrame(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.focus();
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-    });
+    fileMention.focusAtEnd();
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -845,10 +840,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                   closeSlash();
                   resetHistoryNavigation();
                   void applyPresetConfiguration(preset);
-                  requestAnimationFrame(() => {
-                    textareaRef.current?.focus();
-                    if (textareaRef.current) textareaRef.current.selectionStart = textareaRef.current.selectionEnd = textareaRef.current.value.length;
-                  });
+                  fileMention.focusAtEnd();
                 }}
                 onApplyHistory={(item) => {
                   resetHistoryNavigation();

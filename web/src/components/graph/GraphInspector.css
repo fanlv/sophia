@@ -10,7 +10,7 @@
   --accent-deep: #a6e7c1;
   --focus-ring: #8ae5b7;
   --graph-control-border: #67766c;
-  width: 300px;
+  width: clamp(200px, 21vw, 300px);
   flex-shrink: 0;
   background: var(--graph-panel, #0f1712);
   border-left: 1px solid var(--graph-border, #285f39);

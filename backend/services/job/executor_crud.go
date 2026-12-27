@@ -261,7 +261,7 @@ func (s *serviceImpl) ListGroupChatJobs() []*model.Job {
 	defer s.mu.RUnlock()
 	var jobs []*model.Job
 	for _, job := range s.jobs {
-		if !job.Deleted && job.GroupChat {
+		if !job.Deleted && job.AppearsInGroupChat() {
 			jobs = append(jobs, job.DeepCopy())
 		}
 	}

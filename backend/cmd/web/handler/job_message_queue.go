@@ -119,7 +119,7 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	}
 	opts.FromMessageQueue = true
 	opts.ActorID = item.ActorID
-	if j.GroupChat && item.CreatedAt > 0 {
+	if j.AppearsInGroupChat() && item.CreatedAt > 0 {
 		for _, message := range opts.Messages {
 			message.Extra[msgextra.KeyStartedAt] = item.CreatedAt
 		}

@@ -91,81 +91,103 @@ export function UserManagement() {
       setDeleting(false);
     }
   };
-  const resetPassword = async () => { if (!selected || !password) return; const response = await fetch(`/api/v1/users/${selected.id}/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: selected.version, password }) }); if (!response.ok) { setMessage(await apiError(response)); return; } setPassword(''); setMessage('密码已重置，用户下次登录必须修改密码。'); await load(); };
+  const resetPassword = async () => {
+    if (!selected || !password) return;
+    setMessage('');
+    try {
+      const response = await fetch(`/api/v1/users/${selected.id}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: selected.version, password }),
+      });
+      if (!response.ok) { setMessage(await apiError(response)); return; }
+      setPassword('');
+      await load();
+      setMessage(current => current || t('settings.userManagement.passwordReset'));
+    } catch (error) {
+      setMessage(String(error));
+    }
+  };
 
   return (
     <div className="auth-admin">
       <section className="settings-section">
-        <h3 className="settings-section-title">用户管理</h3>
-        <p className="settings-section-desc">共享实例中的所有用户看到同一套业务数据，角色只控制功能权限。</p>
-        {message && <pre className="auth-admin-message">{message}</pre>}
+        <h3 className="settings-section-title">{t('settings.userManagement.title')}</h3>
+        <p className="settings-section-desc">{t('settings.userManagement.description')}</p>
+        {message && <pre className="auth-admin-message" role="status">{message}</pre>}
         <div className="auth-admin-list">
           {users.map((user) => (
             <button key={user.id} className={selectedID === user.id ? 'active' : ''}
               disabled={deleting} onClick={() => { setSelectedID(user.id); setPassword(''); }}>
               <strong>{user.displayName}</strong>
-              <span>{user.username} · {user.status}{user.roleIds.length > 0 && ` · ${user.roleIds.join(', ')}`}</span>
+              <span>{user.username} · {t('settings.userManagement.status.' + user.status, { defaultValue: user.status })}{user.roleIds.length > 0 && ` · ${user.roleIds.join(', ')}`}</span>
             </button>
           ))}
         </div>
       </section>
-      <section className="settings-section">
-        <h3 className="settings-section-title">{selected ? `编辑 ${selected.username}` : '创建用户'}</h3>
-        <div className="settings-form-group">
-          <label className="settings-label">用户名</label>
-          <input className="settings-input" data-testid="user-username-input" disabled={fieldsDisabled}
-            value={username} onChange={(event) => setUsername(event.target.value)} />
-        </div>
-        <div className="settings-form-group">
-          <label className="settings-label">显示名称</label>
-          <input className="settings-input" data-testid="user-display-name-input" disabled={fieldsDisabled}
-            value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-        </div>
-        <div className="settings-form-group">
-          <label className="settings-label">{selected ? '新临时密码（仅重置时使用）' : '临时密码'}</label>
-          <input type="password" className="settings-input" data-testid="user-password-input" disabled={fieldsDisabled}
-            value={password} onChange={(event) => setPassword(event.target.value)} />
-        </div>
-        <div className="settings-form-group">
-          <label className="settings-label">角色</label>
-          <div className="auth-admin-checks">
-            {roles.map((role) => (
-              <label key={role.id}>
-                <input type="checkbox" data-role-id={role.id} disabled={fieldsDisabled} checked={roleIDs.includes(role.id)}
-                  onChange={(event) => setRoleIDs((current) => event.target.checked
-                    ? [...current, role.id]
-                    : current.filter((id) => id !== role.id))} /> {role.name}
-              </label>
-            ))}
+      {(selected || canManage) && (
+        <section className="settings-section">
+          <h3 className="settings-section-title">{selected ? t(selectedCanChange ? 'settings.userManagement.edit' : 'settings.userManagement.details', {
+              name: selected.username,
+            }) : t('settings.userManagement.create')}</h3>
+          <div className="settings-form-group">
+            <label className="settings-label" htmlFor="user-management-username">{t('auth.username')}</label>
+            <input id="user-management-username" className="settings-input" data-testid="user-username-input" disabled={fieldsDisabled}
+              value={username} onChange={(event) => setUsername(event.target.value)} />
           </div>
-        </div>
-        {canManage && (
-          <div className="settings-btn-group">
-            {selected ? (
-              <>
-                {selectedCanChange && (
-                  <>
-                    <button className="settings-btn settings-btn-primary" disabled={deleting} onClick={() => void update()}>保存</button>
-                    <button className="settings-btn settings-btn-secondary" disabled={deleting}
-                      onClick={() => void update(selected.status === 'active' ? 'disabled' : 'active')}>
-                      {selected.status === 'active' ? '停用' : '恢复'}
-                    </button>
-                    <button className="settings-btn settings-btn-secondary" disabled={deleting || !password}
-                      onClick={() => void resetPassword()}>重置密码</button>
-                  </>
-                )}
-                <button className="settings-btn settings-btn-danger" disabled={deleting} onClick={() => void remove()}>
-                  {t('settings.permanentlyDeleteUser')}
-                </button>
-                <button className="settings-btn settings-btn-secondary" disabled={deleting} onClick={clearForm}>新建用户</button>
-              </>
-            ) : (
-              <button className="settings-btn settings-btn-primary" data-testid="user-create-button"
-                disabled={deleting || !username || !password || roleIDs.length === 0} onClick={() => void create()}>创建用户</button>
-            )}
+          <div className="settings-form-group">
+            <label className="settings-label" htmlFor="user-management-display-name">{t('settings.account.displayName')}</label>
+            <input id="user-management-display-name" className="settings-input" data-testid="user-display-name-input" disabled={fieldsDisabled}
+              value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
           </div>
-        )}
-      </section>
+          <div className="settings-form-group">
+            <label className="settings-label" htmlFor="user-management-password">
+              {t(selected ? 'settings.userManagement.newTemporaryPassword' : 'settings.userManagement.temporaryPassword')}
+            </label>
+            <input id="user-management-password" type="password" autoComplete="new-password" className="settings-input" data-testid="user-password-input" disabled={fieldsDisabled}
+              value={password} onChange={(event) => setPassword(event.target.value)} />
+          </div>
+          <div className="settings-form-group">
+            <span id="user-management-roles" className="settings-label">{t('settings.userManagement.roles')}</span>
+            <div className="auth-admin-checks" role="group" aria-labelledby="user-management-roles">
+              {roles.map((role) => (
+                <label key={role.id}>
+                  <input type="checkbox" data-role-id={role.id} disabled={fieldsDisabled} checked={roleIDs.includes(role.id)}
+                    onChange={(event) => setRoleIDs((current) => event.target.checked
+                      ? [...current, role.id]
+                      : current.filter((id) => id !== role.id))} /> {role.name}
+                </label>
+              ))}
+            </div>
+          </div>
+          {canManage && (
+            <div className="settings-btn-group">
+              {selected ? (
+                <>
+                  {selectedCanChange && (
+                    <>
+                      <button className="settings-btn settings-btn-primary" disabled={deleting} onClick={() => void update()}>{t('common.save')}</button>
+                      <button className="settings-btn settings-btn-secondary" disabled={deleting}
+                        onClick={() => void update(selected.status === 'active' ? 'disabled' : 'active')}>
+                        {t(selected.status === 'active' ? 'settings.userManagement.disable' : 'settings.userManagement.restore')}
+                      </button>
+                      <button className="settings-btn settings-btn-secondary" disabled={deleting || !password}
+                        onClick={() => void resetPassword()}>{t('settings.userManagement.resetPassword')}</button>
+                    </>
+                  )}
+                  <button className="settings-btn settings-btn-danger" disabled={deleting} onClick={() => void remove()}>
+                    {t('settings.permanentlyDeleteUser')}
+                  </button>
+                  <button className="settings-btn settings-btn-secondary" disabled={deleting} onClick={clearForm}>{t('settings.userManagement.new')}</button>
+                </>
+              ) : (
+                <button className="settings-btn settings-btn-primary" data-testid="user-create-button"
+                  disabled={deleting || !username || !password || roleIDs.length === 0} onClick={() => void create()}>{t('settings.userManagement.create')}</button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

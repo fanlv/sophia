@@ -271,6 +271,8 @@
     "login": "登录",
     "changePassword": "修改密码",
     "logout": "退出登录",
+    "logoutTitle": "退出 Sophia？",
+    "logoutMessage": "退出后，需要在此浏览器重新登录。",
     "submitting": "提交中…"
   },
   "sidebar": {
@@ -643,7 +645,9 @@
     "confirmDelete": "删除「{{name}}」？",
     "deleteMessage": "删除会断开设备连接并移除配对记录。再次连接需要重新配对。",
     "rebindAgents": "这些 Agent 需要改绑才能继续执行（{{agents}}）。",
-    "confirmCopyReferences": "将无法直接引用的文件复制为只读附件，并发给这些目标？{{agents}}",
+    "copyReferencesTitle": "复制文件为附件？",
+    "confirmCopyReferences": "将向 {{agents}} 发送引用文件的只读副本。",
+    "copyAndSend": "复制并发送",
     "foreignReference": "文件来自其他执行环境。请将文件作为附件发送，或分别发送到各环境。",
     "status": {
       "online": "在线",
@@ -653,6 +657,49 @@
     }
   },
   "settings": {
+    "account": {
+      "current": "当前账号",
+      "identity": "登录名 {{username}} · 角色 {{roles}}",
+      "displayName": "显示名称",
+      "saveProfile": "保存个人资料",
+      "profileSaved": "个人资料已保存。",
+      "passwordChanged": "密码已修改，其他登录会话已退出。"
+    },
+    "userManagement": {
+      "title": "用户管理",
+      "description": "共享实例中的用户使用同一套业务数据。角色控制用户可以使用的功能。",
+      "details": "账号 {{name}}",
+      "edit": "编辑 {{name}}",
+      "create": "创建用户",
+      "new": "新建用户",
+      "temporaryPassword": "临时密码",
+      "newTemporaryPassword": "重置用临时密码",
+      "roles": "角色",
+      "disable": "停用",
+      "restore": "恢复",
+      "resetPassword": "重置密码",
+      "passwordReset": "密码已重置，用户下次登录时必须修改密码。",
+      "status": {
+        "active": "正常",
+        "disabled": "已停用",
+        "deleted": "已删除"
+      }
+    },
+    "roleManagement": {
+      "title": "角色与权限",
+      "new": "新建角色",
+      "create": "创建角色",
+      "details": "角色 {{name}}",
+      "edit": "编辑 {{name}}",
+      "name": "名称",
+      "description": "说明",
+      "copyName": "{{name}} 副本",
+      "copy": "复制为新角色",
+      "builtIn": "内置角色",
+      "custom": "自定义角色",
+      "permissionCount": "{{count}} 项权限",
+      "userCount": "{{count}} 个用户"
+    },
     "permanentlyDeleteUser": "彻底删除",
     "confirmDeleteUser": "彻底删除账号「{{name}}」？",
     "confirmDeleteUserMessage": "账号资料、登录凭据和会话、两步验证及个人推送消息将被清除。此操作无法撤销。",
@@ -1447,6 +1494,7 @@
       "defaultPrefs": "默认：{{aiProvider}} / {{model}}",
       "favorite": "收藏 Agent",
       "unfavorite": "取消收藏",
+      "moreActions": "{{name}} 的更多操作",
       "moveUp": "上移",
       "moveDown": "下移",
       "favoriteFailed": "更新收藏失败",
@@ -1458,6 +1506,8 @@
       "formEdit": "编辑 Agent",
       "setMain": "设为主 Agent",
       "selectMain": "请在设置中选择主 Agent。",
+      "formBasics": "基本信息",
+      "formExecution": "执行配置",
       "formName": "名称 *",
       "formNamePlaceholder": "Agent 名称",
       "formDescription": "描述",

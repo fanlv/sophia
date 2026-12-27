@@ -9,7 +9,7 @@
 
 .graph-page-main {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 19vw, 280px) minmax(0, 1fr);
   gap: 16px;
   width: 100%;
   margin: 0;
@@ -60,7 +60,7 @@
   flex-shrink: 0;
 }
 
-/* Mobile-only close affordance for the off-canvas library drawer. */
+/* Close control for the off-canvas library drawer. */
 .graph-sidebar-close {
   display: inline-flex;
   align-items: center;
@@ -313,8 +313,13 @@
   z-index: 1;
 }
 
+.graph-editor-head {
+  flex-wrap: wrap;
+}
+
 .graph-editor-title {
-  min-width: 220px;
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
 .graph-editor-actions {
@@ -323,6 +328,7 @@
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
+  margin-inline-start: auto;
 }
 
 /* Secondary actions (validate/reset/delete/save-as) are wrapped for the mobile
@@ -375,21 +381,13 @@
   text-align: right;
 }
 
-@media (max-width: 768px) {
-  /* Page fills the viewport (no vertical page-scroll); the editor owns the
-     scroll/canvas area and the library moves to an off-canvas drawer. The
-     sidebar leaves grid flow (position:fixed), so a flex column guarantees the
-     editor stretches to the full available height instead of sizing to content. */
+@media (max-width: 1180px) {
   .graph-page-main {
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 12px;
   }
 
-  /* ---- Workflow library: off-canvas left slide-over (mirrors loop-sidebar) ----
-     The sidebar leaves document flow so the editor fills the column; it slides
-     in from the left when `graph-sidebar-open` is set, with a backdrop. */
+  /* Keep the library within reach while giving the editor the full column. */
   .graph-sidebar {
     position: fixed;
     top: 0;
@@ -418,6 +416,12 @@
     background: var(--overlay);
     animation: graph-overlay-fade 0.16s ease;
   }
+}
+
+@media (max-width: 768px) {
+  .graph-page-main {
+    padding: 0;
+  }
 
   .graph-editor {
     z-index: 2;
@@ -435,12 +439,12 @@
   }
 
   .graph-editor-title {
-    min-width: 0;
+    flex: none;
     width: 100%;
     flex-wrap: wrap;
   }
 
-  .graph-editor-title .graph-name-input {
+  .graph-editor-title :is(.graph-name-input, .graph-desc-input) {
     flex: 1 1 120px;
     max-width: none;
   }
@@ -457,12 +461,6 @@
 
   .graph-editor-actions button {
     min-height: var(--inline-control-height);
-  }
-
-  /* Low-frequency on phones: hide the description input to keep the header
-     short; the name input stays editable in the main row. */
-  .graph-desc-input {
-    display: none;
   }
 
   /* The view toggle shares the actions row instead of taking a full row. */
@@ -545,7 +543,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
 }
 .graph-name-input,
 .graph-desc-input {
@@ -733,5 +730,15 @@
 @media (max-width: 768px) {
   .graph-editor-body {
     flex-direction: row;
+  }
+
+  .graph-editor-body:has(.graph-inspector) .react-flow__controls {
+    bottom: 54px;
+  }
+}
+
+@media (max-width: 420px) {
+  .graph-editor-title .graph-desc-input {
+    flex-basis: 100%;
   }
 }

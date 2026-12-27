@@ -334,6 +334,8 @@ struct AIProviderSettingsSaveBar: View {
     let message: AIProviderSettingsMessage?
     let identifier: String
     let destructive: Bool
+    let backgroundColor: Color?
+    let contentWidth: CGFloat
     let action: () -> Void
 
     init(
@@ -344,6 +346,8 @@ struct AIProviderSettingsSaveBar: View {
         message: AIProviderSettingsMessage? = nil,
         identifier: String,
         destructive: Bool = false,
+        backgroundColor: Color? = nil,
+        contentWidth: CGFloat = .infinity,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -353,6 +357,8 @@ struct AIProviderSettingsSaveBar: View {
         self.message = message
         self.identifier = identifier
         self.destructive = destructive
+        self.backgroundColor = backgroundColor
+        self.contentWidth = contentWidth
         self.action = action
     }
 
@@ -374,8 +380,10 @@ struct AIProviderSettingsSaveBar: View {
                         .font(.sophia(.control, weight: .semibold))
                 }
                 .foregroundStyle(destructive ? SophiaTheme.onDanger : SophiaTheme.onAccent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
-                .frame(height: 50)
+                .frame(minHeight: 50)
                 .background(destructive ? SophiaTheme.failed : SophiaTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -385,7 +393,14 @@ struct AIProviderSettingsSaveBar: View {
             .padding(.horizontal, 18)
         }
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .frame(maxWidth: contentWidth)
+        .frame(maxWidth: .infinity)
+        .background(backgroundColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Material.ultraThinMaterial))
+        .overlay(alignment: .top) {
+            if backgroundColor != nil {
+                aiProviderSettingsDivider().allowsHitTesting(false)
+            }
+        }
         .onChange(of: message) { _, message in
             guard UIAccessibility.isVoiceOverRunning, let message else { return }
             UIAccessibility.post(notification: .announcement, argument: message.text)

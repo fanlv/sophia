@@ -275,6 +275,8 @@
     "login": "Sign in",
     "changePassword": "Change password",
     "logout": "Sign out",
+    "logoutTitle": "Sign out of Sophia?",
+    "logoutMessage": "You will need to sign in again in this browser.",
     "submitting": "Submitting…"
   },
   "sidebar": {
@@ -660,7 +662,9 @@
     "confirmDelete": "Delete “{{name}}”?",
     "deleteMessage": "Deleting disconnects the device and removes its pairing. Pair it again to reconnect.",
     "rebindAgents": "Reassign the linked Agents to resume execution ({{agents}}).",
-    "confirmCopyReferences": "Send copies of files as read-only attachments to these recipients? {{agents}}",
+    "copyReferencesTitle": "Copy files as attachments?",
+    "confirmCopyReferences": "{{agents}} will receive read-only copies of the referenced files.",
+    "copyAndSend": "Copy and send",
     "foreignReference": "The file belongs to a different execution environment. Send it as an attachment or send to that environment separately.",
     "status": {
       "online": "Online",
@@ -670,6 +674,51 @@
     }
   },
   "settings": {
+    "account": {
+      "current": "Current account",
+      "identity": "Username {{username}} · Roles {{roles}}",
+      "displayName": "Display name",
+      "saveProfile": "Save profile",
+      "profileSaved": "Profile saved.",
+      "passwordChanged": "Password changed. Other sessions have been signed out."
+    },
+    "userManagement": {
+      "title": "User management",
+      "description": "Users in this instance share the same data. Roles control which features each user can access.",
+      "details": "Account {{name}}",
+      "edit": "Edit {{name}}",
+      "create": "Create user",
+      "new": "New user",
+      "temporaryPassword": "Temporary password",
+      "newTemporaryPassword": "New temporary password for reset",
+      "roles": "Roles",
+      "disable": "Disable",
+      "restore": "Restore",
+      "resetPassword": "Reset password",
+      "passwordReset": "Password reset. The user must change it on their next sign-in.",
+      "status": {
+        "active": "Active",
+        "disabled": "Disabled",
+        "deleted": "Deleted"
+      }
+    },
+    "roleManagement": {
+      "title": "Roles and permissions",
+      "new": "New role",
+      "create": "Create role",
+      "details": "Role {{name}}",
+      "edit": "Edit {{name}}",
+      "name": "Name",
+      "description": "Description",
+      "copyName": "{{name}} copy",
+      "copy": "Copy as new role",
+      "builtIn": "Built-in role",
+      "custom": "Custom role",
+      "permissionCount_one": "{{count}} permission",
+      "permissionCount_other": "{{count}} permissions",
+      "userCount_one": "{{count}} user",
+      "userCount_other": "{{count}} users"
+    },
     "permanentlyDeleteUser": "Delete permanently",
     "confirmDeleteUser": "Permanently delete account “{{name}}”?",
     "confirmDeleteUserMessage": "This permanently removes the account profile, sign-in credentials and sessions, two-step verification, and personal push messages.",
@@ -1466,6 +1515,7 @@
       "defaultPrefs": "Default: {{aiProvider}} / {{model}}",
       "favorite": "Favorite Agent",
       "unfavorite": "Remove from favorites",
+      "moreActions": "More actions for {{name}}",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "favoriteFailed": "Failed to update favorite",
@@ -1477,6 +1527,8 @@
       "formEdit": "Edit Agent",
       "setMain": "Set as main Agent",
       "selectMain": "Choose a main Agent in Settings.",
+      "formBasics": "Basic information",
+      "formExecution": "Execution settings",
       "formName": "Name *",
       "formNamePlaceholder": "Agent name",
       "formDescription": "Description",

@@ -10,10 +10,15 @@ import type { SophiaFlowNode } from './graphFlowAdapter';
 // nodes.length change (run-version editing has no saved viewport, so each
 // add/delete would reset the user's pan/zoom).
 const rfMock = {
+  viewportInitialized: true,
   fitView: vi.fn(),
   setViewport: vi.fn(),
   screenToFlowPosition: (p: { x: number; y: number }) => p,
   getIntersectingNodes: () => [],
+};
+
+const flowStore = {
+  getState: () => ({ domNode: document, updateNodeInternals: vi.fn() }),
 };
 
 vi.mock('@xyflow/react', async (importOriginal) => {
@@ -21,8 +26,13 @@ vi.mock('@xyflow/react', async (importOriginal) => {
   return {
     ...actual,
     ReactFlowProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    ReactFlow: () => <div data-testid="rf-stub" />,
+    ReactFlow: ({ nodes }: { nodes: SophiaFlowNode[] }) => (
+      <div data-testid="rf-stub">
+        {nodes.map(node => <div className="react-flow__node" data-id={node.id} key={node.id} />)}
+      </div>
+    ),
     useReactFlow: () => rfMock,
+    useStoreApi: () => flowStore,
   };
 });
 

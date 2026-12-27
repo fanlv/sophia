@@ -13,7 +13,7 @@
 }
 
 .graph-palette {
-  width: 170px;
+  width: clamp(118px, 12vw, 170px);
   flex-shrink: 0;
   background: var(--graph-panel);
   border-right: 1px solid var(--graph-border);

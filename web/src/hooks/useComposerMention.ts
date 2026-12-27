@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, RefObject, SyntheticEvent } from 'react';
 import type { FileResult } from '../components/FileMention';
 import { applyComposerEdit, createFileMention, projectComposerMentions, sliceComposerText } from '../utils/fileMentions';
@@ -10,6 +10,7 @@ interface MentionSearch {
   end: number;
   source: string;
   workdir: string;
+  environmentId: string;
 }
 
 interface ComposerEdit {
@@ -34,23 +35,42 @@ export function useComposerMention({
   const listId = useId();
   const [search, setSearch] = useState<MentionSearch | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const pendingCaret = useRef<number | null>(null);
+  const pendingCaret = useRef<number | 'focus-end' | null>(null);
+  const [, requestCaretUpdate] = useReducer((version: number) => version + 1, 0);
   const editHistory = useRef<{ entries: ComposerEdit[]; index: number } | null>(null);
-  const open = search?.source === source && search.workdir === workdir &&
-    (search.kind === 'file' || allowAgentSearch) ? search : null;
+  const open = search?.source === source && (search.kind === 'agent'
+    ? allowAgentSearch
+    : search.workdir === workdir && search.environmentId === environmentId) ? search : null;
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
     const caret = pendingCaret.current;
     pendingCaret.current = null;
-    textareaRef.current?.setSelectionRange(caret, caret);
+    const input = textareaRef.current;
+    if (!input) return;
+    if (caret === 'focus-end') {
+      input.focus();
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+    } else {
+      input.setSelectionRange(caret, caret);
+    }
   });
 
+  const focusAtEnd = () => {
+    // Move the caret with the draft update so the next keystroke keeps its selection.
+    pendingCaret.current = 'focus-end';
+    requestCaretUpdate();
+  };
+
   const close = useCallback(() => setSearch(null), []);
+  const closeFileSearch = useCallback(() => {
+    setSearch(current => current?.kind === 'file' ? null : current);
+  }, []);
   useEffect(() => {
     editHistory.current = null;
-    close();
-  }, [workdir, environmentId, close]);
+    closeFileSearch();
+  }, [workdir, environmentId, closeFileSearch]);
 
   const searchAt = (nextSource: string, next: typeof projection, caret: number, inputType?: string) => {
     const match = /(?:^|\s)(#[^\s#]*|@[^\s@]*)$/.exec(next.text.slice(0, caret));
@@ -61,7 +81,7 @@ export function useComposerMention({
       close();
       return false;
     }
-    setSearch({ kind, keyword: match[1].slice(1), start, end: caret, source: nextSource, workdir });
+    setSearch({ kind, keyword: match[1].slice(1), start, end: caret, source: nextSource, workdir, environmentId });
     setActiveIndex(-1);
     return true;
   };
@@ -162,7 +182,7 @@ export function useComposerMention({
   };
 
   return {
-    ...projection, open, listId, activeIndex, setActiveIndex, update, replace, select, selectMention, keyDown, close,
+    ...projection, open, listId, activeIndex, setActiveIndex, update, replace, select, selectMention, keyDown, close, focusAtEnd,
     textareaProps: {
       'aria-autocomplete': workdir || allowAgentSearch ? 'list' as const : undefined,
       'aria-controls': open ? listId : undefined,

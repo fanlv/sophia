@@ -345,12 +345,7 @@ export function ChatInput({
     clearAttachments();
     fileMention.close();
     closeSlash();
-    requestAnimationFrame(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.focus();
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-    });
+    fileMention.focusAtEnd();
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -578,12 +573,7 @@ export function ChatInput({
               closeSlash();
               resetHistoryNavigation();
               onApplyPreset?.(preset);
-              requestAnimationFrame(() => {
-                const textarea = textareaRef.current;
-                if (!textarea) return;
-                textarea.focus();
-                textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-              });
+              fileMention.focusAtEnd();
             },
             onApplyHistory: (item) => {
               resetHistoryNavigation();

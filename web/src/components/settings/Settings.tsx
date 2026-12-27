@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setAuthPrincipal, useAuthPrincipal } from '../../auth';
-import { useDiscardConfirmation } from '../../contexts/Confirmation';
+import { useConfirmation, useDiscardConfirmation } from '../../contexts/Confirmation';
 import { PanelDialog } from '../PanelDialog';
 import { SettingsSubTabs } from './SettingsSubTabs';
 import '../FormControls.css';
@@ -95,7 +95,7 @@ const categoryDefs = [
 export type SettingsTab = (typeof categoryDefs)[number]['tabs'][number]['key'];
 
 interface SettingsProps {
-  onClose: () => void;
+  onClose?: () => void;
   onSettingsChanged?: () => void;
   initialTab?: SettingsTab;
   /** Active agent, used by the Skill tab to scope project-level skills to
@@ -106,6 +106,7 @@ interface SettingsProps {
 export function Settings({ onClose, onSettingsChanged, initialTab = 'general', agentId }: SettingsProps) {
   const { t } = useTranslation();
   const discard = useDiscardConfirmation();
+  const confirm = useConfirmation();
   const principal = useAuthPrincipal();
   const visibleCategories = useMemo(
     () => categoryDefs.map((category) => ({
@@ -132,11 +133,17 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
     activeTab !== 'message-presets' || !messagePresetsDirty || await discard(t('settings.messagePresets.discardConfirm'));
 
   const requestClose = async () => {
-    if (await confirmLeavingTab()) onClose();
+    if (await confirmLeavingTab()) onClose?.();
   };
 
   const logout = async () => {
     if (accountBusy || !(await confirmLeavingTab())) return;
+    if (!(await confirm({
+      title: t('auth.logoutTitle'),
+      message: t('auth.logoutMessage'),
+      confirmLabel: t('auth.logout'),
+      destructive: true,
+    }))) return;
     setAccountBusy(true);
     setLogoutError('');
     const endpoint = '/api/v1/auth/logout';
@@ -167,71 +174,82 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
     document.getElementById(`${panelId}-${activeTab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeTab, panelId]);
 
-  return (
-    <PanelDialog title={t('settings.title')} onClose={requestClose} testId="settings" className="settings-dialog">
-      <div className="settings-body">
-        <nav className="settings-nav" aria-label={t('settings.title')}>
-          {visibleCategories.map((category) => (
-            <button
-              type="button"
-              key={category.key}
-              id={`${panelId}-nav-${category.key}`}
-              ref={activeCategory.key === category.key ? activeCategoryRef : undefined}
-              className={`settings-nav-item ${activeCategory.key === category.key ? 'active' : ''}`}
-              onClick={() => {
-                if (activeCategory.key !== category.key) selectTab(category.tabs[0].key);
-              }}
-              aria-current={activeCategory.key === category.key ? 'page' : undefined}
-              data-testid="settings-tab"
-              data-settings-tab={category.key}
-            >
-              <span className="settings-nav-icon" aria-hidden="true">{category.icon}</span>
-              <span>{t(category.labelKey)}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="settings-main">
-          {activeCategory.hasSubTabs && (
-            <SettingsSubTabs
-              activeTab={activeTab}
-              ariaLabel={t(activeCategory.labelKey)}
-              onSelect={selectTab}
-              panelId={panelId}
-              tabs={activeCategory.tabs.map((tab) => ({ key: tab.key, label: t(tab.labelKey) }))}
-            />
-          )}
-          <div
-            className="settings-content"
-            ref={contentRef}
-            id={panelId}
-            role={activeCategory.hasSubTabs ? 'tabpanel' : 'region'}
-            aria-labelledby={activeCategory.hasSubTabs ? `${panelId}-${activeTab}` : `${panelId}-nav-${activeCategory.key}`}
-            tabIndex={0}
-            data-testid="settings-content"
-            data-active-tab={activeTab}
+  const body = (
+    <div className="settings-body">
+      <nav className="settings-nav" aria-label={t('settings.title')}>
+        {visibleCategories.map((category) => (
+          <button
+            type="button"
+            key={category.key}
+            id={`${panelId}-nav-${category.key}`}
+            ref={activeCategory.key === category.key ? activeCategoryRef : undefined}
+            className={`settings-nav-item ${activeCategory.key === category.key ? 'active' : ''}`}
+            onClick={() => {
+              if (activeCategory.key !== category.key) selectTab(category.tabs[0].key);
+            }}
+            aria-current={activeCategory.key === category.key ? 'page' : undefined}
+            data-testid="settings-tab"
+            data-settings-tab={category.key}
           >
-            <Suspense fallback={<div className="settings-content-loading" role="status">{t('common.loading')}</div>}>
-              <SettingsPanel
-                activeTab={activeTab}
-                agentId={agentId}
-                accountBusy={accountBusy}
-                onAccountBusyChange={setAccountBusy}
-                onSettingsChanged={onSettingsChanged}
-                onMessagePresetsDirtyChange={setMessagePresetsDirty}
-              />
-            </Suspense>
-          </div>
-          {principal && (
-            <footer className="settings-footer">
-              {logoutError && <pre className="settings-logout-error" role="alert">{logoutError}</pre>}
-              <button type="button" className="settings-btn settings-btn-danger" disabled={accountBusy} onClick={() => void logout()}>
-                {t('auth.logout')}
-              </button>
-            </footer>
-          )}
+            <span className="settings-nav-icon" aria-hidden="true">{category.icon}</span>
+            <span>{t(category.labelKey)}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="settings-main">
+        {activeCategory.hasSubTabs && (
+          <SettingsSubTabs
+            activeTab={activeTab}
+            ariaLabel={t(activeCategory.labelKey)}
+            onSelect={selectTab}
+            panelId={panelId}
+            tabs={activeCategory.tabs.map((tab) => ({ key: tab.key, label: t(tab.labelKey) }))}
+          />
+        )}
+        <div
+          className="settings-content"
+          ref={contentRef}
+          id={panelId}
+          role={activeCategory.hasSubTabs ? 'tabpanel' : 'region'}
+          aria-labelledby={activeCategory.hasSubTabs ? `${panelId}-${activeTab}` : `${panelId}-nav-${activeCategory.key}`}
+          tabIndex={0}
+          data-testid="settings-content"
+          data-active-tab={activeTab}
+        >
+          <Suspense fallback={<div className="settings-content-loading" role="status">{t('common.loading')}</div>}>
+            <SettingsPanel
+              activeTab={activeTab}
+              agentId={agentId}
+              accountBusy={accountBusy}
+              onAccountBusyChange={setAccountBusy}
+              onSettingsChanged={onSettingsChanged}
+              onMessagePresetsDirtyChange={setMessagePresetsDirty}
+            />
+          </Suspense>
         </div>
+        {principal && (
+          <footer className="settings-footer">
+            {logoutError && <pre className="settings-logout-error" role="alert">{logoutError}</pre>}
+            <button type="button" className="settings-btn settings-btn-danger" disabled={accountBusy} onClick={() => void logout()}>
+              {t('auth.logout')}
+            </button>
+          </footer>
+        )}
       </div>
+    </div>
+  );
+
+  return onClose ? (
+    <PanelDialog title={t('settings.title')} onClose={requestClose} testId="settings" className="settings-dialog">
+      {body}
     </PanelDialog>
+  ) : (
+    <main className="panel-dialog settings-dialog settings-page" data-testid="settings-modal">
+      <header className="panel-dialog-header">
+        <h1 className="panel-dialog-title">{t('settings.title')}</h1>
+      </header>
+      {body}
+    </main>
   );
 }

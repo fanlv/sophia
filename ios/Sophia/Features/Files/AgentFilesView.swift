@@ -499,9 +499,9 @@ private struct AgentDirectoryView: View {
                 path: parentPath,
                 pathKind: .directory,
                 actionAccessibilityLabel: "返回上级目录".localizedForApp,
+                actionIdentifier: "files-parent-directory",
                 onOpen: { onOpenParent(parentPath) }
             )
-            .accessibilityIdentifier("files-parent-directory")
         }
 
         if let failure {
@@ -577,9 +577,9 @@ private struct AgentDirectoryView: View {
                 path: path,
                 pathKind: .directory,
                 actionAccessibilityLabel: AppLanguage.localizedFormat("打开目录 %@", name),
+                actionIdentifier: "files-directory-\(name)",
                 navigationRoute: AgentDirectoryRoute(path: path)
             )
-            .accessibilityIdentifier("files-directory-\(name)")
         }
 
         ForEach(files) { file in
@@ -593,12 +593,12 @@ private struct AgentDirectoryView: View {
                 path: path,
                 pathKind: .file,
                 actionAccessibilityLabel: AppLanguage.localizedFormat("打开文件 %@", file.name),
+                actionIdentifier: "files-file-\(file.name)",
                 onOpen: { onOpenFile(path) },
                 isDownloading: downloadingPath == path,
                 downloadDisabled: downloadingPath != nil || exportRequest != nil,
                 onDownload: { Task { await download(path: path, name: file.name) } }
             )
-            .accessibilityIdentifier("files-file-\(file.name)")
         }
     }
 
@@ -945,6 +945,7 @@ struct AgentBrowserRow: View {
     let path: String
     let pathKind: AgentBrowserPathKind
     let actionAccessibilityLabel: String
+    let actionIdentifier: String
     var actionDisabled = false
     var navigationRoute: AgentDirectoryRoute? = nil
     var onOpen: (() -> Void)? = nil
@@ -955,8 +956,10 @@ struct AgentBrowserRow: View {
     var body: some View {
         HStack(spacing: 0) {
             mainAction
+                .accessibilityIdentifier(actionIdentifier)
 
             AgentPathCopyButton(path: path, kind: pathKind)
+                .accessibilityIdentifier("\(actionIdentifier)-copy-path")
                 .padding(.leading, 4)
 
             if onDownload != nil {

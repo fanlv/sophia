@@ -7,6 +7,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type EdgeChange,
   type IsValidConnection,
@@ -41,6 +42,7 @@ const PRUNED_EDGE_STYLE = { stroke: '#4c5663', strokeDasharray: '4 4', strokeWid
 // Not run yet: muted neutral so it clearly recedes behind done/flowing edges.
 const PENDING_EDGE_STYLE = { stroke: '#a3b2a7', strokeWidth: 1.5, opacity: 0.8 };
 const DEFAULT_FIT_VIEW_OPTIONS = { padding: 0.38, maxZoom: 0.85 };
+
 type ConnectPort = 'default' | 'yes' | 'no';
 
 // Keep the arrowhead color in sync with the edge color so a "done"/"flowing"
@@ -147,6 +149,7 @@ function CanvasInner({
 }: GraphCanvasProps) {
   const { t } = useTranslation();
   const rf = useReactFlow();
+  const flowStore = useStoreApi();
   const wrapRef = useRef<HTMLDivElement>(null);
   const lastFocusToken = useRef<number>(-1);
   const initialViewportRef = useRef(initialViewport);
@@ -159,17 +162,11 @@ function CanvasInner({
     initialViewportRef.current = initialViewport;
   }, [initialViewport]);
 
-  // The initial camera (saved viewport, or a full-graph fit) is applied exactly
-  // ONCE per mounted canvas, on the first run where it can be computed. This
-  // effect also re-fires whenever nodes.length changes — re-fitting then would
-  // reset the user's pan/zoom on every node add/delete (notably in run-version
-  // editing, where initialViewport is intentionally undefined). Explicit
-  // re-fits are unaffected: callers bump viewportResetKey, which is part of the
-  // canvas key upstream and remounts this component with a fresh ref.
+  // Apply the initial camera once per canvas, preserving the user's pan and zoom as nodes change.
   const viewportInitializedRef = useRef(false);
 
   useEffect(() => {
-    if (viewportInitializedRef.current) return;
+    if (viewportInitializedRef.current || !rf.viewportInitialized) return;
     const viewport = initialViewportRef.current;
     // A zoom of 0 is not a real saved viewport — it is the Go zero value that
     // the backend serializes for workflows created without a canvas (e.g. via
@@ -183,11 +180,22 @@ function CanvasInner({
       void rf.setViewport(viewport, { duration: 0 });
       return;
     }
-    if (nodes.length > 0) {
-      viewportInitializedRef.current = true;
-      void rf.fitView({ ...DEFAULT_FIT_VIEW_OPTIONS, duration: 0 });
+    if (!nodes.length) return;
+    const { domNode, updateNodeInternals } = flowStore.getState();
+    const elements = domNode?.querySelectorAll<HTMLDivElement>('.react-flow__node');
+    if (!elements?.length) return;
+
+    // Queue the fit before refreshing node measurements. Controlled nodes can
+    // be replaced while the canvas opens, leaving the first fit without sizes.
+    const updates: Parameters<typeof updateNodeInternals>[0] = new Map();
+    for (const nodeElement of elements) {
+      const id = nodeElement.dataset.id;
+      if (id !== undefined) updates.set(id, { id, nodeElement, force: true });
     }
-  }, [isMobile, nodes.length, rf, viewportResetKey]);
+    viewportInitializedRef.current = true;
+    void rf.fitView({ ...DEFAULT_FIT_VIEW_OPTIONS, duration: 0 });
+    updateNodeInternals(updates);
+  }, [flowStore, isMobile, nodes.length, rf, viewportResetKey]);
 
   // Overlay run status + validation error flags onto node/edge visuals without
   // mutating the structural state owned by the page. The per-node object is

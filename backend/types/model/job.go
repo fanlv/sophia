@@ -237,6 +237,11 @@ type Job struct {
 	FirstModelID string `json:"firstModelId,omitempty"`
 }
 
+// AppearsInGroupChat includes Prompt timer runs in the shared home timeline.
+func (j *Job) AppearsInGroupChat() bool {
+	return j.GroupChat || (j.Mode == JobModeInteractive && j.ScheduleID != "")
+}
+
 // HasSession checks both interactive and graph node sessions owned by the job.
 func (j *Job) HasSession(id string) bool {
 	return id != "" && (slices.Contains(j.SessionIDs, id) || slices.Contains(j.GraphSessionIDs, id))

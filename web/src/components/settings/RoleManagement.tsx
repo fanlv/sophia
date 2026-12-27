@@ -22,7 +22,7 @@ export function RoleManagement() {
   useEffect(() => { void load(); }, [load]); useEffect(() => { if (selected) { setName(selected.name); setDescription(selected.description || ''); setSelectedPermissions(selected.permissions); } }, [selected]);
   const save = async () => { const endpoint = selected ? `/api/v1/roles/${selected.id}` : '/api/v1/roles'; const response = await fetch(endpoint, { method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(selected ? { version: selected.version } : {}), name, description, permissions: selectedPermissions }) }); if (!response.ok) { setMessage(await apiError(response)); return; } setSelectedID(''); setName(''); setDescription(''); setSelectedPermissions([]); await load(); };
   const affectedUsers = selected ? users.filter((user) => (user.roleIds || []).includes(selected.id)).length : 0;
-  const copy = () => { if (!selected) return; setSelectedID(''); setName(`${selected.name} 副本`); setDescription(selected.description); setSelectedPermissions([...selected.permissions]); };
+  const copy = () => { if (!selected) return; setSelectedID(''); setName(t('settings.roleManagement.copyName', { name: selected.name })); setDescription(selected.description); setSelectedPermissions([...selected.permissions]); };
   const remove = async () => {
     if (!selected || !(await confirm({
       title: t('settings.confirmDeleteRole', { name: selected.name }),
@@ -39,5 +39,81 @@ export function RoleManagement() {
     setSelectedID('');
     await load();
   };
-  return <div className="auth-admin"><section className="settings-section"><h3 className="settings-section-title">角色与权限</h3>{message && <pre className="auth-admin-message">{message}</pre>}<div className="auth-admin-list">{roles.map((role) => { const count = users.filter((user) => (user.roleIds || []).includes(role.id)).length; return <button key={role.id} data-role-id={role.id} className={selectedID === role.id ? 'active' : ''} onClick={() => setSelectedID(role.id)}><strong>{role.name}</strong><span>{role.builtIn ? '内置角色' : '自定义角色'} · {role.permissions.length} 项权限{canReadUsers ? ` · ${count} 个用户` : ''}</span></button>; })}</div>{canManage && <button className="settings-btn settings-btn-secondary" data-testid="role-new-button" onClick={() => { setSelectedID(''); setName(''); setDescription(''); setSelectedPermissions([]); }}>新建角色</button>}</section><section className="settings-section"><h3 className="settings-section-title">{selected ? `编辑 ${selected.name}` : '创建角色'}</h3><div className="settings-form-group"><label className="settings-label">名称</label><input className="settings-input" data-testid="role-name-input" value={name} disabled={!canManage || selected?.builtIn} onChange={(event) => setName(event.target.value)} /></div><div className="settings-form-group"><label className="settings-label">说明</label><input className="settings-input" data-testid="role-description-input" value={description} disabled={!canManage || selected?.builtIn} onChange={(event) => setDescription(event.target.value)} /></div><div className="auth-admin-permissions">{permissions.map((permission) => <label key={permission.id}><input type="checkbox" data-permission-id={permission.id} disabled={!canManage || selected?.builtIn} checked={selectedPermissions.includes(permission.id)} onChange={(event) => setSelectedPermissions((current) => event.target.checked ? [...current, permission.id] : current.filter((id) => id !== permission.id))} /><span><strong>{permission.id}</strong><small>{permission.description}</small></span></label>)}</div>{canManage && <div className="settings-btn-group">{selected && <button className="settings-btn settings-btn-secondary" onClick={copy}>复制为新角色</button>}{!selected?.builtIn && <button className="settings-btn settings-btn-primary" data-testid="role-save-button" disabled={!name} onClick={() => void save()}>保存</button>}{selected && !selected.builtIn && <button className="settings-btn settings-btn-danger" onClick={() => void remove()}>删除</button>}</div>}</section></div>;
+  const clearForm = () => {
+    setSelectedID('');
+    setName('');
+    setDescription('');
+    setSelectedPermissions([]);
+  };
+
+  return (
+    <div className="auth-admin">
+      <section className="settings-section">
+        <h3 className="settings-section-title">{t('settings.roleManagement.title')}</h3>
+        {message && <pre className="auth-admin-message" role="alert">{message}</pre>}
+        <div className="auth-admin-list">
+          {roles.map(role => {
+            const count = users.filter(user => (user.roleIds || []).includes(role.id)).length;
+            return (
+              <button type="button" key={role.id} data-role-id={role.id} className={selectedID === role.id ? 'active' : ''} onClick={() => setSelectedID(role.id)}>
+                <strong>{role.name}</strong>
+                <span>
+                  {t(role.builtIn ? 'settings.roleManagement.builtIn' : 'settings.roleManagement.custom')}
+                  {' · '}{t('settings.roleManagement.permissionCount', { count: role.permissions.length })}
+                  {canReadUsers && (' · ' + t('settings.roleManagement.userCount', { count }))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {canManage && (
+          <button type="button" className="settings-btn settings-btn-secondary" data-testid="role-new-button" onClick={clearForm}>
+            {t('settings.roleManagement.new')}
+          </button>
+        )}
+      </section>
+      {(selected || canManage) && (
+        <section className="settings-section">
+          <h3 className="settings-section-title">
+            {selected ? t(canManage && !selected.builtIn ? 'settings.roleManagement.edit' : 'settings.roleManagement.details', {
+              name: selected.name,
+            }) : t('settings.roleManagement.create')}
+          </h3>
+          <div className="settings-form-group">
+            <label className="settings-label" htmlFor="role-management-name">{t('settings.roleManagement.name')}</label>
+            <input id="role-management-name" className="settings-input" data-testid="role-name-input" value={name}
+              disabled={!canManage || selected?.builtIn} onChange={event => setName(event.target.value)} />
+          </div>
+          <div className="settings-form-group">
+            <label className="settings-label" htmlFor="role-management-description">{t('settings.roleManagement.description')}</label>
+            <input id="role-management-description" className="settings-input" data-testid="role-description-input" value={description}
+              disabled={!canManage || selected?.builtIn} onChange={event => setDescription(event.target.value)} />
+          </div>
+          <div className="auth-admin-permissions">
+            {permissions.map(permission => (
+              <label key={permission.id}>
+                <input type="checkbox" data-permission-id={permission.id} disabled={!canManage || selected?.builtIn}
+                  checked={selectedPermissions.includes(permission.id)}
+                  onChange={event => setSelectedPermissions(current => event.target.checked
+                    ? [...current, permission.id]
+                    : current.filter(id => id !== permission.id))} />
+                <span><strong>{permission.id}</strong><small>{permission.description}</small></span>
+              </label>
+            ))}
+          </div>
+          {canManage && (
+            <div className="settings-btn-group">
+              {selected && <button type="button" className="settings-btn settings-btn-secondary" onClick={copy}>{t('settings.roleManagement.copy')}</button>}
+              {!selected?.builtIn && (
+                <button type="button" className="settings-btn settings-btn-primary" data-testid="role-save-button" disabled={!name} onClick={() => void save()}>
+                  {t('common.save')}
+                </button>
+              )}
+              {selected && !selected.builtIn && <button type="button" className="settings-btn settings-btn-danger" onClick={() => void remove()}>{t('common.delete')}</button>}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
 }

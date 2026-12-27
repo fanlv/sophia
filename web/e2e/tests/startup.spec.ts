@@ -217,6 +217,12 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   })
   await page.route(url => url.pathname.startsWith('/api/v1/job/mention-') && url.pathname.endsWith('/message'),
     route => { outgoing.push(route) })
+  const copiedFile = { name: 'guide.md', path: path.join(betaDir, 'guide.md'), size: 8 }
+  const copyRequests: Array<{ jobId: string; path: string }> = []
+  await page.route('**/api/v1/execution-environments/copy-attachment', route => {
+    copyRequests.push(route.request().postDataJSON())
+    return route.fulfill({ json: copiedFile })
+  })
   const quote = {
     id: 'quote-e2e', jobId: 'quoted-job', sessionId: 'quoted-session', agentId: alpha.agentId,
     agent: { id: alpha.agentId, name: 'Dispatch Alpha' }, workdir: alphaDir, title: 'Quoted conversation',
@@ -233,17 +239,30 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
     localStorage.setItem('quartet:sent_history:' + agentId, JSON.stringify({ v: 1, items: [newer, older] }))
   }, beta.agentId)
 
+  let releaseAgents = () => {}
+  const agentsLoading = new Promise<void>(resolve => { releaseAgents = resolve })
+  await page.route('**/api/v1/agent/list', async route => {
+    await agentsLoading
+    await route.continue()
+  })
+
   await openAppWithAuth(page)
   const groupChat = page.getByTestId('group-chat-home')
   const composer = groupChat.getByRole('textbox', { name: 'Message' })
-  await composer.fill('Review @Alpha')
   const mentionList = groupChat.getByRole('listbox', { name: 'Mention an agent' })
+  try {
+    await composer.fill('Review @Alpha')
+    await expect(groupChat.getByText('No matching agents', { exact: true })).toBeVisible()
+  } finally {
+    releaseAgents()
+  }
   await expect(mentionList.getByRole('option', { name: /Dispatch Alpha/ })).toBeVisible()
   await composer.press('Tab')
   await composer.pressSequentially('@Beta')
   await expect(mentionList.getByRole('option', { name: /Dispatch Beta/ })).toBeVisible()
   await composer.press('Enter')
   await expect(composer).toHaveValue('Review @Dispatch Alpha @Dispatch Beta ')
+  await groupChat.getByRole('combobox', { name: 'Tool target' }).selectOption(alpha.agentId)
   await composer.pressSequentially('#guide')
   const guide = page.getByRole('option', { name: /guide\.md/ })
   await expect(guide).toBeVisible()
@@ -254,15 +273,30 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   const fileColor = await fileMention.evaluate(element => getComputedStyle(element).color)
   await expect(groupChat.locator('.chat-input-backdrop')).not.toHaveCSS('color', fileColor)
 
-  await groupChat.getByRole('button', { name: 'Send', exact: true }).click()
+  const send = groupChat.getByRole('button', { name: 'Send', exact: true })
+  await send.click()
+  const confirmation = page.getByRole('dialog', { name: 'Copy files as attachments?' })
+  await expect(confirmation).toContainText('Dispatch Beta')
+  await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  await expect(composer).toHaveValue('Review @Dispatch Alpha @Dispatch Beta #guide.md ')
+  expect(creates).toHaveLength(0)
+  expect(copyRequests).toHaveLength(0)
+  await send.click()
+  const copyAndSend = confirmation.getByRole('button', { name: 'Copy and send' })
+  await copyAndSend.click()
   await expect.poll(() => outgoing.length).toBe(2)
   expect(creates.sort()).toEqual([alpha.agentId, beta.agentId].sort())
   const success = outgoing.find(route => route.request().url().includes('mention-' + alpha.agentId))!
   const failure = outgoing.find(route => route.request().url().includes('mention-' + beta.agentId))!
   const alphaBody = success.request().postDataJSON()
   const betaBody = failure.request().postDataJSON()
-  expect(alphaBody.messages[0].content).toBe(betaBody.messages[0].content)
   expect(alphaBody.messages[0].content).toMatch(/^Review \[#guide\.md\]\(file:\/\//)
+  expect(alphaBody.messages[0].fileAttachments).toEqual([])
+  expect(betaBody.messages[0].content).toBe('Review guide.md')
+  expect(betaBody.messages[0].fileAttachments).toEqual([copiedFile])
+  expect(copyRequests).toHaveLength(1)
+  expect(copyRequests[0].jobId).toBe('mention-' + beta.agentId)
+  expect(await fs.realpath(copyRequests[0].path)).toBe(await fs.realpath(path.join(alphaDir, 'guide.md')))
   expect(alphaBody.clientMessageId).not.toBe(betaBody.clientMessageId)
   const alphaBubble = groupChat.locator(`[data-message-id="${alphaBody.clientMessageId}"]`)
   const betaBubble = groupChat.locator(`[data-message-id="${betaBody.clientMessageId}"]`)
@@ -277,7 +311,9 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await expect(betaBubble).toHaveCount(0)
   await expect(composer).toHaveValue('Review @Dispatch Alpha @Dispatch Beta #guide.md ')
   await composer.press('Enter')
+  await copyAndSend.click()
   await expect.poll(() => outgoing.length).toBe(3)
+  expect(copyRequests).toHaveLength(1)
   expect(outgoing[2].request().url()).toBe(failure.request().url())
   expect(outgoing[2].request().postDataJSON()).toEqual(betaBody)
   expect(creates.filter(id => id === alpha.agentId)).toHaveLength(1)
@@ -791,7 +827,7 @@ test('admin can create a role and user in the UI and the user completes forced p
   await expect(page.locator('.auth-admin-list button').filter({ hasText: username })).toBeVisible()
 
   await page.locator('[data-settings-subtab="roles"]').click()
-  await expect(page.locator('.auth-admin-list button').filter({ hasText: roleName })).toContainText('1 个用户')
+  await expect(page.locator('.auth-admin-list button').filter({ hasText: roleName })).toContainText('1 user')
 
   await page.context().clearCookies()
   await page.reload()
@@ -816,7 +852,13 @@ test('admin can create a role and user in the UI and the user completes forced p
   await expect(page.locator('[data-settings-subtab="users"]')).toHaveCount(0)
   await expect(page.locator('[data-settings-subtab="roles"]')).toHaveCount(0)
   await expect(page.getByTestId('settings-content').getByRole('button', { name: 'Sign out' })).toHaveCount(0)
-  await page.getByTestId('settings-modal').locator('footer').getByRole('button', { name: 'Sign out' }).click()
+  const signOut = page.getByTestId('settings-modal').locator('footer').getByRole('button', { name: 'Sign out' })
+  const signOutDialog = page.getByRole('dialog', { name: 'Sign out of Sophia?' })
+  await signOut.click()
+  await signOutDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(signOut).toBeVisible()
+  await signOut.click()
+  await signOutDialog.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByTestId('auth-gate')).toHaveAttribute('data-stage', 'login')
 
   // The browser and API fixtures start with the same administrator session.

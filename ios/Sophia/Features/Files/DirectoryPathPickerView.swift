@@ -39,6 +39,10 @@ struct DirectoryPathPickerView: View {
         directories.isEmpty && files.isEmpty
     }
 
+    private var emptyDirectoryLabel: String {
+        (allowsFileSelection ? "当前目录为空" : "当前目录没有子目录").localizedForApp
+    }
+
     private var entryCountSummary: String {
         if !allowsFileSelection {
             return AppLanguage.localizedFormat("%lld 个目录", Int64(directories.count))
@@ -119,6 +123,7 @@ struct DirectoryPathPickerView: View {
                 path: visibleParent,
                 pathKind: .directory,
                 actionAccessibilityLabel: "返回上级目录".localizedForApp,
+                actionIdentifier: "\(accessibilityIdentifierPrefix)-parent-directory",
                 actionDisabled: loading,
                 onOpen: { Task { await loadDirectory(visibleParent) } }
             )
@@ -135,6 +140,7 @@ struct DirectoryPathPickerView: View {
                 path: path,
                 pathKind: .directory,
                 actionAccessibilityLabel: AppLanguage.localizedFormat("打开目录 %@", directory),
+                actionIdentifier: "\(accessibilityIdentifierPrefix)-directory-\(directory)",
                 actionDisabled: loading,
                 onOpen: { Task { await loadDirectory(path) } }
             )
@@ -152,6 +158,7 @@ struct DirectoryPathPickerView: View {
                     path: path,
                     pathKind: .file,
                     actionAccessibilityLabel: AppLanguage.localizedFormat("选择文件 %@", file.name),
+                    actionIdentifier: "\(accessibilityIdentifierPrefix)-file-\(file.name)",
                     actionDisabled: loading,
                     onOpen: { select(path) }
                 )
@@ -161,7 +168,7 @@ struct DirectoryPathPickerView: View {
         if isEmptyDirectory, visibleParent == nil {
             emptyCard
         } else if isEmptyDirectory {
-            Text("当前目录为空".localizedForApp)
+            Text(emptyDirectoryLabel)
                 .font(.sophia(.detail))
                 .foregroundStyle(SophiaTheme.secondaryText)
                 .frame(maxWidth: .infinity)
@@ -182,7 +189,7 @@ struct DirectoryPathPickerView: View {
 
     private var emptyCard: some View {
         ContentUnavailableView {
-            Label("当前目录为空".localizedForApp, systemImage: "folder")
+            Label(emptyDirectoryLabel, systemImage: "folder")
                 .font(.sophia(.control, weight: .semibold))
         } description: {
             Text("仍可选择当前目录。".localizedForApp)

@@ -189,9 +189,9 @@ final class SophiaUITests: XCTestCase {
             "内容不足一屏时，第一条用户消息应紧接 Agent 信息。Agent \(agentContext.frame)，消息 \(firstUserMessage.frame)"
         )
         XCTAssertTrue(app.staticTexts["已完成第一轮检查。运行状态和操作反馈都已同步。"].exists)
-        XCTAssertTrue(app.staticTexts["TraeCode · GPT-5.6 · 标准 · 本机"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["本机 · TraeCode · GPT-5.6 · 标准"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["ASSISTANT"].exists)
-        XCTAssertTrue(app.staticTexts["AI 正在思考..."].exists)
+        XCTAssertTrue(timeline.descendants(matching: .any)["AI 正在思考"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["当前轮次运行中，新消息会保存到服务端队列并按顺序发送。"].exists)
         app.terminate()
         app.launchArguments.append("--preserve-ui-test-defaults")
@@ -698,8 +698,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(high.waitForExistence(timeout: 2))
         high.tap()
         XCTAssertTrue(panel.exists)
-        panel.swipeDown()
-        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        app.dismissSheet(using: panel)
         let selected = configuration.value as? String ?? ""
         XCTAssertTrue(selected.contains("GPT-5.4"))
         XCTAssertTrue(selected.contains("深入"))
@@ -753,11 +752,11 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.buttons["stats-ai-provider"].exists)
 
         range.tap()
-        app.buttons["stats-range-custom"].tap()
+        app.tapMenuOption("stats-range-custom", label: "自定义")
         XCTAssertTrue(app.buttons["stats-custom-from"].isHittable)
         XCTAssertTrue(app.buttons["stats-custom-to"].isHittable)
         range.tap()
-        app.buttons["stats-range-30d"].tap()
+        app.tapMenuOption("stats-range-30d", label: "30 天")
         XCTAssertFalse(app.buttons["stats-custom-from"].exists)
 
         modes.tap()
@@ -765,7 +764,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["每日 Token"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.descendants(matching: .any)["stats-period-detail"].exists)
         range.tap()
-        app.buttons["stats-range-24h"].tap()
+        app.tapMenuOption("stats-range-24h", label: "过去 24 小时")
         XCTAssertTrue(app.staticTexts["每小时 Token"].waitForExistence(timeout: 3))
         let views = [
             ("duration", "每小时耗时"),
@@ -800,7 +799,7 @@ final class SophiaUITests: XCTestCase {
         for _ in 0..<3 where !range.isHittable { app.swipeDown() }
         XCTAssertEqual(range.value as? String, "过去 24 小时")
         range.tap()
-        app.buttons["stats-range-7d"].tap()
+        app.tapMenuOption("stats-range-7d", label: "7 天")
         XCTAssertTrue(app.staticTexts["每日Agent用量"].waitForExistence(timeout: 3))
         XCTAssertFalse(periodToggle.exists)
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.45)).tap()
@@ -968,8 +967,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(model.waitForExistence(timeout: 3))
         model.tap()
         XCTAssertTrue(panel.exists)
-        panel.swipeDown()
-        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        app.dismissSheet(using: panel)
         XCTAssertTrue((configuration.value as? String ?? "").contains("GPT-5.4"))
         XCTAssertFalse(app.scrollViews["chat-timeline"].exists)
 
@@ -1555,11 +1553,21 @@ private extension XCUIApplication {
 
     func closeTaskList() {
         let listBar = navigationBars["任务列表"]
-        guard listBar.exists else { return }
-        let header = listBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        if listBar.exists { dismissSheet(using: listBar) }
+    }
+
+    func tapMenuOption(_ identifier: String, label: String) {
+        // Native Picker menu rows can expose only their title to UI automation.
+        let option = buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 3))
+        option.tap()
+    }
+
+    func dismissSheet(using navigationBar: XCUIElement) {
+        let sheetTop = navigationBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
         let bottom = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
-        header.press(forDuration: 0.05, thenDragTo: bottom)
-        XCTAssertTrue(listBar.waitForNonExistence(timeout: 3))
+        sheetTop.press(forDuration: 0.05, thenDragTo: bottom)
+        XCTAssertTrue(navigationBar.waitForNonExistence(timeout: 3))
     }
 }
 

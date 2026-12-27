@@ -2,6 +2,22 @@
   border-bottom: 1px solid var(--border);
 }
 
+.settings-page {
+  --panel-gutter: 18px;
+  align-self: center;
+  margin-inline: auto;
+  height: min(720px, calc(100% - 48px));
+  max-width: calc(100% - 48px);
+}
+
+@media (max-width: 768px) {
+  .settings-page {
+    --panel-gutter: 12px;
+    height: 100%;
+    max-width: 100%;
+  }
+}
+
 .settings-body {
   flex: 1;
   display: flex;

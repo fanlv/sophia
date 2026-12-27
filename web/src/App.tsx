@@ -1129,7 +1129,7 @@ function App() {
       : principal.permissions.includes('roles.read') ? 'roles' : 'account';
     return (
       <div className="app-layout">
-        <Settings initialTab={initialTab} onClose={() => undefined} />
+        <Settings initialTab={initialTab} />
       </div>
     );
   }

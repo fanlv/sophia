@@ -27,14 +27,14 @@ var (
 )
 
 type Service struct {
-	repo           *repository.TaskPushRepo
-	repoErr        error
-	messages       *repository.PushMessageRepo
-	messagesErr    error
-	messagesMu     sync.RWMutex
-	authorize      func(sessionHash, userID string) (bool, error)
-	userIsActive   func(userID string) bool
-	lookupJobTitle func(jobID string) (string, bool)
+	repo         *repository.TaskPushRepo
+	repoErr      error
+	messages     *repository.PushMessageRepo
+	messagesErr  error
+	messagesMu   sync.RWMutex
+	authorize    func(sessionHash, userID string) (bool, error)
+	userIsActive func(userID string) bool
+	lookupJob    func(jobID string) (*model.Job, bool)
 
 	// Job callbacks use the atomic snapshot so credential writes and in-flight
 	// HTTP requests never delay job completion. The management lock protects
@@ -50,13 +50,13 @@ type Service struct {
 	wake     chan struct{}
 }
 
-func NewService(authorize func(string, string) (bool, error), userIsActive func(string) bool, lookupJobTitle func(string) (string, bool)) *Service {
+func NewService(authorize func(string, string) (bool, error), userIsActive func(string) bool, lookupJob func(string) (*model.Job, bool)) *Service {
 	repo, repoErr := repository.NewTaskPushRepo()
 	messages, messagesErr := repository.NewPushMessageRepo()
 	service := &Service{
 		repo: repo, repoErr: repoErr,
 		messages: messages, messagesErr: messagesErr,
-		authorize: authorize, userIsActive: userIsActive, lookupJobTitle: lookupJobTitle,
+		authorize: authorize, userIsActive: userIsActive, lookupJob: lookupJob,
 		observed: make(map[string]model.TaskPushEvent), wake: make(chan struct{}, 1),
 	}
 	service.initializeKeys()
@@ -328,6 +328,11 @@ func (s *Service) enqueue(now time.Time) error {
 			if _, exists := state.Dispatches[id]; exists || !runtime.accepts(event, now) {
 				continue
 			}
+			if event.MessageID == "" {
+				if job, exists := s.lookupJob(event.JobID); exists && job.ScheduleID != "" {
+					continue
+				}
+			}
 			state.Dispatches[id] = newDispatch(state.Devices, runtime.client.config, event, now)
 			changed = true
 		}
@@ -408,6 +413,11 @@ func (s *Service) deliver(ctx context.Context, item deliveryItem) *deliveryResul
 		delivery.Error = err.Error()
 		return result
 	}
+	if payload == nil {
+		result.delivery = item.delivery
+		result.delivery.Finished = true
+		return result
+	}
 	allowed, err := s.authorize(item.device.SessionHash, item.device.UserID)
 	if err != nil {
 		delivery.Error = err.Error()
@@ -433,7 +443,7 @@ func (s *Service) deliver(ctx context.Context, item deliveryItem) *deliveryResul
 		result.delivery = item.delivery
 		return result
 	}
-	resp, err := runtime.client.send(ctx, item.device, delivery.ID, item.event.ExpiresAt().Unix(), payload)
+	resp, err := runtime.client.send(ctx, item.device, delivery.ID, item.event.ExpiresAt().Unix(), *payload)
 	delivery.APNSStatus, delivery.APNSID = resp.Status, resp.ID
 	result.send = newSendResult(runtime.client.config.KeyID, resp, err)
 	delivery.Error = result.send.Error

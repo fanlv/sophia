@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown, ArrowUp, ChevronRight, CornerDownRight, Cpu, Folder, FolderOpen, ImagePlus,
+  Pencil, Plus, Server, SlidersHorizontal, Star, Trash2, UserRound, UserRoundCheck,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../../auth';
 import { useACPThoughtLevels } from '../../hooks/useACPThoughtLevels';
@@ -11,6 +15,7 @@ import { isWorkdirTemplate, resolveAgentWorkdir } from '../../api/agentWorkdir';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
 import { ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
+import { AIProviderActionMenu } from './AIProviderDirectoryControls';
 import type { AIProviderInfo, AgentRecord } from '../../types';
 import {
   registerAgentPrefs,
@@ -126,12 +131,13 @@ export function AgentsSettings() {
     }
   };
 
-  const handleMove = useCallback(async (index: number, direction: -1 | 1) => {
+  const handleMove = useCallback(async (id: string, direction: -1 | 1) => {
     if (organizing) return;
+    const index = agents.findIndex(item => item.id === id);
     const targetIndex = index + direction;
     const ws = agents[index];
     const target = agents[targetIndex];
-    if (!ws || !target || ws.favorite !== target.favorite) return;
+    if (!ws || !target || ws.isMain || target.isMain || ws.favorite !== target.favorite) return;
 
     const reordered = agents.slice();
     [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]];
@@ -179,10 +185,7 @@ export function AgentsSettings() {
         <h3>{t('settings.agent.title')}</h3>
         {canWrite && (
           <button className="timer-button timer-button-primary" disabled={opening} onClick={() => setFormState({ mode: 'create' })}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
+            <Plus size={14} aria-hidden="true" />
             {t('settings.agent.createAgent')}
           </button>
         )}
@@ -197,58 +200,69 @@ export function AgentsSettings() {
       ) : (
         <div className="ws-settings-list">
           {agents.map((ws, index) => {
+            const name = ws.title || ws.id;
             const isMain = ws.isMain === true;
             const canMoveUp = !isMain && index > 0 && !agents[index - 1].isMain && agents[index - 1].favorite === ws.favorite;
-            const canMoveDown = !isMain && index < agents.length - 1 && agents[index + 1].favorite === ws.favorite;
+            const canMoveDown = !isMain && index < agents.length - 1 && !agents[index + 1].isMain && agents[index + 1].favorite === ws.favorite;
+            const workdir = ws.workdir || ws.workdirTemplate || t('settings.agent.noWorkdir');
+            const providerId = ws.defaultAIProvider;
+            const provider = aiProviders.find(item => item.ai_provider_id === providerId || item.type === providerId)?.display_name || providerId;
+            const defaults = provider || ws.defaultModel
+              ? t('settings.agent.defaultPrefs', { aiProvider: provider || '—', model: ws.defaultModel || '—' }) : '';
+            const favoriteLabel = ws.favorite ? t('settings.agent.unfavorite') : t('settings.agent.favorite');
             return (
-              <div key={ws.id} className="ws-settings-row">
-                <AgentAvatar name={ws.title || ws.id} avatarUrl={ws.avatarUrl} color={agentColor(ws)} size={36} />
-                <div className="ws-settings-row-main">
-                  <div className="ws-settings-row-title">
-                    {ws.title || ws.id}
-                    {isMain && <span className="ws-settings-row-badge">{t('settings.agent.defaultBadge')}</span>}
-                  </div>
-                  <div className="ws-settings-row-path">{ws.workdir || ws.workdirTemplate || t('settings.agent.noWorkdir')}</div>
-                  {(ws.defaultAIProvider || ws.defaultModel) && (
-                    <div className="ws-settings-row-prefs">
-                      {t('settings.agent.defaultPrefs', { aiProvider: ws.defaultAIProvider || '—', model: ws.defaultModel || '—' })}
-                    </div>
-                  )}
-                </div>
-                {canWrite && <div className="ws-settings-row-order">
+              <div key={ws.id} className="ws-settings-row" data-main={isMain || undefined} data-can-write={canWrite || undefined}>
+                <button type="button" className="ws-settings-row-content" disabled={opening} onClick={() => void openAgent(ws.id)}>
+                  <AgentAvatar name={name} avatarUrl={ws.avatarUrl} color={agentColor(ws)} size={38} />
+                  <span className="ws-settings-row-main">
+                    <span className="ws-settings-row-title">
+                      <span>{name}</span>
+                      {isMain && <span className="ws-settings-row-badge">{t('settings.agent.defaultBadge')}</span>}
+                    </span>
+                    {ws.description && <span className="ws-settings-row-description">{ws.description}</span>}
+                    <span className="ws-settings-row-metadata">
+                      <span className="ws-settings-row-meta">
+                        <Folder size={13} aria-hidden="true" />
+                        <span className="ws-settings-row-path" title={workdir}>{workdir}</span>
+                      </span>
+                      {defaults && <span className="ws-settings-row-meta">
+                        <Cpu size={13} aria-hidden="true" />
+                        <span>{defaults}</span>
+                      </span>}
+                    </span>
+                  </span>
+                  {!canWrite && <ChevronRight className="ws-settings-row-chevron" size={15} aria-hidden="true" />}
+                </button>
+                {canWrite && <div className="ws-settings-row-tools">
                   <button
-                    className={`ws-settings-favorite${ws.favorite ? ' active' : ''}`}
+                    type="button"
+                    className="ws-settings-favorite"
+                    data-favorite={ws.favorite || undefined}
                     onClick={() => void handleFavorite(ws)}
                     disabled={organizing}
-                    aria-label={ws.favorite ? t('settings.agent.unfavorite') : t('settings.agent.favorite')}
-                    title={ws.favorite ? t('settings.agent.unfavorite') : t('settings.agent.favorite')}
-                  >{ws.favorite ? '★' : '☆'}</button>
-                  <button
-                    onClick={() => void handleMove(index, -1)}
-                    disabled={organizing || !canMoveUp}
-                    aria-label={t('settings.agent.moveUp')}
-                    title={t('settings.agent.moveUp')}
-                  >↑</button>
-                  <button
-                    onClick={() => void handleMove(index, 1)}
-                    disabled={organizing || !canMoveDown}
-                    aria-label={t('settings.agent.moveDown')}
-                    title={t('settings.agent.moveDown')}
-                  >↓</button>
+                    aria-label={favoriteLabel}
+                    title={favoriteLabel}
+                  ><Star size={16} fill={ws.favorite ? 'currentColor' : 'none'} aria-hidden="true" /></button>
+                  <AIProviderActionMenu label={t('settings.agent.moreActions', { name })}>
+                    <button type="button" disabled={opening} onClick={() => void openAgent(ws.id)}>
+                      <Pencil size={14} aria-hidden="true" /> {t('common.edit')}
+                    </button>
+                    {canMoveUp && <button type="button" disabled={organizing} onClick={() => void handleMove(ws.id, -1)}>
+                      <ArrowUp size={14} aria-hidden="true" /> {t('settings.agent.moveUp')}
+                    </button>}
+                    {canMoveDown && <button type="button" disabled={organizing} onClick={() => void handleMove(ws.id, 1)}>
+                      <ArrowDown size={14} aria-hidden="true" /> {t('settings.agent.moveDown')}
+                    </button>}
+                    {!isMain && <>
+                      <button type="button" disabled={organizing} onClick={() => void handleSetMain(ws)}>
+                        <UserRoundCheck size={14} aria-hidden="true" /> {t('settings.agent.setMain')}
+                      </button>
+                      <button type="button" className="ai-provider-destructive-action" disabled={organizing} onClick={() => setDeleteConfirm(ws)}>
+                        <Trash2 size={14} aria-hidden="true" /> {t('common.delete')}
+                      </button>
+                    </>}
+                  </AIProviderActionMenu>
                 </div>}
-                <div className="ws-settings-row-actions">
-                  <button disabled={opening} onClick={() => void openAgent(ws.id)}>{canWrite ? t('common.edit') : t('settings.agent.view')}</button>
-                  {canWrite && !isMain && <button
-                    disabled={organizing}
-                    onClick={() => void handleSetMain(ws)}
-                  >{t('settings.agent.setMain')}</button>}
-                  {canWrite && !isMain && <button
-                    className="danger"
-                    disabled={organizing}
-                    onClick={() => setDeleteConfirm(ws)}
-                    title={t('common.delete')}
-                  >{t('common.delete')}</button>}
-                </div>
               </div>
             );
           })}
@@ -481,6 +495,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
         initialFocus={mode === 'create' && canWrite ? nameInput : undefined}
         actions={
           <>
+            {error && <div role="alert" className="ws-form-error ws-form-save-error" tabIndex={0}>{error}</div>}
             <button type="button" className="timer-button" onClick={requestClose} disabled={saving}>
               {t(canWrite ? 'common.cancel' : 'common.close')}
             </button>
@@ -491,61 +506,80 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
         }
       >
         <fieldset className="ws-form-fields" disabled={!canEdit}>
-          <div className="ws-form-identity">
-            <div className="ws-form-field">
-              <div className="ws-form-label">{t('settings.agent.avatar')}</div>
-              <div className="ws-form-avatar">
-                <AgentAvatar name={title} avatarUrl={avatarUrl} color={initial?.color} size={36} />
-                {isMain && <span className="ws-settings-row-badge">{t('settings.agent.defaultBadge')}</span>}
-                {canWrite && (
-                  <div className="ws-form-avatar-actions">
+          <fieldset className="form-section ws-form-section">
+            <legend>
+              <UserRound size={15} aria-hidden="true" />
+              {t('settings.agent.formBasics')}
+              {isMain && <span className="ws-settings-row-badge">{t('settings.agent.defaultBadge')}</span>}
+            </legend>
+            <div className="ws-form-identity">
+              <div className="ws-form-field">
+                <span className="ws-form-label">{t('settings.agent.avatar')}</span>
+                <div className="ws-form-avatar">
+                  {canWrite ? <>
                     <input ref={avatarInput} id="agent-avatar-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp"
                       hidden disabled={readingAvatar} onChange={(event) => {
                         readAvatar(event.currentTarget.files?.[0]);
                         event.currentTarget.value = '';
                       }} />
-                    <button type="button" className="timer-button" disabled={readingAvatar} onClick={() => avatarInput.current?.click()}>
-                      {t('settings.agent.chooseAvatar')}
+                    <button type="button" className="ws-form-choose-avatar" disabled={readingAvatar}
+                      aria-label={t('settings.agent.chooseAvatar')} title={t('settings.agent.chooseAvatar')}
+                      onClick={() => avatarInput.current?.click()}>
+                      <AgentAvatar name={title} avatarUrl={avatarUrl} color={initial?.color} size={44} />
+                      <span className="ws-form-avatar-mark"><ImagePlus size={11} aria-hidden="true" /></span>
                     </button>
-                    {avatarUrl && <button type="button" className="timer-button timer-button-danger" disabled={readingAvatar}
-                      onClick={() => setAvatarDataUrl('')}>{t('settings.agent.removeAvatar')}</button>}
-                  </div>
-                )}
+                    {avatarUrl && <button type="button" className="timer-button timer-button-icon timer-button-danger" disabled={readingAvatar}
+                      aria-label={t('settings.agent.removeAvatar')} title={t('settings.agent.removeAvatar')}
+                      onClick={() => setAvatarDataUrl('')}><Trash2 size={15} aria-hidden="true" /></button>}
+                  </> : <AgentAvatar name={title} avatarUrl={avatarUrl} color={initial?.color} size={44} />}
+                </div>
+              </div>
+              <div className="ws-form-field ws-form-name">
+                <label htmlFor="agent-name">{t('settings.agent.formName')}</label>
+                <input ref={nameInput} className="form-control" id="agent-name" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('settings.agent.formNamePlaceholder')} />
               </div>
             </div>
             <div className="ws-form-field">
-              <label htmlFor="agent-name">{t('settings.agent.formName')}</label>
-              <input ref={nameInput} className="form-control" id="agent-name" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('settings.agent.formNamePlaceholder')} />
+              <label htmlFor="agent-description">{t('settings.agent.formDescription')}</label>
+              <textarea className="form-control" id="agent-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('settings.agent.formDescPlaceholder')} rows={2} />
             </div>
-          </div>
-          <div className="ws-form-field">
-            <label htmlFor="agent-description">{t('settings.agent.formDescription')}</label>
-            <textarea className="form-control" id="agent-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('settings.agent.formDescPlaceholder')} rows={2} />
-          </div>
-          <div className="ws-form-field">
-            <label htmlFor="agent-environment">{t('executionEnvironments.title')}</label>
-            <ExecutionEnvironmentPicker id="agent-environment" environments={environments} value={environmentId}
-              canSelect={item => item.id === 'local' || item.status === 'online'}
-              onChange={nextEnvironment => {
-                setEnvironmentId(nextEnvironment);
-                if (!dynamicWorkdir) setWorkdir('');
-                setPrefs({});
-                setThoughtLevel('');
-                setError('');
-              }} />
-          </div>
-          <div className="ws-form-field">
-            <label htmlFor="agent-workdir">{t(environmentId === 'local' ? 'settings.agent.formWorkdir' : 'settings.agent.formRemoteWorkdir')}</label>
-            <div className="ws-form-workdir">
-              <input className="form-control" id="agent-workdir" aria-describedby="agent-workdir-hint" value={workdir} onChange={(e) => setWorkdir(e.target.value)} placeholder={t('settings.agent.formWorkdirPlaceholder')} spellCheck={false} />
-              <button type="button" className="timer-button" onClick={() => setShowDirPicker(true)}>{t('common.browse')}</button>
+          </fieldset>
+          <fieldset className="form-section ws-form-section">
+            <legend><Server size={15} aria-hidden="true" />{t('settings.agent.formExecution')}</legend>
+            <div className="ws-form-field">
+              <label htmlFor="agent-environment">{t('executionEnvironments.title')}</label>
+              <ExecutionEnvironmentPicker id="agent-environment" environments={environments} value={environmentId}
+                canSelect={item => item.id === 'local' || item.status === 'online'}
+                onChange={nextEnvironment => {
+                  setEnvironmentId(nextEnvironment);
+                  if (!dynamicWorkdir) setWorkdir('');
+                  setPrefs({});
+                  setThoughtLevel('');
+                  setError('');
+                }} />
             </div>
-            <span className="ws-form-hint" id="agent-workdir-hint">{t('settings.agent.workdirHint')}</span>
-            {dynamicWorkdir && resolvedWorkdir && <code className="ws-form-hint">{resolvedWorkdir}</code>}
-            {dynamicWorkdir && workdirError && <div role="alert" className="ws-form-error">{workdirError}</div>}
-          </div>
+            <div className="ws-form-field">
+              <label htmlFor="agent-workdir">{t(environmentId === 'local' ? 'settings.agent.formWorkdir' : 'settings.agent.formRemoteWorkdir')}</label>
+              <div className="ws-form-workdir">
+                <input className="form-control" id="agent-workdir" aria-describedby="agent-workdir-hint" value={workdir} onChange={(e) => setWorkdir(e.target.value)} placeholder={t('settings.agent.formWorkdirPlaceholder')} spellCheck={false} />
+                <button type="button" className="timer-button timer-button-icon timer-button-quiet"
+                  aria-label={t('common.browse')} title={t('common.browse')} onClick={() => setShowDirPicker(true)}>
+                  <FolderOpen size={16} aria-hidden="true" />
+                </button>
+              </div>
+              {dynamicWorkdir && workdirError ? (
+                <div role="alert" id="agent-workdir-hint" className="ws-form-error">{workdirError}</div>
+              ) : dynamicWorkdir && resolvedWorkdir ? (
+                <span className="ws-form-resolved ws-form-hint" id="agent-workdir-hint">
+                  <CornerDownRight size={13} aria-hidden="true" /><code>{resolvedWorkdir}</code>
+                </span>
+              ) : (
+                <span className="ws-form-hint" id="agent-workdir-hint">{t('settings.agent.workdirHint')}</span>
+              )}
+            </div>
+          </fieldset>
           <fieldset className="form-section" aria-describedby="agent-defaults-hint">
-            <legend>{t('settings.agent.formDefaults')}</legend>
+            <legend><SlidersHorizontal size={15} aria-hidden="true" />{t('settings.agent.formDefaults')}</legend>
             <div className="form-picker-fields">
               <div className="form-picker-field">
                 <label htmlFor="agent-provider">{t('settings.agent.formDefaultAIProvider')}</label>
@@ -604,7 +638,6 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
             <textarea className="form-control" id="agent-instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={5} spellCheck={false} />
           </div>
         </fieldset>
-        {error && <div role="alert" className="ws-form-error">{error}</div>}
       </FormDialog>
       {showDiscardConfirm && (
         <ConfirmDialog

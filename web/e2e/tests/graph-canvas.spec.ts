@@ -163,6 +163,8 @@ async function waitForRunStatus(
 
 test('graph canvas: create and save a workflow, then it appears in the library', async ({ page, request }) => {
   await openGraphCanvas(page, request, 'create')
+  await expect(page.getByTestId('graph-node-start')).toBeInViewport({ ratio: 0.95 })
+  await expect(page.getByTestId('graph-node-end')).toBeInViewport({ ratio: 0.95 })
 
   const unique = `e2e-create-${Date.now()}`
   await page.getByTestId('graph-name-input').fill(unique)
@@ -630,6 +632,9 @@ test('graph run: version edit rejects changing a succeeded node config (backend 
 test('graph mobile: inspector bottom drawer can collapse and reopens on node selection', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openGraphCanvas(page, request, 'mobile')
+  const description = page.getByTestId('graph-description-input')
+  await description.fill('Mobile description')
+  await expect(description).toHaveValue('Mobile description')
 
   // Secondary actions collapse into the "⋯" overflow menu on mobile: hidden
   // until opened, visible inside the menu, hidden again after it closes.

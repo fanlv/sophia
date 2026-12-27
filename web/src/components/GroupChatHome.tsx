@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
 import { requestJSON } from '../api/requestJSON';
-import { useDiscardConfirmation } from '../contexts/Confirmation';
+import { useConfirmation } from '../contexts/Confirmation';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useACPThoughtLevels } from '../hooks/useACPThoughtLevels';
@@ -109,7 +109,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   sessionFavorites: SessionFavorites;
 }) {
   const { t } = useTranslation();
-  const confirm = useDiscardConfirmation();
+  const confirm = useConfirmation();
   const principal = useAuthPrincipal();
   const { status: connectionStatus } = useConnectionStatus();
   const isMobile = useIsMobile();
@@ -339,12 +339,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   function applyComposerText(text: string) {
     setDraft(text);
     composer.close();
-    requestAnimationFrame(() => {
-      const input = textarea.current;
-      if (!input) return;
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
+    composer.focusAtEnd();
   }
 
   function applyHistoryItem(item: SentMessageHistoryItem) {
@@ -480,9 +475,13 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     setError('');
     setSendError('');
     try {
-      if (copyTargets.length > 0 && !await confirm(t('executionEnvironments.confirmCopyReferences', {
-        agents: copyTargets.map(({ agent }) => agent.name).join(', '),
-      }))) return;
+      if (copyTargets.length > 0 && !await confirm({
+        title: t('executionEnvironments.copyReferencesTitle'),
+        message: t('executionEnvironments.confirmCopyReferences', {
+          agents: copyTargets.map(({ agent }) => agent.name).join(', '),
+        }),
+        confirmLabel: t('executionEnvironments.copyAndSend'),
+      })) return;
       const deliveries = destinations.map(destination => {
         const create = 'create' in destination ? destination.create : undefined;
         const existingJob = 'jobId' in destination ? destination.jobId : undefined;

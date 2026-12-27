@@ -583,6 +583,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
   const isMobile = useIsMobile();
+  const libraryInDrawer = useIsMobile(1180);
   const [workflows, setWorkflows] = useState<GraphWorkflowSummary[]>([]);
   // Which library tab is active: 'user' = workflows authored in this UI,
   // 'cli' = workflows created/managed by a model through the CLI. The list is
@@ -618,17 +619,15 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   // Mobile starts with the bottom drawer collapsed so the whole canvas stays
   // visible on load; selecting a node auto-opens it (see the effect below).
   const [inspectorDrawerOpen, setInspectorDrawerOpen] = useState(() => !isMobile);
-  // Mobile-only: the workflow library is an off-canvas left drawer (it would
-  // otherwise collapse to a sliver in the stacked layout). Desktop ignores this.
   const [libraryOpen, setLibraryOpen] = useState(false);
   const libraryToggleRef = useRef<HTMLButtonElement>(null);
   const libraryCloseRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!isMobile || !libraryOpen) return;
+    if (!libraryInDrawer || !libraryOpen) return;
     libraryCloseRef.current?.focus({ preventScroll: true });
     const toggle = libraryToggleRef.current;
     return () => toggle?.focus({ preventScroll: true });
-  }, [isMobile, libraryOpen]);
+  }, [libraryInDrawer, libraryOpen]);
 
   const [focus, setFocus] = useState<GraphCanvasFocus>({ token: 0 });
   const [loadedConfig, setLoadedConfig] = useState<GraphConfig>(initialConfig);
@@ -2106,8 +2105,8 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
       <main className="graph-page-main">
         <aside
           id="graph-workflow-library"
-          className={`graph-sidebar${isMobile && libraryOpen ? ' graph-sidebar-open' : ''}`}
-          inert={isMobile && !libraryOpen}
+          className={`graph-sidebar${libraryInDrawer && libraryOpen ? ' graph-sidebar-open' : ''}`}
+          inert={libraryInDrawer && !libraryOpen}
         >
           <div className="graph-sidebar-top">
             <div>
@@ -2125,7 +2124,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
                   <path d="M5 12h14" />
                 </svg>
               </button>}
-              {isMobile && (
+              {libraryInDrawer && (
                 <button
                   type="button"
                   ref={libraryCloseRef}
@@ -2190,14 +2189,14 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
 
         </aside>
 
-        {isMobile && libraryOpen && (
+        {libraryInDrawer && libraryOpen && (
           <div className="graph-sidebar-overlay" onClick={() => setLibraryOpen(false)} aria-hidden="true" />
         )}
 
         <section className="graph-editor">
           <div className="graph-editor-head">
             <div className="graph-editor-title">
-              {isMobile && (
+              {libraryInDrawer && (
                 <button
                   type="button"
                   ref={libraryToggleRef}

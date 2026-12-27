@@ -235,24 +235,30 @@ func (s *Service) recoverMessages(ctx context.Context) {
 	}
 }
 
-func (s *Service) deliveryPayload(item deliveryItem) (apnsPayload, error) {
+func (s *Service) deliveryPayload(item deliveryItem) (*apnsPayload, error) {
 	event := item.event
 	if event.MessageID == "" {
-		title, exists := s.lookupJobTitle(event.JobID)
-		if !exists {
-			return apnsPayload{}, errors.New("task is no longer available")
+		job, exists := s.lookupJob(event.JobID)
+		if !exists || job.Deleted {
+			return nil, errors.New("task is no longer available")
 		}
-		return taskPayload(event, title, item.device), nil
+		// A scheduled job may still have a delivery queued before the upgrade.
+		if job.ScheduleID != "" {
+			return nil, nil
+		}
+		payload := taskPayload(event, job.Title, item.device)
+		return &payload, nil
 	}
 	if err := s.messageArchiveError(); err != nil {
-		return apnsPayload{}, err
+		return nil, err
 	}
 	record, err := s.messages.Record(event.UserID, event.MessageID)
 	if err != nil {
-		return apnsPayload{}, err
+		return nil, err
 	}
 	if record.CreatedAt != event.FinishedAt {
-		return apnsPayload{}, errors.New("push message no longer matches this delivery")
+		return nil, errors.New("push message no longer matches this delivery")
 	}
-	return messagePayload(item.device.ID, event.MessageID, apnsAlert{Title: record.AlertTitle, Body: record.AlertBody}), nil
+	payload := messagePayload(item.device.ID, event.MessageID, apnsAlert{Title: record.AlertTitle, Body: record.AlertBody})
+	return &payload, nil
 }

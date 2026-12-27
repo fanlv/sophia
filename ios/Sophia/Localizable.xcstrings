@@ -14279,6 +14279,23 @@
         }
       }
     },
+    "当前目录没有子目录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No subdirectories"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前目录没有子目录"
+          }
+        }
+      }
+    },
     "此目录仅包含隐藏项" : {
       "extractionState" : "manual",
       "localizations" : {

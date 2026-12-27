@@ -67,7 +67,7 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 			continue
 		}
 		quotedSessionID := firstNonEmptyString(message.ReplyToSessionID, req.SessionID)
-		if !j.GroupChat || quotedSessionID == "" || message.ReplyTo == "" || len(message.Quote) > 4096 {
+		if !j.AppearsInGroupChat() || quotedSessionID == "" || message.ReplyTo == "" || len(message.Quote) > 4096 {
 			httputil.BadRequest(c, "a quoted reply requires a group chat session, a message ID and a quote of at most 4096 bytes")
 			return
 		}

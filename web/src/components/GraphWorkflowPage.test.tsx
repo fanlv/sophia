@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphConfig, GraphRun, GraphWorkflow, GraphWorkflowSummary } from '../types/graph';
 import i18n from '../i18n';
 import { GraphWorkflowPage } from './GraphWorkflowPage';
@@ -83,6 +83,13 @@ function stubBaseFetch(extra?: (url: string) => Response | null) {
 function renderPage() {
   return render(<GraphWorkflowPage onRunStarted={() => {}} />);
 }
+
+beforeEach(() => {
+  // React Flow reads the viewport scale during measurement. jsdom lacks DOMMatrixReadOnly.
+  vi.stubGlobal('DOMMatrixReadOnly', class {
+    readonly m22 = 1;
+  });
+});
 
 afterEach(() => {
   window.history.replaceState({}, '', '/');
