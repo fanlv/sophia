@@ -7,6 +7,7 @@ import { AgentAvatar } from '../AgentAvatar';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { DirPicker } from '../DirPicker';
 import { fetchAIProviderList } from '../../api/aiProviders';
+import { isWorkdirTemplate, resolveAgentWorkdir } from '../../api/agentWorkdir';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
 import { ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
@@ -241,7 +242,7 @@ export function AgentsSettings() {
                     {ws.title || ws.id}
                     {isMain && <span className="ws-settings-row-badge">{t('settings.agent.defaultBadge')}</span>}
                   </div>
-                  <div className="ws-settings-row-path">{ws.workdir || t('settings.agent.noWorkdir')}</div>
+                  <div className="ws-settings-row-path">{ws.workdir || ws.workdirTemplate || t('settings.agent.noWorkdir')}</div>
                   {(ws.defaultAIProvider || ws.defaultModel) && (
                     <div className="ws-settings-row-prefs">
                       {t('settings.agent.defaultPrefs', { aiProvider: ws.defaultAIProvider || '—', model: ws.defaultModel || '—' })}
@@ -332,8 +333,10 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
   const aiProviders = environmentId === 'local' ? localProviders : remoteProviders?.id === environmentId ? remoteProviders.items : [];
   const [title, setTitle] = useState(initial?.title || '');
   const [description, setDescription] = useState(initial?.description || '');
-  const [workdir, setWorkdir] = useState(initial?.workdir || '');
-  const [baselineWorkdir, setBaselineWorkdir] = useState(initial?.workdir || '');
+  const initialWorkdir = initial?.workdirTemplate ?? initial?.workdir ?? '';
+  const [workdir, setWorkdir] = useState(initialWorkdir);
+  const [baselineWorkdir, setBaselineWorkdir] = useState(initialWorkdir);
+  const [workdirPreview, setWorkdirPreview] = useState<{ environmentId: string; input: string; workdir?: string; error?: string }>();
   const [showDirPicker, setShowDirPicker] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const avatarInput = useRef<HTMLInputElement>(null);
@@ -385,6 +388,30 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
       cancelled = true;
     };
   }, [mode, environmentId]);
+
+  const workdirInput = workdir.trim();
+  const dynamicWorkdir = workdirInput === initialWorkdir ? !!initial?.workdirTemplate : isWorkdirTemplate(workdirInput);
+  const sameWorkdir = environmentId === (initial?.environmentId || 'local') && workdirInput === initialWorkdir;
+  const preview = workdirPreview?.environmentId === environmentId && workdirPreview.input === workdirInput ? workdirPreview : undefined;
+  const resolvedWorkdir = sameWorkdir ? initial?.workdir : preview?.workdir;
+  const workdirError = sameWorkdir ? initial?.workdirError : preview?.error;
+
+  useEffect(() => {
+    if (!canWrite || !dynamicWorkdir || sameWorkdir) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void resolveAgentWorkdir(environmentId, { workdir: workdirInput }, controller.signal)
+        .then(({ workdir }) => {
+          if (!controller.signal.aborted) setWorkdirPreview({ environmentId, input: workdirInput, workdir });
+        }).catch(error => {
+          if (!controller.signal.aborted) setWorkdirPreview({ environmentId, input: workdirInput, error: error instanceof Error ? error.message : String(error) });
+        });
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [canWrite, dynamicWorkdir, environmentId, sameWorkdir, workdirInput]);
 
   const isDirty =
     title !== (initial?.title || '') ||
@@ -535,19 +562,21 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
               canSelect={item => item.id === 'local' || item.status === 'online'}
               onChange={nextEnvironment => {
                 setEnvironmentId(nextEnvironment);
-                setWorkdir('');
+                if (!dynamicWorkdir) setWorkdir('');
                 setPrefs({});
                 setThoughtLevel('');
                 setError('');
               }} />
           </div>
           <div className="ws-form-field">
-            <label htmlFor="agent-workdir">{t('settings.agent.formWorkdir')}</label>
+            <label htmlFor="agent-workdir">{t(environmentId === 'local' ? 'settings.agent.formWorkdir' : 'settings.agent.formRemoteWorkdir')}</label>
             <div className="ws-form-workdir">
-              <input className="form-control" id="agent-workdir" aria-describedby="agent-workdir-hint" value={workdir} onChange={(e) => setWorkdir(e.target.value)} placeholder={t('settings.agent.formWorkdirPlaceholder')} />
+              <input className="form-control" id="agent-workdir" aria-describedby="agent-workdir-hint" value={workdir} onChange={(e) => setWorkdir(e.target.value)} placeholder={t('settings.agent.formWorkdirPlaceholder')} spellCheck={false} />
               <button type="button" className="timer-button" onClick={() => setShowDirPicker(true)}>{t('common.browse')}</button>
             </div>
             <span className="ws-form-hint" id="agent-workdir-hint">{t('settings.agent.workdirHint')}</span>
+            {dynamicWorkdir && resolvedWorkdir && <code className="ws-form-hint">{resolvedWorkdir}</code>}
+            {dynamicWorkdir && workdirError && <div role="alert" className="ws-form-error">{workdirError}</div>}
           </div>
           <fieldset className="form-section" aria-describedby="agent-defaults-hint">
             <legend>{t('settings.agent.formDefaults')}</legend>
@@ -624,9 +653,12 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
       {showDirPicker && (
         <DirPicker
           key={environmentId}
-          initialPath={workdir || (environmentId === 'local' ? '/' : '')}
+          initialPath={(dynamicWorkdir ? resolvedWorkdir : workdir) || (environmentId === 'local' ? '/' : '')}
           environmentId={environmentId === 'local' ? undefined : environmentId}
-          onConfirm={(dir) => { setWorkdir(dir); setShowDirPicker(false); }}
+          onConfirm={(dir) => {
+            if (!dynamicWorkdir || dir !== resolvedWorkdir) setWorkdir(isWorkdirTemplate(dir) ? dir.replaceAll('$', '$$') : dir);
+            setShowDirPicker(false);
+          }}
           onCancel={() => setShowDirPicker(false)}
         />
       )}

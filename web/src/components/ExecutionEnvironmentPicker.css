@@ -5,6 +5,10 @@
   color: var(--accent-deep);
 }
 
+.execution-environment-icon.lucide-tablet {
+  transform: rotate(-90deg);
+}
+
 .assistant-reply-environment .execution-environment-icon {
   width: 14px;
   height: 14px;
@@ -147,16 +151,6 @@
   width: 14px;
   flex: none;
   place-items: center;
-}
-
-.chat-execution-directory {
-  max-width: min(160px, 42vw);
-}
-
-.chat-execution-directory > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @media (max-width: 768px), (pointer: coarse) {

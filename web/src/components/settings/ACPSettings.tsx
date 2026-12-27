@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { aiProviderEnvironmentPath, aiProviderSettingsPath, environmentQuery } from '../../api/executionEnvironments';
 import { readAPIResponse } from '../../api/response';
@@ -66,6 +66,7 @@ function mergeDefaultEnvVars(aiProvider: AIProviderOption, saved: EnvVar[]): Env
 
 export function ACPSettings({ environmentId }: { environmentId?: string }) {
   const { t } = useTranslation();
+  const variablesHeadingId = useId();
   const principal = useAuthPrincipal();
   const canWrite = principal?.permissions.includes('config.write') ?? false;
   const [aiProviders, setAIProviders] = useState<AIProviderOption[]>([]);
@@ -339,56 +340,60 @@ export function ACPSettings({ environmentId }: { environmentId?: string }) {
             </button>
           ))}
         </div>
+      </section>
 
-        {currentAIProvider && principal?.permissions.includes('config.read') && (
-          <AIProviderProxyBindingControl key={currentAIProvider.ai_provider_id} aiProviderID={currentAIProvider.ai_provider_id}
-            canWrite={canWrite} environmentId={environmentId} />
-        )}
+      {currentAIProvider && principal?.permissions.includes('config.read') && (
+        <AIProviderProxyBindingControl key={currentAIProvider.ai_provider_id} aiProviderID={currentAIProvider.ai_provider_id}
+          canWrite={canWrite} environmentId={environmentId} />
+      )}
 
-        {cliSource && (
-          <fieldset className="acp-cli-source" disabled={!canWrite || saving}>
-            <legend>{t('settings.acp.cliSource.title')}</legend>
-            <p>{t('settings.acp.cliSource.description', { executable: cliSource.executable })}</p>
-            <div className="acp-cli-source-options">
-              <label className={`acp-cli-source-option ${currentCLISource === 'installed' ? 'active' : ''}`}>
-                <input
-                  type="radio"
-                  name={cliSourceRadioName}
-                  checked={currentCLISource === 'installed'}
-                  onChange={() => handleCLISourceChange('installed')}
-                />
-                <span>
-                  <strong>{t('settings.acp.cliSource.installed')}</strong>
-                  <small>{t('settings.acp.cliSource.installedDesc', { executable: cliSource.executable })}</small>
-                </span>
-              </label>
-              <label className={`acp-cli-source-option ${currentCLISource === 'bundled' ? 'active' : ''}`}>
-                <input
-                  type="radio"
-                  name={cliSourceRadioName}
-                  checked={currentCLISource === 'bundled'}
-                  onChange={() => handleCLISourceChange('bundled')}
-                />
-                <span>
-                  <strong>{t('settings.acp.cliSource.bundled')}</strong>
-                  <small>{t('settings.acp.cliSource.bundledDesc')}</small>
-                </span>
-              </label>
-              <label className={`acp-cli-source-option ${currentCLISource === 'custom' ? 'active' : ''}`}>
-                <input
-                  type="radio"
-                  name={cliSourceRadioName}
-                  checked={currentCLISource === 'custom'}
-                  onChange={() => handleCLISourceChange('custom')}
-                />
-                <span>
-                  <strong>{t('settings.acp.cliSource.custom')}</strong>
-                  <small>{t('settings.acp.cliSource.customDesc', { variable: cliSource.envKey })}</small>
-                </span>
-              </label>
-            </div>
-          </fieldset>
-        )}
+      {cliSource && (
+        <fieldset className="settings-section acp-cli-source" disabled={!canWrite || saving}>
+          <legend>{t('settings.acp.cliSource.title')}</legend>
+          <p>{t('settings.acp.cliSource.description', { executable: cliSource.executable })}</p>
+          <div className="acp-cli-source-options">
+            <label className={`acp-cli-source-option ${currentCLISource === 'installed' ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name={cliSourceRadioName}
+                checked={currentCLISource === 'installed'}
+                onChange={() => handleCLISourceChange('installed')}
+              />
+              <span>
+                <strong>{t('settings.acp.cliSource.installed')}</strong>
+                <small>{t('settings.acp.cliSource.installedDesc', { executable: cliSource.executable })}</small>
+              </span>
+            </label>
+            <label className={`acp-cli-source-option ${currentCLISource === 'bundled' ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name={cliSourceRadioName}
+                checked={currentCLISource === 'bundled'}
+                onChange={() => handleCLISourceChange('bundled')}
+              />
+              <span>
+                <strong>{t('settings.acp.cliSource.bundled')}</strong>
+                <small>{t('settings.acp.cliSource.bundledDesc')}</small>
+              </span>
+            </label>
+            <label className={`acp-cli-source-option ${currentCLISource === 'custom' ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name={cliSourceRadioName}
+                checked={currentCLISource === 'custom'}
+                onChange={() => handleCLISourceChange('custom')}
+              />
+              <span>
+                <strong>{t('settings.acp.cliSource.custom')}</strong>
+                <small>{t('settings.acp.cliSource.customDesc', { variable: cliSource.envKey })}</small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      )}
+
+      <section className="settings-section acp-env-editor" aria-labelledby={variablesHeadingId}>
+        <h3 className="settings-section-title" id={variablesHeadingId}>{t('settings.acp.variableList')}</h3>
 
         <div className="acp-env-list">
           {currentVars.map((env, index) => (
@@ -411,7 +416,7 @@ export function ACPSettings({ environmentId }: { environmentId?: string }) {
                 aria-label={t('settings.acp.varKeyPlaceholder')}
                 placeholder={t('settings.acp.varKeyPlaceholder')}
               />
-              <span className="acp-env-eq">=</span>
+              <span className="acp-env-eq" aria-hidden="true">=</span>
               <input
                 type="text"
                 className="settings-input acp-env-value"
@@ -422,9 +427,11 @@ export function ACPSettings({ environmentId }: { environmentId?: string }) {
                 placeholder={t('settings.acp.varValuePlaceholder')}
               />
               {canWrite && <button
+                type="button"
                 className="settings-btn settings-btn-danger acp-env-remove"
                 onClick={() => handleRemove(index)}
                 title={t('common.delete')}
+                aria-label={t('common.delete')}
                 disabled={saving}
               >
                 ✕
@@ -433,28 +440,28 @@ export function ACPSettings({ environmentId }: { environmentId?: string }) {
           ))}
         </div>
 
-        {canWrite && <div style={{ marginTop: '12px' }}>
-          <button className="settings-btn settings-btn-secondary" onClick={handleAdd} disabled={saving}>
-            {t('settings.acp.addEnvVar')}
-          </button>
-        </div>}
-
-        {message && (
-          <div className={`settings-message ${message.type}`}>
-            {message.text}
+        {canWrite && (
+          <div className="acp-env-actions">
+            <button type="button" className="settings-btn settings-btn-secondary" onClick={handleAdd} disabled={saving}>
+              {t('settings.acp.addEnvVar')}
+            </button>
+            <button
+              type="button"
+              className="settings-btn settings-btn-primary"
+              onClick={handleSave}
+              disabled={saving}
+              data-testid="acp-settings-save-button"
+            >
+              {saving ? t('common.saving') : t('common.save')}
+            </button>
           </div>
         )}
 
-        {canWrite && <div className="settings-btn-group">
-          <button
-            className="settings-btn settings-btn-primary"
-            onClick={handleSave}
-            disabled={saving}
-            data-testid="acp-settings-save-button"
-          >
-            {saving ? t('common.saving') : t('common.save')}
-          </button>
-        </div>}
+        {message && (
+          <div className={`settings-message ${message.type}`} role={message.type === 'error' ? 'alert' : 'status'}>
+            {message.text}
+          </div>
+        )}
       </section>
     </div>
   );

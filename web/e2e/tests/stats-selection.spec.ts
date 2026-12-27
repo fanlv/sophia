@@ -76,6 +76,8 @@ test('selecting a usage-statistics date does not draw a focus frame', async ({ p
       byAgent: [{ agentId: 'agent-1', agentName: 'E2E Agent', ...totals(21_600_000, 6_000) }],
       byModel: [],
       byTool: [],
+      agents: [{ id: 'agent-1', title: 'E2E Agent' }],
+      aiProviderIds: ['codex'],
       dashboard: { hourly: false, totals: { tokens: 0 }, aiProviders: {}, models: [], periods: [] },
       activity: {
         hourly: false, totals: totals(21_600_000, 6_000), detailedTurns: 6, aiProviderTokens: {},
@@ -101,6 +103,9 @@ test('selecting a usage-statistics date does not draw a focus frame', async ({ p
   await stats.getByRole('button', { name: 'Token', exact: true }).click()
   const days = stats.getByRole('group', { name: /Usage trend by day/ }).getByRole('button')
   await expect(days).toHaveCount(3)
+  const toolbar = stats.locator('.stats-toolbar')
+  await expect(toolbar.getByRole('combobox')).toHaveCount(0)
+  await expect(toolbar.locator('.execution-environment-picker')).toHaveCount(0)
 
   const selectedDay = days.first()
   await selectedDay.click()
@@ -275,12 +280,14 @@ test('agent trends and the single breakdown follow the chosen metric and period'
   await expect(metrics.getByRole('button', { name: 'Tool Calls' })).toHaveAttribute('aria-pressed', 'true')
 
   await page.setViewportSize({ width: 390, height: 844 })
+  const toolbar = stats.locator('.stats-toolbar')
   const range = stats.getByRole('combobox', { name: 'Range' })
   const mode = stats.getByRole('combobox', { name: 'View', exact: true })
+  const refresh = toolbar.getByRole('button', { name: 'Refresh usage' })
   await expect(mode).toBeInViewport({ ratio: 1 })
   await expect(range).toBeInViewport({ ratio: 1 })
-  await expect(stats.getByRole('combobox', { name: 'Agents', exact: true })).toBeInViewport({ ratio: 1 })
-  await expect(stats.getByRole('combobox', { name: 'AI Provider', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(toolbar.getByRole('combobox')).toHaveCount(2)
+  await expect(refresh).toBeInViewport({ ratio: 1 })
   await expect(range).toHaveValue('24h')
   await metrics.getByRole('button', { name: 'Turn' }).click()
   const hours = stats.getByRole('group', { name: /Usage trend by hour/ }).getByRole('button')
@@ -297,6 +304,10 @@ test('agent trends and the single breakdown follow the chosen metric and period'
   await range.selectOption('custom')
   await expect(stats.getByLabel('Start date')).toBeInViewport({ ratio: 1 })
   await expect(stats.getByLabel('End date')).toBeInViewport({ ratio: 1 })
+  await expect(refresh).toBeEnabled()
+  const refreshed = page.waitForResponse(response => response.url().includes('/api/v1/stats/usage?'))
+  await refresh.click()
+  expect((await refreshed).ok()).toBe(true)
 
   await expect(page.getByTestId('home-navigation').getByRole('heading', { name: 'Usage Statistics' })).toBeVisible()
   const menu = page.getByRole('button', { name: 'Open navigation' })

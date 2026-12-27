@@ -70,7 +70,8 @@ export function pathSegments(dir, home) {
 export function looksLikePath(input) {
   let raw = (input || '').trim();
   if (/^(['"]).*\1$/.test(raw)) raw = raw.slice(1, -1).trim();
-  return raw === '~' || raw.startsWith('/') || raw.startsWith('~/') || /^file:\/\//i.test(raw);
+  return raw === '~' || raw.startsWith('/') || raw.startsWith('~/')
+    || raw.startsWith('./') || raw.startsWith('../') || /^file:\/\//i.test(raw);
 }
 
 export function pathBaseName(dir) {

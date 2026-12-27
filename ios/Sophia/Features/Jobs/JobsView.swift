@@ -9,7 +9,6 @@ struct JobsView: View {
 
     enum Destination: Hashable {
         case scheduledTasks
-        case timerExecution(TimerExecution, timeZone: String?)
         case stats
         case settings
         case graphLaunch
@@ -80,20 +79,7 @@ struct JobsView: View {
                         ScheduledTasksView(
                             selection: $scheduledTasksSelection,
                             openingJobID: timerJobRequest?.jobID,
-                            openExecution: { execution, timeZone in
-                                path.append(.timerExecution(execution, timeZone: timeZone))
-                            },
                             openJob: requestTimerJob
-                        )
-                    case .timerExecution(let execution, let timeZone):
-                        TimerExecutionDetailView(
-                            execution: execution,
-                            timeZone: timeZone,
-                            openJob: requestTimerJob,
-                            filterTimer: scheduledTasksSelection.executionFilters.scheduleID == execution.scheduleId ? nil : {
-                                scheduledTasksSelection.showHistory(scheduleID: execution.scheduleId)
-                                path.removeLast()
-                            }
                         )
                     case .stats:
                         StatsView(onOpenAgent: onOpenStatsAgent)
@@ -544,17 +530,11 @@ struct JobsView: View {
 }
 
 struct SessionFavoritesDialog: View {
-    struct Selection {
-        var environmentID = ""
-        var topFavoriteID: String?
-    }
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var opening: SessionFavorite?
-    @State private var favoriteEnvironments: [ExecutionEnvironmentInfo] = []
-    @Binding var selection: Selection
+    @Binding var topFavoriteID: String?
     let onOpen: (ChatRoute) -> Void
 
     private var refreshRevision: UInt64? {
@@ -574,8 +554,6 @@ struct SessionFavoritesDialog: View {
 
     private var favoritesPage: some View {
         let state = model.sessionFavorites
-        let environmentID = selection.environmentID
-        let items = state.items?.filter { environmentID.isEmpty || ($0.environmentId ?? "local") == environmentID }
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let error = state.loadError {
@@ -588,11 +566,7 @@ struct SessionFavoritesDialog: View {
                             .accessibilityIdentifier("session-favorites-error")
                     }
                 }
-                if favoriteEnvironments.count > 1 || !environmentID.isEmpty {
-                    ExecutionEnvironmentPicker(environments: favoriteEnvironments, selection: $selection.environmentID,
-                                               allowsAll: true, identifier: "favorite-environment-filter")
-                }
-                if let items, !items.isEmpty {
+                if let items = state.items, !items.isEmpty {
                     LazyVStack(spacing: 0) {
                         ForEach(items) { favorite in
                             VStack(spacing: 0) {
@@ -621,15 +595,12 @@ struct SessionFavoritesDialog: View {
             .padding(.vertical, 12)
         }
         .accessibilityIdentifier("session-favorites-list")
-        .scrollPosition(id: $selection.topFavoriteID, anchor: .top)
+        .scrollPosition(id: $topFavoriteID, anchor: .top)
         .sophiaDialogRoot(Text("收藏的会话"), closeIdentifier: "session-favorites-close") { dismiss() }
         .refreshable { await model.refreshSessionFavorites() }
         .task(id: refreshRevision) {
             guard refreshRevision != nil else { return }
             await model.refreshSessionFavorites()
-            if let result = try? await model.executionEnvironments(), !Task.isCancelled {
-                favoriteEnvironments = result
-            }
         }
         .task(id: opening) {
             if let favorite = opening { await openConversation(favorite) }

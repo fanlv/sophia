@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { SidebarContext } from '../contexts/Sidebar';
 import type { JobListCache } from '../hooks/useJobList';
-import type { AgentSummary } from '../types';
 import type { TerminalTarget } from '../types/terminal';
 import { AgentAvatar } from './AgentAvatar';
 import { AgentInstructionsEditor } from './AgentInstructionsEditor';
@@ -17,11 +16,9 @@ import './HomeHeader.css';
 interface HomeHeaderProps {
   agentTitle?: string;
   agentAvatarUrl?: string;
-  agents?: readonly AgentSummary[];
   showTitle?: boolean;
   workdir?: string;
   homeFileBrowserRoot?: string | null;
-  instructionsWorkdir?: string;
   environmentId?: string;
   terminalTarget?: TerminalTarget;
   refreshKey?: number;
@@ -44,11 +41,9 @@ async function fetchUserAvatar(): Promise<string> {
 export function HomeHeader({
   agentTitle,
   agentAvatarUrl,
-  agents,
   showTitle = true,
   workdir = '',
   homeFileBrowserRoot,
-  instructionsWorkdir = workdir,
   environmentId,
   terminalTarget,
   refreshKey,
@@ -59,14 +54,13 @@ export function HomeHeader({
   const principal = useAuthPrincipal();
   const canReadConfig = principal?.permissions.includes('config.read') ?? false;
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
-  const hasInstructionsDirectory = !!instructionsWorkdir.trim() || !!agents?.some(agent => agent.workdir.trim());
   const canOpenTerminal = principal?.permissions.includes('terminal.open') ?? false;
   const setJobListCache = useContext(SidebarContext)?.setJobListCache;
   const { status: cacheStatus, lastError: cacheError } = jobListCache ?? {};
   const { t } = useTranslation();
   const [userAvatarUrl, setUserAvatarUrl] = useState('');
   const [fileTarget, setFileTarget] = useState<{ path: string; environmentId?: string; jobId?: string }>();
-  const [instructionsTarget, setInstructionsTarget] = useState<{ path: string; environmentId?: string; jobId?: string }>();
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [openedTerminal, setOpenedTerminal] = useState<TerminalTarget | null>(null);
   const terminalJobId = terminalTarget?.jobId;
   const isHome = !viewTitle;
@@ -123,10 +117,8 @@ export function HomeHeader({
           title: t('fileBrowser.browseDirectory'),
         } : undefined}
         instructions={canReadFiles ? {
-          onClick: () => setInstructionsTarget({ path: instructionsWorkdir, environmentId, jobId: terminalJobId }),
-          open: !!instructionsTarget,
-          disabled: !hasInstructionsDirectory,
-          title: t(hasInstructionsDirectory ? 'chat.headerActions.instructions' : 'settings.agent.noWorkdir'),
+          onClick: () => setInstructionsOpen(true),
+          open: instructionsOpen,
         } : undefined}
       />
 
@@ -143,14 +135,10 @@ export function HomeHeader({
         />,
         document.body,
       )}
-      {canReadFiles && instructionsTarget && createPortal(
+      {canReadFiles && instructionsOpen && createPortal(
         <AgentInstructionsEditor
-          workdir={instructionsTarget.path}
-          agents={agents}
-          environmentId={instructionsTarget.environmentId}
-          jobId={instructionsTarget.jobId}
           file={isHome ? 'AGENTS.md' : undefined}
-          onClose={() => setInstructionsTarget(undefined)}
+          onClose={() => setInstructionsOpen(false)}
         />,
         document.body,
       )}

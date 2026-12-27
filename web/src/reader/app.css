@@ -56,19 +56,9 @@ svg.lucide { width: 18px; height: 18px; stroke-width: 1.8; flex-shrink: 0; }
 .brand-row svg { width: 19px; height: 19px; }
 .library-nav { margin: 13px 17px 0; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
 .library-nav button { width: 100%; justify-content: flex-start; gap: 12px; }
-.path-open { margin-bottom: 10px; }
-.path-open-box { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 4px 0 11px; background: var(--paper); border: 1px solid var(--stroke); border-radius: 9px; box-shadow: 0 1px 2px #23314d05; transition: border-color .14s ease, box-shadow .14s ease; }
-.path-open-box:focus-within { border-color: var(--mark); box-shadow: 0 0 0 2px var(--tint); }
-.path-open-icon { width: 15px; height: 15px; color: var(--faint); flex: none; margin-right: 3px; }
-.path-open-box input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 13px; color: var(--ink); }
-.path-open-box input::placeholder { color: var(--faint); }
-.library-nav .path-clear, .library-nav .path-go { width: 26px; height: 26px; flex: none; justify-content: center; gap: 0; border-radius: 6px; }
-.library-nav .path-clear { color: var(--faint); }
-.library-nav .path-clear svg { width: 13px; height: 13px; }
-.library-nav .path-go { color: var(--mark); }
-.library-nav .path-go:hover:not(:disabled) { background: var(--tint); color: var(--strong-mark); }
-.library-nav .path-go svg { width: 14px; height: 14px; }
-.path-open-error { margin: 6px 2px 0; font-size: 12px; line-height: 1.5; color: #cc4850; overflow-wrap: anywhere; }
+.reader-environment { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 4px 0 11px; background: var(--paper); border: 1px solid var(--stroke); border-radius: 9px; box-shadow: 0 1px 2px #23314d05; transition: border-color .14s ease, box-shadow .14s ease; }
+.reader-environment:focus-within { border-color: var(--mark); box-shadow: 0 0 0 2px var(--tint); }
+.reader-environment > svg { width: 15px; height: 15px; color: var(--faint); flex: none; margin-right: 3px; }
 .search-trigger { height: 38px; background: var(--paper); border: 1px solid var(--stroke); box-shadow: 0 1px 2px #23314d05; color: var(--faint); border-radius: 9px; padding: 0 10px 0 12px; margin-bottom: 12px; font-size: 13.5px; }
 .search-trigger:hover:not(:disabled) { background: var(--paper); box-shadow: 0 0 0 2px var(--tint); }
 .search-trigger svg { width: 16px; height: 16px; stroke-width: 2; }
@@ -361,8 +351,7 @@ dialog p { color: var(--muted); margin: 12px 0 21px; font-size: 14px; line-heigh
   .sidebar { position: fixed; z-index: 15; inset: 0 auto 0 0; box-shadow: var(--shadow); animation: float .16s ease; }
   .sidebar .brand-row { padding-top: 7px; }
   .folder-name, .file-name, .shortcut, .search-trigger, .add-directory { height: 43px; }
-  .path-open-box { height: 43px; }
-  .path-open-box input { font-size: 16px; }
+  .reader-environment { height: 43px; }
   .folder-name, .file-name { font-size: 14.5px; }
   .folder-actions .icon-btn { width: 32px; height: 32px; }
   .tree-heading .icon-btn { width: 35px; height: 34px; }

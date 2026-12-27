@@ -154,7 +154,7 @@ private struct MainView: View {
     @State private var taskListSelection: (job: JobSummary, connectionRevision: UInt64)?
     @State private var taskListChatID: String?
     @State private var showsOnlyActiveJobs = false
-    @State private var sessionFavoritesListSelection = SessionFavoritesDialog.Selection()
+    @State private var topFavoriteID: String?
     @State private var selectedFavoriteRoute: (route: ChatRoute, connectionGeneration: UInt64)?
 
     init(
@@ -211,7 +211,7 @@ private struct MainView: View {
             )
         }
         .fullScreenCover(isPresented: $presentsSessionFavorites, onDismiss: sessionFavoritesDismissed) {
-            SessionFavoritesDialog(selection: $sessionFavoritesListSelection) { route in
+            SessionFavoritesDialog(topFavoriteID: $topFavoriteID) { route in
                 guard presentsSessionFavorites, jobsPath.isEmpty else { return }
                 selectedFavoriteRoute = (route, model.currentConnectionGeneration)
                 presentsSessionFavorites = false
@@ -235,7 +235,7 @@ private struct MainView: View {
                 presentsTaskList = false
                 selectedFavoriteRoute = nil
                 presentsSessionFavorites = false
-                sessionFavoritesListSelection = .init()
+                topFavoriteID = nil
                 agentPickerRequest = nil
                 jobsPath = [.taskPush(destination)]
             } else if case .taskPush = jobsPath.first {
@@ -249,7 +249,7 @@ private struct MainView: View {
             guard previous != nil, previous != current else { return }
             selectedFavoriteRoute = nil
             presentsSessionFavorites = false
-            sessionFavoritesListSelection = .init()
+            topFavoriteID = nil
             if case .job = jobsPath.first { openJobsPath([]) }
         }
         .onChange(of: model.chatFileImportRevision, initial: true) { _, _ in
@@ -324,7 +324,7 @@ private struct MainView: View {
         guard let selection,
               selection.connectionGeneration == model.currentConnectionGeneration,
               jobsPath.isEmpty else {
-            sessionFavoritesListSelection = .init()
+            topFavoriteID = nil
             return
         }
         openJobsPath([.job(selection.route, returningTo: .sessionFavorites)])
@@ -335,7 +335,7 @@ private struct MainView: View {
         returningDirectlyHome = !jobsPath.isEmpty && path.isEmpty
         jobsPath = path
         if case .taskPush(let destination) = previous { model.dismissTaskPushDestination(destination) }
-        if case .job(_, returningTo: .sessionFavorites) = previous { sessionFavoritesListSelection = .init() }
+        if case .job(_, returningTo: .sessionFavorites) = previous { topFavoriteID = nil }
     }
 
     private func openStatsAgent(_ agentID: String) {

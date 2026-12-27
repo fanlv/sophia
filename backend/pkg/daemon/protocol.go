@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanlv/sophia/backend/pkg/conventionfile"
 	"github.com/gorilla/websocket"
 )
 
@@ -24,6 +23,7 @@ const (
 	ControlLimit      = 2 << 20
 
 	OpStat             = "stat"
+	OpResolveWorkdir   = "resolve-workdir"
 	OpList             = "list"
 	OpMkdir            = "mkdir"
 	OpSearch           = "search"
@@ -35,7 +35,6 @@ const (
 	OpProviders        = "providers"
 	OpStageAttachment  = "stage-attachment"
 	OpShell            = "shell"
-	OpConventionFile   = "convention-file"
 	OpHook             = "hook"
 	OpGenerateText     = "generate-text"
 	OpProviderUsage    = "provider-usage"
@@ -143,7 +142,7 @@ func WriteReply(conn *websocket.Conn, value any, err error) error {
 			reply.Code = "forbidden"
 		case errors.Is(err, ErrInvalidProviderRequest):
 			reply.Code = "invalid_provider_request"
-		case errors.Is(err, ErrFileConflict), errors.Is(err, conventionfile.ErrConflict):
+		case errors.Is(err, ErrFileConflict):
 			reply.Code = "conflict"
 		}
 	}

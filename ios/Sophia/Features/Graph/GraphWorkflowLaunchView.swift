@@ -11,10 +11,9 @@ private struct GraphRunIntentPayload: Equatable {
     let config: GraphConfig
 }
 
-private struct GraphExecutionTarget: Hashable {
+private struct GraphExecutionTarget {
     let environmentID: String
     let workdir: String
-    let bindingVersion: UInt64?
 }
 
 private struct GraphRunIntent {
@@ -34,9 +33,6 @@ struct GraphWorkflowLaunchView: View {
     @State private var savedConfig: GraphConfig?
     @State private var agents: [AgentSummary] = []
     @State private var environments: [ExecutionEnvironmentInfo] = []
-    @State private var inspectedTarget: GraphExecutionTarget?
-    @State private var convention: ProjectConventionSnapshot?
-    @State private var conventionError: String?
     @State private var loading = true
     @State private var loadingWorkflow = false
     @State private var starting = false
@@ -96,23 +92,10 @@ struct GraphWorkflowLaunchView: View {
             if !loading, !workflows.isEmpty { actionBar }
         }
         .task { await load() }
-        .task(id: executionTarget) {
-            guard let target = executionTarget else { return }
+        .task(id: executionTarget?.environmentID) {
+            guard executionTarget != nil else { return }
             if let items = try? await appModel.executionEnvironments(), !Task.isCancelled {
                 environments = items
-            }
-            guard appModel.can("file.read"), !Task.isCancelled else { return }
-            do {
-                let result = try await appModel.apiClient().conventionTarget(workdir: target.workdir, environmentID: target.environmentID, jobID: nil)
-                guard !Task.isCancelled else { return }
-                inspectedTarget = target
-                convention = result.current
-                conventionError = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                inspectedTarget = target
-                convention = nil
-                conventionError = String(describing: error)
             }
         }
         .onChange(of: selectedWorkflowID) { _, id in
@@ -240,15 +223,6 @@ struct GraphWorkflowLaunchView: View {
         VStack(alignment: .leading, spacing: 4) {
             ExecutionEnvironmentLabel(id: target.environmentID, environment: environments.first { $0.id == target.environmentID })
             Text(target.workdir).font(.sophia(.detail, design: .monospaced))
-            if inspectedTarget == target {
-                if let conventionError {
-                    Text(conventionError).foregroundStyle(SophiaTheme.failed)
-                } else if let version = convention?.version, version > 0 {
-                    Text(AppLanguage.localizedFormat("共享约定 v%lld", Int64(version)))
-                } else {
-                    Text("未关联共享约定")
-                }
-            }
         }
         .font(.sophia(.detail))
         .foregroundStyle(SophiaTheme.secondaryText)
@@ -584,7 +558,7 @@ struct GraphWorkflowLaunchView: View {
         guard let config, let id = firstSessionPrompt(in: config)?.config?.agentId,
               let agent = agents.first(where: { $0.id == id.trimmingCharacters(in: .whitespacesAndNewlines) }),
               let directory = variablePickerRoot(for: config), !directory.isEmpty else { return nil }
-        return GraphExecutionTarget(environmentID: agent.environmentId ?? "local", workdir: directory, bindingVersion: agent.bindingVersion)
+        return GraphExecutionTarget(environmentID: agent.environmentId ?? "local", workdir: directory)
     }
 
     private func variablePickerRoot(for config: GraphConfig) -> String? {

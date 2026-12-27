@@ -940,18 +940,26 @@ func isInvalidIDError(err error) bool {
 	return errors.Is(err, os.ErrInvalid) || errors.Is(err, os.ErrPermission)
 }
 
-func ResolveRunBinding(ctx context.Context, cfg model.GraphConfig, agents *agent.Service, validateScope func(context.Context, string, string, string) error) (agent.Entry, string, error) {
-	if agents == nil {
-		return agent.Entry{}, "", fmt.Errorf("Agent service is required")
-	}
+// FirstSessionPrompt returns the first Prompt that opens a session in workflow execution order.
+func FirstSessionPrompt(cfg model.GraphConfig) (model.GraphNode, bool) {
 	nodes := graphNodesInExecutionOrder(cfg)
 	index := slices.IndexFunc(nodes, func(node model.GraphNode) bool {
 		return node.Type == model.GraphNodeTypePrompt && node.Config.SessionStrategy != model.GraphSessionStrategyInherit
 	})
 	if index == -1 {
+		return model.GraphNode{}, false
+	}
+	return nodes[index], true
+}
+
+func ResolveRunBinding(ctx context.Context, cfg model.GraphConfig, agents *agent.Service, validateScope func(context.Context, string, string, string) error) (agent.Entry, string, error) {
+	if agents == nil {
+		return agent.Entry{}, "", fmt.Errorf("Agent service is required")
+	}
+	prompt, found := FirstSessionPrompt(cfg)
+	if !found {
 		return agent.Entry{}, "", fmt.Errorf("%w: a Prompt node that opens a new session is required to start the workflow", ErrWorkflowBadRequest)
 	}
-	prompt := nodes[index]
 	agentID := strings.TrimSpace(prompt.Config.AgentID)
 	if agentID == "" {
 		return agent.Entry{}, "", fmt.Errorf("%w: Prompt node %q must select an Agent", ErrWorkflowBadRequest, firstNonEmpty(prompt.Title, prompt.ID))
@@ -960,21 +968,25 @@ func ResolveRunBinding(ctx context.Context, cfg model.GraphConfig, agents *agent
 	if err != nil {
 		return agent.Entry{}, "", fmt.Errorf("%w: %v", ErrWorkflowBadRequest, err)
 	}
-	if entry.Directory.Workdir == "" {
+	id := model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
+	root, err := agents.ResolveWorkdir(ctx, id, entry.Directory)
+	if err != nil {
+		return agent.Entry{}, "", fmt.Errorf("%w: node %q: %w", ErrWorkflowBadRequest, firstNonEmpty(prompt.Title, prompt.ID), err)
+	}
+	if root == "" {
 		return agent.Entry{}, "", fmt.Errorf("%w: Agent %q has no working directory", ErrWorkflowBadRequest, entry.Config.Name)
 	}
-	workdir := firstNonEmpty(cfg.Workdir, entry.Directory.Workdir)
-	id := model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
+	workdir := firstNonEmpty(cfg.Workdir, root)
 	if err := ValidateNodeBindings(agents, cfg, id); err != nil {
 		return agent.Entry{}, "", err
 	}
 	var checkErr error
 	if validateScope != nil {
-		checkErr = validateScope(ctx, id, entry.Directory.Workdir, workdir)
+		checkErr = validateScope(ctx, id, root, workdir)
 	} else if id != model.LocalEnvironmentID {
 		checkErr = fmt.Errorf("remote Workflow execution is unavailable")
 	} else if checkErr = agent.ValidateDirectory(workdir); checkErr == nil {
-		checkErr = ensureGraphWorkdirWithinAgent(workdir, entry.Directory.Workdir)
+		checkErr = ensureGraphWorkdirWithinAgent(workdir, root)
 	}
 	if checkErr != nil {
 		return agent.Entry{}, "", fmt.Errorf("%w: node %q: %w", ErrWorkflowBadRequest, firstNonEmpty(prompt.Title, prompt.ID), checkErr)

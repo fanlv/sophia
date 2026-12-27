@@ -583,13 +583,15 @@ export function MessageList({
                       className="assistant-bubble-icon-img"
                     />
                   )}
-                  <span>{[
-                    agent?.name,
-                    displayName || t('chat.assistant'),
-                    resolved?.modelName,
-                    resolved?.thoughtLevelName,
-                  ].filter(Boolean).join(' · ')}{executionEnvironments && <ReplyExecutionEnvironment id={replyEnvironmentId}
-                    environment={executionEnvironments.find(environment => environment.id === replyEnvironmentId)} />}</span>
+                  <span>
+                    {agent?.name && `${agent.name} · `}
+                    {executionEnvironments && <>
+                      <ReplyExecutionEnvironment id={replyEnvironmentId}
+                        environment={executionEnvironments.find(environment => environment.id === replyEnvironmentId)} />
+                      {' · '}
+                    </>}
+                    {[displayName || t('chat.assistant'), resolved?.modelName, resolved?.thoughtLevelName].filter(Boolean).join(' · ')}
+                  </span>
                 </div>
               );
             }

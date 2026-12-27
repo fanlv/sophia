@@ -27,22 +27,56 @@ extension ExecutionEnvironmentInfo {
 }
 
 struct ExecutionEnvironmentIcon: View {
+    struct Choice: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+
+        init(_ id: String, _ title: String, _ symbol: String) {
+            self.id = id
+            self.title = title
+            self.symbol = symbol
+        }
+    }
+
+    static let choices: [Choice] = [
+        .init("", "自动匹配", "sparkles"),
+        .init("server-rack", "机架服务器", "server.rack"),
+        .init("server-tower", "塔式服务器", "macpro.gen1"),
+        .init("cloud", "云服务器", "cloud"),
+        .init("virtual-machine", "虚拟机", "square.stack.3d.up"),
+        .init("database", "数据库", "cylinder.split.1x2"),
+        .init("nas", "网络存储", "externaldrive.badge.wifi"),
+        .init("desktop", "台式电脑", "desktopcomputer"),
+        .init("workstation", "工作站", "macpro.gen3"),
+        .init("mac-mini", "Mac mini", "macmini"),
+        .init("macbook-pro", "MacBook Pro", "laptopcomputer"),
+        .init("tablet", "平板电脑", "ipad.landscape"),
+        .init("phone", "手机", "iphone"),
+        .init("linux", "Linux", "terminal"),
+        .init("router", "路由器", "wifi.router"),
+        .init("network", "局域网", "point.3.connected.trianglepath.dotted"),
+        .init("wifi", "无线网络", "wifi"),
+        .init("globe", "公网", "globe"),
+        .init("gateway", "安全网关", "shield.lefthalf.filled"),
+        .init("cpu", "处理器", "cpu"),
+        .init("container", "容器", "shippingbox")
+    ]
+
     let id: String
     var environment: ExecutionEnvironmentInfo?
     var boxed = false
 
-    static func symbol(for id: String, environment: ExecutionEnvironmentInfo? = nil, choice: String? = nil) -> String {
-        let icon = choice ?? environment?.icon ?? ""
-        switch icon.isEmpty ? environment?.defaultIcon : icon {
-        case "mac-mini": return "macmini"
-        case "macbook-pro": return "laptopcomputer"
-        case "linux": return "terminal"
-        default:
-            switch id {
-            case "": return "square.grid.2x2"
-            case "local": return "desktopcomputer"
-            default: return "server.rack"
-            }
+    static func symbol(for id: String, environment: ExecutionEnvironmentInfo? = nil) -> String {
+        let icon = environment?.icon ?? ""
+        if let resolved = icon.isEmpty ? environment?.defaultIcon : icon, !resolved.isEmpty,
+           let choice = choices.first(where: { $0.id == resolved }) {
+            return choice.symbol
+        }
+        switch id {
+        case "": return "square.grid.2x2"
+        case "local": return "desktopcomputer"
+        default: return "server.rack"
         }
     }
 
@@ -106,6 +140,7 @@ struct ExecutionEnvironmentPicker: View {
     let identifier: String
     var choiceIdentifier: String?
     var onOpen: (() -> Void)?
+    var selectedOptionAccessory: AnyView?
 
     private var selected: ExecutionEnvironmentInfo? { environments.first { $0.id == selection } }
     private var defaultEnvironment: ExecutionEnvironmentInfo? { environments.first { $0.id == defaultChoice?.environmentID } }
@@ -126,7 +161,8 @@ struct ExecutionEnvironmentPicker: View {
             let id = defaultChoice.environmentID
             rows.append(SophiaChoice(id: "", title: defaultChoice.title,
                                      detail: ExecutionEnvironmentLabel.name(for: id, environment: defaultEnvironment),
-                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: defaultEnvironment)))
+                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: defaultEnvironment),
+                                     supplementaryContent: selection.isEmpty ? selectedOptionAccessory : nil))
         } else if allowsAll {
             rows.append(choice(id: "", environment: nil))
         }
@@ -146,7 +182,8 @@ struct ExecutionEnvironmentPicker: View {
             id: id, title: ExecutionEnvironmentLabel.name(for: id, environment: environment),
             detail: environment?.deviceSummary, status: environment?.statusIndicator,
             disabled: id != selection && environment.map { !canSelect($0) } == true,
-            systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment)
+            systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment),
+            supplementaryContent: id == selection ? selectedOptionAccessory : nil
         )
     }
 

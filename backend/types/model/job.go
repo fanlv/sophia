@@ -168,14 +168,13 @@ type Job struct {
 	TitleGenerationError string `json:"titleGenerationError,omitempty"`
 
 	// --- Immutable after creation ---
-	AgentID                string                    `json:"agentId"`
-	EnvironmentID          string                    `json:"environmentId,omitempty"`
-	AgentBindingVersion    uint64                    `json:"agentBindingVersion,omitempty"`
-	ProjectConvention      ProjectConventionSnapshot `json:"projectConvention,omitzero"`
-	Agent                  JobAgentIdentity          `json:"agent,omitzero"`
-	AgentInstructionsAsset string                    `json:"-"`
-	ScheduleID             string                    `json:"scheduleId,omitempty"`
-	TimeoutMinutes         int                       `json:"timeoutMinutes,omitempty"`
+	AgentID                string           `json:"agentId"`
+	EnvironmentID          string           `json:"environmentId,omitempty"`
+	AgentBindingVersion    uint64           `json:"agentBindingVersion,omitempty"`
+	Agent                  JobAgentIdentity `json:"agent,omitzero"`
+	AgentInstructionsAsset string           `json:"-"`
+	ScheduleID             string           `json:"scheduleId,omitempty"`
+	TimeoutMinutes         int              `json:"timeoutMinutes,omitempty"`
 	// Initial* preserves the configuration chosen when an interactive Job is
 	// created. A Job has no Session yet at that point, so session metadata cannot
 	// recover these values for list rendering or the first send after a client
@@ -247,7 +246,6 @@ func (j *Job) HasSession(id string) bool {
 // Zero/empty values mean "use job-level defaults".
 type SessionOverrides struct {
 	EnvironmentID              string
-	ProjectConvention          *ProjectConventionSnapshot
 	NodeAgentID                string
 	NodeAgentInstructionsAsset string
 	AIProviderType             string

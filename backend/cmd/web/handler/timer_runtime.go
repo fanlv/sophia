@@ -9,6 +9,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/environments"
+	"github.com/fanlv/sophia/backend/services/graph"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/schedule"
 	"github.com/fanlv/sophia/backend/types/consts"
@@ -36,6 +37,19 @@ func timerJobID(executionID string) string {
 func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledTask) (*model.TimerTarget, error) {
 	target := &model.TimerTarget{Task: *task}
 	t := &target.Task
+	if t.Kind == model.TimerGraph {
+		workflow, err := h.graphService.GetWorkflow(ctx, t.GraphWorkflowID)
+		if err != nil {
+			return nil, fmt.Errorf("load workflow %s: %w", t.GraphWorkflowID, err)
+		}
+		target.Workflow = workflow
+		if prompt, found := graph.FirstSessionPrompt(workflow.Config); found {
+			if agentID := strings.TrimSpace(prompt.Config.AgentID); agentID != "" {
+				t.AgentID = agentID
+				t.Workdir = strings.TrimSpace(workflow.Config.Workdir)
+			}
+		}
+	}
 	if t.AgentID == "" {
 		id, err := h.agentService.MainAgentID()
 		if err != nil {
@@ -43,34 +57,25 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 		}
 		t.AgentID = id
 	}
-	ws, found := h.agentService.Find(t.AgentID)
-	if !found {
-		return nil, fmt.Errorf("agent %s not found", t.AgentID)
-	}
 	entry, err := h.agents.Get(t.AgentID)
 	if err != nil {
 		return nil, err
 	}
-	t.EnvironmentID = model.ExecutionEnvironmentID(ws.EnvironmentID)
+	ws := entry.Summary()
+	t.EnvironmentID = ws.EnvironmentID
 	target.AgentBindingVersion = ws.BindingVersion
 	target.AgentInstructionsAsset = entry.Config.InstructionsAsset
-	target.AgentRoot = ws.Workdir
-	if t.Workdir == "" {
-		t.Workdir = ws.Workdir
-	}
-	if err := timerDirectoryWithinBinding(t.EnvironmentID, t.Workdir, ws.Workdir); err != nil {
-		return nil, err
-	}
-	target.ProjectConvention, err = h.resolveProjectConvention(ctx, t.EnvironmentID, t.Workdir)
+	target.AgentRoot, err = h.agents.ResolveWorkdir(ctx, t.EnvironmentID, entry.Directory)
 	if err != nil {
 		return nil, err
 	}
-	if t.Kind == model.TimerGraph {
-		workflow, err := h.graphService.GetWorkflow(ctx, t.GraphWorkflowID)
-		if err != nil {
-			return nil, fmt.Errorf("load workflow %s: %w", t.GraphWorkflowID, err)
-		}
-		target.Workflow = workflow
+	if t.Workdir == "" {
+		t.Workdir = target.AgentRoot
+	}
+	if err := timerDirectoryWithinBinding(t.EnvironmentID, t.Workdir, target.AgentRoot); err != nil {
+		return nil, err
+	}
+	if workflow := target.Workflow; workflow != nil {
 		target.WorkflowAIProviders, err = h.timerWorkflowProviders(ctx, workflow.Config, t.EnvironmentID, nil)
 		if err != nil {
 			return nil, err
@@ -142,9 +147,6 @@ func (h *Handler) timerExecutionContext(ctx context.Context, id, actor string, k
 
 func (h *Handler) validateTimerTarget(ctx context.Context, target *model.TimerTarget) error {
 	t := target.Task
-	if err := h.validateJobConvention(ctx, t.EnvironmentID, target.ProjectConvention); err != nil {
-		return err
-	}
 	if model.ExecutionEnvironmentID(t.EnvironmentID) != model.LocalEnvironmentID {
 		var err error
 		ctx, err = h.timerExecutionContext(ctx, t.EnvironmentID, model.TaskPushActor(ctx), t.Kind)
@@ -218,7 +220,6 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 	j.EnvironmentID = model.ExecutionEnvironmentID(t.EnvironmentID)
 	j.AgentBindingVersion = entry.Target.AgentBindingVersion
 	j.AgentInstructionsAsset = entry.Target.AgentInstructionsAsset
-	j.ProjectConvention = entry.Target.ProjectConvention
 	if h.agents != nil {
 		if agent, err := h.agents.Get(t.AgentID); err == nil {
 			j.Agent = agent.Identity()
@@ -247,7 +248,7 @@ func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j
 		}
 		_, err := h.graphService.StartRun(model.WithTaskPushActor(ctx, entry.ActorID), &model.StartGraphRunRequest{
 			JobID: j.ID, AgentID: j.AgentID, Workdir: j.Workdir, ScheduledWorkflow: entry.Target.Workflow, ApprovedAIProviders: entry.Target.WorkflowAIProviders,
-			EnvironmentID: j.EnvironmentID, AgentBindingVersion: j.AgentBindingVersion, ProjectConvention: j.ProjectConvention,
+			EnvironmentID: j.EnvironmentID, AgentBindingVersion: j.AgentBindingVersion,
 		}, newJobRunner(h, j), h.jobService)
 		if err != nil {
 			if failErr := h.jobService.FailGraphJob(ctx, j.ID, err.Error()); failErr != nil {

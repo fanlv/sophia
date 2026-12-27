@@ -72,27 +72,6 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 			return errors.Join(loadErr, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
 		}
 	}
-	var convention model.ProjectConventionSnapshot
-	if s.ProjectConvention != nil {
-		convention = *s.ProjectConvention
-	} else if j, ok := h.jobService.Get(s.JobID); ok {
-		convention = j.ProjectConvention
-	}
-	if convention.ID != "" && h.projectConventions != nil {
-		if err := h.validateJobConvention(ctx, environmentID, convention); err != nil {
-			return errors.Join(err, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
-		}
-		var body string
-		if convention.FileDirectory == "" {
-			body, err = h.projectConventions.Body(&convention)
-		}
-		if err != nil {
-			return errors.Join(err, h.acpAIProviderService.PersistPendingMessages(ctx, ss, s.AgentID, s.JobID, s.ID, userMessages))
-		}
-		if body != "" {
-			instructions = "## Shared project conventions\n\n" + body + "\n\n" + instructions
-		}
-	}
 	var conversationHandoff acp.Handoff
 	if environmentID != model.LocalEnvironmentID {
 		conversationHandoff.TransformPrompt = func(ctx context.Context, prompt string, messages []*chatmessage.Message) (string, error) {

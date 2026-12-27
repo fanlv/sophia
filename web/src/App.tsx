@@ -1099,11 +1099,7 @@ function AgentApp() {
               onStartChat={handleStartChat}
               isInitializing={isInitializing}
               refreshKey={homeRefreshKey}
-              agentWorkdir={currentAgent?.workdir}
-              environmentId={currentAgent?.environmentId}
-              agentId={currentAgent?.id}
-              agentTitle={currentAgent?.title}
-              agentAvatarUrl={currentAgent?.avatarUrl}
+              agent={currentAgent}
               onSelectAgent={handleOpenAgentHome}
               onSelectJob={handleSelectJob}
               onOpenAIProviderSettings={principal?.permissions.includes('ai-provider.manage') ? handleOpenAIProviderSettings : undefined}

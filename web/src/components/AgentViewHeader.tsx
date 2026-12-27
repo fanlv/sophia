@@ -25,7 +25,6 @@ export function AgentViewHeader({ viewTitle, agent, agents, refreshKey, onSelect
     <>
       <HomeHeader
         viewTitle={viewTitle}
-        agents={agents}
         workdir={agent?.workdir}
         environmentId={agent?.environmentId}
         terminalTarget={agent?.workdir ? { agentId: agent.id } : undefined}

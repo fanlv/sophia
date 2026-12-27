@@ -24,6 +24,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/fileserver"
 	fsmodel "github.com/fanlv/sophia/backend/pkg/fileserver/model"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/pkg/workdir"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/google/uuid"
@@ -46,7 +47,8 @@ func (a Entry) Summary() model.AgentSummary {
 	return model.AgentSummary{
 		ID: a.Config.ID, Title: a.Config.Name, Description: a.Config.Description,
 		Version: a.Config.Version + a.Directory.Version, Workdir: a.Directory.Workdir,
-		EnvironmentID: model.ExecutionEnvironmentID(a.Directory.EnvironmentID), BindingVersion: a.Directory.Version,
+		WorkdirTemplate: a.Directory.WorkdirTemplate,
+		EnvironmentID:   model.ExecutionEnvironmentID(a.Directory.EnvironmentID), BindingVersion: a.Directory.Version,
 		DefaultAIProvider: a.Config.DefaultAIProvider, DefaultModel: a.Config.DefaultModel,
 		Color: a.Config.Color, Favorite: a.Config.Favorite, SortOrder: a.Config.SortOrder,
 		CreatedAt: a.Config.CreatedAt.UnixMilli(), UpdatedAt: a.Config.UpdatedAt.UnixMilli(),
@@ -69,23 +71,23 @@ func (a Entry) avatarURL() string {
 }
 
 type Service struct {
-	repo              *repository.AgentRepo
-	validateDirectory func(string, string) error
-	mu                sync.RWMutex
-	revision          atomic.Uint64
-	warnings          []string
+	repo                   *repository.AgentRepo
+	resolveRemoteDirectory func(context.Context, string, string, bool) (string, error)
+	mu                     sync.RWMutex
+	revision               atomic.Uint64
+	warnings               []string
 }
 
 func NewService(ctx context.Context, resolveProvider func(context.Context, string) (string, error)) (*Service, error) {
-	return NewServiceWithDirectoryValidation(ctx, resolveProvider, nil)
+	return NewServiceWithDirectoryResolution(ctx, resolveProvider, nil)
 }
 
-func NewServiceWithDirectoryValidation(ctx context.Context, resolveProvider func(context.Context, string) (string, error), validateDirectory func(string, string) error) (*Service, error) {
+func NewServiceWithDirectoryResolution(ctx context.Context, resolveProvider func(context.Context, string) (string, error), resolveRemoteDirectory func(context.Context, string, string, bool) (string, error)) (*Service, error) {
 	repo, err := repository.NewAgentRepo()
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{repo: repo, validateDirectory: validateDirectory}
+	s := &Service{repo: repo, resolveRemoteDirectory: resolveRemoteDirectory}
 	warnings, err := repository.MigrateAgentProfiles(ctx, repo, resolveProvider)
 	if err != nil {
 		return nil, err
@@ -322,8 +324,19 @@ func (s *Service) LocalRoots() ([]string, error) {
 			errs = append(errs, fmt.Errorf("read local directory for Agent %q: %w", id, err))
 			continue
 		}
-		if model.ExecutionEnvironmentID(directory.EnvironmentID) == model.LocalEnvironmentID && filepath.IsAbs(directory.Workdir) {
-			roots = append(roots, directory.Workdir)
+		if model.ExecutionEnvironmentID(directory.EnvironmentID) != model.LocalEnvironmentID {
+			continue
+		}
+		dir := directory.Workdir
+		if directory.WorkdirTemplate != "" {
+			dir, err = workdir.Expand(directory.WorkdirTemplate)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("resolve local directory for Agent %q: %w", id, err))
+				continue
+			}
+		}
+		if filepath.IsAbs(dir) {
+			roots = append(roots, dir)
 		}
 	}
 	slices.Sort(roots)
@@ -384,13 +397,6 @@ func (s *Service) create(next Entry, req model.AgentSettingsRequest) (Entry, err
 			return Entry{}, err
 		}
 		return Entry{}, fmt.Errorf("%w: Agent %q already exists", ErrConflict, id)
-	}
-	if filepath.IsAbs(next.Directory.Workdir) {
-		if err := ValidateDirectory(next.Directory.Workdir); err != nil {
-			return Entry{}, err
-		}
-	} else if next.Directory.Workdir != "" {
-		return Entry{}, fmt.Errorf("%w: work directory must be absolute: %q", ErrInvalid, next.Directory.Workdir)
 	}
 	ids, err := s.repo.ListIDs()
 	if err != nil {
@@ -571,14 +577,25 @@ func (s *Service) apply(entry *Entry, req model.AgentSettingsRequest) error {
 		next := current
 		setString(&next.EnvironmentID, req.EnvironmentID)
 		next.EnvironmentID = model.ExecutionEnvironmentID(next.EnvironmentID)
-		setString(&next.Workdir, req.Workdir)
+		configured := current.ConfiguredWorkdir()
+		setString(&configured, req.Workdir)
 		moved := next.EnvironmentID != model.ExecutionEnvironmentID(current.EnvironmentID)
-		if moved && (req.Workdir == nil || next.Workdir == "") {
+		if moved && (configured == "" || (req.Workdir == nil && current.WorkdirTemplate == "")) {
 			return fmt.Errorf("%w: select a working directory on the new execution environment", ErrInvalid)
 		}
-		if moved || next.Workdir != current.Workdir {
-			if next.Workdir != "" {
-				if err := s.checkDirectory(next.EnvironmentID, next.Workdir); err != nil {
+		changed := configured != current.ConfiguredWorkdir()
+		if moved || changed {
+			if changed {
+				next.WorkdirTemplate = ""
+				if workdir.IsTemplate(configured) {
+					next.WorkdirTemplate = configured
+				}
+			}
+			next.Workdir = ""
+			if configured != "" {
+				var err error
+				next.Workdir, err = s.ResolveDirectory(context.Background(), next.EnvironmentID, configured, next.WorkdirTemplate != "")
+				if err != nil {
 					return err
 				}
 			}
@@ -629,30 +646,56 @@ func setString(dst, value *string) {
 }
 
 func ValidateDirectory(dir string) error {
+	return validateDirectory(dir, dir)
+}
+
+func validateDirectory(dir, configured string) error {
 	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("%w: work directory must be absolute: %q", ErrInvalid, dir)
+		return fmt.Errorf("%w: work directory must be absolute: %q", ErrInvalid, configured)
 	}
 	stat, err := fileserver.GetFileManager().FileStat(&fsmodel.FileStatRequest{Path: dir})
 	if err != nil {
-		return fmt.Errorf("%w: check work directory %q: %v", ErrInvalid, dir, err)
+		if configured != dir {
+			return fmt.Errorf("%w: %w", ErrInvalid, workdir.ValidationError(configured, err))
+		}
+		return fmt.Errorf("%w: check work directory %q: %v", ErrInvalid, configured, err)
 	}
 	if !stat.Exists || !stat.IsDir {
-		return fmt.Errorf("%w: work directory does not exist or is not a directory: %q", ErrInvalid, dir)
+		return fmt.Errorf("%w: work directory does not exist or is not a directory: %q", ErrInvalid, configured)
 	}
 	return nil
 }
 
-func (s *Service) checkDirectory(environmentID, dir string) error {
-	if environmentID == model.LocalEnvironmentID {
-		return ValidateDirectory(dir)
+func (s *Service) ResolveWorkdir(ctx context.Context, environmentID string, directory model.AgentDirectory) (string, error) {
+	if directory.WorkdirTemplate == "" {
+		return directory.Workdir, nil
 	}
-	if s.validateDirectory == nil {
-		return fmt.Errorf("%w: execution environment %q is unavailable", ErrInvalid, environmentID)
+	return s.ResolveDirectory(ctx, environmentID, directory.WorkdirTemplate, true)
+}
+
+func (s *Service) ResolveDirectory(ctx context.Context, environmentID, dir string, template bool) (string, error) {
+	if model.ExecutionEnvironmentID(environmentID) == model.LocalEnvironmentID {
+		configured := dir
+		if template {
+			resolved, err := workdir.Expand(dir)
+			if err != nil {
+				return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+			}
+			dir = resolved
+		}
+		if err := validateDirectory(dir, configured); err != nil {
+			return "", err
+		}
+		return dir, nil
 	}
-	if err := s.validateDirectory(environmentID, dir); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	if s.resolveRemoteDirectory == nil {
+		return "", fmt.Errorf("%w: execution environment %q is unavailable", ErrInvalid, environmentID)
 	}
-	return nil
+	resolved, err := s.resolveRemoteDirectory(ctx, environmentID, dir, template)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return resolved, nil
 }
 
 func avatarContentType(data []byte) (string, error) {

@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, Check, FileWarning, Link, LoaderCircle, RefreshCw, Share2, Unlink, X } from 'lucide-react';
-import { buildConfiguredFileLink, buildFileShareUrl } from '../api/fileShare';
+import { Bell, Check, FileWarning, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { loadPushMessage, loadPushMessages, markPushMessageRead, requestPushMessageShare } from '../api/pushMessages';
 import { readerInboxPath } from '../utils/appRoute';
-import { copyToClipboard } from '../utils/clipboard';
 import { Article } from './article.jsx';
 import { IconButton } from './controls.jsx';
 import { useMatches, useStored } from './data.js';
 import { ThemeContext } from './mermaid.jsx';
 import { Outline, useReading } from './outline.jsx';
+import { ShareActions } from './ShareActions.jsx';
 import { ReaderSources, SidebarFrame } from './sidebar.jsx';
 import { defaultPrefs, Toolbar } from './toolbar.jsx';
 
@@ -17,79 +16,6 @@ const filters = ['all', 'unread', 'read'];
 const emptyLabels = { all: 'empty', unread: 'emptyUnread', read: 'emptyRead' };
 const messageVersion = ({ id, createdAt }) => `${id}:${createdAt}`;
 const messageIdInURL = () => new URLSearchParams(window.location.search).get('messageId') || '';
-
-function PushShareActions({ message }) {
-  const { t } = useTranslation();
-  const [token, setToken] = useState();
-  const [pending, setPending] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const request = useRef(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    request.current = controller;
-    requestPushMessageShare(message, 'GET', controller.signal).then(value => {
-      if (!controller.signal.aborted) setToken(value);
-    }).catch(cause => {
-      if (!controller.signal.aborted) setError(String(cause));
-    });
-    return () => controller.abort();
-  }, [message, attempt]);
-
-  async function share() {
-    const signal = request.current?.signal;
-    if (!signal || signal.aborted || pending) return;
-    setPending(true);
-    setError('');
-    setCopied(false);
-    try {
-      const shareLink = async () => {
-        const value = token || await requestPushMessageShare(message, 'POST', signal);
-        signal.throwIfAborted();
-        setToken(value);
-        return buildConfiguredFileLink(buildFileShareUrl(value, new URL('/', window.location.origin)), signal);
-      };
-      await copyToClipboard(shareLink());
-      if (!signal.aborted) setCopied(true);
-    } catch (cause) {
-      if (!signal.aborted) setError(String(cause));
-    } finally {
-      if (!signal.aborted) setPending(false);
-    }
-  }
-
-  async function revokeShare() {
-    const signal = request.current?.signal;
-    if (!signal || signal.aborted || pending) return;
-    setPending(true);
-    setError('');
-    try {
-      await requestPushMessageShare(message, 'DELETE', signal);
-      if (!signal.aborted) {
-        setToken('');
-        setCopied(false);
-      }
-    } catch (cause) {
-      if (!signal.aborted) setError(String(cause));
-    } finally {
-      if (!signal.aborted) setPending(false);
-    }
-  }
-
-  return <>
-    <button type="button" disabled={token === undefined || pending} onClick={share}>
-      {copied ? <Check/> : token ? <Link/> : <Share2/>}
-      {t(copied ? 'filePreview.copied' : token ? 'filePreview.copyShareLink' : 'filePreview.share')}
-    </button>
-    {token && <button type="button" disabled={pending} onClick={revokeShare}><Unlink/>{t('filePreview.stopSharing')}</button>}
-    {error && <pre className="reader-push-error" role="alert">{error}</pre>}
-    {error && token === undefined && <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>
-      <RefreshCw/>{t('common.retry')}
-    </button>}
-  </>;
-}
 
 export default function PushInbox({ canReadFiles, canShare }) {
   const { t, i18n } = useTranslation();
@@ -119,6 +45,11 @@ export default function PushInbox({ canReadFiles, canShare }) {
   const sidebar = !focus && (mobile ? draw === 'sidebar' : !collapsed);
   const floating = compact || focus;
   const message = selectedId === detail?.id ? detail.message : undefined;
+  const messageShare = useMemo(() => ({
+    lookup: signal => requestPushMessageShare(message, 'GET', signal),
+    create: signal => requestPushMessageShare(message, 'POST', signal),
+    revoke: (_token, signal) => requestPushMessageShare(message, 'DELETE', signal),
+  }), [message]);
   const detailError = selectedId === detail?.id ? detail.error : '';
   const read = item => Boolean(item.readAt || receipts[messageVersion(item)]);
   const summary = message || page?.messages.find(item => item.id === selectedId);
@@ -297,7 +228,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
           </button>;
         })}
         {loading && <p className="tree-note" role="status">{t('common.loading')}</p>}
-        {listError && <pre className="reader-push-error" role="alert">{listError}</pre>}
+        {listError && <pre className="reader-error" role="alert">{listError}</pre>}
         {!loading && !listError && !visible.length && !page?.nextCursor && <p className="tree-note tree-empty">{t('pushMessages.' + emptyLabels[filter])}</p>}
         {page?.nextCursor && <button type="button" className="more-files" disabled={loading}
           onClick={() => void fetchList(page.nextCursor)}>{t('pushMessages.loadMore')}</button>}
@@ -307,7 +238,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
       <Toolbar fileTools={false} title={filename} documentReady={!!message}
         source={source} focus={focus} prefs={prefs} adjust={patch => setPrefs(previous => ({ ...previous, ...patch }))}
         perform={perform} showSidebar={sidebar} hasToc={headingCount > 0} showOutline={floating}
-        refreshLabel={t('pushMessages.refresh')} menuActions={canShare && message && <PushShareActions key={messageVersion(message)} message={message}/>}
+        refreshLabel={t('pushMessages.refresh')} menuActions={canShare && message && <ShareActions key={messageVersion(message)} share={messageShare}/>}
         actions={message && (read(message)
           ? <span className="reader-push-receipt" role="status" aria-label={t('pushMessages.read')}><Check/><span>{t('pushMessages.read')}</span></span>
           : <IconButton className="reader-push-mark" label={t('pushMessages.markRead')} disabled={marking}
@@ -315,12 +246,12 @@ export default function PushInbox({ canReadFiles, canShare }) {
       {source && <div className="raw-strip"><span>{t('pushMessages.markdownSource')}</span>
         <button type="button" onClick={() => setSource(false)}>{t('pushMessages.returnToReading')}<X/></button>
       </div>}
-      {markError?.id === selectedId && <pre className="reader-push-error reader-push-mark-error" role="alert">{markError.error}</pre>}
+      {markError?.id === selectedId && <pre className="reader-error reader-push-mark-error" role="alert">{markError.error}</pre>}
       <div className={'body-layout' + (showOutline && !floating ? ' with-outline' : '')}>
         <main id="reading" tabIndex={0} aria-label="阅读区" ref={view}>
           <ThemeContext.Provider value={prefs.theme}>
             {data ? <Article key={messageVersion(message)} documentTitle={message.title} data={data} source={source} navigate={navigate} notify={notify}/>
-              : detailError ? <div className="state"><FileWarning/><pre className="reader-push-error" role="alert">{detailError}</pre>
+              : detailError ? <div className="state"><FileWarning/><pre className="reader-error" role="alert">{detailError}</pre>
                   <button type="button" className="secondary" onClick={reloadMessage}>{t('common.retry')}</button></div>
               : selectedId ? <div className="state" role="status"><LoaderCircle className="spin"/>{t('common.loading')}</div>
               : <div className="state"><Bell/><p>{t('pushMessages.select')}</p></div>}

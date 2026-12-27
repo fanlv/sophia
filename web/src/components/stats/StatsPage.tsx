@@ -1,5 +1,3 @@
-import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
-import { ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshButton } from '../RefreshButton';
@@ -12,13 +10,10 @@ type RangePreset = '24h' | '7d' | '30d' | '90d' | 'all' | 'custom';
 const RANGES: RangePreset[] = ['24h', '7d', '30d', '90d', 'all', 'custom'];
 const MODES = ['cost', 'tokens', 'duration', 'turns', 'tools', 'cache', 'agents'] as const;
 type StatsMode = (typeof MODES)[number];
-type AgentOption = { id: string; title: string };
 
 interface UsageReport extends ActivityRows {
   dashboard?: UsageDashboard;
   activity?: Activity;
-  agents?: AgentOption[];
-  aiProviderIds?: string[];
   aiProviders?: Record<string, UsageAIProvider>;
   aiProviderError?: string;
   comparisonError?: string;
@@ -47,25 +42,11 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
   const [customTo, setCustomTo] = useState(() => dateKey());
   const [mode, setMode] = useState<StatsMode>('cost');
   const [agentMetric, setAgentMetric] = useState<AgentMetric>('turns');
-  const [agentId, setAgentId] = useState('');
-  const [environmentId, setEnvironmentId] = useState('');
-  const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
-    return () => controller.abort();
-  }, []);
-  const [aiProviderId, setAIProviderId] = useState('');
-  const [agents, setAgents] = useState<AgentOption[]>([]);
-  const [knownAIProviders, setKnownAIProviders] = useState<Record<string, UsageAIProvider>>({});
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ url: string; refresh: number; report?: UsageReport; error?: string }>();
 
   const cost = mode === 'cost';
-  const activityFilters = !cost && mode !== 'tokens';
   const params = new URLSearchParams();
-  if (agentId) params.set('agentId', agentId);
-  if (environmentId) params.set('environmentId', environmentId);
   if (preset === 'all') params.set('all', '1');
   else if (preset === '24h') params.set('hours', '24');
   else if (preset === 'custom') {
@@ -79,7 +60,6 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
     params.set('dashboard', '1');
   } else {
     params.set('activity', '1');
-    if (aiProviderId) params.set('aiProviderId', aiProviderId);
     if (preset !== 'all') params.set('compare', '1');
   }
   const url = `/api/v1/stats/usage?${params}`;
@@ -108,8 +88,6 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
           throw new Error(`${t('stats.activity.unavailable')}\n${detail}`);
         }
         if (controller.signal.aborted) return;
-        setAgents(data.agents ?? []);
-        if (data.aiProviders) setKnownAIProviders((known) => ({ ...known, ...data.aiProviders }));
         setResult({ url, refresh, report: data });
         if (data.dashboard?.pricingRefreshing) {
           pricingPoll = window.setTimeout(() => void load(), 5000);
@@ -127,19 +105,13 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
     };
   }, [cost, locale, refresh, t, url]);
 
-  const availableAIProviders = [...new Set([
-    ...(report?.aiProviderIds ?? Object.keys(report?.dashboard?.aiProviders ?? {})).filter(Boolean),
-    ...(aiProviderId ? [aiProviderId] : []),
-  ])].sort();
-  const scopes = agentId && !agents.some((option) => option.id === agentId)
-    ? [...agents, { id: agentId, title: agentId }] : agents;
   const retry = () => setRefresh((revision) => revision + 1);
   const error = current?.error || report?.comparisonError || report?.aiProviderError;
 
   return (
     <main className="stats-page">
       <div className="stats-shell">
-        <header className={`stats-toolbar usage-toolbar${activityFilters ? ' usage-activity-toolbar' : ''}`}>
+        <header className="stats-toolbar usage-toolbar">
           <div className="usage-mode-tabs stats-segmented usage-segmented" role="group" aria-label={t('stats.dashboard.view')}>
             {MODES.map((item) => <button type="button" key={item}
               className={`stats-segmented-btn ${mode === item ? 'active' : ''}`}
@@ -153,19 +125,6 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
             onChange={(event) => setPreset(event.target.value as RangePreset)}>
             {RANGES.map((range) => <option key={range} value={range}>{rangeLabel(range)}</option>)}
           </select>
-          <div className="usage-scopes">
-            {(environments.length > 1 || environmentId) && <ExecutionEnvironmentPicker environments={environments}
-              value={environmentId} onChange={setEnvironmentId} allowAll compact />}
-            <select aria-label={t('stats.kpi.agents')} value={agentId} onChange={(event) => setAgentId(event.target.value)}>
-              <option value="">{t('stats.dashboard.allAgents')}</option>
-              {scopes.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-            </select>
-            {(availableAIProviders.length > 0 || aiProviderId) && <select aria-label={t('stats.dashboard.aiProvider')} value={aiProviderId}
-              onChange={(event) => setAIProviderId(event.target.value)}>
-              <option value="">{t('stats.dashboard.allAIProviders')}</option>
-              {availableAIProviders.map((id) => <option key={id} value={id}>{knownAIProviders[id]?.displayName || id}</option>)}
-            </select>}
-          </div>
           <div className="usage-range stats-segmented usage-segmented" role="group" aria-label={t('stats.rangeLabel')}>
             {RANGES.map((range) => <button type="button" key={range}
               className={`stats-segmented-btn ${preset === range ? 'active' : ''}`}
@@ -196,7 +155,7 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
               <button type="button" className="stats-retry-btn" onClick={retry}>{t('stats.retry')}</button>
             </div>
           )}
-          {cost && report?.dashboard && <UsageDashboardPanel dashboard={report.dashboard} aiProviderId={aiProviderId}
+          {cost && report?.dashboard && <UsageDashboardPanel dashboard={report.dashboard}
             aiProviders={report.aiProviders} showIcons={canReadAIProviders} />}
           {!cost && report?.activity && <ActivityDashboard key={mode} activity={report.activity} rows={report} mode={mode}
             agentMetric={agentMetric} onAgentMetricChange={setAgentMetric}

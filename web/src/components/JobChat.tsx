@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useJobChat, type JobSnapshotIdentity } from '../hooks/useJobChat';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
+import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useTaskList } from '../hooks/useTaskList';
 import { MessageList, type MessageListHandle, type TimelineViewState } from './MessageList';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
@@ -204,9 +205,14 @@ export function JobChat(props: JobChatProps) {
   const defaultEnvironmentId = agent ? agent.environmentId || 'local' : jobEnvironmentId || 'local';
   const environmentSelection = draftEnvironment ?? (jobEnvironmentId !== defaultEnvironmentId ? jobEnvironmentId : '') ?? '';
   const composerEnvironmentId = draftEnvironment === '' ? defaultEnvironmentId : draftEnvironment || jobEnvironmentId;
-  const composerWorkdir = draftWorkdir || (draftEnvironment !== undefined && composerEnvironmentId !== jobEnvironmentId &&
-    composerEnvironmentId === defaultEnvironmentId ? agent?.workdir : undefined) || workdir;
   const changingEnvironment = composerEnvironmentId !== jobEnvironmentId;
+  const dynamicOverride = changingEnvironment && !draftWorkdir && !!agent?.workdirTemplate;
+  const resolvedWorkdirs = useAgentWorkdirs(dynamicOverride && canExecuteJobs ? composerEnvironmentId : undefined, [agent], props.environmentRefreshKey);
+  const resolvedWorkdir = agent ? resolvedWorkdirs[agent.id] : undefined;
+  const composerWorkdir = dynamicOverride ? resolvedWorkdir?.workdir ?? '' : draftWorkdir || (
+    changingEnvironment && composerEnvironmentId === defaultEnvironmentId ? agent?.workdir : undefined
+  ) || workdir;
+  const missingDynamicWorkdir = dynamicOverride && !composerWorkdir;
   const changingLocation = changingEnvironment || composerWorkdir !== workdir;
   const providerEnvironment = composerEnvironmentId || 'local';
   const aiProviderListLoaded = loadedProviderEnvironment === providerEnvironment;
@@ -277,7 +283,6 @@ export function JobChat(props: JobChatProps) {
   // Agents list for the Agent-tag dropdown in the footer. Fetched once
   // when the chat page mounts (outside readonly share mode). Kept in state so
   // newly-created agents show up after a Settings-dialog refresh.
-  const hasInstructionsDirectory = !!workdir.trim() || allAgents.some(agent => agent.workdir.trim());
   useEffect(() => {
     if (!canReadAgents) return;
     let cancelled = false;
@@ -860,7 +865,7 @@ export function JobChat(props: JobChatProps) {
 
   const handleSendMessage = useCallback(
     (content: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => {
-      if (!canExecuteJobs || !jobEnable || configurationPending || !selectedAIProvider || selectedAIProvider.available === false) return;
+      if (!canExecuteJobs || !jobEnable || configurationPending || missingDynamicWorkdir || !selectedAIProvider || selectedAIProvider.available === false) return;
       const aiProviderType = canChooseAIProvider ? selectedAIProvider.ai_provider_id || selectedAIProvider.type : selectedAIProvider.type;
       const executionTarget = canChooseAIProvider && composerEnvironmentId
         ? { environmentId: composerEnvironmentId, workdir: composerWorkdir || undefined } : undefined;
@@ -883,7 +888,7 @@ export function JobChat(props: JobChatProps) {
       }
       sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId, { executionTarget });
     },
-    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, sendMessage, queueMessage, isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId, composerWorkdir]
+    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage, isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId, composerWorkdir]
   );
 
   // Send initial message — only after SSE connection is ready
@@ -1317,8 +1322,6 @@ export function JobChat(props: JobChatProps) {
           instructions={canReadFiles ? {
             onClick: () => setInstructionsEditorOpen(open => !open),
             open: instructionsEditorOpen,
-            disabled: !hasInstructionsDirectory,
-            title: hasInstructionsDirectory ? undefined : t('settings.agent.noWorkdir'),
           } : undefined}
         />
       )}
@@ -1500,7 +1503,7 @@ export function JobChat(props: JobChatProps) {
             // stream (ensureEventStreamReady, 15s timeout) and surfaces errors,
             // so the composer stays editable and only the run is gated.
             disabled={initialDispatchPending || !!activeAIProviderBlockHint || (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)))}
-            sendDisabled={aiProviderSendDisabled || configurationPending}
+            sendDisabled={aiProviderSendDisabled || configurationPending || missingDynamicWorkdir}
             configurationPending={configurationPending}
             readOnly={!canExecuteJobs}
             placeholder={activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
@@ -1533,6 +1536,7 @@ export function JobChat(props: JobChatProps) {
                   environmentId: composerEnvironmentId, workdir: composerWorkdir, onChange: setDraftWorkdir,
                 } : undefined} />
               {environmentError && <span role="alert" title={environmentError}>{environmentError}</span>}
+              {dynamicOverride && resolvedWorkdir?.error && <span role="alert">{resolvedWorkdir.error}</span>}
             </> : undefined}
             canReadFiles={canReadFiles}
             agentId={changingLocation ? undefined : agentId}
@@ -1583,10 +1587,6 @@ export function JobChat(props: JobChatProps) {
 
         {canReadFiles && instructionsEditorOpen && createPortal(
           <AgentInstructionsEditor
-            workdir={workdir}
-            agents={allAgents}
-            environmentId={jobEnvironmentId}
-            jobId={jobId || undefined}
             onClose={() => setInstructionsEditorOpen(false)}
           />,
           document.body

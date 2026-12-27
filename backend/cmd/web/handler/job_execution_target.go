@@ -2,21 +2,23 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
 
+	"github.com/fanlv/sophia/backend/services/agent"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
 type jobExecutionTarget struct {
 	environmentID string
 	workdir       string
-	convention    model.ProjectConventionSnapshot
 }
 
 func initialJobTarget(j *model.Job) jobExecutionTarget {
-	return jobExecutionTarget{model.ExecutionEnvironmentID(j.EnvironmentID), j.Workdir, j.ProjectConvention}
+	return jobExecutionTarget{model.ExecutionEnvironmentID(j.EnvironmentID), j.Workdir}
 }
 
 func (h *Handler) jobTarget(j *model.Job, sessionID string) jobExecutionTarget {
@@ -28,9 +30,6 @@ func (h *Handler) jobTarget(j *model.Job, sessionID string) jobExecutionTarget {
 		if session, ok := h.lookupSession(sessionID); ok {
 			target.environmentID = firstNonEmptyString(session.EnvironmentID, target.environmentID)
 			target.workdir = firstNonEmptyString(session.Workdir, target.workdir)
-			if session.ProjectConvention != nil {
-				target.convention = *session.ProjectConvention
-			}
 		}
 	}
 	return target
@@ -49,7 +48,7 @@ func (t jobExecutionTarget) sameLocation(other jobExecutionTarget) bool {
 	return t.environmentID == other.environmentID && t.workdir == other.workdir
 }
 
-func (h *Handler) requestedJobTarget(j *model.Job, req *model.JobMessageRequest) (jobExecutionTarget, jobExecutionTarget, error) {
+func (h *Handler) requestedJobTarget(ctx context.Context, j *model.Job, req *model.JobMessageRequest) (jobExecutionTarget, jobExecutionTarget, error) {
 	sessionID := ""
 	if j.Mode != model.JobModeInteractive {
 		if req.EnvironmentID != "" || req.Workdir != "" {
@@ -69,6 +68,21 @@ func (h *Handler) requestedJobTarget(j *model.Job, req *model.JobMessageRequest)
 		target.workdir = firstNonEmptyString(req.Workdir, target.workdir)
 	} else if req.Workdir != "" {
 		return current, target, fmt.Errorf("environmentId is required when selecting a working directory")
+	}
+	if err := h.checkEnvironment(ctx, target.environmentID, environments.Execute); err != nil {
+		return current, target, err
+	}
+	if target.environmentID != current.environmentID && req.Workdir == "" && h.agents != nil && j.AgentID != "" {
+		entry, err := h.agents.Get(j.AgentID)
+		if err != nil && !errors.Is(err, agent.ErrNotFound) {
+			return current, target, err
+		}
+		if err == nil && entry.Directory.WorkdirTemplate != "" {
+			target.workdir, err = h.agents.ResolveWorkdir(ctx, target.environmentID, entry.Directory)
+			if err != nil {
+				return current, target, err
+			}
+		}
 	}
 	return current, target, nil
 }

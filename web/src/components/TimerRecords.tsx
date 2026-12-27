@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScheduleInfo, TimerJobReference } from '../types';
-import { TimerConfiguration, TimerField, TimerIcon, TimerSchedule, TimerStatus, TimerTime } from './TimerPresentation';
+import { TimerField, TimerIcon, TimerSchedule, TimerStatus, TimerTime } from './TimerPresentation';
 import './RecordList.css';
 
 export interface TimerExecution {
@@ -9,7 +9,6 @@ export interface TimerExecution {
   scheduleId: string;
   name: string;
   kind: string;
-  workflowId?: string;
   agentId?: string;
   environmentId?: string;
   trigger: string;
@@ -18,16 +17,14 @@ export interface TimerExecution {
   error?: string;
   detailsError?: string;
   triggeredAt?: string;
-  scheduledAt?: string;
-  missedThrough?: string;
   startedAt?: string;
   finishedAt?: string;
-  configuration?: ScheduleInfo;
+  configuration?: { timeZone?: string };
 }
 
 const columns = {
   plans: ['name', 'nextRun', 'plan', 'state', 'lastStatus'],
-  executions: ['name', 'job', 'triggered', 'trigger', 'state'],
+  executions: ['name', 'triggered', 'started', 'finished', 'state', 'job'],
 };
 
 export function TimerRecords({ view, toolbar, showColumns = true, showJobColumn = false, children }: {
@@ -122,17 +119,25 @@ export function TimerPlanRow({ timer, agentName, workflowName, canReadJobs, expa
       {expanded && (
         <div className="timer-record-panel" id={detailId}>
           <div className="timer-actions timer-actions-split">{actions}</div>
+          <dl className="timer-details timer-plan-details">
+            {kind === 'prompt' ? (
+              <TimerField label={t('timers.prompt')} wide>{timer.prompt || undefined}</TimerField>
+            ) : (
+              <TimerField label={t('timers.graph')}>{workflowName || timer.graphWorkflowId || undefined}</TimerField>
+            )}
+            {timer.cronExpr && <TimerField label={t('timers.cron')}><code>{timer.cronExpr}</code></TimerField>}
+            <TimerField label={t('timers.runCount')}>{timer.runCount} / {timer.runAt ? 1 : timer.maxRuns || '∞'}</TimerField>
+            <TimerField label={t('timers.concurrent')}>{timer.maxConcurrent || 1}</TimerField>
+            {kind === 'prompt' && <TimerField label={t('timers.timeout')}>{timer.timeout || '∞'}</TimerField>}
+            {timer.endDate && <TimerField label={t('timers.endDate')}>{timer.endDate}</TimerField>}
+          </dl>
+          <dl className="timer-details timer-plan-metadata">
+            <TimerField label={t('timers.identifier')}><code>{timer.id}</code></TimerField>
+            <TimerField label={t('timers.created')}><TimerTime value={timer.createdAt} zone={timer.timeZone} /></TimerField>
+            <TimerField label={t('timers.updated')}><TimerTime value={timer.updatedAt} zone={timer.timeZone} /></TimerField>
+          </dl>
           {timer.stateReason && <p className="timer-feedback">{timer.stateReason}</p>}
           {timer.lastTriggerError && <pre className="timer-feedback timer-feedback-error">{timer.lastTriggerError}</pre>}
-          <section className="timer-detail-section">
-            <h3>{t('timers.configuration')}</h3>
-            <TimerConfiguration timer={timer} agentName={agentName} workflowName={workflowName}>
-              <TimerField label={t('timers.runCount')}>{timer.runCount}</TimerField>
-              <TimerField label={t('timers.created')}><TimerTime value={timer.createdAt} zone={timer.timeZone} /></TimerField>
-              <TimerField label={t('timers.updated')}><TimerTime value={timer.updatedAt} zone={timer.timeZone} /></TimerField>
-              <TimerField label={t('timers.identifier')} wide><code>{timer.id}</code></TimerField>
-            </TimerConfiguration>
-          </section>
         </div>
       )}
     </article>
@@ -145,89 +150,45 @@ function timerJobHref({ jobId, executionId, agentId }: TimerJobReference, schedu
   return `/?${query}`;
 }
 
-export function TimerJobAction({ record, primary = false }: { record: TimerExecution; primary?: boolean }) {
+function TimerJobAction({ record }: { record: TimerExecution }) {
   const { t } = useTranslation();
-  const className = `timer-button timer-job-action${primary ? ' timer-button-primary' : ''}`;
-  const label = <>{t('timers.job')}<TimerIcon name="open" /></>;
-
   if (!record.jobId || record.detailsError) {
-    return <button type="button" className={className} disabled title={record.detailsError || t('timers.jobNotCreated')}>{label}</button>;
+    return <span className="timer-muted" aria-label={record.detailsError || t('timers.jobNotCreated')}>—</span>;
   }
 
   const href = timerJobHref({ jobId: record.jobId, executionId: record.id, agentId: record.agentId }, record.scheduleId);
-  return <a className={className} href={href} target="_blank" rel="noopener noreferrer">{label}</a>;
+  return <a className="timer-button timer-job-action" href={href} target="_blank" rel="noopener noreferrer">{t('timers.job')}<TimerIcon name="open" /></a>;
 }
 
-export function TimerExecutionRow({ record, agentName, onOpen, canReadJobs }: {
+export function TimerExecutionRow({ record, agentName, fallbackZone, canReadJobs }: {
   record: TimerExecution;
   agentName?: string;
-  onOpen: () => void;
+  fallbackZone?: string;
   canReadJobs: boolean;
 }) {
   const { t } = useTranslation();
-  const titleId = useId();
+  const zone = record.configuration?.timeZone || fallbackZone;
+  const meta = [
+    t(`timers.${record.kind}`, { defaultValue: record.kind }),
+    t(`timers.${record.trigger}`, { defaultValue: record.trigger }),
+    agentName,
+  ].filter(Boolean).join(' · ');
+  const errors = [record.error, record.detailsError].filter(Boolean).join('\n\n');
 
   return (
-    <article className="timer-record timer-entry timer-execution-row record-list-row record-list-grid">
-      <button type="button" className="record-list-row-target" aria-labelledby={titleId} onClick={onOpen} />
-      <RecordTitle title={record.name} meta={[t(`timers.${record.kind}`, { defaultValue: record.kind }), agentName].filter(Boolean).join(' · ')} icon={record.kind === 'prompt' ? 'prompt' : 'graph'} labelId={titleId} />
-      {canReadJobs && <TimerJobAction record={record} />}
-      <RecordCell label={t('timers.triggered')}><TimerTime value={record.triggeredAt || record.scheduledAt} zone={record.configuration?.timeZone} /></RecordCell>
-      <RecordCell label={t('timers.trigger')}>{t(`timers.${record.trigger}`, { defaultValue: record.trigger })}</RecordCell>
-      <RecordCell label={t('timers.state')}><TimerStatus value={record.status} /></RecordCell>
-      <TimerIcon name="chevron" className="timer-row-chevron record-list-chevron" />
-    </article>
-  );
-}
-
-export function TimerExecutionDetail({ record, agentName, workflowName, actions }: {
-  record: TimerExecution;
-  agentName?: string;
-  workflowName?: string;
-  actions: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const zone = record.configuration?.timeZone;
-  const meta = [t(`timers.${record.kind}`, { defaultValue: record.kind }), t(`timers.${record.trigger}`, { defaultValue: record.trigger }), agentName].filter(Boolean).join(' · ');
-
-  return (
-    <article className="timer-execution-detail record-list-surface">
-      <header className="timer-detail-header">
-        <div className="timer-detail-title">
-          <span className="record-list-icon"><TimerIcon name={record.kind === 'prompt' ? 'prompt' : 'graph'} /></span>
-          <div>
-            <div className="timer-detail-heading">
-              <h2>{record.name}</h2>
-              <TimerStatus value={record.status} />
-            </div>
-            {meta && <p className="timer-meta">{meta}</p>}
-          </div>
-        </div>
-        {actions}
-      </header>
-      <div className="timer-detail-body">
-        {record.error && <pre className="timer-feedback timer-feedback-error">{record.error}</pre>}
-        {record.detailsError && <pre className="timer-feedback timer-feedback-error">{record.detailsError}</pre>}
-        <dl className="timer-details timer-execution-times">
-          {record.scheduledAt && (
-            <TimerField label={t('timers.runAt')}>
-              <TimerTime value={record.scheduledAt} zone={zone} />
-              {record.missedThrough && <> – <TimerTime value={record.missedThrough} zone={zone} /></>}
-            </TimerField>
-          )}
-          {record.triggeredAt && <TimerField label={t('timers.triggered')}><TimerTime value={record.triggeredAt} zone={zone} seconds /></TimerField>}
-          <TimerField label={t('timers.started')}><TimerTime value={record.startedAt} zone={zone} seconds /></TimerField>
-          <TimerField label={t('timers.finished')}><TimerTime value={record.finishedAt} zone={zone} seconds /></TimerField>
-        </dl>
-        {(record.configuration || workflowName) && (
-          <section className="timer-detail-section">
-            <h3>{t('timers.configuration')}</h3>
-            {record.configuration ? (
-              <TimerConfiguration timer={record.configuration} agentName={agentName} workflowName={workflowName} />
-            ) : (
-              <dl className="timer-details"><TimerField label={t('timers.graph')}>{workflowName}</TimerField></dl>
-            )}
-          </section>
+    <article className="timer-record" data-testid={`timer-execution-${record.id}`}>
+      <div className="timer-entry timer-execution-row record-list-row record-list-grid">
+        <RecordTitle title={record.name} meta={meta} icon={record.kind === 'prompt' ? 'prompt' : 'graph'} />
+        <RecordCell label={t('timers.triggered')}><TimerTime value={record.triggeredAt} zone={zone} execution /></RecordCell>
+        <RecordCell label={t('timers.started')}><TimerTime value={record.startedAt} zone={zone} execution /></RecordCell>
+        <RecordCell label={t('timers.finished')}><TimerTime value={record.finishedAt} zone={zone} execution /></RecordCell>
+        <RecordCell label={t('timers.state')} className="timer-execution-state"><TimerStatus value={record.status} /></RecordCell>
+        {canReadJobs && <TimerJobAction record={record} />}
+        {errors && (
+          <details className="timer-execution-error">
+            <summary>{t('timers.executionError')}</summary>
+            <pre className="timer-feedback timer-feedback-error">{errors}</pre>
+          </details>
         )}
       </div>
     </article>

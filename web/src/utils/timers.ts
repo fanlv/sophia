@@ -10,16 +10,34 @@ export async function timerFetch<T>(path: string, method = 'GET', body?: object,
   return JSON.parse(raw) as T;
 }
 
-export function timerDate(value: string | number, zone?: string, locale?: string, timeStyle: 'short' | 'medium' = 'short') {
+export function timerDate(value: string | number, zone?: string, locale?: string) {
   const date = new Date(value);
   try {
     return date.toLocaleString(locale, {
-      dateStyle: 'medium', timeStyle, ...(zone && zone !== 'Local' && { timeZone: zone }),
+      dateStyle: 'medium', timeStyle: 'short', ...(zone && zone !== 'Local' && { timeZone: zone }),
     });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
   }
+}
+
+export function timerExecutionDate(date: Date, zone?: string) {
+  const options: Intl.DateTimeFormatOptions = {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  };
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-CA', { ...options, timeZone: zone && zone !== 'Local' ? zone : undefined });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    formatter = new Intl.DateTimeFormat('en-CA', options);
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  const currentYear = formatter.formatToParts(new Date()).find(part => part.type === 'year')?.value;
+  const datePrefix = parts.year === currentYear ? '' : parts.year.padStart(4, '0') + '-';
+  return `${datePrefix}${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 export function cronToHuman(expr: string, t: TFunction): string {

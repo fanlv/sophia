@@ -287,11 +287,8 @@ func (h *Handler) prepareQueuedJobMessage(ctx context.Context, j *model.Job, req
 	if err := validateFileAttachments(req.Messages); err != nil {
 		return model.QueuedJobMessage{}, err
 	}
-	current, target, err := h.requestedJobTarget(j, req)
+	current, target, err := h.requestedJobTarget(ctx, j, req)
 	if err != nil {
-		return model.QueuedJobMessage{}, err
-	}
-	if err := h.checkEnvironment(ctx, target.environmentID, environments.Execute); err != nil {
 		return model.QueuedJobMessage{}, err
 	}
 	if err := h.validateJobTargetChange(ctx, current, target); err != nil {
@@ -424,11 +421,8 @@ func (h *Handler) prepareJobSend(ctx context.Context, j *model.Job, req *model.J
 	if j.Status == model.JobStatusRunning {
 		return nil, nil, job.ErrJobRunning
 	}
-	current, target, err := h.requestedJobTarget(j, req)
+	current, target, err := h.requestedJobTarget(ctx, j, req)
 	if err != nil {
-		return nil, nil, err
-	}
-	if err := h.checkEnvironment(ctx, target.environmentID, environments.Execute); err != nil {
 		return nil, nil, err
 	}
 	if target.environmentID != model.LocalEnvironmentID {

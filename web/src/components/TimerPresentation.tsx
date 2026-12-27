@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import type { ScheduleInfo } from '../types';
-import { cronToHuman, timerDate } from '../utils/timers';
+import { cronToHuman, timerDate, timerExecutionDate } from '../utils/timers';
 import { ClockIcon } from './ComposerIcons';
 import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
 
@@ -13,7 +13,6 @@ const iconPaths = {
   plus: 'M12 5v14m-7-7h14',
   chevron: 'm9 6 6 6-6 6',
   calendar: 'M8 3v4m8-4v4M4 11h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
-  back: 'm10 6-6 6 6 6m-6-6h16',
   play: 'm8 5 11 7-11 7V5Z',
   open: 'M13 5h6v6m0-6-8 8m7 1v5H5V6h5',
   check: 'm5 12 4 4L19 6',
@@ -39,12 +38,12 @@ export function TimerStatus({ value }: { value?: string }) {
   return <span className="record-list-status" data-status={value}>{t(`timers.status.${value}`, { defaultValue: value })}</span>;
 }
 
-export function TimerTime({ value, zone, seconds }: { value?: string | number; zone?: string; seconds?: boolean }) {
+export function TimerTime({ value, zone, execution }: { value?: string | number; zone?: string; execution?: boolean }) {
   const { i18n } = useTranslation();
   if (!value) return <span className="timer-muted">—</span>;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return <span>{value}</span>;
-  return <time className="timer-time" dateTime={date.toISOString()}>{timerDate(value, zone, i18n.resolvedLanguage, seconds ? 'medium' : 'short')}</time>;
+  return <time className="timer-time" dateTime={date.toISOString()}>{execution ? timerExecutionDate(date, zone) : timerDate(value, zone, i18n.resolvedLanguage)}</time>;
 }
 
 export function TimerSchedule({ timer }: { timer: ScheduleInfo }) {
@@ -63,12 +62,11 @@ export function TimerField({ label, children, wide }: { label: string; children?
   );
 }
 
-export function TimerConfiguration({ timer, agentName, workflowName, environment, children }: {
+export function TimerConfiguration({ timer, agentName, workflowName, environment }: {
   timer: ScheduleInfo;
   agentName?: string;
   workflowName?: string;
   environment?: ExecutionEnvironment;
-  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const prompt = timer.kind === 'prompt';
@@ -86,7 +84,6 @@ export function TimerConfiguration({ timer, agentName, workflowName, environment
       {timer.environmentId && <TimerField label={t('executionEnvironments.title')}>
         <ExecutionEnvironmentLabel id={timer.environmentId} environment={environment} />
       </TimerField>}
-      {timer.projectConventionVersion ? <TimerField label={t('projectConventions.title')}>{t('projectConventions.current', { version: timer.projectConventionVersion })}</TimerField> : null}
       {timer.providerRevision && <TimerField label={t('timers.providerRevision')}><code>{timer.providerRevision}</code></TimerField>}
       {timer.workflowVersion && <TimerField label={t('timers.version')}><code>{timer.workflowVersion}</code></TimerField>}
       {timer.aiProviderId && <TimerField label={t('timers.aiProvider')}>{timer.aiProviderId}</TimerField>}
@@ -96,7 +93,6 @@ export function TimerConfiguration({ timer, agentName, workflowName, environment
       {prompt && <TimerField label={t('timers.timeout')}>{timer.timeout || '∞'}</TimerField>}
       {timer.endDate && <TimerField label={t('timers.endDate')}>{timer.endDate}</TimerField>}
       {timer.workdir && <TimerField label={t('timers.workdir')} wide><code>{timer.workdir}</code></TimerField>}
-      {children}
     </dl>
   );
 }

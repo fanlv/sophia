@@ -8,6 +8,7 @@ import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
+import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useComposerMention } from '../hooks/useComposerMention';
 import { groupChatRowID, useGroupChatTimeline, type GroupChatPage } from '../hooks/useGroupChatTimeline';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -178,6 +179,20 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const environmentSelection = reply ? replyEnvironment : homeEnvironment;
   const targetEnvironmentId = environmentSelection || defaultEnvironmentId;
   const newLocation = targetEnvironmentId !== defaultEnvironmentId;
+  const destinationAgents = reply ? [] : mentionedIds.length ? agents.filter(agent => mentionedIds.includes(agent.id)) : target ? [target] : [];
+  const replyAgent = reply && agents.find(agent => agent.id === reply.agentId);
+  const workdirAgents = reply ? (newLocation && !replyWorkdir && replyAgent ? [replyAgent] : []) : destinationAgents.filter(agent =>
+    homeEnvironment && homeEnvironment !== (agent.environmentId || 'local') && !homeWorkdirs[agent.id]);
+  const resolvedWorkdirs = useAgentWorkdirs(active && canExecute && environmentSelection ? targetEnvironmentId : undefined, workdirAgents, refreshKey);
+  const unresolvedWorkdir = workdirAgents.some(agent => agent.workdirTemplate && !resolvedWorkdirs[agent.id]?.workdir);
+  const directoryForAgent = (agent: AgentSummary, environmentId: string) => {
+    if (environmentId === (agent.environmentId || 'local')) return agent.workdir;
+    return homeWorkdirs[agent.id] || (agent.workdirTemplate ? resolvedWorkdirs[agent.id]?.workdir ?? '' : agent.workdir);
+  };
+  const workdirErrors = reply
+    ? [newLocation && !replyWorkdir && replyAgent ? resolvedWorkdirs[replyAgent.id]?.error : undefined]
+    : destinationAgents.map(agent => homeEnvironment && homeEnvironment !== (agent.environmentId || 'local')
+      ? resolvedWorkdirs[agent.id]?.error : agent.workdirError);
   const statsAgent = mentionedIds.length ? agents.find(agent => agent.id === mentionedIds[0]) : mainAgent;
   const statsEnvironmentId = reply || environmentSelection ? targetEnvironmentId : statsAgent ? statsAgent.environmentId || 'local' : null;
   const providerCatalog = targetEnvironmentId === 'local' ? localProviderCatalog : remoteProviders[targetEnvironmentId]?.aiProviders ?? emptyProviders;
@@ -185,10 +200,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const withoutAgents = removeAgentMentions(draft, projection);
   const fileReferences = projectFileMentions(withoutAgents).mentions.filter(mention => mention.kind === 'file');
   const messageContent = fileMentionPrompt(withoutAgents, fileReferences).trim();
-  const defaultWorkdir = reply?.workdir ?? target?.workdir ?? '';
-  const workdir = (newLocation ? (reply ? replyWorkdir : homeWorkdirs[target?.id ?? '']) : '') || defaultWorkdir;
-  const instructionsWorkdir = reply || agentList?.refreshKey === refreshKey ? workdir : '';
-  const terminalTarget = newLocation || reply ? { environmentId: targetEnvironmentId, workdir: workdir || undefined }
+  const replyDirectory = newLocation && replyAgent?.workdirTemplate ? resolvedWorkdirs[replyAgent.id]?.workdir ?? '' : reply?.workdir;
+  const workdir = reply ? (newLocation && replyWorkdir) || replyDirectory || '' : target ? directoryForAgent(target, targetEnvironmentId) : '';
+  const needsResolvedWorkdir = newLocation && !!(reply ? replyAgent?.workdirTemplate : target?.workdirTemplate);
+  const terminalTarget = newLocation || reply ? needsResolvedWorkdir && !workdir ? undefined : { environmentId: targetEnvironmentId, workdir: workdir || undefined }
     : target && { agentId: target.id };
   const restoredImages = restoredAttachments.imageUrls ?? [];
   const restoredFiles = restoredAttachments.fileAttachments ?? [];
@@ -389,7 +404,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   }
 
   async function send() {
-    if (submitting.current || !canExecute || attachments.pendingAttachments.some(item => item.uploading || item.error)) return;
+    if (submitting.current || !canExecute || unresolvedWorkdir || attachments.pendingAttachments.some(item => item.uploading || item.error)) return;
     if (!messageContent && !hasAttachments) return;
     if (replyProviderOverride && (!quotaProvider || quotaProvider.available === false)) {
       setError(quotaProvider?.error || t('chat.aiProviderUnavailableName', { name: replyProviderOverride }));
@@ -412,7 +427,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         const agent = agents.find(item => item.id === id);
         const agentEnvironment = agent?.environmentId || 'local';
         const environmentId = homeEnvironment || agentEnvironment;
-        const directory = (environmentId !== agentEnvironment ? homeWorkdirs[id] : undefined) || agent?.workdir || '';
+        const directory = agent ? directoryForAgent(agent, environmentId) : '';
         const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviders[environmentId]?.aiProviders ?? [];
         const enabled = environmentId === 'local' ? jobEnabled : remoteProviders[environmentId]?.jobEnable;
         const config = agentConfiguration(agent, catalog.filter(item => item.available !== false),
@@ -583,6 +598,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
     const providerName = replyProvider?.display_name || row.aiProviderId;
     const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
+    const configuration = [providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ');
     const replyEnvironmentId = row.environmentId || 'local';
     const reference = row.replyTo;
     const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
@@ -627,9 +643,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
           {assistant ? (
             <span className="group-chat-reply-label">
-              {[row.agent.name, providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ')}
+              {row.agent.name && `${row.agent.name} · `}
               <ReplyExecutionEnvironment id={replyEnvironmentId}
                 environment={environments.find(environment => environment.id === replyEnvironmentId)} />
+              {configuration && ` · ${configuration}`}
             </span>
           ) : <strong>@{row.agent.name}</strong>}
           {row.agent.deleted && <span>{t('settings.agent.deletedBadge')}</span>}
@@ -658,17 +675,15 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
     !mentionedIds.includes(agent.id) && agent.title.toLocaleLowerCase().includes(mentionKeyword));
-  const sendDisabled = sending || (!messageContent && !hasAttachments) || (newLocation && !provider && !replyProviderOverride) ||
+  const sendDisabled = sending || unresolvedWorkdir || (!messageContent && !hasAttachments) || (newLocation && !provider && !replyProviderOverride) ||
     attachments.pendingAttachments.some(item => item.uploading || item.error);
   if (!active) return null;
   return (
     <section className="group-chat-home" aria-label={t('groupChat.title')} data-testid="group-chat-home">
       <HomeHeader
         showTitle={false}
-        agents={agentList?.refreshKey === refreshKey ? agentList?.agents : undefined}
         homeFileBrowserRoot={needsToolAgent && !target ? null : agentList || reply || (!canExecute && !canReadAgents) ? workdir : null}
         environmentId={targetEnvironmentId}
-        instructionsWorkdir={instructionsWorkdir}
         terminalTarget={terminalTarget}
         jobListCache={taskList.cache}
         onOpenTaskList={canRead ? taskList.open : undefined}
@@ -818,8 +833,15 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               }}
             />
             {environmentError && <pre className="group-chat-error-detail" role="alert">{environmentError}</pre>}
+            {[...new Set(workdirErrors.filter(Boolean))].map(error => <pre className="group-chat-error-detail" role="alert" key={error}>{error}</pre>)}
             <ChatComposerToolbar
               configuration={<>
+                <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
+                  defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment}
+                  folder={newLocation && canReadFiles && (reply || target) ? {
+                    environmentId: targetEnvironmentId, workdir,
+                    onChange: path => { if (reply) setReplyWorkdir(path); else if (target) setHomeWorkdirs(current => ({ ...current, [target.id]: path })); },
+                  } : undefined} />
                 {reply ? <>
                 <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={replyProviderId ?? ''}
                   valueLabel={quotaProvider?.display_name || replyProviderId} disabled={sending}
@@ -846,12 +868,6 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
                 {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
                   disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
               </>}
-              <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
-                defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment}
-                folder={newLocation && canReadFiles && (reply || target) ? {
-                  environmentId: targetEnvironmentId, workdir,
-                  onChange: path => { if (reply) setReplyWorkdir(path); else if (target) setHomeWorkdirs(current => ({ ...current, [target.id]: path })); },
-                } : undefined} />
               </>}
               history={{
                 disabled: sending,

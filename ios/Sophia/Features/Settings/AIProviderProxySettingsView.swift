@@ -578,24 +578,27 @@ struct AIProviderProxyBindingView: View {
     @State private var warning: String?
 
     var body: some View {
-        AIProviderSettingsCard("Sophia 代理", systemImage: "network") {
+        let state = binding?.status ?? (failure == nil ? nil : AIProviderProxyState.error)
+        AIProviderSettingsCard {
+            proxyHeader(
+                proxyHeading("Sophia 代理", systemImage: "network", status: state?.label ?? "正在加载代理设置…",
+                             color: state?.color ?? SophiaTheme.secondaryText, version: nil),
+                action: bindingAction
+            ) { EmptyView() }
             if let binding {
-                aiProviderSettingsHint(binding.status.label)
                 if let name = binding.nodeName { aiProviderSettingsHint(name) }
                 if binding.bound, let address = binding.address {
                     Text(verbatim: "http_proxy=\(address)\nhttps_proxy=\(address)")
                         .font(.system(.footnote, design: .monospaced))
                         .textSelection(.enabled)
-                    aiProviderSettingsHint("取消使用后恢复下方的手工代理设置。")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
                 }
+                if binding.bound { aiProviderSettingsHint("取消使用后恢复下方的手工代理设置。") }
                 if binding.bypassAll { aiProviderSettingsHint("当前 NO_PROXY 包含 *，支持该规则的请求会直连。") }
                 if let error = binding.error { proxyError(error, model: model) }
-                if canWrite {
-                    proxyButton(binding.bound ? "取消使用代理" : "使用 Sophia 代理",
-                                id: "ai-provider-env-quartet-proxy", disabled: saving || (!binding.bound && binding.status != .ready)) {
-                        save(!binding.bound)
-                    }
-                }
             }
             if let warning { proxyError(warning, model: model) }
             if let failure { proxyError(failure, model: model) }
@@ -618,6 +621,16 @@ struct AIProviderProxyBindingView: View {
                     }
                 }
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bindingAction: some View {
+        if canWrite, let binding {
+            proxyButton(binding.bound ? "取消使用代理" : "使用 Sophia 代理",
+                        id: "ai-provider-env-quartet-proxy", disabled: saving || (!binding.bound && binding.status != .ready)) {
+                save(!binding.bound)
             }
         }
     }

@@ -513,8 +513,7 @@ struct ChatReplyProvider: View {
                     }
             }
             let catalog = identity.aiProviderReference == nil ? [] : aiProviders
-            let fields = [
-                agent?.name,
+            let configuration = [
                 identity.aiProviderName ?? "未指定 AI 提供商".localizedForApp,
                 AIProviderConfigurationDisplay.modelName(
                     identity.modelID, aiProviderReference: identity.aiProviderReference, aiProviders: catalog
@@ -523,15 +522,16 @@ struct ChatReplyProvider: View {
                     identity.thoughtLevelID, aiProviderReference: identity.aiProviderReference, aiProviders: catalog,
                     preferredOptions: thoughtLevels
                 )
-            ]
-            let configuration = fields.compactMap { $0 }.joined(separator: " · ")
+            ].compactMap { $0 }.joined(separator: " · ")
             let environmentID = identity.environmentID ?? "local"
             let name = environment?.displayName ?? (environmentID == "local" ? "本机" : "未知环境").localizedForApp
             let icon = Image(systemName: ExecutionEnvironmentIcon.symbol(for: environmentID, environment: environment))
-            Text("\(configuration) · \(icon) \(name)")
+            let agentName = agent?.name ?? ""
+            let agentPrefix = agentName.isEmpty ? "" : "\(agentName) · "
+            Text("\(agentPrefix)\(icon) \(name) · \(configuration)")
                 .font(.chat(.detail, weight: labelWeight))
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(Text(verbatim: "\(configuration) · \(name)"))
+                .accessibilityLabel(Text(verbatim: "\(agentPrefix)\(name) · \(configuration)"))
         }
         .foregroundStyle(SophiaTheme.secondaryText)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -92,12 +92,12 @@ type DailyAggregate struct {
 type Service interface {
 	Recorder
 	Reader
-	GetDashboard(ctx context.Context, from, to time.Time, agentID, environmentID string, pastDay bool) (UsageDashboard, error)
+	GetDashboard(ctx context.Context, from, to time.Time, agentID string, pastDay bool) (UsageDashboard, error)
 	GetActivity(ctx context.Context, query ActivityQuery) (ActivityReport, error)
 
-	// BackfillAgentNames persists names for legacy daily buckets that only
-	// contain a agent ID. Existing historical names are never overwritten.
-	BackfillAgentNames(ctx context.Context) error
+	// MigrateStoredUsage clears obsolete environment IDs and backfills missing
+	// agent names in existing months.
+	MigrateStoredUsage(ctx context.Context) error
 
 	// Flush blocks until any pending writes are durable. Used at shutdown
 	// to avoid losing the last debounced batch.
@@ -238,14 +238,13 @@ func (s *service) Record(snap Snapshot) {
 	activity := &turnActivity{Tools: maps.Clone(snap.Tools)}
 	applySnapshotToBucket(snap, &activity.SectionTotals)
 	entry := turnUsage{
-		EnvironmentID: snap.EnvironmentID,
-		FinishedAtMs:  snap.FinishedAtMs,
-		SessionID:     snap.SessionID,
-		AIProviderID:  snap.AIProviderID,
-		ModelID:       snap.ModelID,
-		Tokens:        snap.Tokens.Total,
-		Models:        snap.modelUsage,
-		Activity:      activity,
+		FinishedAtMs: snap.FinishedAtMs,
+		SessionID:    snap.SessionID,
+		AIProviderID: snap.AIProviderID,
+		ModelID:      snap.ModelID,
+		Tokens:       snap.Tokens.Total,
+		Models:       snap.modelUsage,
+		Activity:     activity,
 	}
 	if snap.Breakdown.total() > 0 {
 		b := snap.Breakdown

@@ -10,16 +10,10 @@ struct StatsView: View {
     @State private var preset: StatsRangePreset = .thirtyDays
     @State private var mode: StatsDisplayMode = .cost
     @State private var agentMetric: StatsDisplayMode = .turns
-    @State private var agentId = ""
-    @State private var environmentID = ""
-    @State private var environments: [ExecutionEnvironmentInfo] = []
-    @State private var aiProviderId = ""
     @State private var customFrom = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
     @State private var customTo = Date()
     let onOpenAgent: (String) -> Void
 
-    @State private var availableAgents: [UsageDashboardAgent] = []
-    @State private var knownAIProviders: [String: UsageDashboardAIProvider] = [:]
     @State private var loadedReport: UsageStatsReport?
     @State private var loadedSelection: String?
     @State private var isLoading = false
@@ -29,17 +23,6 @@ struct StatsView: View {
 
     private var report: UsageStatsReport? {
         loadedSelection == selectionKey ? loadedReport : nil
-    }
-
-    private var agentOptions: [UsageDashboardAgent] {
-        availableAgents.isEmpty
-            ? model.agents.map { UsageDashboardAgent(id: $0.id, title: $0.displayName) }
-            : availableAgents
-    }
-
-    private var aiProviderOptions: [String] {
-        let values = report?.aiProviderIds ?? report?.dashboard?.aiProviders.keys.map { $0 } ?? []
-        return Set(values.filter { !$0.isEmpty } + (aiProviderId.isEmpty ? [] : [aiProviderId])).sorted()
     }
 
     var body: some View {
@@ -57,7 +40,7 @@ struct StatsView: View {
 
                     if let dashboard = report.dashboard, mode == .cost {
                         StatsUsageOverview(
-                            report: dashboard, aiProviderId: aiProviderId,
+                            report: dashboard,
                             aiProviders: report.aiProviders ?? [:],
                             showIcons: model.can("ai-provider.read")
                         )
@@ -95,19 +78,7 @@ struct StatsView: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .onChange(of: model.connectionRevision) { _, _ in
-            agentId = ""
-            environmentID = ""
-            aiProviderId = ""
-            availableAgents = []
-            knownAIProviders = [:]
-            errorDetail = nil
-        }
-        .task(id: model.connectionRevision) {
-            if let result = try? await model.executionEnvironments(), !Task.isCancelled {
-                environments = result
-            }
-        }
+        .onChange(of: model.connectionRevision) { _, _ in errorDetail = nil }
         .task(id: loadKey) {
             await loadStats()
         }
@@ -130,14 +101,6 @@ struct StatsView: View {
                 modeFilter
                 rangeFilter
             }
-            filterRow {
-                agentFilter
-                if environments.count > 1 || !environmentID.isEmpty { environmentFilter }
-                if !aiProviderOptions.isEmpty {
-                    aiProviderFilter
-                }
-            }
-
             if preset == .custom {
                 SophiaDateFieldPair {
                     SophiaCalendarDateField(title: "开始日期", selection: $customFrom, identifier: "stats-custom-from")
@@ -176,54 +139,6 @@ struct StatsView: View {
         .accessibilityValue(mode.title.localized(in: locale))
         .accessibilityIdentifier("stats-mode")
         .onChange(of: mode) { _, _ in errorDetail = nil }
-    }
-
-    private var environmentFilter: some View {
-        ExecutionEnvironmentPicker(environments: environments, selection: $environmentID, allowsAll: true,
-                                   identifier: "stats-environment")
-    }
-
-    private var agentFilter: some View {
-        let options = agentOptions
-        let selection = options.first { $0.id == agentId }?.title
-            ?? (agentId.isEmpty ? "所有Agent".localized(in: locale) : agentId)
-
-        return Menu {
-            Picker("Agent", selection: $agentId) {
-                Text("所有Agent").tag("")
-                ForEach(options) { agent in
-                    Text(agent.title).tag(agent.id)
-                }
-                if !agentId.isEmpty, !options.contains(where: { $0.id == agentId }) {
-                    Text(agentId).tag(agentId)
-                }
-            }
-        } label: {
-            filterLabel(selection)
-        }
-        .accessibilityLabel("Agent")
-        .accessibilityValue(selection)
-        .accessibilityIdentifier("stats-agent")
-    }
-
-    private var aiProviderFilter: some View {
-        let selection = aiProviderId.isEmpty
-            ? "所有 AI 提供商".localized(in: locale)
-            : knownAIProviders[aiProviderId]?.displayName ?? aiProviderId
-
-        return Menu {
-            Picker("提供商", selection: $aiProviderId) {
-                Text("所有 AI 提供商").tag("")
-                ForEach(aiProviderOptions, id: \.self) { id in
-                    Text(knownAIProviders[id]?.displayName ?? id).tag(id)
-                }
-            }
-        } label: {
-            filterLabel(selection)
-        }
-        .accessibilityLabel("提供商")
-        .accessibilityValue(selection)
-        .accessibilityIdentifier("stats-ai-provider")
     }
 
     private var rangeFilter: some View {
@@ -322,8 +237,8 @@ struct StatsView: View {
     private var selectionKey: String {
         let from = preset == .custom ? StatsFormat.dateKey(customFrom) : ""
         let to = preset == .custom ? StatsFormat.dateKey(customTo) : ""
-        let scope = mode == .cost ? "cost" : "activity|\(aiProviderId)"
-        return "\(scope)|\(preset.rawValue)|\(from)|\(to)|\(agentId)|\(environmentID)|\(model.connectionRevision)"
+        let reportType = mode == .cost ? "cost" : "activity"
+        return "\(reportType)|\(preset.rawValue)|\(from)|\(to)|\(model.connectionRevision)"
     }
 
     private var loadKey: String {
@@ -351,16 +266,11 @@ struct StatsView: View {
                 allTime: preset == .allTime,
                 compareWithPrevious: mode != .cost && preset != .allTime,
                 dashboard: mode == .cost,
-                agentId: agentId, aiProviderId: aiProviderId,
-                pastDay: preset == .pastDay, environmentID: environmentID
+                pastDay: preset == .pastDay
             )
             guard !Task.isCancelled, sequence == requestSequence, selection == selectionKey else { return }
             loadedReport = loaded
             loadedSelection = selection
-            if let agents = loaded.agents {
-                availableAgents = agents
-            }
-            knownAIProviders.merge(loaded.aiProviders ?? [:]) { _, current in current }
         } catch is CancellationError {
             return
         } catch {

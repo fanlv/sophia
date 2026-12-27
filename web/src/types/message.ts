@@ -142,7 +142,6 @@ export interface ScheduleInfo {
   graphWorkflowId?: string;
   agentId: string;
   environmentId?: string;
-  projectConventionVersion?: number;
   providerRevision?: string;
   workdir?: string;
   maxConcurrent?: number;

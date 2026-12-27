@@ -42,17 +42,14 @@ import { useComposerMention } from '../hooks/useComposerMention';
 import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
+import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 
 interface ChatPageProps {
   onStartChat: (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string, target?: ChatExecutionTarget) => Promise<boolean>;
   isInitializing?: boolean;
   refreshKey?: number;
-  agentWorkdir?: string;
-  environmentId?: string;
-  agentId?: string;
-  agentTitle?: string;
-  agentAvatarUrl?: string;
+  agent?: AgentSummary;
   // Switch the current agent from the home page (clicking the Agent
   // tag or picking from the filter dropdown). The page itself doesn't build a
   // new Job — it just updates the URL + currentAgent state via the parent.
@@ -128,7 +125,8 @@ async function migrateStoredAIProviderReferences(agentId?: string): Promise<void
   }
 }
 
-export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir, environmentId: agentEnvironmentId = 'local', agentId, agentTitle, agentAvatarUrl, onSelectAgent, onSelectJob, onOpenAIProviderSettings }: ChatPageProps) {
+export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSelectAgent, onSelectJob, onOpenAIProviderSettings }: ChatPageProps) {
+  const { id: agentId, workdir: agentWorkdir, environmentId: agentEnvironmentId = 'local', title: agentTitle } = agent ?? {};
   const principal = useAuthPrincipal();
   const canReadJobs = principal?.permissions.includes('job.read') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
@@ -272,9 +270,14 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [wsSwitchOpen]);
   const canSwitchAgentInFooter = !!(onSelectAgent && allAgents.length > 0);
-  const activeAgent = allAgents.find((item) => item.id === agentId);
-  const avatarUrl = activeAgent ? activeAgent.avatarUrl : agentAvatarUrl;
-  const composerWorkdir = newLocation && selectedDirectory?.agentId === agentId ? selectedDirectory?.workdir || workdir : workdir;
+  const activeAgent = allAgents.find((item) => item.id === agentId) ?? agent;
+  const avatarUrl = activeAgent?.avatarUrl;
+  const chosenWorkdir = newLocation && selectedDirectory?.agentId === agentId ? selectedDirectory?.workdir : undefined;
+  const dynamicOverride = newLocation && !chosenWorkdir && !!activeAgent?.workdirTemplate;
+  const resolvedWorkdirs = useAgentWorkdirs(dynamicOverride && canExecuteJobs && connected ? environmentId : undefined, [activeAgent], refreshKey);
+  const resolvedWorkdir = agentId ? resolvedWorkdirs[agentId] : undefined;
+  const composerWorkdir = chosenWorkdir ?? (dynamicOverride ? resolvedWorkdir?.workdir ?? '' : workdir);
+  const workdirError = dynamicOverride ? resolvedWorkdir?.error : !newLocation ? activeAgent?.workdirError : undefined;
   const missingAgentDir = !!activeAgent && !composerWorkdir;
   // Current git branch of the home compose workdir, shown in the agent tag.
   const gitBranch = useGitBranch(composerWorkdir, canReadFiles, environmentId);
@@ -680,10 +683,8 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
       <HomeHeader
         agentTitle={agentTitle}
         agentAvatarUrl={avatarUrl}
-        agents={allAgents}
         workdir={composerWorkdir}
-        instructionsWorkdir={composerWorkdir}
-        terminalTarget={newLocation ? { environmentId, workdir: composerWorkdir || undefined }
+        terminalTarget={newLocation ? dynamicOverride && !composerWorkdir ? undefined : { environmentId, workdir: composerWorkdir || undefined }
           : agentId ? { agentId, workdir: composerWorkdir || undefined } : undefined}
         environmentId={environmentId}
         refreshKey={refreshKey}
@@ -701,9 +702,9 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
       )}
 
       <div className="home-input-container">
-      {connected && (acpConfigError || environmentError) && (
+      {connected && (acpConfigError || environmentError || workdirError) && (
         <div className="acp-config-error" data-testid="acp-config-error" role="alert">
-          <span>{acpConfigError || environmentError}</span>
+          <span>{acpConfigError || environmentError || workdirError}</span>
           {acpConfigError && <button type="button" onClick={() => setAcpConfigError(null)} aria-label="dismiss">×</button>}
         </div>
       )}
@@ -779,6 +780,21 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
           />}
           <div className="chat-input-footer">
             <div className="chat-input-options" aria-busy={applyingPresetConfiguration}>
+              {canExecuteJobs && <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
+                defaultEnvironmentId={agentEnvironmentId} disabled={isInitializing || applyingPresetConfiguration}
+                onChange={id => {
+                  if ((id || agentEnvironmentId) !== environmentId) {
+                    loadedAIProviderRequest.current = null;
+                    setAIProvidersLoaded(false);
+                  }
+                  setEnvironmentSelection(id);
+                  setSelectedDirectory(undefined);
+                  fileMention.close();
+                  closeSlash();
+                }}
+                folder={newLocation && canReadFiles ? {
+                  environmentId, workdir: composerWorkdir, onChange: workdir => setSelectedDirectory({ agentId, workdir }),
+                } : undefined} />}
               {!aiProvidersLoaded ? (
                 <div className="chat-model-selector">
                   <div className="model-tag disabled home-ai-provider-loading" aria-live="polite">
@@ -836,21 +852,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agentWorkdir
                   onChange={handleSelectThoughtLevel}
                 />
               )}
-              {canExecuteJobs && <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
-                defaultEnvironmentId={agentEnvironmentId} disabled={isInitializing || applyingPresetConfiguration}
-                onChange={id => {
-                  if ((id || agentEnvironmentId) !== environmentId) {
-                    loadedAIProviderRequest.current = null;
-                    setAIProvidersLoaded(false);
-                  }
-                  setEnvironmentSelection(id);
-                  setSelectedDirectory(undefined);
-                  fileMention.close();
-                  closeSlash();
-                }}
-                folder={newLocation && canReadFiles ? {
-                  environmentId, workdir: composerWorkdir, onChange: workdir => setSelectedDirectory({ agentId, workdir }),
-                } : undefined} />}
               <DurationBadge variant="total" showIcon showZero />
               <TokenUsageBadge totalTokens={0} estimated />
             </div>

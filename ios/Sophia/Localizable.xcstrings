@@ -216,6 +216,91 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
       }
     },
+    "机架服务器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Rack server" } }
+      }
+    },
+    "塔式服务器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tower server" } }
+      }
+    },
+    "云服务器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cloud server" } }
+      }
+    },
+    "虚拟机" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Virtual machine" } }
+      }
+    },
+    "数据库" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Database" } }
+      }
+    },
+    "网络存储" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Network storage" } }
+      }
+    },
+    "台式电脑" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Desktop computer" } }
+      }
+    },
+    "工作站" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Workstation" } }
+      }
+    },
+    "平板电脑" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tablet" } }
+      }
+    },
+    "手机" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Phone" } }
+      }
+    },
+    "路由器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Router" } }
+      }
+    },
+    "局域网" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Local network" } }
+      }
+    },
+    "无线网络" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Wi-Fi" } }
+      }
+    },
+    "公网" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Internet" } }
+      }
+    },
+    "安全网关" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Security gateway" } }
+      }
+    },
+    "处理器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Processor" } }
+      }
+    },
+    "容器" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Container" } }
+      }
+    },
     "未知环境" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Unknown environment" } }
@@ -331,16 +416,6 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued messages" } }
       }
     },
-    "待同步" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting to sync" } }
-      }
-    },
-    "已同步" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Synced" } }
-      }
-    },
     "离线" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } }
@@ -433,172 +508,27 @@
     },
     "项目约定" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Agent Instructions" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Project Conventions" } }
       }
     },
-    "查看 Agent 的 AGENTS.md" : {
+    "正在读取项目目录…" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "View an Agent’s AGENTS.md" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading project directories…" } }
       }
     },
-    "共享项目约定" : {
+    "暂无已配置的项目目录。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared project conventions" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No project directories configured." } }
       }
     },
-    "为关联目录中的 Agent 提供统一的项目规则。" : {
+    "添加目录" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Give agents a common set of project rules in linked directories." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add directory" } }
       }
     },
-    "项目目录" : {
+    "移除" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Project directory" } }
-      }
-    },
-    "任务采用的版本" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Version used by this job" } }
-      }
-    },
-    "当前发布版本" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Currently published version" } }
-      }
-    },
-    "约定列表" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Conventions" } }
-      }
-    },
-    "暂无已发布约定" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "No published conventions yet" } }
-      }
-    },
-    "新建约定" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "New convention" } }
-      }
-    },
-    "切换约定会丢弃未发布的修改。" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switching conventions will discard your unpublished changes." } }
-      }
-    },
-    "约定名称" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Convention name" } }
-      }
-    },
-    "例如：后端开发规范" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "e.g. Backend development" } }
-      }
-    },
-    "写下目录结构、常用命令和协作规则。" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Describe the directory structure, common commands, and team practices." } }
-      }
-    },
-    "发布版本已变化，草稿已保留。" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "The published version has changed. Your draft is still here." } }
-      }
-    },
-    "保留草稿并采用当前版本" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep draft and use the current version" } }
-      }
-    },
-    "有未发布的修改" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unpublished changes" } }
-      }
-    },
-    "发布" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Publish" } }
-      }
-    },
-    "已发布 %@" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Published %@" } }
-      }
-    },
-    "历史版本" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Version history" } }
-      }
-    },
-    "关联目录" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Link directory" } }
-      }
-    },
-    "已关联目录" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Linked directories" } }
-      }
-    },
-    "尚未关联目录" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "No linked directories yet" } }
-      }
-    },
-    "项目根目录" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Project root" } }
-      }
-    },
-    "预览写入 AGENTS.md" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Preview AGENTS.md" } }
-      }
-    },
-    "改为随会话生效" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use session instructions" } }
-      }
-    },
-    "解除关联" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unlink" } }
-      }
-    },
-    "Git 分支" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Git branch" } }
-      }
-    },
-    "写入前" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Before" } }
-      }
-    },
-    "写入后" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "After" } }
-      }
-    },
-    "预览 AGENTS.md" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Preview AGENTS.md" } }
-      }
-    },
-    "确认写入" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Confirm write" } }
-      }
-    },
-    "未关联共享约定" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "No shared convention" } }
-      }
-    },
-    "共享约定 v%lld" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared convention v%lld" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove" } }
       }
     },
     "允许停止该环境中的提供商进程" : {
@@ -4018,8 +3948,6 @@
     "费用" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Cost"}}}},
     "Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Token"}}}},
     "活动" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Activity"}}}},
-    "所有Agent" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "All agents"}}}},
-    "所有 AI 提供商" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "All AI Providers"}}}},
     "过去 24 小时" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Past 24 hours"}}}},
     "API 估算" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "API estimate"}}}},
     "按 AI 提供商提供的金额或公开 API 标准费率估算。" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Based on the AI Provider's API estimate or standard public API rates."}}}},
@@ -5606,6 +5534,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatic"
+          }
+        }
+      }
+    },
+    "存量记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legacy"
           }
         }
       }
@@ -13107,6 +13045,38 @@
         }
       }
     },
+    "可填写绝对路径或 $HOME/projects。变量取自所选执行环境。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an absolute path or a path such as $HOME/projects. Variables come from the selected execution environment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可填写绝对路径或 $HOME/projects。变量取自所选执行环境。"
+          }
+        }
+      }
+    },
+    "工作目录不可用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working directory unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作目录不可用"
+          }
+        }
+      }
+    },
     "工作目录" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -14188,7 +14158,7 @@
       }
     },
     "当前目录" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {

@@ -1379,7 +1379,7 @@ func (g *imGateway) resolveJob(
 		AgentID:         wsID,
 		ClientMessageID: imCreateJobClientMessageID(msg),
 	}
-	if model.ExecutionEnvironmentID(ws.EnvironmentID) == model.LocalEnvironmentID && ws.BindingVersion <= 1 {
+	if model.ExecutionEnvironmentID(ws.EnvironmentID) == model.LocalEnvironmentID && ws.BindingVersion <= 1 && ws.WorkdirTemplate == "" {
 		req.Workdir = ws.Workdir
 	} else {
 		req.BindingVersion = &ws.BindingVersion

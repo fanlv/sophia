@@ -543,6 +543,7 @@ export function AIProviderProxyBindingControl({ aiProviderID, canWrite, environm
   environmentId?: string;
 }) {
   const { t } = useTranslation(undefined, translation);
+  const headingId = useId();
   const [binding, setBinding] = useState<AIProviderProxyBinding>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -582,16 +583,14 @@ export function AIProviderProxyBindingControl({ aiProviderID, canWrite, environm
   }, [reload]);
 
   return (
-    <div className="ai-provider-proxy-group">
+    <section className="settings-section ai-provider-proxy-binding" aria-labelledby={headingId}>
       <div className="ai-provider-proxy-row">
         <div>
-          <strong>{t('binding')}</strong>
-          {binding && (
-            <div className="ai-provider-proxy-muted">
-              {t('status.' + binding.status)}
-              {binding.node_name && ' · ' + binding.node_name}
-            </div>
-          )}
+          <h3 id={headingId}>{t('binding')}</h3>
+          <p className="ai-provider-proxy-muted">
+            {binding ? t('status.' + binding.status) : t(error ? 'status.error' : 'loading')}
+            {binding?.node_name && ' · ' + binding.node_name}
+          </p>
         </div>
         {binding && canWrite && (
           <div className="ai-provider-proxy-actions">
@@ -609,6 +608,6 @@ export function AIProviderProxyBindingControl({ aiProviderID, canWrite, environm
       {binding?.bypass_all && <p role="status">{t('bypassAll')}</p>}
       {binding?.error && <pre className="ai-provider-proxy-error" role="alert">{binding.error}</pre>}
       {error && <pre className="ai-provider-proxy-error" role="alert">{error}</pre>}
-    </div>
+    </section>
   );
 }

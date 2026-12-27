@@ -23,7 +23,7 @@ func scheduleToInfo(t *model.ScheduledTask) model.ScheduleInfo {
 		ID: t.ID, Name: t.Name, Enabled: t.Enabled, CronExpr: t.CronExpr, GraphWorkflowID: t.GraphWorkflowID,
 		AgentID: t.AgentID, Workdir: t.Workdir, EnvironmentID: t.EnvironmentID, MaxConcurrent: t.MaxConcurrent, Timeout: t.Timeout,
 		LastRunJobID: t.LastRunJobID, LastStatus: t.LastStatus, LastTriggerError: t.LastTriggerError,
-		LatestJob: t.LatestJob, ProjectConventionVersion: t.ProjectConventionVersion, ProviderRevision: t.ProviderRevision,
+		LatestJob: t.LatestJob, ProviderRevision: t.ProviderRevision,
 		RunCount: t.RunCount, CreatedAt: t.CreatedAt.UnixMilli(), UpdatedAt: t.UpdatedAt.UnixMilli(),
 	}
 	if t.LastRunAt != nil {
@@ -71,14 +71,14 @@ func (h *Handler) SchedulePreview(ctx context.Context, c *app.RequestContext) {
 			httputil.BadRequest(c, err.Error())
 			return
 		}
-		task, err = h.timers.PreviewUpdate(h.taskPushContext(ctx, c), id, &req)
+		task, err = h.timers.PreviewUpdate(h.taskPushContext(h.withEnvironmentPrincipal(ctx, c), c), id, &req)
 	} else {
 		var req model.CreateScheduleRequest
 		if err := c.BindJSON(&req); err != nil {
 			httputil.BadRequest(c, err.Error())
 			return
 		}
-		task, err = h.timers.Preview(h.taskPushContext(ctx, c), &req)
+		task, err = h.timers.Preview(h.taskPushContext(h.withEnvironmentPrincipal(ctx, c), c), &req)
 	}
 	if err != nil {
 		writeTimerError(c, err)
@@ -93,7 +93,7 @@ func (h *Handler) ScheduleCreate(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-	task, err := h.timers.Create(h.taskPushContext(ctx, c), &req, h.timerPermission(c))
+	task, err := h.timers.Create(h.taskPushContext(h.withEnvironmentPrincipal(ctx, c), c), &req, h.timerPermission(c))
 	if err != nil {
 		writeTimerError(c, err)
 		return
@@ -102,7 +102,7 @@ func (h *Handler) ScheduleCreate(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) ScheduleList(ctx context.Context, c *app.RequestContext) {
-	tasks, err := h.timers.List(ctx, c.Query("agentId"))
+	tasks, err := h.timers.List(h.withEnvironmentPrincipal(ctx, c), c.Query("agentId"))
 	if err != nil {
 		writeTimerError(c, err)
 		return
@@ -115,7 +115,7 @@ func (h *Handler) ScheduleList(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) ScheduleGet(ctx context.Context, c *app.RequestContext) {
-	task, err := h.timers.Get(ctx, c.Param("scheduleId"))
+	task, err := h.timers.Get(h.withEnvironmentPrincipal(ctx, c), c.Param("scheduleId"))
 	if err != nil {
 		writeTimerError(c, err)
 		return
@@ -129,7 +129,7 @@ func (h *Handler) ScheduleUpdate(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-	task, err := h.timers.Update(h.taskPushContext(ctx, c), c.Param("scheduleId"), &req, h.timerPermission(c))
+	task, err := h.timers.Update(h.taskPushContext(h.withEnvironmentPrincipal(ctx, c), c), c.Param("scheduleId"), &req, h.timerPermission(c))
 	if err != nil {
 		writeTimerError(c, err)
 		return
@@ -154,7 +154,7 @@ func (h *Handler) ScheduleRun(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-	entry, err := h.timers.Run(h.taskPushContext(ctx, c), c.Param("scheduleId"), req.ClientRequestID, req.ExpectedApproval, h.timerPermission(c))
+	entry, err := h.timers.Run(h.taskPushContext(h.withEnvironmentPrincipal(ctx, c), c), c.Param("scheduleId"), req.ClientRequestID, req.ExpectedApproval, h.timerPermission(c))
 	if err != nil {
 		writeTimerError(c, err)
 		return

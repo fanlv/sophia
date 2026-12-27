@@ -30,6 +30,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var homeWorkdirs: [String: String] = [:]
     @State private var replyEnvironment = ""
     @State private var replyWorkdir: String?
+    @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @State private var choicesByAgent: [String: ConfigurationChoices] = [:]
     @State private var toolAgentID = ""
     @State private var pendingAttachments: [PendingUpload] = []
@@ -207,10 +208,48 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var environmentSelection: String { reply == nil ? homeEnvironment : replyEnvironment }
     private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
     private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
+    private var destinationAgents: [AgentSummary] {
+        if mentionedIDs.isEmpty { return target.map { [$0] } ?? [] }
+        return agents.filter { mentionedIDs.contains($0.id) }
+    }
+    private var replyWorkdirLookup: AgentWorkdirLookup? {
+        guard let reply, changesEnvironment, replyWorkdir == nil else { return nil }
+        return workdirLookup(for: agents.first { $0.id == reply.agentId }, environment: environmentID)
+    }
+    private var workdirLookups: [AgentWorkdirLookup] {
+        guard isVisible, model.connectionState.isConnected, canSend else { return [] }
+        if reply != nil { return replyWorkdirLookup.map { [$0] } ?? [] }
+        guard !homeEnvironment.isEmpty else { return [] }
+        return destinationAgents.compactMap { agent in
+            guard homeEnvironment != (agent.environmentId ?? "local"), homeWorkdirs[agent.id] == nil else { return nil }
+            return workdirLookup(for: agent, environment: homeEnvironment)
+        }
+    }
+    private func workdirLookup(for agent: AgentSummary?, environment: String) -> AgentWorkdirLookup? {
+        .forAgent(agent, environmentID: environment, revision: model.connectionRevision)
+    }
+    private func directory(for agent: AgentSummary, environment: String) -> String? {
+        guard environment != (agent.environmentId ?? "local") else { return agent.workdir }
+        if let selected = homeWorkdirs[agent.id] { return selected }
+        if let lookup = workdirLookup(for: agent, environment: environment) { return resolvedWorkdirs[lookup]?.workdir }
+        return agent.workdir
+    }
     private var workdir: String? {
-        if let reply { return (changesEnvironment ? replyWorkdir : nil) ?? reply.workdir }
-        if let target { return (changesEnvironment ? homeWorkdirs[target.id] : nil) ?? target.workdir }
-        return nil
+        if let reply {
+            if changesEnvironment, let replyWorkdir { return replyWorkdir }
+            if let lookup = replyWorkdirLookup { return resolvedWorkdirs[lookup]?.workdir }
+            return reply.workdir
+        }
+        return target.flatMap { directory(for: $0, environment: environmentID) }
+    }
+    private var workdirErrors: [String] {
+        var errors = workdirLookups.compactMap { resolvedWorkdirs[$0]?.error }
+        if reply == nil {
+            errors += destinationAgents.compactMap { agent in
+                homeEnvironment.isEmpty || homeEnvironment == (agent.environmentId ?? "local") ? agent.workdirError : nil
+            }
+        }
+        return Array(Set(errors)).sorted()
     }
     private var statsEnvironmentID: String? {
         if reply != nil || !environmentSelection.isEmpty { return environmentID }
@@ -237,6 +276,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var sendDisabled: Bool {
         let text = ChatComposerReferences(draft, includeAgents: reply == nil).withoutAgents
         return isSending || isImportingAttachments
+            || workdirLookups.contains { resolvedWorkdirs[$0]?.workdir == nil }
             || (reply != nil && changesEnvironment && (replyProviderOverride == nil || workdir?.isEmpty != false))
             || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
@@ -430,7 +470,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var terminalTarget: TerminalTarget? {
-        if changesEnvironment || reply != nil { return .environment(id: environmentID, workdir: workdir) }
+        if changesEnvironment || reply != nil {
+            let needsResolvedWorkdir = changesEnvironment && (reply != nil ? replyWorkdirLookup != nil : target?.workdirTemplate != nil)
+            if needsResolvedWorkdir && workdir?.isEmpty != false { return nil }
+            return .environment(id: environmentID, workdir: workdir)
+        }
         return target.map { .agent(id: $0.id, environmentID: environmentID) }
     }
 
@@ -526,6 +570,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .fullScreenCover(item: $webDestination) { destination in
             ChatWebPreview(destination: destination, onError: { model.present($0) })
         }
+        .resolvingAgentWorkdirs(workdirLookups, model: model, results: $resolvedWorkdirs)
         .task(id: loadContext) {
             guard isVisible, model.connectionState.isConnected, canSend || canRead else { return }
             do {
@@ -1067,6 +1112,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var composer: some View {
         ChatComposerCard {
+            ForEach(workdirErrors, id: \.self) { detail in
+                ChatWorkdirErrorButton(detail: detail)
+            }
             if let reply {
                 targetHeader(
                     avatar: AgentAvatarView(name: reply.agent.name, url: reply.agent.avatarUrl,
@@ -1851,7 +1899,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let agentEnvironment = agent?.environmentId ?? "local"
             let targetEnvironment = homeEnvironment.isEmpty ? agentEnvironment : homeEnvironment
             let override = targetEnvironment != agentEnvironment
-            return (agent: identity, directory: (override ? homeWorkdirs[id] : nil) ?? agent?.workdir ?? "",
+            return (agent: identity, directory: agent.flatMap { directory(for: $0, environment: targetEnvironment) } ?? "",
                     environmentID: targetEnvironment, overrideDirectory: override, version: agent?.bindingVersion,
                     configuration: launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id]))
         } : []

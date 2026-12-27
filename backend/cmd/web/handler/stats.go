@@ -10,7 +10,6 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
-	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/usagestats"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -166,14 +165,12 @@ func (h *Handler) StatsUsage(ctx context.Context, c *app.RequestContext) {
 	}
 
 	agentID := strings.TrimSpace(string(c.Query("agentId")))
-	environmentID := c.Query("environmentId")
-	if environmentID != "" && !h.requireEnvironment(c, environmentID, environments.View) {
-		return
-	}
 	pastDay := string(c.Query("hours")) == "24"
-	if c.Query("activity") == "1" || environmentID != "" && c.Query("dashboard") != "1" {
+	dashboard := c.Query("dashboard") == "1"
+	// Older clients could select the activity response through environmentId.
+	if c.Query("activity") == "1" || !dashboard && c.Query("environmentId") != "" {
 		query := usagestats.ActivityQuery{
-			From: from, To: to, AgentID: agentID, EnvironmentID: environmentID,
+			From: from, To: to, AgentID: agentID,
 			AIProviderID: strings.TrimSpace(string(c.Query("aiProviderId"))), Hourly: pastDay,
 		}
 		if pastDay {
@@ -183,8 +180,8 @@ func (h *Handler) StatsUsage(ctx context.Context, c *app.RequestContext) {
 		h.statsUsageActivity(ctx, c, query, !allTime && string(c.Query("compare")) == "1")
 		return
 	}
-	if string(c.Query("dashboard")) == "1" {
-		h.statsUsageDashboard(ctx, c, from, to, agentID, environmentID, pastDay)
+	if dashboard {
+		h.statsUsageDashboard(ctx, c, from, to, agentID, pastDay)
 		return
 	}
 
@@ -266,8 +263,8 @@ func (h *Handler) statsUsageActivity(ctx context.Context, c *app.RequestContext,
 	c.JSON(http.StatusOK, resp)
 }
 
-func (h *Handler) statsUsageDashboard(ctx context.Context, c *app.RequestContext, from, to time.Time, agentID, environmentID string, pastDay bool) {
-	dashboard, err := h.usageStats.GetDashboard(ctx, from, to, agentID, environmentID, pastDay)
+func (h *Handler) statsUsageDashboard(ctx context.Context, c *app.RequestContext, from, to time.Time, agentID string, pastDay bool) {
+	dashboard, err := h.usageStats.GetDashboard(ctx, from, to, agentID, pastDay)
 	resp := statsResponse{
 		Range: statsRange{From: dashboard.From, To: dashboard.To}, Dashboard: &dashboard,
 		ByAgent: []statsAgentRow{}, ByModel: []statsModelRow{},

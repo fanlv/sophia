@@ -1060,17 +1060,17 @@ test('sidebar tools stay available while switching pages and jobs', async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 })
   const sidebar = page.getByTestId('app-sidebar')
   const tools = sidebar.getByRole('group', { name: 'Tools', exact: true })
-  const toolLabels = ['Task list', 'File browser', 'Agent Instructions', 'Terminal']
+  const toolLabels = ['Task list', 'File browser', 'Project Conventions', 'Terminal']
   await expect(tools.getByRole('button')).toHaveText(toolLabels)
   const toolsTop = (await tools.boundingBox())!.y
-  for (const name of ['Statistics', 'Group chat', 'Timer management', 'Push messages', 'Graph workflows']) {
+  for (const name of ['Statistics', 'Group chat', 'Timer management', 'Graph workflows']) {
     const navigation = sidebar.getByRole('button', { name, exact: true })
     await navigation.click()
     await expect(navigation).toHaveAttribute('aria-current', 'page')
     await expect(tools.getByRole('button')).toHaveText(toolLabels)
     expect((await tools.boundingBox())!.y).toBe(toolsTop)
     await expect(tools.getByRole('button', { name: 'Open terminal' })).toBeEnabled()
-    await expect(tools.getByRole('button', { name: 'Agent Instructions' })).toBeEnabled()
+    await expect(tools.getByRole('button', { name: 'Project Conventions' })).toBeEnabled()
   }
   await tools.getByTestId('task-list-button').click()
   await expect(dialog.getByRole('combobox', { name: 'Filter by agent' })).toHaveValue(agent.agentId)

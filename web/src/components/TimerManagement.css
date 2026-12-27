@@ -166,21 +166,18 @@
   height: 14px;
 }
 
-.timer-actions,
-.timer-detail-nav {
+.timer-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.timer-detail-nav,
 .timer-actions-split {
   justify-content: space-between;
 }
 
-.timer-records,
-.timer-execution-detail {
+.timer-records {
   overflow: hidden;
 }
 
@@ -189,11 +186,12 @@
 }
 
 .timer-records[data-view='executions'] {
-  --record-list-columns: minmax(0, 2.3fr) var(--timer-job-column,) minmax(0, 1.5fr) minmax(0, .9fr) minmax(0, 1fr) 16px;
+  container: timer-history / inline-size;
+  --record-list-columns: minmax(0, 1.7fr) repeat(3, minmax(max-content, 1fr)) minmax(max-content, .7fr) var(--timer-job-column,);
 }
 
 .timer-records[data-job-column] {
-  --timer-job-column: 7rem;
+  --timer-job-column: 4.5rem;
 }
 
 .timer-record + .timer-record {
@@ -220,6 +218,7 @@
 
 .timer-execution-row > .timer-job-action {
   justify-self: start;
+  white-space: nowrap;
 }
 
 .timer-latest-result {
@@ -246,8 +245,7 @@
   overflow-wrap: anywhere;
 }
 
-.timer-record-title,
-.timer-detail-title {
+.timer-record-title {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -318,63 +316,31 @@
   transform: rotate(90deg);
 }
 
-.timer-record-panel,
-.timer-detail-body {
-  display: grid;
-  gap: 12px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--border);
-}
-
 .timer-record-panel {
-  background: color-mix(in srgb, var(--surface) 64%, var(--canvas));
-}
-
-.timer-detail-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 14px;
-}
-
-.timer-detail-header > .timer-actions:empty {
-  display: none;
-}
-
-.timer-detail-title {
-  align-items: flex-start;
-  flex: 1 1 320px;
-  overflow-wrap: anywhere;
-}
-
-.timer-detail-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 10px;
-  margin-bottom: 2px;
-}
-
-.timer-detail-heading h2 {
-  font-size: var(--text-heading);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
-}
-
-.timer-detail-section {
   display: grid;
-  gap: 8px;
-  padding-top: 10px;
+  gap: 10px;
+  padding: 12px 14px;
   border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 80%, var(--canvas));
 }
 
-.timer-detail-section h3 {
-  margin: 0;
-  font-size: var(--text-control);
-  font-weight: 600;
+.timer-record-panel > .timer-actions {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.timer-execution-error {
+  grid-column: 1 / -1;
+  color: var(--on-danger-soft);
+}
+
+.timer-execution-error summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.timer-execution-error pre {
+  margin-top: 6px;
 }
 
 .timer-details {
@@ -384,8 +350,14 @@
   margin: 0;
 }
 
-.timer-execution-times {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+.timer-record-panel .timer-plan-details {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.timer-record-panel .timer-plan-metadata {
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }
 
 .form-dialog .timer-details {
@@ -492,26 +464,20 @@
     margin-block: -6px;
   }
 
-  .timer-columns {
+  [data-view='plans'] .timer-columns {
     display: none;
   }
 
-  .timer-entry {
+  [data-view='plans'] .timer-entry {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 8px 12px;
     padding-block: 10px;
   }
 
-  .timer-entry > .timer-record-title {
+  [data-view='plans'] .timer-entry > .timer-record-title {
     grid-column: 1 / -1;
     padding-inline-end: 20px;
-  }
-
-  .timer-records[data-job-column] .timer-record-title {
-    grid-column: 1;
-    align-self: center;
-    padding-inline-end: 0;
   }
 
   .timer-row-chevron {
@@ -520,7 +486,7 @@
     inset-inline-end: 14px;
   }
 
-  .timer-cell-label {
+  [data-view='plans'] .timer-cell-label {
     position: static;
     width: auto;
     height: auto;
@@ -529,13 +495,6 @@
     font-size: var(--text-caption);
     font-weight: 500;
     white-space: normal;
-  }
-
-  .timer-execution-row > .timer-job-action {
-    align-self: center;
-    justify-self: end;
-    max-width: calc(100% - 20px);
-    margin-inline-end: 20px;
   }
 
   .timer-details {
@@ -562,9 +521,62 @@
     display: none;
   }
 
-  .timer-detail-header > .timer-actions {
-    justify-content: flex-end;
-    width: 100%;
+  .timer-record-panel .timer-plan-metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .timer-plan-metadata > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container timer-history (max-width: 720px) {
+  .timer-columns {
+    display: none;
+  }
+
+  .timer-execution-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px;
+    padding-block: 10px;
+  }
+
+  .timer-execution-row > .timer-record-title {
+    grid-column: 1 / 3;
+    align-self: center;
+  }
+
+  .timer-execution-row > .timer-execution-state {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    justify-self: end;
+  }
+
+  .timer-execution-row .timer-cell-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    color: var(--muted);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    white-space: normal;
+  }
+
+  .timer-execution-row .timer-execution-state .timer-cell-label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .timer-execution-row > .timer-job-action {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  .timer-execution-row > .timer-muted {
+    display: none;
   }
 }
 

@@ -24,7 +24,7 @@ async function json<T>(result: Promise<APIResponse>): Promise<T> {
 
 type Schedule = {
   id: string; name: string; approvalPreview: string; planState: string; runCount: number;
-  agentId: string; workdir: string; nextRunAt?: number; workflowVersion?: string; maxRuns?: number;
+  agentId: string; workdir: string; aiProviderId?: string; modelId?: string; nextRunAt?: number; workflowVersion?: string; maxRuns?: number;
 }
 type Execution = {
   id: string; scheduleId: string; jobId?: string; status: string; error?: string; trigger?: string;
@@ -90,6 +90,8 @@ test('edits one-time timer dates and times from the desktop calendar', async ({ 
   await page.getByRole('button', { name: newTimer }).click()
 
   const modal = page.getByRole('dialog', { name: newTimer })
+  await expect(modal.getByRole('combobox', { name: 'Agent', exact: true })).toHaveCount(0)
+  await expect(modal.getByLabel('Working directory', { exact: true })).toHaveCount(0)
   await modal.getByRole('combobox', { name: /^(Schedule type|计划类型)$/ }).selectOption('single')
   const scheduledTime = modal.getByLabel(/^(Scheduled time|计划时间)$/)
   const picker = modal.getByRole('button', { name: /^(Open date and time picker|打开日期和时间选择器)$/ })
@@ -127,6 +129,10 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
     const aiProvider = ai_provider_list.find(item => item.ai_provider_id === aiProviderId)
     return aiProvider?.models?.availableModels.some(model => model.modelId === 'timer-test-model') ?? false
   }, { timeout: 15_000 }).toBe(true)
+  const workdir = await fs.realpath(await fs.mkdtemp(path.join(process.env.QUARTET_E2E_RUN_DIR!, 'prompt-agent-')))
+  const agent = await json<{ id: string }>(request.post('/api/v1/agent/create', {
+    data: { title: 'Timer Prompt Agent', workdir, defaultAIProvider: aiProviderId, defaultModel: 'timer-test-model' },
+  }))
   const name = `Browser Prompt ${randomUUID()}`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
@@ -137,25 +143,14 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   await page.getByRole('button', { name: 'Timer management' }).click()
   await page.getByRole('button', { name: 'New timer' }).click()
   const modal = page.getByRole('dialog')
-  const menu = modal.locator('.configuration-picker-menu')
-  const textEntry = menu.getByRole('textbox').or(menu.getByRole('searchbox'))
-  const agentDefault = menu.getByRole('button', { name: 'Agent default', exact: true })
-  const aiProviderPicker = modal.getByRole('button', { name: 'Select AI Provider', exact: true })
-  const modelPicker = modal.getByRole('button', { name: 'Select model', exact: true })
+  const agentPicker = modal.getByRole('combobox', { name: 'Agent', exact: true })
   await modal.getByLabel('Name', { exact: true }).fill(name)
   await modal.getByLabel('Execution type').selectOption('prompt')
   await modal.getByLabel('Prompt', { exact: true }).fill('Summarize the timer test')
-  await aiProviderPicker.click()
-  await expect(menu.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true')
-  await expect(textEntry).toHaveCount(0)
-  await expect(agentDefault).toHaveCount(0)
-  await menu.getByRole('button', { name: 'Timer deterministic ACP', exact: true }).click()
-  await expect(modelPicker).toHaveText('Timer test model')
-  await modelPicker.click()
-  await expect(textEntry).toHaveCount(0)
-  await expect(agentDefault).toHaveCount(0)
-  await expect(menu.getByRole('button', { name: 'Timer test model', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.keyboard.press('Escape')
+  await agentPicker.selectOption(agent.id)
+  await expect(modal.getByRole('button', { name: 'Select AI Provider', exact: true })).toHaveCount(0)
+  await expect(modal.getByRole('button', { name: 'Select model', exact: true })).toHaveCount(0)
+  await expect(modal.getByLabel('Working directory', { exact: true })).toHaveCount(0)
   await modal.getByRole('combobox', { name: 'Frequency' }).selectOption('')
   await modal.getByLabel('Cron expression').fill('0 0 1 1 *')
   await modal.getByLabel('Execution limit').fill('2')
@@ -165,15 +160,15 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   const creation = page.waitForResponse(response => response.url().endsWith('/schedule/create') && response.ok())
   await modal.getByRole('button', { name: 'Confirm and enable' }).click()
   const { schedule } = await (await creation).json() as { schedule: Schedule }
+  expect(schedule).toMatchObject({ agentId: agent.id, workdir, aiProviderId, modelId: 'timer-test-model' })
   const plan = page.getByRole('button', { name: new RegExp(name) })
   const latestJob = page.getByTestId(`schedule-latest-job-${schedule.id}`)
   await expect(page.locator('.timer-entry').filter({ has: plan })).toContainText('Enabled')
   await expect(latestJob).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'New timer' }).click()
-  await modal.getByLabel('Execution type').selectOption('prompt')
-  await expect(aiProviderPicker).toHaveText('Timer deterministic ACP')
-  await expect(modelPicker).toHaveText('Timer test model')
+  await page.locator('.timer-record').filter({ has: plan }).getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(agentPicker).toHaveValue(agent.id)
+  await expect(modal.getByRole('button', { name: 'Select AI Provider', exact: true })).toHaveCount(0)
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click()
 
   const results: Execution[] = []
@@ -201,7 +196,7 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   await json(request.delete(`${endpoint}/${schedule.id}`))
   await page.goto(`/?view=timers&timerTab=executions&timerScheduleId=${schedule.id}`)
   await expect(page.locator('.timer-tabs').getByRole('button')).toHaveText(['Timers', 'Executions'])
-  await expect(page.locator('.timer-columns > span')).toHaveText(['Name', 'Job', 'Triggered at', 'Trigger', 'Status'])
+  await expect(page.locator('.timer-columns > span')).toHaveText(['Name', 'Triggered at', 'Started at', 'Finished at', 'Status', 'Job'])
   const jobLinks = page.getByRole('link', { name: 'Job', exact: true })
   await expect(jobLinks).toHaveCount(2)
   await expect(jobLinks.nth(1)).toHaveAttribute('href', new RegExp(`jobId=${results[0].jobId}&`))
@@ -210,10 +205,29 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   await expect(jobPage.getByText('Timer received: Summarize the timer test', { exact: false }).last()).toBeVisible()
   await expect(jobLinks).toHaveCount(2)
   await jobPage.close()
-  await page.getByRole('button', { name: new RegExp(name) }).first().click()
-  await expect(page.locator('.timer-execution-detail')).toBeVisible()
+  const execution = page.getByTestId(`timer-execution-${results[1].id}`)
+  const executionTimes = execution.locator('time')
+  await expect(execution.getByRole('button', { name })).toHaveCount(0)
+  await expect(executionTimes).toHaveText(Array.from({ length: 3 }, () => /^\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/))
+  const desktopViewport = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(execution.getByText('Started at', { exact: true })).toBeVisible()
+  await expect(executionTimes.nth(2)).toBeInViewport()
+  await page.setViewportSize(desktopViewport)
   const measured = await executions(request, schedule.id)
   expect(measured.map(entry => entry.id)).toEqual(results.map(entry => entry.id).reverse())
+
+  await page.route(url => url.pathname === `${endpoint}/executions`, route => route.fulfill({
+    json: {
+      executions: [{
+        ...results[1], triggeredAt: '2020-12-31T23:59:59Z', startedAt: null, finishedAt: null,
+        configuration: { timeZone: 'Asia/Shanghai' },
+      }],
+      nextCursor: '',
+    },
+  }))
+  await page.reload()
+  await expect(executionTimes).toHaveText(['2021-01-01 07:59:59'])
   await page.goto('/')
   await showNewConversation(page)
   await expect(page.getByTestId('task-list-button')).toBeVisible()
@@ -319,10 +333,13 @@ test('uses updated Agent defaults on the next automatic workflow run', async ({ 
   const agent = await json<{ id: string; version: number }>(request.post('/api/v1/agent/create', {
     data: { title: 'Timer Agent defaults', workdir, defaultAIProvider: firstProvider, defaultModel: firstModel },
   }))
+  const workflowDir = path.join(workdir, 'workflow')
+  await fs.mkdir(workflowDir)
   const { workflow } = await json<{ workflow: { id: string } }>(request.post('/api/v1/graph/workflow', {
     data: {
       name: 'Timer workflow with Agent defaults',
       config: {
+        workdir: workflowDir,
         nodes: [
           { id: 'start', type: 'start' },
           { id: 'summary', type: 'prompt', config: { agentId: agent.id, prompt: 'Summarize this episode', sessionStrategy: 'new' } },
@@ -340,10 +357,10 @@ test('uses updated Agent defaults on the next automatic workflow run', async ({ 
 
   const at = new Date(Math.ceil((Date.now() + 25_000) / 60_000) * 60_000)
   const timer = await newTimer(request, {
-    graphWorkflowId: workflow.id, agentId: agent.id, workdir, maxRuns: 3,
+    graphWorkflowId: workflow.id, maxRuns: 3,
     cronExpr: `${at.getUTCMinutes()} ${at.getUTCHours()} * * *`,
   })
-  expect(timer.nextRunAt).toBe(at.getTime())
+  expect(timer).toMatchObject({ agentId: agent.id, workdir: workflowDir, nextRunAt: at.getTime() })
 
   const runNow = async () => {
     const entry = await json<Execution>(request.post(`${endpoint}/${timer.id}/run`, {

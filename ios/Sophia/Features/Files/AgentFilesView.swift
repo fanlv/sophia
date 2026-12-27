@@ -55,9 +55,9 @@ struct AgentDirectoryBrowserView: View {
     @State private var listedRoot: String?
     @State private var fileDestination: AgentFileDestination?
     @State private var showsHiddenItems = false
-    @State private var showsConventions = false
-    @State private var showsInstructionsAgents = false
-    @State private var instructionsAgentID = ""
+    @State private var showsInstructionsDirectories = false
+    @State private var instructionsFile = "AGENTS.md"
+    @State private var instructionTarget: ProjectConventionDirectory?
     @State private var showsAuthorizedRoots = false
     @State private var selectedEnvironmentID: String?
     @State private var environments: [ExecutionEnvironmentInfo] = []
@@ -86,9 +86,6 @@ struct AgentDirectoryBrowserView: View {
     }
     private var authorizedRoots: [String] { environments.first { $0.id == activeEnvironmentID }?.roots ?? [] }
     private var currentDirectoryPath: String { routes.last?.path ?? listedRoot ?? normalizedRoot }
-    private var agentsWithDirectories: [AgentSummary] {
-        model.agents.filter { !$0.workdir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    }
 
     var body: some View {
         NavigationStack(path: $routes) {
@@ -119,24 +116,10 @@ struct AgentDirectoryBrowserView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(isPresented: $showsConventions) {
-            NavigationStack {
-                ProjectConventionsView(workdir: normalizedRoot, environmentID: environmentID, jobID: jobID)
-                    .sophiaNavigationTitle("共享项目约定")
+        .sheet(isPresented: $showsInstructionsDirectories, onDismiss: openSelectedInstructions) {
+            ProjectConventionDirectorySheet { directory in
+                instructionTarget = directory
             }
-        }
-        .sheet(isPresented: $showsInstructionsAgents, onDismiss: openSelectedAgentInstructions) {
-            SophiaChoiceSheet(
-                title: "选择 Agent",
-                choices: agentsWithDirectories.map { agent in
-                    let environmentID = agent.environmentId ?? "local"
-                    return SophiaChoice(id: agent.id, title: agent.displayName, detail: agent.workdir,
-                                        footnote: environments.first { $0.id == environmentID }?.displayName,
-                                        detailTruncationMode: .middle)
-                },
-                selection: $instructionsAgentID,
-                accessibilityPrefix: "agent-instructions-choice"
-            )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
@@ -181,8 +164,8 @@ struct AgentDirectoryBrowserView: View {
                     authorizedRootsButton
                 }
                 Spacer(minLength: 0)
-                if route == nil && (!normalizedRoot.isEmpty || !agentsWithDirectories.isEmpty) {
-                    projectConventionsMenu
+                if route == nil {
+                    projectInstructionsMenu
                 }
             }
             .padding(.horizontal, 16)
@@ -217,17 +200,12 @@ struct AgentDirectoryBrowserView: View {
         .background(SophiaTheme.canvas)
     }
 
-    private var projectConventionsMenu: some View {
+    private var projectInstructionsMenu: some View {
         Menu {
-            if !normalizedRoot.isEmpty {
-                Button("共享项目约定".localizedForApp) { showsConventions = true }
-                Button("AGENTS.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.md")) }
-                Button("AGENTS.local.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.local.md")) }
-            }
-            if !agentsWithDirectories.isEmpty {
-                Button("查看 Agent 的 AGENTS.md".localizedForApp) { showsInstructionsAgents = true }
-                    .accessibilityIdentifier("agent-instructions-picker")
-            }
+            Button("AGENTS.md") { chooseInstructionsDirectory(file: "AGENTS.md") }
+                .accessibilityIdentifier("project-conventions-agents-file")
+            Button("AGENTS.local.md") { chooseInstructionsDirectory(file: "AGENTS.local.md") }
+                .accessibilityIdentifier("project-conventions-local-agents-file")
         } label: {
             Image(systemName: "doc.text")
                 .font(.sophia(.regular, weight: .semibold))
@@ -293,16 +271,17 @@ struct AgentDirectoryBrowserView: View {
         }
     }
 
-    private static func instructionsPath(_ root: String, _ file: String) -> String {
-        root.hasSuffix("/") ? root + file : root + "/" + file
+    private func chooseInstructionsDirectory(file: String) {
+        instructionsFile = file
+        showsInstructionsDirectories = true
     }
 
-    private func openSelectedAgentInstructions() {
-        let agentID = instructionsAgentID
-        instructionsAgentID = ""
-        guard let agent = agentsWithDirectories.first(where: { $0.id == agentID }) else { return }
-        let root = agent.workdir.trimmingCharacters(in: .whitespacesAndNewlines)
-        openFile(Self.instructionsPath(root, "AGENTS.md"), environmentID: agent.environmentId ?? "local", jobID: nil)
+    private func openSelectedInstructions() {
+        guard let directory = instructionTarget else { return }
+        instructionTarget = nil
+        let root = directory.path
+        let path = root.hasSuffix("/") ? root + instructionsFile : root + "/" + instructionsFile
+        openFile(path, environmentID: directory.environmentId, jobID: nil)
     }
 
     private func openFile(_ filePath: String) {
@@ -321,6 +300,63 @@ struct AgentDirectoryBrowserView: View {
             fileDestination = AgentFileDestination(path: filePath, previewURL: previewURL, environmentID: environmentID, jobID: jobID)
         } catch {
             model.present(error)
+        }
+    }
+}
+
+private struct ProjectConventionDirectorySheet: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var catalog: ProjectConventionDirectoriesResponse?
+    @State private var loadError: PresentedError?
+    @State private var retry = 0
+
+    let onSelect: (ProjectConventionDirectory) -> Void
+
+    private var choices: [SophiaChoice] {
+        var choices = (catalog?.directories ?? []).map { directory in
+            let id = directory.environmentId
+            let environment = catalog?.environments.first { $0.id == id }
+            return SophiaChoice(
+                id: directory.id, title: ExecutionEnvironmentLabel.name(for: id, environment: environment),
+                detail: directory.path, detailTruncationMode: .middle,
+                systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment)
+            )
+        }
+        if let error = loadError {
+            choices.append(SophiaChoice(id: "error", title: error.title, footnoteDetail: error.detail, footnoteRetry: {
+                loadError = nil
+                retry += 1
+            }, disabled: true))
+        }
+        return choices
+    }
+
+    private var statusMessage: String? {
+        if loadError != nil { return nil }
+        guard let catalog else { return "正在读取项目目录…" }
+        return catalog.directories.isEmpty ? "暂无已配置的项目目录。" : nil
+    }
+
+    var body: some View {
+        SophiaChoiceSheet(
+            title: "工作目录", choices: choices, selection: Binding(get: { "" }, set: select),
+            accessibilityPrefix: "project-conventions-directory", statusMessage: statusMessage
+        )
+        .task(id: retry) {
+            do {
+                catalog = try await model.projectConventionDirectories()
+            } catch is CancellationError {
+                return
+            } catch {
+                let apiError = error as? APIError
+                loadError = PresentedError(title: apiError?.summary ?? "读取失败", detail: apiError?.detail ?? String(describing: error))
+            }
+        }
+    }
+
+    private func select(_ id: String) {
+        if let directory = catalog?.directories.first(where: { $0.id == id }) {
+            onSelect(directory)
         }
     }
 }

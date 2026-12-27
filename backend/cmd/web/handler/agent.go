@@ -25,7 +25,7 @@ var agentErrorMappings = []httputil.ErrorMapping{
 	{Err: os.ErrNotExist, Status: http.StatusNotFound},
 }
 
-func (h *Handler) AgentList(_ context.Context, c *app.RequestContext) {
+func (h *Handler) AgentList(ctx context.Context, c *app.RequestContext) {
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionConfigRead) &&
 		!h.authService.HasPermission(principal, auth.PermissionAgentRead) &&
@@ -34,35 +34,49 @@ func (h *Handler) AgentList(_ context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: "Agent list requires Agent, configuration, task execution, or workflow access"})
 		return
 	}
-	h.writeAgentList(c)
+	h.writeAgentList(ctx, c)
 }
 
-func (h *Handler) writeAgentList(c *app.RequestContext) {
+func (h *Handler) writeAgentList(ctx context.Context, c *app.RequestContext) {
 	entries, warnings := h.agents.List()
+	ctx = h.withEnvironmentPrincipal(ctx, c)
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionConfigRead) {
 		warnings = nil
 	}
 	infos := make([]model.AgentSummary, 0, len(entries))
 	for _, entry := range entries {
-		if h.checkEnvironment(h.withEnvironmentPrincipal(context.Background(), c), entry.Directory.EnvironmentID, environments.View) != nil {
+		if h.checkEnvironment(ctx, entry.Directory.EnvironmentID, environments.View) != nil {
 			continue
 		}
-		infos = append(infos, entry.Summary())
+		infos = append(infos, h.resolvedAgentSummary(ctx, entry))
 	}
 	c.JSON(http.StatusOK, model.ListAgentsResponse{Agents: infos, Warnings: warnings})
 }
 
-func (h *Handler) AgentGet(_ context.Context, c *app.RequestContext) {
+func (h *Handler) resolvedAgentSummary(ctx context.Context, entry agent.Entry) model.AgentSummary {
+	summary := entry.Summary()
+	if entry.Directory.WorkdirTemplate != "" {
+		dir, err := h.agents.ResolveWorkdir(ctx, summary.EnvironmentID, entry.Directory)
+		summary.Workdir = dir
+		if err != nil {
+			summary.Workdir = ""
+			summary.WorkdirError = err.Error()
+		}
+	}
+	return summary
+}
+
+func (h *Handler) AgentGet(ctx context.Context, c *app.RequestContext) {
 	entry, err := h.agents.Get(c.Param("id"))
 	if err != nil {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
-	h.writeAgentSettings(c, entry)
+	h.writeAgentSettings(ctx, c, entry, true)
 }
 
-func (h *Handler) writeAgentSettings(c *app.RequestContext, entry agent.Entry) {
+func (h *Handler) writeAgentSettings(ctx context.Context, c *app.RequestContext, entry agent.Entry, resolve bool) {
 	if !h.requireEnvironment(c, entry.Directory.EnvironmentID, environments.View) {
 		return
 	}
@@ -71,8 +85,12 @@ func (h *Handler) writeAgentSettings(c *app.RequestContext, entry agent.Entry) {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
+	summary := entry.Summary()
+	if resolve {
+		summary = h.resolvedAgentSummary(h.withEnvironmentPrincipal(ctx, c), entry)
+	}
 	c.JSON(http.StatusOK, model.AgentSettingsResponse{
-		AgentSummary: entry.Summary(),
+		AgentSummary: summary,
 		Instructions: instructions,
 	})
 }
@@ -148,7 +166,7 @@ func (h *Handler) saveAgent(ctx context.Context, c *app.RequestContext, id strin
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
-	h.writeAgentSettings(c, next)
+	h.writeAgentSettings(ctx, c, next, false)
 }
 
 func (h *Handler) AgentDelete(_ context.Context, c *app.RequestContext) {
@@ -159,15 +177,15 @@ func (h *Handler) AgentDelete(_ context.Context, c *app.RequestContext) {
 	c.JSON(http.StatusOK, map[string]any{"code": 0, "status": "ok"})
 }
 
-func (h *Handler) AgentSetMain(_ context.Context, c *app.RequestContext) {
+func (h *Handler) AgentSetMain(ctx context.Context, c *app.RequestContext) {
 	if err := h.agents.SetMain(c.Param("id")); err != nil {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
-	h.writeAgentList(c)
+	h.writeAgentList(ctx, c)
 }
 
-func (h *Handler) AgentFavorite(_ context.Context, c *app.RequestContext) {
+func (h *Handler) AgentFavorite(ctx context.Context, c *app.RequestContext) {
 	var req model.UpdateAgentFavoriteRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, err.Error())
@@ -177,10 +195,10 @@ func (h *Handler) AgentFavorite(_ context.Context, c *app.RequestContext) {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
-	h.writeAgentList(c)
+	h.writeAgentList(ctx, c)
 }
 
-func (h *Handler) AgentReorder(_ context.Context, c *app.RequestContext) {
+func (h *Handler) AgentReorder(ctx context.Context, c *app.RequestContext) {
 	var req struct {
 		AgentIDs []string `json:"agentIds"`
 	}
@@ -192,15 +210,15 @@ func (h *Handler) AgentReorder(_ context.Context, c *app.RequestContext) {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
-	h.writeAgentList(c)
+	h.writeAgentList(ctx, c)
 }
 
-func (h *Handler) AgentRegenerateColors(_ context.Context, c *app.RequestContext) {
+func (h *Handler) AgentRegenerateColors(ctx context.Context, c *app.RequestContext) {
 	if err := h.agents.RegenerateColors(); err != nil {
 		httputil.MapError(c, err, agentErrorMappings)
 		return
 	}
-	h.writeAgentList(c)
+	h.writeAgentList(ctx, c)
 }
 
 const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">

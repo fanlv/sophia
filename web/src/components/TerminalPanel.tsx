@@ -75,16 +75,18 @@ export default function TerminalPanel({ target, workdir, language, embedded, fon
         <span className="terminal-mark"><TerminalIcon /></span>
         <div className="terminal-location">
           {!embedded && <h2>{t('terminal.title')}</h2>}
-          {canSwitchEnvironment ? (
-            <ExecutionEnvironmentPicker environments={environments} value={environmentId ?? ''} language={language}
-              canSelect={item => item.status === 'online'} onChange={switchEnvironment} compact />
-          ) : environmentId && <ExecutionEnvironmentLabel id={environmentId} environment={environment} language={language} />}
-          {directory && (
-            <code title={directory} dir="ltr">
-              <span>{directoryName ? directory.slice(0, pathSplit) : directory}</span>
-              {directoryName && <strong>{directoryName}</strong>}
-            </code>
-          )}
+          <div className="terminal-location-row">
+            {canSwitchEnvironment ? (
+              <ExecutionEnvironmentPicker environments={environments} value={environmentId ?? ''} language={language}
+                canSelect={item => item.status === 'online'} onChange={switchEnvironment} compact />
+            ) : environmentId && <ExecutionEnvironmentLabel id={environmentId} environment={environment} language={language} />}
+            {directory && (
+              <code title={directory} dir="ltr">
+                <span>{directoryName ? directory.slice(0, pathSplit) : directory}</span>
+                {directoryName && <strong>{directoryName}</strong>}
+              </code>
+            )}
+          </div>
         </div>
         <span className="terminal-status" role="status" data-phase={state.phase}>{status}</span>
         {connected && typeof navigator.clipboard?.readText === 'function' && (

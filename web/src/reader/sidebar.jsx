@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Check, ChevronRight, ChevronsDownUp, Copy, CornerDownLeft, Ellipsis, Eye, EyeOff, FileInput, Folder, FolderOpen, FolderUp, History, LoaderCircle, LocateFixed, MinusCircle, Monitor, PanelLeft, Plus, RefreshCw, Search, Star, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronRight, ChevronsDownUp, Copy, Ellipsis, Eye, EyeOff, Folder, FolderOpen, FolderUp, History, LoaderCircle, LocateFixed, MinusCircle, Monitor, PanelLeft, Plus, RefreshCw, Search, Star, X } from 'lucide-react';
 import { readerInboxPath, readerPath } from '../utils/appRoute';
 import { DocIcon, IconButton } from './controls.jsx';
 import { ancestors, directKey, disambiguateDirs, fileDirPath, fileFullPath, formatPath, isPathInside, parentDirOf, pathBaseName, pathSegments, useStored } from './data.js';
@@ -170,18 +170,15 @@ function OpenedDirectory({ dirPath, level, ctx }) {
 }
 
 export const Sidebar = memo(function Sidebar({
-  roots, active, activeFile, home, open, openPath, modal, hide, loading, refresh, mobile, visible,
+  roots, active, activeFile, home, open, modal, hide, loading, refresh, mobile, visible,
   environments, environmentId, onEnvironmentChange, canReadPush,
   openedDirs, openedExpanded, dirCache, dirLoading, toggleOpenedDir, promoteDir, removeOpenedDir,
   openBrowseDir, collapseAllOpened, locateCurrent, locateTick, showHidden, toggleHidden, copyPath,
 }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useStored('folders', []);
-  const [pathText, setPathText] = useState('');
-  const [pathBusy, setPathBusy] = useState(false);
-  const [pathError, setPathError] = useState('');
   const [copiedDir, setCopiedDir] = useState('');
   const container = useRef(null);
-  const pathInput = useRef(null);
   const defaultOpen = useRef(new Set());
   const scrolledTarget = useRef('');
   const copyTimer = useRef(null);
@@ -215,17 +212,6 @@ export const Sidebar = memo(function Sidebar({
     return () => cancelAnimationFrame(animation);
   }, [active, visible, locateTick, dirCache, expanded, openedExpanded]);
 
-  async function submitPath(e) {
-    e.preventDefault();
-    if (pathBusy || !pathText.trim()) return;
-    setPathBusy(true);
-    setPathError('');
-    const error = await openPath(pathText);
-    setPathBusy(false);
-    if (error) setPathError(error);
-    else setPathText('');
-  }
-
   const activePath = fileFullPath(activeFile);
   const activeDir = fileDirPath(activeFile);
   const hints = useMemo(() => disambiguateDirs([
@@ -250,8 +236,8 @@ export const Sidebar = memo(function Sidebar({
   return <SidebarFrame label="本地文库" visible={visible} mobile={mobile} hide={hide}>
     <div className="library-nav">
       {canReadPush && <ReaderSources active="files"/>}
-      <div className="path-open-box reader-environment">
-        <Monitor className="path-open-icon"/>
+      <div className="reader-environment">
+        <Monitor/>
         <select aria-label="环境" value={environmentId} onChange={event => onEnvironmentChange(event.target.value)}>
           {!environments.some(item => item.id === environmentId) && <option value={environmentId} disabled>环境不可用</option>}
           {environments.map(item => <option key={item.id} value={item.id}>
@@ -259,19 +245,6 @@ export const Sidebar = memo(function Sidebar({
           </option>)}
         </select>
       </div>
-      <form className="path-open" onSubmit={submitPath}>
-        <div className="path-open-box">
-          <FileInput className="path-open-icon"/>
-          <input ref={pathInput} type="text" aria-label="输入文件路径打开" placeholder="输入文件路径，回车打开…"
-            value={pathText} autoComplete="off" autoCapitalize="none" spellCheck="false" disabled={pathBusy}
-            onChange={e => { setPathText(e.target.value); if (pathError) setPathError(''); }}/>
-          {pathText && !pathBusy && <IconButton label="清空路径" className="path-clear" onClick={() => { setPathText(''); setPathError(''); pathInput.current?.focus(); }}><X/></IconButton>}
-          <button type="submit" className="path-go" title="打开路径" aria-label="打开路径" disabled={pathBusy || !pathText.trim()}>
-            {pathBusy ? <LoaderCircle className="spin"/> : <CornerDownLeft/>}
-          </button>
-        </div>
-        {pathError && <p className="path-open-error" role="alert">{pathError}</p>}
-      </form>
       <button className="search-trigger" onClick={() => modal('search')}><Search/>搜索文件<kbd>⌘ K</kbd></button>
       <button className="shortcut" onClick={() => modal('recent')}><History/>最近阅读</button>
       <button className="shortcut" onClick={() => modal('stars')}><Star/>我的收藏</button>
@@ -291,7 +264,7 @@ export const Sidebar = memo(function Sidebar({
       {openedDirs.map(dir => <OpenedDirectory key={dir} dirPath={dir} level={0} ctx={openedCtx}/>)}
       {!!openedDirs.length && !!roots.length && <div className="tree-divider" role="separator"/>}
       {roots.map(node => <Directory key={node.key} node={node} level={0} tree={tree}/>)}
-      {!openedDirs.length && !roots.length && !loading && <p className="tree-note tree-empty">暂无目录，可在上方输入路径打开，或点击下方「添加目录」。</p>}
+      {!openedDirs.length && !roots.length && !loading && <p className="tree-note tree-empty">{t('reader.noDirectories')}</p>}
     </nav>
     <div className="side-footer">
       <button className="add-directory" onClick={() => modal('add')}><Plus/>添加目录</button>

@@ -58,7 +58,7 @@ const categoryDefs = [
     icon: '🗂️',
     tabs: [
       { key: 'agent', labelKey: 'settings.tabs.agent', anyPermissions: ['config.read'] },
-      { key: 'project-conventions', labelKey: 'projectConventions.title', anyPermissions: ['config.read'] },
+      { key: 'project-conventions', labelKey: 'chat.headerActions.instructions', anyPermissions: ['file.read'] },
       { key: 'message-presets', labelKey: 'settings.tabs.messagePresets', anyPermissions: ['config.read', 'message-presets.read'] },
       { key: 'skill', labelKey: 'settings.tabs.skill', anyPermissions: ['skills.read'] },
       { key: 'prompt', labelKey: 'settings.tabs.prompt', anyPermissions: ['config.write'] },

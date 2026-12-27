@@ -23,7 +23,6 @@ type Session struct {
 	AIProviderDefinition       AIProviderRuntimeDefinition `json:"ai_provider_definition,omitempty"`
 	Workdir                    string                      `json:"workdir,omitempty"` // working directory for ACP AI Providers
 	EnvironmentID              string                      `json:"environmentId,omitempty"`
-	ProjectConvention          *ProjectConventionSnapshot  `json:"projectConvention,omitempty"`
 	JobID                      string                      `json:"job_id,omitempty"`   // associated job
 	AgentID                    string                      `json:"agent_id,omitempty"` // associated agent
 	ACPSessionID               string                      `json:"acp_session_id,omitempty"`

@@ -255,17 +255,8 @@ func (h *Handler) StartGraphRun(ctx context.Context, c *app.RequestContext) {
 	}
 	req.AgentID = j.AgentID
 	req.EnvironmentID, req.AgentBindingVersion = j.EnvironmentID, j.AgentBindingVersion
-	req.ProjectConvention = j.ProjectConvention
 	if j.Workdir != "" {
 		req.Workdir = j.Workdir
-	}
-	if err := h.validateJobConvention(ctx, j.EnvironmentID, j.ProjectConvention); err != nil {
-		if freshJob {
-			_ = h.jobService.MarkDeleted(j.ID)
-			_ = h.jobService.Delete(j.ID)
-		}
-		httputil.MapError(c, err, conventionErrors)
-		return
 	}
 	runner := newJobRunner(h, j)
 	run, err := h.graphService.StartRun(h.taskPushContext(ctx, c), &req, runner, h.jobService)
@@ -373,7 +364,6 @@ func scrubPublicGraphRunStatus(resp *model.GraphRunStatusResponse) {
 	resp.Run.AgentID = ""
 	resp.Run.EnvironmentID = ""
 	resp.Run.AgentBindingVersion = 0
-	resp.Run.ProjectConvention = model.ProjectConventionSnapshot{}
 	scrubPublicGraphConfig(&resp.Run.BaseSnapshot.Config)
 	for i := range resp.Run.Versions {
 		scrubPublicGraphConfig(&resp.Run.Versions[i].Config)
@@ -772,10 +762,6 @@ func (h *Handler) ResumeJobGraphRun(ctx context.Context, c *app.RequestContext) 
 		return
 	}
 	ctx = h.withEnvironmentPrincipal(ctx, c)
-	if err := h.validateJobConvention(ctx, j.EnvironmentID, j.ProjectConvention); err != nil {
-		httputil.MapError(c, err, conventionErrors)
-		return
-	}
 	runner := newJobRunner(h, j)
 	var run *model.GraphRun
 	resume := func() error {
@@ -813,10 +799,6 @@ func (h *Handler) ContinueJobGraphRun(ctx context.Context, c *app.RequestContext
 		return
 	}
 	ctx = h.withEnvironmentPrincipal(ctx, c)
-	if err := h.validateJobConvention(ctx, j.EnvironmentID, j.ProjectConvention); err != nil {
-		httputil.MapError(c, err, conventionErrors)
-		return
-	}
 	runner := newJobRunner(h, j)
 	var run *model.GraphRun
 	resume := func() error {

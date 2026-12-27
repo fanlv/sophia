@@ -7,14 +7,10 @@ import (
 	"strings"
 )
 
-// BackfillAgentNames adds the current agent title to legacy daily
-// buckets that predate name persistence. Record calls and disk flushes are
+// MigrateStoredUsage removes execution environment IDs and fills in missing
+// agent names in existing month files. Record calls and disk flushes are
 // serialized with the migration so an older snapshot cannot overwrite it.
-func (s *service) BackfillAgentNames(ctx context.Context) error {
-	if s.agentName == nil {
-		return nil
-	}
-
+func (s *service) MigrateStoredUsage(ctx context.Context) error {
 	s.recordMu.Lock()
 	defer s.recordMu.Unlock()
 
@@ -49,12 +45,14 @@ func (s *service) BackfillAgentNames(ctx context.Context) error {
 			failures = append(failures, fmt.Sprintf("load month %s: %v", key, loadErr))
 			continue
 		}
-		changed := backfillMonthAgentNames(mf, s.agentName, resolvedNames)
-		snapshot := cloneMonthFile(mf)
-		s.store.mu.Unlock()
-		if !changed {
+		clearedEnvironments := clearLegacyEnvironments(mf)
+		backfilledNames := backfillMonthAgentNames(mf, s.agentName, resolvedNames)
+		if !clearedEnvironments && !backfilledNames {
+			s.store.mu.Unlock()
 			continue
 		}
+		snapshot := cloneMonthFile(mf)
+		s.store.mu.Unlock()
 		if writeErr := s.store.writeMonthFile(ctx, key, snapshot); writeErr != nil {
 			failures = append(failures, fmt.Sprintf("write month %s: %v", key, writeErr))
 			s.store.mu.Lock()
@@ -63,9 +61,28 @@ func (s *service) BackfillAgentNames(ctx context.Context) error {
 		}
 	}
 	if len(failures) > 0 {
-		return fmt.Errorf("backfill usage stats agent names failed: %s", strings.Join(failures, "; "))
+		return fmt.Errorf("migrate usage stats: %s", strings.Join(failures, "; "))
 	}
 	return nil
+}
+
+func clearLegacyEnvironments(mf *MonthFile) bool {
+	changed := false
+	for _, days := range mf.Agents {
+		for _, day := range days {
+			if day == nil {
+				continue
+			}
+			for i := range day.Usage {
+				entry := &day.Usage[i]
+				if entry.LegacyEnvironmentID != "" {
+					entry.LegacyEnvironmentID = ""
+					changed = true
+				}
+			}
+		}
+	}
+	return changed
 }
 
 func backfillMonthAgentNames(mf *MonthFile, resolve func(string) string, cache map[string]string) bool {

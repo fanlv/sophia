@@ -222,6 +222,7 @@ func (s *store) writeMonthFile(ctx context.Context, key string, mf *MonthFile) e
 	// from both legacy month files loaded before migration and any in-process
 	// cache that still carries pre-canonical tool keys.
 	normalizeMonthFileTools(mf)
+	clearLegacyEnvironments(mf)
 	bs, err := json.MarshalIndent(mf, "", "  ")
 	if err != nil {
 		return err

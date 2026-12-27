@@ -430,7 +430,6 @@ func (m *TimerManager) executionRecord(entry model.TimerEntry) model.TimerExecut
 	out := entry.TimerExecution
 	if entry.Target != nil {
 		cfg := entry.Target.Task
-		cfg.ProjectConventionVersion = entry.Target.ProjectConvention.Version
 		cfg.ProviderRevision = entry.Target.AIProviderRevision
 		if entry.Target.Workflow != nil {
 			cfg.WorkflowVersion = entry.Target.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)

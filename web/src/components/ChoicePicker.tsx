@@ -9,6 +9,7 @@ export interface ChoicePickerProps {
   disabled?: boolean;
   emptyLabel?: string;
   valueLabel?: string;
+  menuAction?: { label: string; leading?: ReactNode; onClick: () => void };
 }
 
 interface ChoiceOption {
@@ -22,6 +23,7 @@ interface ChoiceOption {
 
 export function ChoicePicker({
   id, label, value, onChange, disabled, options, emptyLabel, valueLabel, leading, trailing, className, preferBelow = false, mobileTitle,
+  iconGrid = false, menuAction,
 }: ChoicePickerProps & {
   options: ChoiceOption[];
   leading?: ReactNode;
@@ -29,12 +31,14 @@ export function ChoicePicker({
   className?: string;
   preferBelow?: boolean;
   mobileTitle?: string;
+  iconGrid?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find(item => item.value === value);
   const defaults: ChoiceOption[] = emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : [];
   if (defaults.length && value && !selected) defaults.push({ value, label: valueLabel || value });
-  const canChoose = !disabled && (options.some(option => !option.disabled) || defaults.length > 0);
+  const hasMenuAction = !!menuAction;
+  const canChoose = !disabled && (options.some(option => !option.disabled) || defaults.length > 0 || hasMenuAction);
   if (open && !canChoose) setOpen(false);
   const isOpen = open && canChoose;
   const isMobile = useIsMobile();
@@ -121,20 +125,25 @@ export function ChoicePicker({
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [isOpen, isMobile, preferBelow, options.length]);
+  }, [isOpen, isMobile, preferBelow, options.length, hasMenuAction]);
 
   const moveOptionFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && !(iconGrid && horizontal)) return;
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
     const index = items.findIndex(item => item === event.target);
     const last = items.length - 1;
+    const grid = iconGrid && !horizontal && event.currentTarget.querySelector('.choice-picker-icon-options');
+    const step = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1;
     let next: number;
     switch (event.key) {
       case 'Home': next = 0; break;
       case 'End': next = last; break;
-      case 'ArrowUp': next = index <= 0 ? last : index - 1; break;
-      default: next = index === last ? 0 : index + 1;
+      case 'ArrowLeft':
+      case 'ArrowUp': next = index - step; break;
+      default: next = index + step;
     }
+    if (!grid && (next < 0 || next > last)) next = next < 0 ? last : 0;
     event.preventDefault();
     items[next]?.focus();
   };
@@ -146,15 +155,16 @@ export function ChoicePicker({
         key={option.value}
         type="button"
         className={`model-dropdown-item${active ? ' active' : ''}${option.disabled ? ' disabled' : ''}`}
+        aria-label={iconGrid ? option.label : undefined}
         aria-pressed={active}
         disabled={option.disabled}
         onClick={() => { onChange(option.value); closeAndFocus(); }}
       >
         {option.leading}
-        <span className="model-dropdown-info">
+        {!iconGrid && <span className="model-dropdown-info">
           <span className="model-dropdown-name">{option.label}</span>
           {option.description && <span className="model-dropdown-provider">{option.description}</span>}
-        </span>
+        </span>}
         {option.trailing}
         <span className="choice-picker-check" aria-hidden="true">
           {active && <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -166,10 +176,19 @@ export function ChoicePicker({
   };
 
   const items = isOpen && [...defaults, ...options].map(renderOption);
+  const menuItems = <>
+    {iconGrid ? <div className="choice-picker-icon-options">{items}</div> : items}
+    {menuAction && (
+      <button className="model-dropdown-item" type="button" onClick={() => { closeAndFocus(); menuAction.onClick(); }}>
+        {menuAction.leading}
+        <span className="model-dropdown-name">{menuAction.label}</span>
+      </button>
+    )}
+  </>;
 
   return (
     <div
-      className={className ? `chat-model-selector ${className}` : 'chat-model-selector'}
+      className={['chat-model-selector', iconGrid && 'choice-picker-icon-grid', className].filter(Boolean).join(' ')}
       ref={pickerRef}
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     >
@@ -200,18 +219,18 @@ export function ChoicePicker({
         }}
       >
         {leading}
-        <span id={valueId} className="choice-picker-value"><span className="choice-picker-name">{displayValue}</span>{trailing}</span>
+        <span id={valueId} className="choice-picker-value" hidden={iconGrid}><span className="choice-picker-name">{displayValue}</span>{trailing}</span>
         <span className="dropdown-chevron" aria-hidden="true" />
       </button>
       {isOpen && (isMobile ? (
         <div className="mobile-dropdown-overlay" onClick={event => { if (event.target === event.currentTarget) closeAndFocus(); }}>
           <div className="mobile-dropdown-sheet" ref={menuRef} id={menuId} role="group" aria-label={label} onKeyDown={moveOptionFocus}>
             {mobileTitle && <h2 className="choice-picker-sheet-title">{mobileTitle}</h2>}
-            {items}
+            {menuItems}
           </div>
         </div>
       ) : (
-        <div className="model-dropdown configuration-picker-menu" ref={menuRef} id={menuId} role="group" aria-label={label} onKeyDown={moveOptionFocus}>{items}</div>
+        <div className="model-dropdown configuration-picker-menu" ref={menuRef} id={menuId} role="group" aria-label={label} onKeyDown={moveOptionFocus}>{menuItems}</div>
       ))}
     </div>
   );

@@ -19,7 +19,7 @@
 
 .form-field.instructions-editor-directory {
   display: flex;
-  flex: 0 1 274px;
+  flex: 1 1 340px;
   align-items: center;
   gap: 8px;
 }
@@ -28,11 +28,8 @@
   flex: none;
 }
 
-.instructions-editor-header + .project-conventions {
-  flex: 1;
-  min-height: 0;
-  margin: 0 var(--panel-gutter) var(--panel-gutter);
-  overflow: auto;
+.instructions-editor-directory > select {
+  text-overflow: ellipsis;
 }
 
 .instructions-editor-document {

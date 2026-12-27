@@ -22,11 +22,21 @@ type AgentConfig struct {
 	Deleted             bool      `json:"deleted,omitempty"`
 }
 
+// Workdir records the path checked when the binding was saved. When a
+// WorkdirTemplate is configured, new executions resolve it on their target.
 type AgentDirectory struct {
 	EnvironmentID        string `json:"environmentId,omitempty"`
 	Workdir              string `json:"workdir"`
+	WorkdirTemplate      string `json:"workdirTemplate,omitempty"`
 	Version              uint64 `json:"version"`
 	RequiresConfirmation bool   `json:"requiresConfirmation,omitempty"`
+}
+
+func (d AgentDirectory) ConfiguredWorkdir() string {
+	if d.WorkdirTemplate != "" {
+		return d.WorkdirTemplate
+	}
+	return d.Workdir
 }
 
 // AgentSettingsRequest also serves as a patch. On creation, Title is required.

@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/fanlv/sophia/backend/pkg/acp"
-	"github.com/fanlv/sophia/backend/pkg/conventionfile"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/skills"
@@ -48,20 +47,11 @@ func (r Runner) Serve(ctx context.Context, req Request, conn *websocket.Conn) er
 		}
 		stats, err := r.stats.GetDeviceStats(ctx)
 		return WriteReply(conn, stats, err)
-	case OpConventionFile:
-		var change conventionfile.Change
-		if err := json.Unmarshal(req.Data, &change); err != nil {
-			return WriteReply(conn, nil, err)
-		}
-		w, err := r.requestWorkspace(Request{Roots: req.Roots, Path: filepath.Join(req.Path, conventionfile.Name)})
-		if err != nil {
-			return WriteReply(conn, nil, err)
-		}
-		defer w.root.Close()
-		result, err := conventionfile.Process(ctx, req.Path, change)
-		return WriteReply(conn, result, err)
 	case OpStat, OpList, OpMkdir, OpSearch, OpRead, OpWrite, OpGit:
 		return r.workspaceRequest(ctx, req, conn)
+	case OpResolveWorkdir:
+		dir, err := r.resolveWorkdir(req)
+		return WriteReply(conn, dir, err)
 	case OpShell, OpHook:
 		return r.runScript(ctx, req, conn)
 	case OpProviders:

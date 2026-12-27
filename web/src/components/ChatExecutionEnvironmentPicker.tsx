@@ -18,17 +18,16 @@ export function ChatExecutionEnvironmentPicker({
 }) {
   const { t } = useTranslation();
   const [pickingDirectory, setPickingDirectory] = useState(false);
-  const directoryLabel = t('executionEnvironments.chatWorkdir');
   return <>
     <ExecutionEnvironmentPicker composer environments={environments} value={value} disabled={disabled}
       defaultChoice={{ label: t(reply ? 'executionEnvironments.followConversation' : 'executionEnvironments.followAgent'), environmentId: defaultEnvironmentId }}
       canSelect={environment => environment.canExecute !== false && environment.status === 'online'}
+      menuAction={folder ? {
+        label: t('executionEnvironments.chatWorkdir'),
+        leading: <span className="execution-environment-option-icon"><FolderOpen className="execution-environment-icon" strokeWidth={1.7} aria-hidden="true" /></span>,
+        onClick: () => setPickingDirectory(true),
+      } : undefined}
       onChange={onChange} />
-    {folder && <button className="model-tag chat-execution-directory" type="button" disabled={disabled}
-      aria-label={directoryLabel} title={folder.workdir || directoryLabel} onClick={() => setPickingDirectory(true)}>
-      <FolderOpen size={15} aria-hidden />
-      <span>{folder.workdir || directoryLabel}</span>
-    </button>}
     {pickingDirectory && folder && <DirPicker key={folder.environmentId} environmentId={folder.environmentId}
       initialPath={folder.workdir} onCancel={() => setPickingDirectory(false)}
       onConfirm={path => { folder.onChange(path); setPickingDirectory(false); }} />}

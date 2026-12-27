@@ -40,7 +40,6 @@ export interface UsageAIProvider {
   iconUrl?: string;
 }
 
-const EMPTY: UsageTotals = { tokens: 0 };
 const COLORS = ['var(--fg)', 'var(--chart-blue)', 'var(--accent-deep)', 'var(--chart-violet)', 'var(--chart-orange)', 'var(--chart-rose)'];
 const CATEGORIES: Category[] = ['input', 'cacheRead', 'cacheWrite', 'output'];
 const CATEGORY_COLORS = ['var(--muted)', 'var(--chart-blue)', 'var(--chart-violet)', 'var(--fg)'];
@@ -57,9 +56,8 @@ interface AIProviderSeries {
   totals: UsageTotals;
 }
 
-export function UsageDashboardPanel({ dashboard, aiProviderId, aiProviders, showIcons }: {
+export function UsageDashboardPanel({ dashboard, aiProviders, showIcons }: {
   dashboard: UsageDashboard;
-  aiProviderId: string;
   aiProviders?: Record<string, UsageAIProvider>;
   showIcons: boolean;
 }) {
@@ -67,7 +65,7 @@ export function UsageDashboardPanel({ dashboard, aiProviderId, aiProviders, show
   const [group, setGroup] = useState<'models' | 'periods'>('models');
   const locale = i18n.resolvedLanguage || i18n.language;
   const fullDate = usagePeriodFormatter(dashboard.hourly, locale, true);
-  const totals = aiProviderId ? dashboard.aiProviders[aiProviderId] ?? EMPTY : dashboard.totals;
+  const totals = dashboard.totals;
   const cost = totals.cost;
   const total = cost?.total;
   const fmtMoney = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'code' });
@@ -82,22 +80,18 @@ export function UsageDashboardPanel({ dashboard, aiProviderId, aiProviders, show
       id, title: aiProviderName(id), totals: values, color: id ? COLORS[index % COLORS.length] : 'var(--muted)',
       icon: showIcons ? aiProviders?.[id]?.iconUrl : undefined,
     }))
-    .filter((entry) => !aiProviderId || entry.id === aiProviderId)
     .sort((a, b) => (b.totals.cost?.total ?? -1) - (a.totals.cost?.total ?? -1));
   const seriesByID = new Map(series.map((entry) => [entry.id, entry]));
   const rows = group === 'models'
-    ? dashboard.models.filter((row) => !aiProviderId || row.aiProviderId === aiProviderId)
+    ? [...dashboard.models]
       .sort((a, b) => (b.cost?.total ?? -1) - (a.cost?.total ?? -1) || b.tokens - a.tokens)
       .map((row) => ({
         key: JSON.stringify([row.aiProviderId, row.modelId]), label: row.modelId || t('stats.unknownModel'),
         aiProvider: seriesByID.get(row.aiProviderId), totals: row,
       }))
-    : dashboard.periods.slice().reverse().flatMap((period) => {
-      const values = aiProviderId ? period.aiProviders?.[aiProviderId] : period;
-      return values && (values.tokens > 0 || values.sessions) ? [{
-        key: String(period.startAt), label: fullDate(period), aiProvider: undefined, totals: values,
-      }] : [];
-    });
+    : dashboard.periods.filter((period) => period.tokens > 0 || period.sessions).reverse().map((period) => ({
+      key: String(period.startAt), label: fullDate(period), aiProvider: undefined, totals: period,
+    }));
 
   const headline = t('stats.dashboard.costEstimate');
   const chartTitle = t(dashboard.hourly ? 'stats.dashboard.hourlyCost' : 'stats.dashboard.dailyCost');
@@ -164,7 +158,7 @@ export function UsageDashboardPanel({ dashboard, aiProviderId, aiProviders, show
               })}
             </ul>
           </section>
-          <UsageChart key={`${aiProviderId}:${dashboard.hourly}`} periods={dashboard.periods} series={series}
+          <UsageChart key={String(dashboard.hourly)} periods={dashboard.periods} series={series}
             title={chartTitle} hourly={dashboard.hourly} locale={locale} format={format} />
         </div>
         <section className="usage-section">

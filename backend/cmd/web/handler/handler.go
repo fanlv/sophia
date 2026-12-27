@@ -26,7 +26,6 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/config"
-	"github.com/fanlv/sophia/backend/services/conventions"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/filecomments"
 	"github.com/fanlv/sophia/backend/services/fileshare"
@@ -142,8 +141,7 @@ type Handler struct {
 	sessionFavorites         *session.Favorites
 	agentService             agent.Catalog
 	environments             *environments.Service
-	projectConventions       *conventions.Service
-	projectConventionFilesMu sync.Mutex
+	projectConventionDirs    *repository.ProjectConventionDirectoryRepo
 	agents                   *agent.Service
 	scheduleDefinitions      repository.ScheduleRepo
 	timers                   *schedule.TimerManager
@@ -231,11 +229,11 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize execution environments: %w", err)
 	}
-	projectConventions, err := conventions.New()
+	projectConventionDirs, err := repository.NewProjectConventionDirectoryRepo()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("initialize project convention directories: %w", err)
 	}
-	agents, err := agent.NewServiceWithDirectoryValidation(ctx, func(ctx context.Context, id string) (string, error) {
+	agents, err := agent.NewServiceWithDirectoryResolution(ctx, func(ctx context.Context, id string) (string, error) {
 		provider, found, err := aiProviderCatalog.Resolve(ctx, id)
 		if err != nil {
 			return "", err
@@ -244,8 +242,11 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 			return "", fmt.Errorf("unknown AI Provider %q", id)
 		}
 		return provider.AIProviderID, nil
-	}, func(id, dir string) error {
-		return environmentService.ValidateDirectory(ctx, id, dir)
+	}, func(ctx context.Context, id, dir string, template bool) (string, error) {
+		if err := checkEnvironment(ctx, environmentService, id, environments.View); err != nil {
+			return "", err
+		}
+		return environmentService.ResolveDirectory(ctx, id, dir, template)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize Agents: %w", err)
@@ -329,7 +330,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		},
 		Shell:    environmentService.RunShell,
 		Hook:     environmentService.RunHook,
-		Snapshot: func(ctx context.Context, job *model.Job) error { return h.captureJobInstructions(ctx, job) },
+		Snapshot: func(_ context.Context, job *model.Job) error { return h.captureJobInstructions(job) },
 	})
 	if err != nil {
 		return nil, err
@@ -364,45 +365,44 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := usageStats.BackfillAgentNames(ctx); err != nil {
-		logger.Warnf(ctx, "[usagestats] backfill agent names failed: %v", err)
-	}
-
 	var skillsSvc *skills.Service
 	if !startupCheck {
+		if err := usageStats.MigrateStoredUsage(ctx); err != nil {
+			logger.Warnf(ctx, "[usagestats] %v", err)
+		}
 		skillsSvc = skills.NewService(ctx)
 	}
 	h = &Handler{
-		rootCtx:              ctx,
-		sessionServices:      make(map[string]*sessionEntry),
-		acpAIProviderService: acp.NewACPService(),
-		aiProviderCatalog:    aiProviderCatalog,
-		aiProviderAccounts:   accountService,
-		aiProviderExecutions: newAIProviderExecutionGate(),
-		settingsService:      ss,
-		aiProviderProxy:      proxySvc,
-		promptService:        ps,
-		graphService:         gs,
-		jobService:           js,
-		messagePresetService: messagePresetSvc,
-		fileCommentsService:  fileCommentsSvc,
-		fileShareService:     fileshare.NewService(),
-		recentDirsService:    recentDirs,
-		userInputService:     userinput.NewService(),
-		transcriptStore:      session.NewTranscriptStore(),
-		sessionFavorites:     sessionFavorites,
-		agentService:         agents,
-		agents:               agents,
-		environments:         environmentService,
-		projectConventions:   projectConventions,
-		scheduleDefinitions:  scheduleDefinitions,
-		usageStats:           usageStats,
-		systemStats:          systemstats.NewService(ctx, ""),
-		usageService:         usage.NewService(accountService.Environment, aiProviderCatalog),
-		aiProviderVersions:   aiProviderversion.NewService(aiProviderCatalog, accountService.Environment),
-		acpProbeCache:        acpProbeCache,
-		skillsService:        skillsSvc,
-		authService:          authSvc,
+		rootCtx:               ctx,
+		sessionServices:       make(map[string]*sessionEntry),
+		acpAIProviderService:  acp.NewACPService(),
+		aiProviderCatalog:     aiProviderCatalog,
+		aiProviderAccounts:    accountService,
+		aiProviderExecutions:  newAIProviderExecutionGate(),
+		settingsService:       ss,
+		aiProviderProxy:       proxySvc,
+		promptService:         ps,
+		graphService:          gs,
+		jobService:            js,
+		messagePresetService:  messagePresetSvc,
+		fileCommentsService:   fileCommentsSvc,
+		fileShareService:      fileshare.NewService(),
+		recentDirsService:     recentDirs,
+		userInputService:      userinput.NewService(),
+		transcriptStore:       session.NewTranscriptStore(),
+		sessionFavorites:      sessionFavorites,
+		agentService:          agents,
+		agents:                agents,
+		environments:          environmentService,
+		projectConventionDirs: projectConventionDirs,
+		scheduleDefinitions:   scheduleDefinitions,
+		usageStats:            usageStats,
+		systemStats:           systemstats.NewService(ctx, ""),
+		usageService:          usage.NewService(accountService.Environment, aiProviderCatalog),
+		aiProviderVersions:    aiProviderversion.NewService(aiProviderCatalog, accountService.Environment),
+		acpProbeCache:         acpProbeCache,
+		skillsService:         skillsSvc,
+		authService:           authSvc,
 	}
 	h.aiProviderAuthentication = authentication.NewService(ctx, aiProviderCatalog, ss, acpProbeCache, h.aiProviderExecutions.acquireExecution)
 	h.codexAccounts, err = codexaccounts.NewService(codexaccounts.Options{
@@ -415,7 +415,6 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		return nil, err
 	}
 	if !startupCheck {
-		go h.projectConventionFileWorker(ctx)
 		if err := h.codexAccounts.Initialize(ctx); err != nil {
 			logger.Errorf(ctx, "[codex.accounts] recover interrupted account switch: %v", err)
 		}

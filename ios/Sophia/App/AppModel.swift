@@ -205,6 +205,7 @@ final class AppModel: ObservableObject {
     private var uiTestStorageHistoryBytes: [StorageHistoryTarget: Int64] = [.tasks: 32_768, .uploads: 65_536, .pushMessages: 16_384]
 #if DEBUG
     private var uiTestUpgradedAIProviderIDs: Set<String> = []
+    private var uiTestProjectConventionDirectories: [ProjectConventionDirectory] = []
 #endif
     private var uiTestMessagePresets = MessagePresetsResponse(
         code: 0,
@@ -964,22 +965,16 @@ final class AppModel: ObservableObject {
         allTime: Bool,
         compareWithPrevious: Bool,
         dashboard: Bool = false,
-        agentId: String? = nil,
-        aiProviderId: String? = nil,
-        pastDay: Bool = false,
-        environmentID: String? = nil
+        pastDay: Bool = false
     ) async throws -> UsageStatsReport {
         if isRunningUITests {
             var report = uiTestUsageStats(from: from, to: to)
             if dashboard {
-                report.dashboard = uiTestUsageDashboard(report, agentId: agentId, pastDay: pastDay)
+                report.dashboard = uiTestUsageDashboard(report, pastDay: pastDay)
             } else {
-                report = uiTestActivityStats(report, agentId: agentId, aiProviderId: aiProviderId,
-                                             pastDay: pastDay, compare: compareWithPrevious)
+                report = uiTestActivityStats(report, pastDay: pastDay, compare: compareWithPrevious)
             }
             report.aiProviders = ["codex": UsageDashboardAIProvider(displayName: "Codex", iconUrl: nil)]
-            report.aiProviderIds = ["codex"]
-            report.agents = agents.map { UsageDashboardAgent(id: $0.id, title: $0.displayName) }
             return report
         }
         return try await makeClient().usageStats(
@@ -988,10 +983,7 @@ final class AppModel: ObservableObject {
             allTime: allTime,
             compareWithPrevious: compareWithPrevious,
             dashboard: dashboard,
-            agentId: agentId,
-            aiProviderId: aiProviderId,
-            pastDay: pastDay,
-            environmentID: environmentID
+            pastDay: pastDay
         )
     }
 
@@ -2047,6 +2039,37 @@ final class AppModel: ObservableObject {
         return environments
     }
 
+    func projectConventionDirectories() async throws -> ProjectConventionDirectoriesResponse {
+#if DEBUG
+        if isRunningUITests {
+            return .init(directories: uiTestProjectConventionDirectories, environments: try await executionEnvironments())
+        }
+#endif
+        let generation = currentConnectionGeneration
+        let catalog = try await makeClient().projectConventionDirectories()
+        guard !Task.isCancelled, generation == currentConnectionGeneration else { throw CancellationError() }
+        return catalog
+    }
+
+    func updateProjectConventionDirectory(
+        _ directory: ProjectConventionDirectory, remove: Bool = false
+    ) async throws -> ProjectConventionDirectoriesResponse {
+#if DEBUG
+        if isRunningUITests {
+            if remove {
+                uiTestProjectConventionDirectories.removeAll { $0 == directory }
+            } else if !uiTestProjectConventionDirectories.contains(directory) {
+                uiTestProjectConventionDirectories.append(directory)
+            }
+            return try await projectConventionDirectories()
+        }
+#endif
+        let generation = currentConnectionGeneration
+        let catalog = try await makeClient().updateProjectConventionDirectory(directory, remove: remove)
+        guard !Task.isCancelled, generation == currentConnectionGeneration else { throw CancellationError() }
+        return catalog
+    }
+
     var mainAgentLogoRequest: ChatImageLoader.IconRequest? {
         guard !isRunningUITests, let address = StorageKey.connectionIdentity(for: serverAddress) else { return nil }
         return .init(path: APIClient.mainAgentLogoPath, namespace: address, maxPixelSize: 48, kind: .branding)
@@ -3096,7 +3119,7 @@ final class AppModel: ObservableObject {
     }
 
     private func uiTestActivityStats(
-        _ report: UsageStatsReport, agentId: String?, aiProviderId: String?, pastDay: Bool, compare: Bool
+        _ report: UsageStatsReport, pastDay: Bool, compare: Bool
     ) -> UsageStatsReport {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
@@ -3105,12 +3128,7 @@ final class AppModel: ObservableObject {
         let end = pastDay ? hour : StatsFormat.date(report.range.to) ?? today
         let unit: Calendar.Component = pastDay ? .hour : .day
         let steps = min(100, max(-1, calendar.dateComponents([unit], from: start, to: end).value(for: unit) ?? 0))
-        let scopedAgents = report.byAgent.filter { row in
-            (agentId?.isEmpty != false || agentId == row.agentId) && (aiProviderId?.isEmpty != false || aiProviderId == "codex")
-        }
         let agentIdForModel = ["gpt-5.6": "agent-studio", "gpt-5.4": "agent-lab"]
-        let allowed = Set(scopedAgents.map(\.agentId))
-        let tools = scopedAgents.isEmpty ? [] : report.byTool
         let empty = UsageStatsSectionTotals(
             totalMs: 0, turnCount: 0, assistantCount: 0, thoughtCount: 0, toolCallCount: 0,
             tokens: UsageStatsTokenTotals(total: 0)
@@ -3126,9 +3144,9 @@ final class AppModel: ObservableObject {
             guard let date = calendar.date(byAdding: unit, value: index, to: start) else { return nil }
             let key = StatsFormat.dateKey(date)
             let day = (!pastDay || date == hour) ? report.daily.first { $0.date == key } : nil
-            let models = (day?.models ?? [:]).filter { allowed.contains(agentIdForModel[$0.key] ?? "") }
+            let models = day?.models ?? [:]
             let totals = models.values.reduce(empty, mergeUITestActivity)
-            let agents = scopedAgents.compactMap { agent -> UsageStatsAgentRow? in
+            let agents = report.byAgent.compactMap { agent -> UsageStatsAgentRow? in
                 let sections = models.filter { agentIdForModel[$0.key] == agent.agentId }.values
                 guard !sections.isEmpty else { return nil }
                 return agentRow(agent, totals: sections.reduce(empty, mergeUITestActivity))
@@ -3136,12 +3154,12 @@ final class AppModel: ObservableObject {
             return UsageActivityPeriod(
                 startAt: Int64(date.timeIntervalSince1970 * 1_000), date: key,
                 totals: totals, models: models, aiProviderTokens: ["codex": totals.tokens.total],
-                agents: agents, tools: agents.isEmpty ? [] : tools, detailedTurns: totals.turnCount
+                agents: agents, tools: agents.isEmpty ? [] : report.byTool, detailedTurns: totals.turnCount
             )
         }
         let totals = periods.map(\.totals).reduce(empty, mergeUITestActivity)
         let agentPeriods = Dictionary(grouping: periods.flatMap { $0.agents ?? [] }, by: \.agentId)
-        let active = scopedAgents.compactMap { agent -> UsageStatsAgentRow? in
+        let active = report.byAgent.compactMap { agent -> UsageStatsAgentRow? in
             guard let rows = agentPeriods[agent.agentId] else { return nil }
             let totals = rows.reduce(empty) { mergeUITestActivity($0, $1) }
             return agentRow(agent, totals: totals)
@@ -3153,7 +3171,7 @@ final class AppModel: ObservableObject {
         return UsageStatsReport(
             range: report.range, byAgent: active,
             byModel: report.byModel.filter { row in periods.contains { $0.models?[row.modelId] != nil } },
-            byTool: active.isEmpty ? [] : tools, daily: [], previous: compare ? report.previous : nil,
+            byTool: active.isEmpty ? [] : report.byTool, daily: [], previous: compare ? report.previous : nil,
             note: report.note, failed: false, error: nil, activity: tracking
         )
     }
@@ -3177,7 +3195,7 @@ final class AppModel: ObservableObject {
     }
 
     private func uiTestUsageDashboard(
-        _ report: UsageStatsReport, agentId: String?, pastDay: Bool
+        _ report: UsageStatsReport, pastDay: Bool
     ) -> UsageDashboardReport {
         let calendar = Calendar.current
         let now = Date()
@@ -3189,7 +3207,6 @@ final class AppModel: ObservableObject {
             : (StatsFormat.date(report.range.from) ?? end)
         let unit: Calendar.Component = pastDay ? .hour : .day
         let count = min(100, calendar.dateComponents([unit], from: start, to: end).value(for: unit) ?? 0)
-        let selected = agentId == nil || agentId == "" || agentId == "agent-studio"
         let usage = { (tokens: Int, sessions: Int) in
             let breakdown = UsageDashboardBreakdown(
                 input: tokens / 10, cacheRead: tokens * 8 / 10, cacheWrite: 0, output: tokens / 10
@@ -3205,7 +3222,7 @@ final class AppModel: ObservableObject {
         let periods = (0...max(0, count)).compactMap { index -> UsageDashboardPeriod? in
             guard let date = calendar.date(byAdding: unit, value: index, to: start) else { return nil }
             let tokens = report.daily.first { $0.date == StatsFormat.dateKey(date) }?.tokens.reported ?? 0
-            let hasUsage = selected && tokens > 0 && (!pastDay || index % 6 == 0)
+            let hasUsage = tokens > 0 && (!pastDay || index % 6 == 0)
             let totals = hasUsage ? usage(tokens * 100, 1) : .empty
             return UsageDashboardPeriod(
                 startAt: Int64(date.timeIntervalSince1970 * 1_000),

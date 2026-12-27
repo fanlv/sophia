@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, FileWarning, FolderOpen, LoaderCircle, Plus, X } from 'lucide-react';
+import { createFileShare, getFileShare, revokeFileShare } from '../api/fileShare';
 import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, makeDirectFile, makeTree, mergeOpenedDirs, pathBaseName, promoteOpenedDir, query, useMatches, useReaderScope, useStored } from './data.js';
 import { DirectoryDialog, Finder } from './controls.jsx';
 import { Sidebar } from './sidebar.jsx';
@@ -9,10 +10,11 @@ import { ArticleCommentsOverlay, CommentSummaryDialog, CommentsPanel } from './c
 import { formatCommentsSummary, formatLineLabel } from './comments-core.js';
 import { ThemeContext } from './mermaid.jsx';
 import { Outline, useReading } from './outline.jsx';
+import { ShareActions } from './ShareActions.jsx';
 import './app.css';
 import './prose.css';
 
-export function Reader({ environments, environmentId, onEnvironmentChange, canReadPush }) {
+export function Reader({ environments, environmentId, onEnvironmentChange, canReadPush, canShare }) {
   const { api, load } = useReaderScope();
   const mobile = useMatches('(max-width: 820px)');
   const compact = useMatches('(max-width: 1120px)');
@@ -92,6 +94,14 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const activeFilePath = useMemo(() => fileFullPath(file), [file]);
   const activeFilePathRef = useRef(activeFilePath);
   activeFilePathRef.current = activeFilePath;
+  const fileShare = useMemo(() => {
+    const target = { path: activeFilePath, environmentId };
+    return {
+      lookup: signal => getFileShare(target, signal),
+      create: signal => createFileShare(target, signal),
+      revoke: revokeFileShare,
+    };
+  }, [activeFilePath, environmentId]);
   const star = stars.includes(active);
   const sidebar = !focus && (mobile ? draw === 'sidebar' : !collapsed);
   const floating = compact || focus;
@@ -677,13 +687,14 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   });
 
   const failure = issue || data?.error;
+  const rootError = roots.find(root => root.error)?.error;
   const pending = (loading && !file) || (file && !data && !issue);
   const dialogType = modal?.type || modal;
   return <div className={`app ${sidebar && !mobile ? 'with-side' : ''} ${focus ? 'focused' : ''}`} data-theme={prefs.theme} data-font={prefs.font}
     style={{ '--text-size': prefs.size + 'px', '--leading': prefs.line, '--measure': prefs.width + 'px' }}>
     <a href="#reading" className="skip">跳到正文</a>
     {draw && <button className="scrim" aria-label="关闭面板" onClick={() => setDraw('')}/>}
-    <Sidebar roots={roots} active={active} activeFile={file} home={home} open={navigate} openPath={openDirectPath}
+    <Sidebar roots={roots} active={active} activeFile={file} home={home} open={navigate}
       environments={environments} environmentId={environmentId} onEnvironmentChange={onEnvironmentChange} canReadPush={canReadPush}
       modal={setModal} hide={hideSide} mobile={mobile} visible={sidebar} loading={loading || anyDirLoading} refresh={refresh}
       openedDirs={openedDirs} openedExpanded={openedExpanded} dirCache={dirCache} dirLoading={dirLoading}
@@ -693,7 +704,8 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     <div className="workspace">
       <Toolbar file={file} home={home} source={source} star={star} focus={focus} prefs={prefs} adjust={patch => setPrefs(prev => ({ ...prev, ...patch }))}
         perform={perform} copyDocPath={() => copyText(fileFullPath(file), '文件路径')} canBack={!!cursor.past.length} canNext={!!cursor.future.length} showSidebar={sidebar} hasToc={toc} showOutline={floating}
-        commentCount={comments.length} commentsOpen={showCommentsPanel}/>
+        commentCount={comments.length} commentsOpen={showCommentsPanel}
+        menuActions={canShare && activeFilePath && data && !failure && <ShareActions key={activeFilePath} share={fileShare}/>}/>
       {source && <div className="raw-strip"><span>原文模式</span><button onClick={() => setSource(false)}>返回阅读<X/></button></div>}
       <div className={'body-layout' + (showCommentsPanel && !floating ? ' with-comments' : (toc && !floating ? ' with-outline' : ''))}>
         <main id="reading" tabIndex={0} aria-label="阅读区" ref={view}>
@@ -701,8 +713,8 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
             {pending ? <div className="state"><LoaderCircle className="spin"/>正在读取…</div>
               : failure ? <div className="state"><FileWarning/><h2>暂时无法打开</h2><p>{failure}</p><button className="secondary" onClick={refresh}>重新读取</button></div>
               : data ? <Article key={active} file={file} data={data} source={source} navigate={navigate} notify={notify}/>
-              : <div className="state">{roots.some(t => t.error) ? <FolderOpen/> : <BookOpen/>}<h2>{roots.some(t => t.error) ? '没有可阅读的文件' : '开始阅读本地文档'}</h2>
-                <p>{roots.find(t => t.error)?.error || '在左上角输入文件路径直接打开，或添加常驻目录。'}</p><button className="primary" onClick={() => setModal('add')}><Plus/>添加目录</button></div>}
+              : <div className="state">{rootError ? <FolderOpen/> : <BookOpen/>}<h2>{rootError ? '没有可阅读的文件' : '开始阅读本地文档'}</h2>
+                {rootError && <p>{rootError}</p>}<button className="primary" onClick={() => setModal('add')}><Plus/>添加目录</button></div>}
           </ThemeContext.Provider>
         </main>
         {data && !failure && (

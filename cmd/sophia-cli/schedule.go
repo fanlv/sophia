@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-
-	"github.com/google/uuid"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -79,10 +79,10 @@ func addTimerFlags(fs *flag.FlagSet) timerFlags {
 		cron:          fs.String("cron", "", "five-field Cron expression"),
 		workflow:      fs.String("workflow", "", "saved Graph workflow ID"),
 		prompt:        fs.String("prompt", "", "prompt text"),
-		aiProvider:    fs.String("ai-provider", "", "AI Provider ID for a prompt"),
-		modelID:       fs.String("model", "", "model ID for a prompt"),
-		agent:         fs.String("agent", "", "agent ID (default: backend default)"),
-		workdir:       fs.String("workdir", "", "working directory (default: agent directory)"),
+		aiProvider:    fs.String("ai-provider", "", "Prompt AI Provider override (default: Agent's provider)"),
+		modelID:       fs.String("model", "", "Prompt model override (default: Agent's model)"),
+		agent:         fs.String("agent", "", "Agent ID for a Prompt or a workflow without a node Agent"),
+		workdir:       fs.String("workdir", "", "working directory override for a Prompt or a workflow without a node Agent"),
 		once:          fs.String("once", "", "one-time date and time (YYYY-MM-DDTHH:MM or RFC3339)"),
 		zone:          fs.String("timezone", "", "IANA time zone (default: backend local)"),
 		endDate:       fs.String("end-date", "", "inclusive end date (YYYY-MM-DD)"),
@@ -190,6 +190,11 @@ func cmdScheduleUpdate(args []string) error {
 		return fmt.Errorf("provide at least one update and choose one value per option")
 	}
 	req := &model.UpdateScheduleRequest{}
+	if set["agent"] {
+		// Explicit overrides in the flags below take precedence over the Agent's defaults.
+		agentDefault := ""
+		req.Workdir, req.AIProviderID, req.ModelID = &agentDefault, &agentDefault, &agentDefault
+	}
 	for name, field := range map[string]struct {
 		value *string
 		dest  **string

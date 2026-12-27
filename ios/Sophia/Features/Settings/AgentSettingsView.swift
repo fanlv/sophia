@@ -208,7 +208,7 @@ struct AgentSettingsView: View {
                             }
                         }
 
-                        Text(agent.workdir.isEmpty ? "未设置本机目录".localizedForApp : agent.workdir)
+                        Text(agent.workdir.isEmpty ? agent.workdirTemplate ?? "未设置本机目录".localizedForApp : agent.workdir)
                             .font(.sophia(.detail, design: .monospaced))
                             .foregroundStyle(SophiaTheme.secondaryText)
                             .lineLimit(2)
@@ -505,6 +505,7 @@ private struct AgentEditorView: View {
     @State private var title: String
     @State private var agentDescription: String
     @State private var workdir: String
+    @State private var workdirPreview: (AgentWorkdirLookup, AgentWorkdirResolution)?
     @State private var environmentID: String
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var remoteProviders: [AIProviderSummary] = []
@@ -535,7 +536,7 @@ private struct AgentEditorView: View {
         self.onSaved = onSaved
         _title = State(initialValue: summary?.title ?? "")
         _agentDescription = State(initialValue: summary?.description ?? "")
-        _workdir = State(initialValue: summary?.workdir ?? suggestedWorkdir)
+        _workdir = State(initialValue: summary?.workdirTemplate ?? summary?.workdir ?? suggestedWorkdir)
         _environmentID = State(initialValue: summary?.environmentId ?? "local")
         _defaultAIProviderID = State(initialValue: summary?.defaultAIProvider ?? "")
         _defaultModelID = State(initialValue: summary?.defaultModel ?? "")
@@ -564,14 +565,32 @@ private struct AgentEditorView: View {
         canWrite && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isSaving && !isLoadingAvatar
     }
+    private var workdirInput: String { workdir.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var originalWorkdir: String? { agent.map { $0.workdirTemplate ?? $0.workdir } }
+    private var dynamicWorkdir: Bool {
+        workdirInput == originalWorkdir ? agent?.workdirTemplate != nil : AgentWorkdirLookup.isTemplate(workdirInput)
+    }
+    private var sameWorkdir: Bool {
+        workdirInput == originalWorkdir && environmentID == (agent?.environmentId ?? "local")
+    }
+    private var workdirLookup: AgentWorkdirLookup? {
+        guard canWrite, dynamicWorkdir, !sameWorkdir else { return nil }
+        return AgentWorkdirLookup(environmentID: environmentID, source: .draft(workdirInput), connectionRevision: model.connectionRevision)
+    }
+    private var activeWorkdirPreview: AgentWorkdirResolution? {
+        guard let workdirPreview, workdirLookup == workdirPreview.0 else { return nil }
+        return workdirPreview.1
+    }
+    private var resolvedWorkdir: String? { sameWorkdir ? agent?.workdir : activeWorkdirPreview?.workdir }
+    private var workdirError: String? { sameWorkdir ? agent?.workdirError : activeWorkdirPreview?.error }
+    private var browseCandidate: String { dynamicWorkdir ? resolvedWorkdir ?? "" : workdirInput }
     private var browseStartPath: String {
-        let current = workdir.trimmingCharacters(in: .whitespacesAndNewlines)
-        return current.isEmpty ? directoryStartRoot : current
+        browseCandidate.isEmpty ? directoryStartRoot : browseCandidate
     }
     private var directoryStartRoot: String {
         if environmentID == "local" { return suggestedWorkdir.trimmingCharacters(in: .whitespacesAndNewlines) }
         let roots = selectedEnvironment?.roots ?? []
-        return roots.first { workdir == $0 || $0 == "/" || workdir.hasPrefix($0 + "/") } ?? roots.first ?? ""
+        return roots.first { browseCandidate == $0 || $0 == "/" || browseCandidate.hasPrefix($0 + "/") } ?? roots.first ?? ""
     }
 
     private var directoryBrowseRoot: String {
@@ -631,6 +650,18 @@ private struct AgentEditorView: View {
             } catch is CancellationError { return }
             catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
         }
+        .task(id: workdirLookup) {
+            guard let lookup = workdirLookup else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                guard let result = try await model.apiClient().resolveAgentWorkdirs([lookup])[lookup], !Task.isCancelled else { return }
+                workdirPreview = (lookup, result)
+            } catch is CancellationError {
+                return
+            } catch {
+                workdirPreview = (lookup, AgentWorkdirResolution(error: aiProviderSettingsErrorDetail(error)))
+            }
+        }
         .task(id: avatarSelection) { await loadAvatar(avatarSelection) }
         .task(id: [environmentID, selectedAIProvider?.type ?? "", thoughtLevelModelID]) { await loadThoughtLevels() }
     }
@@ -671,7 +702,7 @@ private struct AgentEditorView: View {
                 environments: environments,
                 selection: Binding(get: { environmentID }, set: { value in
                     environmentID = value
-                    workdir = value == "local" ? suggestedWorkdir : ""
+                    if !dynamicWorkdir { workdir = value == "local" ? suggestedWorkdir : "" }
                     defaultAIProviderID = ""
                     defaultModelID = ""
                     defaultThoughtLevel = ""
@@ -682,9 +713,9 @@ private struct AgentEditorView: View {
             )
 
             VStack(alignment: .leading, spacing: 6) {
-                aiProviderSettingsFieldLabel("工作目录")
+                aiProviderSettingsFieldLabel(environmentID == "local" ? "本机工作目录" : "工作目录")
                 HStack(spacing: 8) {
-                    TextField("/path/to/workdir", text: $workdir)
+                    TextField("$HOME/projects", text: $workdir)
                         .font(.sophia(.control, design: .monospaced))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -706,7 +737,19 @@ private struct AgentEditorView: View {
                     .accessibilityLabel("浏览目录")
                     .accessibilityIdentifier("agent-editor-browse")
                 }
-                aiProviderSettingsHint("请输入所选执行环境中的绝对目录。")
+                aiProviderSettingsHint("可填写绝对路径或 $HOME/projects。变量取自所选执行环境。")
+                if dynamicWorkdir, let resolvedWorkdir, !resolvedWorkdir.isEmpty {
+                    Text(verbatim: resolvedWorkdir)
+                        .font(.sophia(.detail, design: .monospaced))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .textSelection(.enabled)
+                }
+                if dynamicWorkdir, let workdirError {
+                    Text(verbatim: workdirError)
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.failed)
+                        .textSelection(.enabled)
+                }
             }
         }
     }
@@ -831,7 +874,8 @@ private struct AgentEditorView: View {
                 accessibilityIdentifierPrefix: "agent-directory-picker",
                 environmentID: environmentID
             ) { path in
-                workdir = path
+                if dynamicWorkdir, path == resolvedWorkdir { return }
+                workdir = AgentWorkdirLookup.isTemplate(path) ? path.replacingOccurrences(of: "$", with: "$$") : path
             }
             .presentationDetents([.large])
             .sophiaSheetStyle()

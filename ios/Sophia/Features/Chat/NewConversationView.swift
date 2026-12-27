@@ -97,6 +97,7 @@ struct NewConversationView: View {
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var environmentSelection = ""
     @State private var selectedDirectory: String?
+    @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @State private var providerEnvironmentID: String?
 
     private var agent: AgentSummary? { model.agents.first { $0.id == agentID } }
@@ -104,7 +105,19 @@ struct NewConversationView: View {
     private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
     private var providerUsageNamespace: String { environmentID == "local" ? model.serverAddress : model.serverAddress + "#" + environmentID }
     private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
-    private var workdir: String { (changesEnvironment ? selectedDirectory : nil) ?? agent?.workdir ?? "" }
+    private var workdirLookup: AgentWorkdirLookup? {
+        guard changesEnvironment, selectedDirectory == nil, model.connectionState.isConnected else { return nil }
+        return .forAgent(agent, environmentID: environmentID, revision: model.connectionRevision)
+    }
+    private var workdir: String {
+        if changesEnvironment, let selectedDirectory { return selectedDirectory }
+        if let workdirLookup { return resolvedWorkdirs[workdirLookup]?.workdir ?? "" }
+        return agent?.workdir ?? ""
+    }
+    private var workdirError: String? {
+        if let workdirLookup { return resolvedWorkdirs[workdirLookup]?.error }
+        return changesEnvironment ? nil : agent?.workdirError
+    }
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: model) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
     private var aiProvider: AIProviderSummary? {
@@ -163,8 +176,10 @@ struct NewConversationView: View {
                 .onTapGesture { composerFocused = false }
             aiProviderStatusNotice
                 .padding(.horizontal, 12)
+            if let workdirError { ChatWorkdirErrorButton(detail: workdirError) }
             composer.tracksChatComposerVisibility()
         }
+        .resolvingAgentWorkdirs(workdirLookup.map { [$0] } ?? [], model: model, results: $resolvedWorkdirs)
         .task(id: model.connectionRevision) {
             model.refreshMessagePresets()
             guard model.connectionState.isConnected else { return }

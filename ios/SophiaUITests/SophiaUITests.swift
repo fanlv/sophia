@@ -250,31 +250,24 @@ final class SophiaUITests: XCTestCase {
         XCTAssertEqual(app.secureTextFields["connection-password"].value as? String, "请输入密码")
     }
 
-    func testSettingsDestinationsHaveOneBackButton() {
-        for (identifier, title) in [
-            ("settings-project-conventions", "共享项目约定"),
-            ("settings-execution-environments", "执行环境")
-        ] {
-            launchDashboard()
-            app.openHomeAction("home-settings-button")
-            let settingsBar = app.navigationBars["设置"]
-            XCTAssertTrue(settingsBar.waitForExistence(timeout: 3))
+    func testExecutionEnvironmentSettingsHasOneBackButton() {
+        launchDashboard()
+        app.openHomeAction("home-settings-button")
+        let settingsBar = app.navigationBars["设置"]
+        XCTAssertTrue(settingsBar.waitForExistence(timeout: 3))
 
-            let entry = app.buttons[identifier]
-            for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
-            XCTAssertTrue(entry.isHittable)
-            entry.tap()
+        let entry = app.buttons["settings-execution-environments"]
+        for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
+        XCTAssertTrue(entry.isHittable)
+        entry.tap()
 
-            let bar = app.navigationBars[title]
-            XCTAssertTrue(bar.waitForExistence(timeout: 3))
-            let backButtons = bar.buttons.matching(identifier: "返回")
-            XCTAssertEqual(backButtons.count, 1)
-            if identifier == "settings-execution-environments" {
-                XCTAssertTrue(app.buttons["execution-environment-local"].waitForExistence(timeout: 3))
-                backButtons.firstMatch.tap()
-                XCTAssertTrue(settingsBar.waitForExistence(timeout: 3))
-            }
-        }
+        let bar = app.navigationBars["执行环境"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 3))
+        let backButtons = bar.buttons.matching(identifier: "返回")
+        XCTAssertEqual(backButtons.count, 1)
+        XCTAssertTrue(app.buttons["execution-environment-local"].waitForExistence(timeout: 3))
+        backButtons.firstMatch.tap()
+        XCTAssertTrue(settingsBar.waitForExistence(timeout: 3))
     }
 
     func testLongChatFirstMessageStartsNearNavigationBar() {
@@ -743,8 +736,9 @@ final class SophiaUITests: XCTestCase {
         let range = app.buttons["stats-range-menu"]
         XCTAssertTrue(modes.isHittable)
         XCTAssertTrue(range.isHittable)
-        XCTAssertTrue(app.buttons["stats-agent"].isHittable)
-        XCTAssertTrue(app.buttons["stats-ai-provider"].isHittable)
+        XCTAssertFalse(app.buttons["stats-environment"].exists)
+        XCTAssertFalse(app.buttons["stats-agent"].exists)
+        XCTAssertFalse(app.buttons["stats-ai-provider"].exists)
 
         range.tap()
         app.buttons["stats-range-custom"].tap()
@@ -1254,24 +1248,19 @@ final class SophiaUITests: XCTestCase {
         let plans = tabs.buttons["定时器"]
         let executions = tabs.buttons["执行记录"]
         executions.tap()
-        let record = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-execution-")).firstMatch
+        let record = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-execution-")).firstMatch
         XCTAssertTrue(record.waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars["定时任务"].exists)
-        XCTAssertFalse(app.staticTexts["执行配置"].exists)
+        for label in ["触发时间", "开始时间", "结束时间"] {
+            let time = record.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+            XCTAssertTrue(time.exists)
+            XCTAssertNotNil(time.label.range(of: #"\b\d{2}-\d{2} \d{2}:\d{2}:\d{2}\b"#, options: .regularExpression))
+        }
 
         let executionID = String(record.identifier.dropFirst("timer-execution-".count))
         let openJob = app.buttons["timer-open-job-\(executionID)"]
         let scheduleFilter = app.buttons["timer-filter-schedule"]
         XCTAssertTrue(openJob.exists)
-        XCTAssertFalse(app.buttons["timer-execution-sessions-\(executionID)"].exists)
-        record.tap()
-        XCTAssertTrue(app.navigationBars["执行详情"].waitForExistence(timeout: 5))
-        XCTAssertFalse(tabs.exists)
-        XCTAssertTrue(app.staticTexts["执行配置"].exists)
-        XCTAssertTrue(openJob.exists)
-        app.buttons["timer-filter-execution-\(executionID)"].tap()
-        XCTAssertTrue(scheduleFilter.waitForExistence(timeout: 5))
-        XCTAssertEqual(scheduleFilter.value as? String, "Native timer E2E")
 
         plans.tap()
         XCTAssertTrue(planAction.waitForExistence(timeout: 5))

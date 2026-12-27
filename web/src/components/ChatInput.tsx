@@ -532,6 +532,7 @@ export function ChatInput({
         />
         <ChatComposerToolbar
           configuration={<>
+            {environmentPicker}
             {aiProviders && (
               <AIProviderPicker
                 label={t('groupChat.provider')}
@@ -564,7 +565,6 @@ export function ChatInput({
                 onChange={onSelectThoughtLevel}
               />
             )}
-            {environmentPicker}
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (
               <DurationBadge startedAt={totalDurationRunningStartedAts} baseMs={totalDurationBaseMs ?? 0} variant="total" showIcon showZero />
             )}

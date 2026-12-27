@@ -34,7 +34,6 @@ struct StatsUsageOverview: View {
     @State private var detail: Detail = .models
 
     let report: UsageDashboardReport
-    let aiProviderId: String
     let aiProviders: [String: UsageDashboardAIProvider]
     let showIcons: Bool
 
@@ -43,7 +42,7 @@ struct StatsUsageOverview: View {
     }
 
     private var totals: UsageDashboardTotals {
-        aiProviderId.isEmpty ? report.totals : report.aiProviders[aiProviderId] ?? .empty
+        report.totals
     }
 
     private var series: [StatsUsageSeries] {
@@ -51,8 +50,7 @@ struct StatsUsageOverview: View {
                       SophiaTheme.chartViolet, SophiaTheme.chartOrange, SophiaTheme.chartRose]
         return report.aiProviders.sorted { a, b in
             a.value.tokens == b.value.tokens ? a.key < b.key : a.value.tokens > b.value.tokens
-        }.enumerated().compactMap { index, entry in
-            guard aiProviderId.isEmpty || aiProviderId == entry.key else { return nil }
+        }.enumerated().map { index, entry in
             return StatsUsageSeries(
                 id: entry.key,
                 title: entry.key.isEmpty ? "未记录 AI 提供商".localized(in: locale) : aiProviders[entry.key]?.displayName ?? entry.key,
@@ -85,7 +83,7 @@ struct StatsUsageOverview: View {
                 layout {
                     headline.frame(maxWidth: sizeClass == .regular ? 270 : .infinity, alignment: .leading)
                     StatsUsageTrend(periods: report.periods, series: series, hourly: report.hourly)
-                        .id("\(aiProviderId):\(report.hourly)")
+                        .id(report.hourly)
                 }
                 summary
                 categories
@@ -253,17 +251,17 @@ struct StatsUsageOverview: View {
                 .foregroundStyle(SophiaTheme.secondaryText)
 
                 if detail == .models {
-                    let visible = report.models.filter { aiProviderId.isEmpty || $0.aiProviderId == aiProviderId }.sorted {
+                    let models = report.models.sorted {
                         let a = $0.totals.cost?.total ?? -1, b = $1.totals.cost?.total ?? -1
                         return a == b ? $0.totals.tokens > $1.totals.tokens : a > b
                     }
-                    ForEach(Array(visible.enumerated()), id: \.offset) { _, row in
+                    ForEach(Array(models.enumerated()), id: \.offset) { _, row in
                         let aiProvider = series.first(where: { $0.id == row.aiProviderId })
                         detailRow(label: StatsFormat.modelName(row.modelId, locale: locale), totals: row.totals, aiProvider: aiProvider)
                     }
                 } else {
                     ForEach(report.periods.reversed()) { period in
-                        let usage = aiProviderId.isEmpty ? period.totals : period.aiProviders?[aiProviderId] ?? .empty
+                        let usage = period.totals
                         if usage.tokens > 0 || usage.sessions != nil {
                             detailRow(label: period.label(hourly: report.hourly, full: true, locale: locale), totals: usage, aiProvider: nil)
                         }

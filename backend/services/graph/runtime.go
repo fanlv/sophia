@@ -105,7 +105,6 @@ func (s *serviceImpl) StartRun(ctx context.Context, req *model.StartGraphRunRequ
 		AgentID:             agentID,
 		EnvironmentID:       environmentID,
 		AgentBindingVersion: req.AgentBindingVersion,
-		ProjectConvention:   req.ProjectConvention,
 		Status:              model.GraphRunStatusPending,
 		// BaseSnapshot keeps only the run-level metadata (model/AI Provider content
 		// snapshots, capture time, workflow identity). Its Config is left empty:
@@ -1066,7 +1065,6 @@ func (s *serviceImpl) recordUsageSnapshot(run *model.GraphRun, key model.GraphIn
 	snap := outcome.usage.SnapshotWithEventID(eventID, agentID, outcome.modelID, finishedAtMs, durationMs)
 	snap.AIProviderID = outcome.aiProviderID
 	snap.SessionID = outcome.sessionID
-	snap.EnvironmentID = model.ExecutionEnvironmentID(run.EnvironmentID)
 	recorder.Record(snap)
 }
 

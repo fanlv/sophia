@@ -5,7 +5,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from 'react-i18next';
-import { buildConfiguredFileLink, buildFileShareUrl, filePreviewLines, requestPreviewJSON } from '../api/fileShare';
+import { buildConfiguredFileLink, buildFileShareUrl, createFileShare, filePreviewLines, getFileShare, requestPreviewJSON, revokeFileShare } from '../api/fileShare';
 import type { FileComment } from '../api/fileComments';
 import { copyToClipboard } from '../utils/clipboard';
 import { buildFilePreviewUrl, buildServeFileUrl, decodePathTarget, fileNameFromPath, formatFileSize, isImageFile, isPdfFile, maxEditableFileSize, maxEmbeddedFileSize, readFile, writeFile, type FileContent } from '../utils/file';
@@ -803,14 +803,9 @@ export function FilePreviewPage() {
   useEffect(() => {
     if (!canShareFiles || !path) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ path });
-    if (jobId) params.set('jobId', jobId);
-    if (environmentId) params.set('environmentId', environmentId);
-    void fetch(`/api/v1/file-share/get?${params}`, { signal: controller.signal })
-      .then(async (res) => {
-        const data = await res.json() as { shared?: boolean; token?: string };
-        if (!res.ok || controller.signal.aborted) return;
-        setShareToken(data.shared ? data.token || '' : '');
+    void getFileShare({ path, jobId, environmentId }, controller.signal)
+      .then(token => {
+        if (!controller.signal.aborted) setShareToken(token);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -963,15 +958,9 @@ export function FilePreviewPage() {
     setShareLoading(true);
     const url = new URL(window.location.href);
     const createShareLink = async () => {
-      const endpoint = '/api/v1/file-share/create';
-      const data = await requestPreviewJSON<{ token?: string }>(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, environmentId, jobId }),
-      });
-      if (!data.token) throw new Error(`POST ${endpoint} returned no token\n${JSON.stringify(data)}`);
-      setShareToken(data.token);
-      return buildConfiguredFileLink(buildFileShareUrl(data.token, url));
+      const token = await createFileShare({ path, environmentId, jobId });
+      setShareToken(token);
+      return buildConfiguredFileLink(buildFileShareUrl(token, url));
     };
     try {
       await copyShareLink(createShareLink());
@@ -990,11 +979,7 @@ export function FilePreviewPage() {
     setShareLoading(true);
     setShareError('');
     try {
-      await requestPreviewJSON('/api/v1/file-share/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: shareToken }),
-      });
+      await revokeFileShare(shareToken);
       setShareToken('');
       setShareCopied(false);
       if (fileShareToken === shareToken) {

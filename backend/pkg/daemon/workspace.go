@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/workdir"
 	"github.com/fanlv/sophia/backend/services/agent"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -349,6 +350,31 @@ func (r *Runner) requestWorkspace(req Request) (*workspace, error) {
 		return nil, err
 	}
 	return &workspace{root: root, base: req.Scope, rel: rel, stateDir: parent.stateDir}, nil
+}
+
+func (r *Runner) resolveWorkdir(req Request) (string, error) {
+	template := req.Path
+	dir, err := workdir.Expand(template)
+	if err != nil {
+		return "", err
+	}
+	req.Path = dir
+	w, err := r.requestWorkspace(req)
+	if err != nil {
+		if errors.Is(err, ErrPathPermission) {
+			return "", fmt.Errorf("%w: %q", ErrPathPermission, template)
+		}
+		return "", workdir.ValidationError(template, err)
+	}
+	defer w.root.Close()
+	stat, err := w.root.Stat(w.rel)
+	if err != nil {
+		return "", workdir.ValidationError(template, err)
+	}
+	if !stat.IsDir() {
+		return "", fmt.Errorf("%q is not a directory", template)
+	}
+	return filepath.Join(w.base, w.rel), nil
 }
 
 func (r *Runner) stageAttachment(req Request, conn *websocket.Conn) error {

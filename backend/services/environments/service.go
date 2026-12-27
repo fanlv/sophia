@@ -55,6 +55,11 @@ const (
 var (
 	grants               = []string{View, Execute, FileRead, FileWrite, Share, Terminal, ProviderManage}
 	deviceNameSeparators = strings.NewReplacer("-", "", "_", "", " ", "")
+	environmentIcons     = []string{
+		"", "server-rack", "server-tower", "cloud", "virtual-machine", "database", "nas",
+		"desktop", "workstation", iconMacMini, iconMacBookPro, "tablet", "phone", iconLinux,
+		"router", "network", "wifi", "globe", "gateway", "cpu", "container",
+	}
 )
 
 type Options struct {
@@ -125,7 +130,7 @@ func New(version string) (*Service, error) {
 func environmentInfo(host daemon.Hello) model.ExecutionEnvironment {
 	return model.ExecutionEnvironment{
 		Hostname: host.Hostname, OS: host.OS, Arch: host.Arch, User: host.User, Version: host.Version,
-		Capabilities: []string{"files", "acp", "terminal", "providers", "shell", "skills", "metrics", "project-conventions"},
+		Capabilities: []string{"files", "acp", "terminal", "providers", "shell", "skills", "metrics"},
 	}
 }
 
@@ -212,6 +217,8 @@ func (s *Service) localEnvironment() model.ExecutionEnvironment {
 }
 
 func (s *Service) status(id string, value model.ExecutionEnvironment) model.ExecutionEnvironment {
+	// Report the current server capabilities for previously paired environments.
+	value.Capabilities = slices.Clone(s.local.Capabilities)
 	value.DefaultIcon = defaultEnvironmentIcon(value)
 	p := s.peers[id]
 	if p != nil {
@@ -400,7 +407,7 @@ func (s *Service) Unpair(id, token string) (model.ExecutionEnvironment, error) {
 }
 
 func (s *Service) updateLocked(id string, options Options, revoke bool) (model.ExecutionEnvironment, error) {
-	if options.Icon != nil && !slices.Contains([]string{"", iconMacMini, iconMacBookPro, iconLinux}, *options.Icon) {
+	if options.Icon != nil && !slices.Contains(environmentIcons, *options.Icon) {
 		return model.ExecutionEnvironment{}, fmt.Errorf("%w: unknown environment icon %q", ErrInvalid, *options.Icon)
 	}
 	if id == model.LocalEnvironmentID {
@@ -734,6 +741,15 @@ func (s *Service) ValidateDirectory(ctx context.Context, id, directory string) e
 		return fmt.Errorf("working directory %q is not a directory", directory)
 	}
 	return nil
+}
+
+func (s *Service) ResolveDirectory(ctx context.Context, id, directory string, template bool) (string, error) {
+	if !template {
+		return directory, s.ValidateDirectory(ctx, id, directory)
+	}
+	var resolved string
+	err := s.Call(ctx, id, daemon.Request{Operation: daemon.OpResolveWorkdir, Path: directory}, &resolved)
+	return resolved, err
 }
 
 func (s *Service) RememberDirectory(id, dir string) error {

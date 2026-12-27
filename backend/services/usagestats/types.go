@@ -1,7 +1,7 @@
 // Package usagestats records and queries per-step Sophia usage statistics.
 //
-// Data is bucketed by (agent, day, model) with secondary breakdowns by
-// activity kind (assistant / thought / toolcall) and by tool command name.
+// The Sophia host stores usage from every execution environment in the same
+// buckets by (agent, day, model), with breakdowns by activity kind and tool.
 // Each step / turn produces one Snapshot delivered to the Recorder; the
 // Reader exposes day-level totals (for the Job List header) and range-level
 // aggregates (for the stats page) by reading the same monthly-sharded JSON
@@ -119,7 +119,6 @@ type Snapshot struct {
 	// the same ID in its month is a no-op, which is what makes retries and
 	// crash-recovery replays safe. Snapshots without one are dropped.
 	EventID        string
-	EnvironmentID  string
 	AgentID        string
 	AgentName      string
 	ModelID        string
@@ -139,15 +138,17 @@ type Snapshot struct {
 // turnUsage stores only accounting data. It shares the monthly write and event
 // deduplication boundary with the existing counters.
 type turnUsage struct {
-	EnvironmentID string           `json:"environmentId,omitempty"`
-	FinishedAtMs  int64            `json:"at"`
-	SessionID     string           `json:"sessionId,omitempty"`
-	AIProviderID  string           `json:"aiProviderId,omitempty"`
-	ModelID       string           `json:"modelId,omitempty"`
-	Tokens        int              `json:"tokens"`
-	Breakdown     *UsageBreakdown  `json:"breakdown,omitempty"`
-	Models        []turnModelUsage `json:"models,omitempty"`
-	Activity      *turnActivity    `json:"activity,omitempty"`
+	// Read from existing monthly files and cleared before they are rewritten.
+	LegacyEnvironmentID string `json:"environmentId,omitempty"`
+
+	FinishedAtMs int64            `json:"at"`
+	SessionID    string           `json:"sessionId,omitempty"`
+	AIProviderID string           `json:"aiProviderId,omitempty"`
+	ModelID      string           `json:"modelId,omitempty"`
+	Tokens       int              `json:"tokens"`
+	Breakdown    *UsageBreakdown  `json:"breakdown,omitempty"`
+	Models       []turnModelUsage `json:"models,omitempty"`
+	Activity     *turnActivity    `json:"activity,omitempty"`
 }
 
 // The recorder owns these values after appending the Turn. Month snapshots

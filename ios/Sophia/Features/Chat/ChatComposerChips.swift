@@ -1,6 +1,44 @@
 import SwiftUI
 import UIKit
 
+extension View {
+    @MainActor
+    func resolvingAgentWorkdirs(
+        _ lookups: [AgentWorkdirLookup], model: AppModel,
+        results: Binding<[AgentWorkdirLookup: AgentWorkdirResolution]>
+    ) -> some View {
+        task(id: lookups) {
+            guard !lookups.isEmpty else { return }
+            do {
+                let resolved = try await model.apiClient().resolveAgentWorkdirs(lookups)
+                try Task.checkCancellation()
+                results.wrappedValue = resolved
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { model.present(error) }
+            }
+        }
+    }
+}
+
+struct ChatWorkdirErrorButton: View {
+    @EnvironmentObject private var model: AppModel
+    let detail: String
+
+    var body: some View {
+        Button {
+            model.present(APIError(summary: "工作目录不可用", detail: detail))
+        } label: {
+            Label("工作目录不可用", systemImage: "exclamationmark.triangle")
+                .font(.chat(.detail))
+                .foregroundStyle(SophiaTheme.failed)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct ChatExecutionEnvironmentControls: View {
     let environments: [ExecutionEnvironmentInfo]
     @Binding var selection: String
@@ -17,20 +55,22 @@ struct ChatExecutionEnvironmentControls: View {
             defaultChoice: (usesReplyDefault ? "使用会话环境" : "跟随 Agent", defaultEnvironmentID),
             usesComposerStyle: true,
             canSelect: { $0.canExecute != false && $0.status == "online" },
-            identifier: identifier
+            identifier: identifier,
+            selectedOptionAccessory: directoryAction
         )
-        if let directory, let onDirectoryChange {
-            Button {
-                sophiaDismissKeyboard()
-                showsDirectoryPicker = true
-            } label: {
-                ComposerMetadataChip(icon: "folder", text: directory.workdir ?? "选择工作目录".localizedForApp,
-                                     accessibilityLabel: "选择工作目录".localizedForApp)
-                    .frame(maxWidth: 170)
-                    .chatComposerTapTarget()
+    }
+
+    private var directoryAction: AnyView? {
+        guard let directory, let onDirectoryChange else { return nil }
+        return AnyView(
+            Button { showsDirectoryPicker = true } label: {
+                Label("选择工作目录", systemImage: "folder")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+                    .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("(identifier)-directory")
+            .accessibilityIdentifier("\(identifier)-directory")
             .sheet(isPresented: $showsDirectoryPicker) {
                 let roots = environments.first { $0.id == directory.environmentID }?.roots ?? []
                 let root = roots.first { root in
@@ -40,13 +80,13 @@ struct ChatExecutionEnvironmentControls: View {
                 DirectoryPathPickerView(
                     variableName: "工作目录", rootDirectory: root, initialPath: directory.workdir ?? root,
                     allowsFileSelection: false, navigationTitle: "选择工作目录", rootLabel: "浏览根目录",
-                    accessibilityIdentifierPrefix: "(identifier)-directory-picker", environmentID: directory.environmentID,
+                    accessibilityIdentifierPrefix: "\(identifier)-directory-picker", environmentID: directory.environmentID,
                     onSelect: onDirectoryChange
                 )
                 .presentationDetents([.large])
                 .sophiaSheetStyle()
             }
-        }
+        )
     }
 }
 

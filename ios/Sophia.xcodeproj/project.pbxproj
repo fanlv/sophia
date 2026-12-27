@@ -45,6 +45,7 @@
 		A10000000000000000000009 /* JobsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* JobsView.swift */; };
 		A1000000000000000000000A /* JobDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* JobDetailView.swift */; };
 		A1000000000000000000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* SettingsView.swift */; };
+		A100000000000000000000E5 /* ProjectConventionsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E5 /* ProjectConventionsSettingsView.swift */; };
 		A1000000000000000000000D /* NewConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* NewConversationView.swift */; };
 		A1000000000000000000000E /* JobChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* JobChatView.swift */; };
 		A1000000000000000000000F /* GraphRunView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* GraphRunView.swift */; };
@@ -165,6 +166,7 @@
 		A20000000000000000000009 /* JobsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobsView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000A /* JobDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobDetailView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A200000000000000000000E5 /* ProjectConventionsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectConventionsSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000040 /* AIProviderManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderManagementView.swift; sourceTree = "<group>"; };
 		A20000000000000000000041 /* AIProviderCatalogSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderCatalogSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000088 /* AIProviderAccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderAccountsView.swift; sourceTree = "<group>"; };
@@ -426,6 +428,7 @@
 			isa = PBXGroup;
 			children = (
 				A2000000000000000000000B /* SettingsView.swift */,
+				A200000000000000000000E5 /* ProjectConventionsSettingsView.swift */,
 				A20000000000000000000040 /* AIProviderManagementView.swift */,
 				A20000000000000000000041 /* AIProviderCatalogSettingsView.swift */,
 				A20000000000000000000088 /* AIProviderAccountsView.swift */,
@@ -735,6 +738,7 @@
 				A10000000000000000000009 /* JobsView.swift in Sources */,
 				A1000000000000000000000A /* JobDetailView.swift in Sources */,
 				A1000000000000000000000B /* SettingsView.swift in Sources */,
+				A100000000000000000000E5 /* ProjectConventionsSettingsView.swift in Sources */,
 				A10000000000000000000040 /* AIProviderManagementView.swift in Sources */,
 				A10000000000000000000041 /* AIProviderCatalogSettingsView.swift in Sources */,
 				A10000000000000000000088 /* AIProviderAccountsView.swift in Sources */,

@@ -119,22 +119,6 @@ func (r *jobRunnerImpl) InitSession(ctx context.Context, jobID string, overrides
 		settings = *overrides
 	}
 	settings.EnvironmentID = r.environmentID
-	if j, ok := r.h.jobService.Get(jobID); ok && j.Mode == model.JobModeInteractive {
-		target := jobExecutionTarget{environmentID: r.environmentID, workdir: r.workdir}
-		current := r.h.jobTarget(j, "")
-		switch {
-		case target.sameLocation(initialJobTarget(j)):
-			// Sessions in the original workspace use the Job's saved convention.
-		case target.sameLocation(current):
-			settings.ProjectConvention = &current.convention
-		default:
-			convention, err := r.h.resolveProjectConvention(ctx, r.environmentID, r.workdir)
-			if err != nil {
-				return "", err
-			}
-			settings.ProjectConvention = &convention
-		}
-	}
 	s, err := r.h.createSession(ctx, &settings, r.workdir, r.wsID, jobID)
 	if err != nil {
 		r.ReleasePreparedExecution()

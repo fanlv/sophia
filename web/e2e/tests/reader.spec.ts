@@ -24,7 +24,6 @@ const readerApi = (endpoint: string, params: Record<string, string> = {}) =>
   `/api/v1/reader/${endpoint}?${new URLSearchParams(params)}`
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const title = (page: Page) => page.locator('.article-title')
-const directInput = (page: Page) => page.getByRole('textbox', { name: '输入文件路径打开' })
 const tree = (page: Page) => page.getByRole('navigation', { name: '目录树' })
 
 async function fixture(prefix: string) {
@@ -36,8 +35,10 @@ function pageForFile(file: string) {
 }
 
 async function openPath(page: Page, file: string) {
-  await directInput(page).fill(file)
-  await directInput(page).press('Enter')
+  await page.getByRole('button', { name: /^搜索文件/ }).click()
+  const search = page.getByRole('textbox', { name: '搜索文件' })
+  await search.fill(file)
+  await search.press('Enter')
 }
 
 async function clipboardFixture(page: Page) {
@@ -49,6 +50,12 @@ async function clipboardFixture(page: Page) {
     })
     window.print = () => { window.readerPrinted = true }
   })
+}
+
+async function copyReaderShare(page: Page, name = /^(分享|Share)$/) {
+  await page.getByRole('button', { name }).click()
+  await expect(page.getByRole('button', { name: /^(已复制|Copied)$/ })).toBeVisible()
+  return new URL((await page.evaluate(() => window.readerCopied.at(-1)))!)
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -282,7 +289,9 @@ test('Reader browses multiple directories, persists the library, and refreshes f
   await writeFile(path.join(path.dirname(first), '上层.md'), '# 上层文档')
   await writeFile(path.join(second, '说明.md'), '# 第二项目')
   await page.goto('/reader/')
-  await expect(directInput(page)).toBeVisible()
+  const sidebar = page.getByRole('complementary', { name: '本地文库' })
+  await expect(sidebar.getByRole('button', { name: /^搜索文件/ })).toBeVisible()
+  await expect(sidebar.getByRole('textbox')).toHaveCount(0)
 
   await page.locator('.side-footer').getByRole('button', { name: '添加目录' }).click()
   const picker = page.getByRole('dialog', { name: '添加目录' })
@@ -306,7 +315,6 @@ test('Reader browses multiple directories, persists the library, and refreshes f
   await expect(tree(page).getByText('.隐藏.md', { exact: true })).toBeVisible()
   await button(page, '隐藏点开头文件').click()
   await expect(tree(page).getByText('.隐藏.md', { exact: true })).toHaveCount(0)
-  await directInput(page).blur()
   await page.keyboard.press('/')
   const find = page.getByRole('textbox', { name: '搜索文件' })
   await find.fill(pathToFileURL(path.join(second, '说明.md')).href)
@@ -343,7 +351,7 @@ test('Reader browses multiple directories, persists the library, and refreshes f
 
   await openPath(page, path.join(dir, '不存在.md'))
   await expect(page.getByRole('alert')).toContainText('不存在.md')
-  await directInput(page).clear()
+  await page.keyboard.press('Escape')
   await removeLibraryDirectory(page, '常驻文库')
   await expect(button(page, '管理目录 常驻文库')).toHaveCount(0)
   expect(await readFile(path.join(saved, 'README.md'), 'utf8')).toContain('# 常驻文档')
@@ -579,9 +587,10 @@ test('Reader anchors comments to source lines and supports editing, export, and 
   expect(await readFile(txt, 'utf8')).toBe(plain)
 })
 
-test('Reader uses the selected remote environment and isolates its library and comments', async ({ page, request }) => {
+test('Reader uses the selected environment for its library, comments and shares', async ({ page, browser, request }) => {
   test.skip(process.platform !== 'darwin' && process.platform !== 'linux', 'The Sophia daemon runs on macOS and Linux')
   test.setTimeout(60_000)
+  await clipboardFixture(page)
   const dir = await fixture('environment')
   const remoteRoot = path.join(dir, '远程文库')
   const remoteSubdir = path.join(remoteRoot, '子目录')
@@ -633,14 +642,16 @@ test('Reader uses the selected remote environment and isolates its library and c
 
     await page.goto(pageForFile(path.join(localRoot, '本机.md')))
     await expect(title(page)).toHaveText('本机文档')
+    await button(page, '更多').click()
+    const localShare = await copyReaderShare(page)
     const environment = page.getByLabel('环境', { exact: true })
     await environment.selectOption(id)
     await expect(title(page)).toHaveCount(0)
     await expect(tree(page)).not.toContainText('本机.md')
-    await openPath(page, 'README.md')
+    await openPath(page, './README.md')
     await expect(title(page)).toHaveText('远程说明')
     await expect.poll(() => page.getByRole('img', { name: '配图' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
-    await openPath(page, '子目录')
+    await openPath(page, './子目录')
     await expect(title(page)).toHaveText('远程笔记')
     await expect(button(page, '子目录')).toHaveAttribute('aria-expanded', 'true')
     await button(page, '笔记.md').click()
@@ -676,9 +687,39 @@ test('Reader uses the selected remote environment and isolates its library and c
     await expect(environment).toHaveValue(id)
     await expect(title(page)).toHaveText('远程说明')
     await expect(page.locator('.comment-badge')).toHaveText('1')
+
+    await button(page, '更多').click()
+    const remoteShare = await copyReaderShare(page)
+    expect(remoteShare.pathname).toBe('/')
+    expect([...remoteShare.searchParams.keys()]).toEqual(['view', 'fileShareToken'])
+    expect(remoteShare.searchParams.get('view')).toBe('file-preview')
+    expect(remoteShare.href).not.toBe(localShare.href)
+    const localLookup = await request.get(`/api/v1/file-share/get?${new URLSearchParams({ path: remoteFile })}`)
+    expect(await localLookup.json()).toMatchObject({ shared: false })
+    await page.keyboard.press('Escape')
+    await button(page, '更多').click()
+    expect((await copyReaderShare(page, /^(复制分享链接|Copy share link)$/)).href).toBe(remoteShare.href)
+
+    const guest = await browser.newContext({ baseURL: e2eFrontendURL })
+    try {
+      const preview = await guest.newPage()
+      await preview.goto(localShare.href)
+      await expect(preview.getByRole('heading', { name: '本机文档' })).toBeVisible()
+      await preview.goto(remoteShare.href)
+      await expect(preview.getByRole('heading', { name: '远程说明' })).toBeVisible()
+      await expect.poll(() => preview.getByRole('img', { name: '配图' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
+      await page.getByRole('button', { name: /^(取消分享|Stop sharing)$/ }).click()
+      await expect(page.getByRole('button', { name: /^(分享|Share)$/ })).toBeEnabled()
+      const revoked = await guest.request.get(`/api/v1/public/file-preview/read-file?fileShareToken=${remoteShare.searchParams.get('fileShareToken')}`)
+      expect(revoked.status()).toBe(403)
+    } finally {
+      await guest.close()
+    }
+    await page.keyboard.press('Escape')
     await stopChild(daemon)
-    await openPath(page, 'README.md')
+    await openPath(page, './README.md')
     await expect(page.getByRole('alert')).toContainText(/offline/i)
+    await page.keyboard.press('Escape')
     await environment.selectOption('local')
     await expect(title(page)).toHaveText('本机文档')
   } finally {

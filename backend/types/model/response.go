@@ -376,6 +376,8 @@ type AgentSummary struct {
 	Title             string `json:"title"`
 	Description       string `json:"description"`
 	Workdir           string `json:"workdir"`
+	WorkdirTemplate   string `json:"workdirTemplate,omitempty"`
+	WorkdirError      string `json:"workdirError,omitempty"`
 	EnvironmentID     string `json:"environmentId,omitempty"`
 	BindingVersion    uint64 `json:"bindingVersion"`
 	DefaultAIProvider string `json:"defaultAIProvider"`
@@ -419,10 +421,9 @@ type ScheduleInfo struct {
 	UpdatedAt        int64     `json:"updatedAt"`
 
 	// LatestJob links to the most recent execution with a Job that still exists.
-	LatestJob                *TimerJobReference `json:"latestJob,omitempty"`
-	EnvironmentID            string             `json:"environmentId,omitempty"`
-	ProjectConventionVersion uint64             `json:"projectConventionVersion,omitempty"`
-	ProviderRevision         string             `json:"providerRevision,omitempty"`
+	LatestJob        *TimerJobReference `json:"latestJob,omitempty"`
+	EnvironmentID    string             `json:"environmentId,omitempty"`
+	ProviderRevision string             `json:"providerRevision,omitempty"`
 }
 
 type CreateScheduleResponse struct {

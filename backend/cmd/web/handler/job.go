@@ -152,18 +152,29 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 		req.BindingVersion != nil && *req.BindingVersion != ws.BindingVersion {
 		return nil, fmt.Errorf("%w: Agent %q execution target changed; reload and confirm the current binding", agent.ErrConflict, ws.Title)
 	}
-	if environmentID == agentEnvironmentID && req.Workdir != "" && req.Workdir != ws.Workdir {
-		return nil, fmt.Errorf("%w: Agent %q uses working directory %q; select the directory in Agent settings", agent.ErrConflict, ws.Title, ws.Workdir)
-	}
-	req.Workdir = firstNonEmptyString(req.Workdir, ws.Workdir)
-	if req.Workdir == "" {
-		return nil, fmt.Errorf("Agent %q has no working directory on environment %q", ws.Title, environmentID)
-	}
 	if err := h.checkEnvironment(ctx, environmentID, environments.Execute); err != nil {
 		return nil, err
 	}
-	if err := h.validateExecutionDirectory(ctx, environmentID, req.Workdir); err != nil {
-		return nil, err
+	boundDir := ws.Workdir
+	usesTemplate := entry.Directory.WorkdirTemplate != "" && (environmentID == agentEnvironmentID || req.Workdir == "")
+	if usesTemplate {
+		var err error
+		boundDir, err = h.agents.ResolveWorkdir(ctx, environmentID, entry.Directory)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if environmentID == agentEnvironmentID && req.Workdir != "" && req.Workdir != boundDir {
+		return nil, fmt.Errorf("%w: Agent %q uses working directory %q; select the directory in Agent settings", agent.ErrConflict, ws.Title, boundDir)
+	}
+	req.Workdir = firstNonEmptyString(req.Workdir, boundDir)
+	if req.Workdir == "" {
+		return nil, fmt.Errorf("Agent %q has no working directory on environment %q", ws.Title, environmentID)
+	}
+	if !usesTemplate {
+		if err := h.validateExecutionDirectory(ctx, environmentID, req.Workdir); err != nil {
+			return nil, err
+		}
 	}
 	provider, modelID, thoughtLevel := req.AIProviderType, req.ModelID, req.ACPThoughtLevel
 	if provider == "" {
@@ -191,7 +202,7 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 	if h.agents != nil {
 		job.Agent = entry.Identity()
 		job.AgentInstructionsAsset = entry.Config.InstructionsAsset
-		if err := h.captureJobInstructions(ctx, job); err != nil {
+		if err := h.captureJobInstructions(job); err != nil {
 			return nil, err
 		}
 	}
@@ -199,7 +210,7 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 	return job, nil
 }
 
-func (h *Handler) captureJobInstructions(ctx context.Context, j *model.Job) error {
+func (h *Handler) captureJobInstructions(j *model.Job) error {
 	if h.agents == nil {
 		return nil
 	}
@@ -214,9 +225,7 @@ func (h *Handler) captureJobInstructions(ctx context.Context, j *model.Job) erro
 	if _, err := h.agents.Instructions(j.AgentID, j.AgentInstructionsAsset); err != nil {
 		return fmt.Errorf("load Agent %q AGENTS.md: %w", j.AgentID, err)
 	}
-	var err error
-	j.ProjectConvention, err = h.resolveProjectConvention(ctx, j.EnvironmentID, j.Workdir)
-	return err
+	return nil
 }
 
 func (h *Handler) persistCreatedJob(ctx context.Context, job *model.Job, req *model.CreateJobRequest) error {
@@ -388,7 +397,7 @@ func (h *Handler) JobGet(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	target := h.jobTarget(job, "")
-	job.EnvironmentID, job.Workdir, job.ProjectConvention = target.environmentID, target.workdir, target.convention
+	job.EnvironmentID, job.Workdir = target.environmentID, target.workdir
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionJobShare) {
 		job.ShareToken = ""

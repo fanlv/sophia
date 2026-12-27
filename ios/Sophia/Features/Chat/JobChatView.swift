@@ -63,6 +63,7 @@ struct JobChatView<HomeActions: View>: View {
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var draftEnvironment: String?
     @State private var draftWorkdir: String?
+    @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.taskListChatID) private var taskListChatID
     @StateObject private var chat: ChatViewModel
@@ -156,6 +157,7 @@ struct JobChatView<HomeActions: View>: View {
                     .sophiaPlainNavigationBackButton()
             }
         }
+        .resolvingAgentWorkdirs(workdirLookup.map { [$0] } ?? [], model: appModel, results: $resolvedWorkdirs)
         .onAppear {
             restorePersistentDraft()
         }
@@ -883,7 +885,7 @@ struct JobChatView<HomeActions: View>: View {
         let uploads = draftAttachments.all
         let hasPendingAttachment = !uploads.isEmpty
         return VStack(spacing: 10) {
-            if let error = chat.errorDetail ?? aiProviderAvailabilityError {
+            if let error = chat.errorDetail ?? aiProviderAvailabilityError ?? workdirLookup.flatMap({ resolvedWorkdirs[$0]?.error }) {
                 Button {
                     appModel.present(APIError(summary: "对话错误", detail: error))
                 } label: {
@@ -1145,6 +1147,7 @@ struct JobChatView<HomeActions: View>: View {
             || aiProviderSendDisabled
             || changingACPConfiguration
             || isImportingAttachments
+            || (workdirLookup != nil && composerWorkdir == nil)
             || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
 
@@ -1454,10 +1457,16 @@ struct JobChatView<HomeActions: View>: View {
 
     private var composerWorkdir: String? {
         if let draftWorkdir { return draftWorkdir }
+        if let workdirLookup { return resolvedWorkdirs[workdirLookup]?.workdir }
         if changesEnvironment, composerEnvironmentID == defaultEnvironmentID, let agent, !agent.workdir.isEmpty {
             return agent.workdir
         }
         return agentWorkdir
+    }
+
+    private var workdirLookup: AgentWorkdirLookup? {
+        guard changesEnvironment, draftWorkdir == nil, appModel.phase == .connected, appModel.can("job.execute") else { return nil }
+        return .forAgent(agent, environmentID: composerEnvironmentID, revision: appModel.connectionRevision)
     }
 
     private var changesEnvironment: Bool { composerEnvironmentID != (jobEnvironmentID ?? "local") }

@@ -92,7 +92,6 @@ func (m *TimerManager) resolve(ctx context.Context, task *model.ScheduledTask) (
 
 func timerPreview(target *model.TimerTarget) (*model.ScheduledTask, error) {
 	preview := target.Task
-	preview.ProjectConventionVersion = target.ProjectConvention.Version
 	preview.ProviderRevision = target.AIProviderRevision
 	if target.Workflow != nil {
 		preview.WorkflowVersion = target.Workflow.UpdatedAt.UTC().Format(time.RFC3339Nano)
@@ -467,7 +466,6 @@ func (m *TimerManager) present(task *model.ScheduledTask, ledger *model.TimerLed
 	if preview != nil {
 		out.ApprovalPreview, out.WorkflowVersion = preview.ApprovalPreview, preview.WorkflowVersion
 		out.EnvironmentID = preview.EnvironmentID
-		out.ProjectConventionVersion = preview.ProjectConventionVersion
 		out.ProviderRevision = preview.ProviderRevision
 		out.AgentID, out.Workdir, out.AIProviderID, out.ModelID = preview.AgentID, preview.Workdir, preview.AIProviderID, preview.ModelID
 	}

@@ -9,8 +9,7 @@ import { formatBytes } from '../../utils/bytes';
 import { copyToClipboard } from '../../utils/clipboard';
 import { showToast } from '../../utils/toast';
 import { environmentDeviceSummary, environmentPlatformName } from '../../utils/executionEnvironments';
-import { ChoicePicker } from '../ChoicePicker';
-import { ExecutionEnvironmentIcon, ExecutionEnvironmentStatus } from '../ExecutionEnvironmentPicker';
+import { ExecutionEnvironmentIcon, ExecutionEnvironmentIconPicker, ExecutionEnvironmentStatus } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
 import { RefreshButton } from '../RefreshButton';
 import { TimerIcon } from '../TimerPresentation';
@@ -25,9 +24,7 @@ type Details = {
   timers?: number;
   fileShares?: number;
   operations?: Record<string, number>;
-  conventionFiles?: Record<string, number>;
   timerError?: string;
-  conventionError?: string;
   events?: { at: number; kind: string }[];
 };
 type Pairing = {
@@ -320,7 +317,6 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
     const impact = {
       running: details.runningJobs ?? 0, queued: details.queuedMessages ?? 0,
       terminals: details.operations?.terminal ?? 0, shares: details.fileShares ?? 0, timers: details.timers ?? 0,
-      writes: details.conventionFiles?.waiting ?? 0,
     };
     const message = [
       t(deleteRegistration ? 'executionEnvironments.deleteMessage' : 'executionEnvironments.revokeMessage'),
@@ -354,13 +350,6 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
   const canEditIcon = canManage && status !== 'revoked' && environment.status !== 'revoked';
   const editable = canDelete && canEditIcon;
   const disabled = status === 'disabled';
-  const icon = environment.icon || '';
-  const iconOptions = [
-    { value: '', label: t('executionEnvironments.automaticIcon') },
-    { value: 'mac-mini', label: 'Mac mini' },
-    { value: 'macbook-pro', label: 'MacBook Pro' },
-    { value: 'linux', label: 'Linux' },
-  ].map(option => ({ ...option, leading: <ExecutionEnvironmentIcon id={id} environment={environment} choice={option.value} /> }));
 
   return (
     <>
@@ -374,11 +363,8 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
         <EnvironmentFact label={t('executionEnvironments.runningJobs')}>{details.runningJobs}</EnvironmentFact>
         <EnvironmentFact label={t('executionEnvironments.queuedMessages')}>{details.queuedMessages}</EnvironmentFact>
         <EnvironmentFact label={t('executionEnvironments.timers')}>{details.timers}</EnvironmentFact>
-        {Object.entries(details.conventionFiles ?? {}).map(([state, count]) => <EnvironmentFact key={state}
-          label={t(`projectConventions.sync.${state}`, { defaultValue: state })}>{count}</EnvironmentFact>)}
       </dl>
-      {[details.timerError, details.conventionError].filter(Boolean).map((message, index) =>
-        <pre key={index} className="settings-error">{message}</pre>)}
+      {details.timerError && <pre className="settings-error">{details.timerError}</pre>}
       {details.agentIds.length > 0 && <p>{t('executionEnvironments.boundAgents', { agents: details.agentIds.join(', ') })}</p>}
       {!!environment.capabilities?.length && <p>{environment.capabilities.join(' · ')}</p>}
       {!!details.events?.length && <details className="execution-environment-events">
@@ -390,36 +376,33 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
       </details>}
       {!editable && !!environment.roots?.length && <pre>{environment.roots.join('\n')}</pre>}
       {canEditIcon && <div className="execution-environment-detail-form">
-        <div className="form-field form-picker-field">
-          <label htmlFor={iconFieldId}>{t('executionEnvironments.icon')}</label>
-          <ChoicePicker id={iconFieldId} label={t('executionEnvironments.icon')} value={icon} options={iconOptions}
-            className="execution-environment-picker" disabled={busy} preferBelow
-            leading={<ExecutionEnvironmentIcon id={id} environment={environment} />}
-            onChange={value => { if (value !== icon) void patch({ icon: value }); }} />
+        <div className="execution-environment-identity-fields">
+          <ExecutionEnvironmentIconPicker id={iconFieldId} environment={environment} disabled={busy}
+            onChange={value => void patch({ icon: value })} />
+          {editable && <label className="form-field" htmlFor="environment-name">
+            {t('executionEnvironments.name')}
+            <input id="environment-name" className="form-control" value={name} onChange={event => setName(event.target.value)} />
+          </label>}
         </div>
-      </div>}
-      {editable && <div className="execution-environment-detail-form">
-        <label className="form-field" htmlFor="environment-name">
-          {t('executionEnvironments.name')}
-          <input id="environment-name" className="form-control" value={name} onChange={event => setName(event.target.value)} />
-        </label>
-        <div className="form-fields">
-          <label htmlFor="environment-roots">
-            {t('executionEnvironments.roots')}
-            <textarea id="environment-roots" className="form-control" rows={3} value={roots} onChange={event => setRoots(event.target.value)} />
-          </label>
-          <label htmlFor="environment-grants">
-            {t('executionEnvironments.grants')}
-            <textarea id="environment-grants" className="form-control" rows={3} value={grants} onChange={event => setGrants(event.target.value)} />
-          </label>
-        </div>
-        <p>{t('executionEnvironments.grantsHint')}</p>
-        <div className="execution-environment-actions">
-          <button type="button" className="timer-button timer-button-primary" disabled={busy} onClick={() => void save()}>{t('common.save')}</button>
-          <button type="button" className="timer-button" disabled={busy} onClick={() => void patch({ disabled: !disabled })}>
-            {t(disabled ? 'executionEnvironments.enable' : 'executionEnvironments.disable')}
-          </button>
-        </div>
+        {editable && <>
+          <div className="form-fields">
+            <label htmlFor="environment-roots">
+              {t('executionEnvironments.roots')}
+              <textarea id="environment-roots" className="form-control" rows={3} value={roots} onChange={event => setRoots(event.target.value)} />
+            </label>
+            <label htmlFor="environment-grants">
+              {t('executionEnvironments.grants')}
+              <textarea id="environment-grants" className="form-control" rows={3} value={grants} onChange={event => setGrants(event.target.value)} />
+            </label>
+          </div>
+          <p>{t('executionEnvironments.grantsHint')}</p>
+          <div className="execution-environment-actions">
+            <button type="button" className="timer-button timer-button-primary" disabled={busy} onClick={() => void save()}>{t('common.save')}</button>
+            <button type="button" className="timer-button" disabled={busy} onClick={() => void patch({ disabled: !disabled })}>
+              {t(disabled ? 'executionEnvironments.enable' : 'executionEnvironments.disable')}
+            </button>
+          </div>
+        </>}
       </div>}
       {canDelete && <details className="execution-environment-management">
         <summary>{t('executionEnvironments.manage')}</summary>

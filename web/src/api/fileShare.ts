@@ -18,6 +18,43 @@ export function buildFileShareUrl(fileShareToken: string, url = new URL(window.l
   return url;
 }
 
+interface FileShareTarget {
+  path: string;
+  environmentId?: string;
+  jobId?: string;
+}
+
+export async function getFileShare({ path, environmentId, jobId }: FileShareTarget, signal?: AbortSignal): Promise<string> {
+  const params = new URLSearchParams({ path });
+  if (environmentId) params.set('environmentId', environmentId);
+  if (jobId) params.set('jobId', jobId);
+  const data = await requestPreviewJSON<{ shared?: boolean; token?: string }>(`/api/v1/file-share/get?${params}`, {
+    cache: 'no-store', signal,
+  });
+  return data.shared ? data.token || '' : '';
+}
+
+export async function createFileShare(target: FileShareTarget, signal?: AbortSignal): Promise<string> {
+  const endpoint = '/api/v1/file-share/create';
+  const data = await requestPreviewJSON<{ token?: string }>(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(target),
+    signal,
+  });
+  if (!data.token) throw new Error(`POST ${endpoint} returned no token\n${JSON.stringify(data)}`);
+  return data.token;
+}
+
+export async function revokeFileShare(token: string, signal?: AbortSignal): Promise<void> {
+  await requestPreviewJSON('/api/v1/file-share/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+    signal,
+  });
+}
+
 export async function getSophiaEntryAddress(signal?: AbortSignal): Promise<string> {
   const { file_link_origin: origin } = await requestPreviewJSON<{ file_link_origin: string }>(
     '/api/v1/config/settings/file-link-origin', { cache: 'no-store', signal },

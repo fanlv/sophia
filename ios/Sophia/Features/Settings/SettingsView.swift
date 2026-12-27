@@ -19,8 +19,10 @@ struct SettingsView: View {
                 if model.can("ai-provider.read") {
                     aiProviderSection
                 }
-                if model.can("config.read") || model.canReadMessagePresets || model.can("skills.read") {
+                if model.can("config.read") || model.can("file.read") || model.canReadMessagePresets || model.can("skills.read") {
                     agentResourcesSection
+                }
+                if model.can("config.read") || model.canReadMessagePresets || model.can("skills.read") {
                     executionEnvironmentsSection
                 }
                 if model.can("system.manage") {
@@ -200,22 +202,27 @@ struct SettingsView: View {
 
     private var agentResourcesSection: some View {
         let canReadAgentSettings = model.can("config.read")
+        let canReadConventions = model.can("file.read")
         let canReadPresets = model.canReadMessagePresets
 
         return settingsSection("Agent 与资源") {
             if canReadAgentSettings {
-                settingsLink(title: "共享项目约定", icon: "doc.text", identifier: "settings-project-conventions") {
-                    ProjectConventionsView()
-                }
-                settingsDivider
                 settingsLink(
                     title: "Agent",
                     icon: "folder.badge.gearshape",
                     identifier: "settings-agents"
                 ) { AgentSettingsView() }
             }
-            if canReadPresets {
+            if canReadConventions {
                 if canReadAgentSettings { settingsDivider }
+                settingsLink(
+                    title: "项目约定",
+                    icon: "doc.text",
+                    identifier: "settings-project-conventions"
+                ) { ProjectConventionsSettingsView() }
+            }
+            if canReadPresets {
+                if canReadAgentSettings || canReadConventions { settingsDivider }
                 settingsLink(
                     title: "预置消息",
                     icon: "text.bubble",
@@ -223,7 +230,7 @@ struct SettingsView: View {
                 ) { MessagePresetSettingsView() }
             }
             if model.can("skills.read") {
-                if canReadAgentSettings || canReadPresets { settingsDivider }
+                if canReadAgentSettings || canReadConventions || canReadPresets { settingsDivider }
                 settingsLink(
                     title: "技能列表",
                     icon: "puzzlepiece.extension",
@@ -923,6 +930,7 @@ private struct ExecutionEnvironmentDetailView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let environment: ExecutionEnvironmentInfo
     let onChanged: () async -> Void
     let onDeleted: () async -> Void
@@ -937,13 +945,7 @@ private struct ExecutionEnvironmentDetailView: View {
     @State private var confirmsDelete = false
     @State private var loadRevision = 0
     @State private var busy = false
-
-    private static let iconChoices = [
-        (id: "", title: "自动匹配"),
-        (id: "mac-mini", title: "Mac mini"),
-        (id: "macbook-pro", title: "MacBook Pro"),
-        (id: "linux", title: "Linux")
-    ]
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         Form {
@@ -954,7 +956,9 @@ private struct ExecutionEnvironmentDetailView: View {
                     if let hostname = device.hostname { LabeledContent("主机名".localizedForApp, value: hostname) }
                     if let ip = device.peerIp { LabeledContent("对端 IP".localizedForApp, value: ip) }
                     if let user = device.user { LabeledContent("执行用户".localizedForApp, value: user) }
-                    if model.can("system.manage"), device.status != "revoked" { iconPicker(for: device) }
+                    if device.id == "local", model.can("system.manage"), device.status != "revoked" {
+                        LabeledContent("环境图标".localizedForApp) { iconPicker(for: device) }
+                    }
                     if device.id != "local", let version = device.version {
                         LabeledContent("Daemon 版本".localizedForApp, value: version)
                     }
@@ -969,7 +973,6 @@ private struct ExecutionEnvironmentDetailView: View {
                     if let count = detail.timers { LabeledContent("定时任务", value: String(count)) }
                     if let count = detail.operations?["terminal"] { LabeledContent("终端", value: String(count)) }
                     if let count = detail.fileShares { LabeledContent("文件分享", value: String(count)) }
-                    if let count = detail.conventionFiles?["waiting"] { LabeledContent("待同步", value: String(count)) }
                     if let entries = device.capabilities, !entries.isEmpty {
                         Text(entries.joined(separator: " · ")).font(.footnote)
                     }
@@ -986,7 +989,7 @@ private struct ExecutionEnvironmentDetailView: View {
                 if model.can("system.manage"), environment.id != "local" {
                     if device.status != "revoked" {
                         Section {
-                            TextField("环境名称".localizedForApp, text: $name)
+                            identityFields(for: device)
                             TextField("授权目录，每行一个".localizedForApp, text: $roots, axis: .vertical)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -1046,30 +1049,62 @@ private struct ExecutionEnvironmentDetailView: View {
         }
     }
 
-    private func iconPicker(for device: ExecutionEnvironmentInfo) -> some View {
-        let selection = device.icon ?? ""
-        let title = Self.iconChoices.first { $0.id == selection }?.title ?? "自动匹配"
-        return Button {
-            showsIconPicker = true
-        } label: {
-            LabeledContent("环境图标".localizedForApp) {
-                Label(title.localizedForApp, systemImage: ExecutionEnvironmentIcon.symbol(for: device.id, environment: device))
+    private func identityFields(for device: ExecutionEnvironmentInfo) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 4) {
+                identityFieldTitle("环境图标")
+                iconPicker(for: device)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                identityFieldTitle("环境名称")
+                TextField("环境名称".localizedForApp, text: $name)
+                    .font(.sophia(.control))
+                    .focused($nameFocused)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .sophiaFieldSurface(cornerRadius: 9, focused: nameFocused)
+                    .accessibilityIdentifier("execution-environment-name")
             }
         }
+    }
+
+    private func identityFieldTitle(_ title: String) -> some View {
+        Text(title.localizedForApp)
+            .font(.sophia(.detail, weight: .medium))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .accessibilityHidden(true)
+    }
+
+    private func iconPicker(for device: ExecutionEnvironmentInfo) -> some View {
+        let selection = device.icon ?? ""
+        let title = ExecutionEnvironmentIcon.choices.first { $0.id == selection }?.title ?? selection
+        return Button {
+            sophiaDismissKeyboard()
+            showsIconPicker = true
+        } label: {
+            HStack(spacing: 8) {
+                ExecutionEnvironmentIcon(id: device.id, environment: device)
+                Image(systemName: "chevron.down")
+                    .font(.sophia(.compact, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .sophiaFieldSurface(cornerRadius: 9, focused: showsIconPicker)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("环境图标".localizedForApp)
+        .accessibilityValue(title.localizedForApp)
         .accessibilityIdentifier("execution-environment-icon")
         .sheet(isPresented: $showsIconPicker) {
-            SophiaChoiceSheet(
-                title: "环境图标",
-                choices: Self.iconChoices.map { choice in
-                    SophiaChoice(id: choice.id, title: choice.title,
-                                 systemImage: ExecutionEnvironmentIcon.symbol(for: device.id, environment: device, choice: choice.id))
-                },
-                selection: Binding(get: { selection }, set: { icon in
-                    guard icon != selection else { return }
-                    Task { await update(.init(icon: icon)) }
-                }),
-                accessibilityPrefix: "execution-environment-icon-choice"
-            )
+            ExecutionEnvironmentIconSheet(selection: selection) { icon in
+                guard icon != selection else { return }
+                Task { await update(.init(icon: icon)) }
+            }
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
@@ -1232,453 +1267,52 @@ private struct ExecutionEnvironmentDetailView: View {
     }
 }
 
-struct ProjectConventionsView: View {
-    @EnvironmentObject private var model: AppModel
-    var workdir: String? = nil
-    var environmentID: String? = nil
-    var jobID: String? = nil
-    @State private var docs: [ProjectConventionInfo] = []
-    @State private var links: [ProjectConventionLinkInfo] = []
-    @State private var environments: [ExecutionEnvironmentInfo] = []
-    @State private var selection = ""
-    @State private var name = ""
-    @State private var text = ""
-    @State private var expected: UInt64 = 0
-    @State private var conflict: ProjectConventionInfo?
-    @State private var target: ProjectConventionTarget?
-    @State private var linkEnvironment = "local"
-    @State private var directory = ""
-    @State private var loading = true
-    @State private var busy = false
-    @State private var pendingPreview: FileReview?
-    @State private var showsConventions = false
-    @State private var requestedSelection: String?
-    @State private var discardSelection: String?
-    @State private var presentedError: PresentedError?
+private struct ExecutionEnvironmentIconSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .title3) private var tileSize: CGFloat = 48
 
-    struct FileReview: Identifiable {
-        let id: String
-        var change: ProjectConventionFileChange
-        let preview: ProjectConventionFilePreview
-    }
-
-    private var selected: ProjectConventionInfo? { docs.first { $0.id == selection } }
-    private var canEdit: Bool { model.can("config.write") }
-    private var dirty: Bool { canEdit && (name != (selected?.name ?? "") || text != (selected?.latest?.body ?? "")) }
-    private var canPublish: Bool {
-        !busy && dirty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && conflict == nil
-    }
+    let selection: String
+    let onSelect: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let workdir {
-                    AIProviderSettingsCard("项目目录", systemImage: "folder") {
-                        environmentLabel(environmentID ?? "local")
-                        Text(workdir)
-                            .font(.sophia(.detail, design: .monospaced))
-                            .textSelection(.enabled)
-                        if let target {
-                            VStack(alignment: .leading, spacing: 4) {
-                                if jobID != nil {
-                                    LabeledContent("任务采用的版本".localizedForApp, value: revision(target.adopted.version))
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: tileSize, maximum: tileSize + 12), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(ExecutionEnvironmentIcon.choices) { choice in
+                        let selected = choice.id == selection
+                        Button {
+                            dismiss()
+                            onSelect(choice.id)
+                        } label: {
+                            Image(systemName: choice.symbol)
+                                .font(.sophia(.headline, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.accentDeep)
+                                .frame(maxWidth: .infinity, minHeight: tileSize)
+                                .sophiaFieldSurface(cornerRadius: 9, focused: selected)
+                                .overlay(alignment: .topTrailing) {
+                                    if selected {
+                                        Image(systemName: "checkmark")
+                                            .font(.sophia(.tiny, weight: .semibold))
+                                            .foregroundStyle(SophiaTheme.accentDeep)
+                                            .padding(4)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
-                                LabeledContent("当前发布版本".localizedForApp, value: revision(target.current.version))
-                            }
-                            .font(.sophia(.detail))
+                                .contentShape(Rectangle())
                         }
-                    }
-                } else {
-                    aiProviderSettingsHint("为关联目录中的 Agent 提供统一的项目规则。")
-                }
-
-                if model.can("config.read") {
-                    if loading {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    } else if docs.isEmpty && !canEdit {
-                        aiProviderSettingsHint("暂无已发布约定")
-                    } else {
-                        if !docs.isEmpty {
-                            AIProviderSettingsSelectionRow(
-                                title: "约定列表", value: selected?.name ?? "新建约定",
-                                identifier: "project-conventions-picker"
-                            ) { showsConventions = true }
-                        }
-                        conventionEditor
-                        linksSection
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(choice.title.localizedForApp)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("execution-environment-icon-choice-\(choice.id)")
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(16)
-            .frame(maxWidth: .infinity)
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("环境图标")
         }
-        .disabled(busy)
-        .background(SophiaTheme.canvas)
-        .task {
-            guard loading else { return }
-            linkEnvironment = environmentID ?? "local"
-            directory = workdir ?? ""
-            await load(initial: true)
-            if !Task.isCancelled { loading = false }
-        }
-        .refreshable {
-            if !busy && !loading { await load(initial: false) }
-        }
-        .sheet(isPresented: $showsConventions, onDismiss: selectRequestedConvention) {
-            SophiaChoiceSheet(
-                title: "约定列表",
-                choices: (canEdit ? [SophiaChoice(id: "", title: "新建约定", systemImage: "plus")] : [])
-                    + docs.map { SophiaChoice(id: $0.id, title: $0.name, systemImage: "doc.text") },
-                selection: Binding(get: { selection }, set: { requestedSelection = $0 }),
-                accessibilityPrefix: "project-conventions-choice"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
-        }
-        .sophiaConfirmation(
-            "放弃未保存的修改？",
-            isPresented: Binding(get: { discardSelection != nil }, set: { if !$0 { discardSelection = nil } }),
-            presenting: discardSelection, confirmTitle: "放弃修改", tone: .destructive,
-            identifier: "project-conventions-discard",
-            onConfirm: { id in open(docs.first { $0.id == id }) }
-        ) { _ in
-            Text("切换约定会丢弃未发布的修改。")
-        }
-        .sheet(item: $presentedError) { error in
-            ErrorDetailView(error: error)
-        }
-        .sheet(item: $pendingPreview) { review in
-            NavigationStack {
-                Form {
-                    Section {
-                        environmentLabel(review.change.environmentId)
-                        Text(review.preview.directory + "/AGENTS.md").font(.sophia(.detail, design: .monospaced))
-                        LabeledContent("Git 分支".localizedForApp, value: review.preview.branch)
-                    }
-                    Section("写入前".localizedForApp) {
-                        Text(review.preview.before ?? "").font(.sophia(.detail, design: .monospaced)).textSelection(.enabled)
-                    }
-                    Section("写入后".localizedForApp) {
-                        Text(review.preview.after ?? "").font(.sophia(.detail, design: .monospaced)).textSelection(.enabled)
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .background(SophiaTheme.canvas)
-                .sophiaNavigationTitle("预览 AGENTS.md")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { pendingPreview = nil }
-                            .accessibilityIdentifier("project-conventions-close-preview")
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("确认写入") {
-                            pendingPreview = nil
-                            Task { await apply(review) }
-                        }
-                        .accessibilityIdentifier("project-conventions-apply-file")
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-            }
-            .presentationDetents([.large])
-            .sophiaSheetStyle()
-        }
-    }
-
-    private var conventionEditor: some View {
-        AIProviderSettingsCard {
-            editorHeader
-            if canEdit {
-                VStack(alignment: .leading, spacing: 6) {
-                    aiProviderSettingsFieldLabel("约定名称").accessibilityHidden(true)
-                    TextField("约定名称", text: $name, prompt: Text("例如：后端开发规范"))
-                        .font(.sophia(.control))
-                        .sophiaSettingsField()
-                        .accessibilityIdentifier("project-conventions-name")
-                }
-                AIProviderSettingsTextEditor(
-                    title: "Markdown", text: $text, identifier: "project-conventions-markdown",
-                    hint: text.isEmpty ? "写下目录结构、常用命令和协作规则。" : "", minHeight: 180
-                )
-            } else {
-                aiProviderSettingsFieldLabel("Markdown")
-                Text(text)
-                    .font(.sophia(.control, design: .monospaced))
-                    .textSelection(.enabled)
-            }
-            if let conflict {
-                aiProviderSettingsHint("发布版本已变化，草稿已保留。")
-                Text(conflict.latest?.body ?? "")
-                    .font(.sophia(.detail, design: .monospaced))
-                    .textSelection(.enabled)
-                Button("保留草稿并采用当前版本") {
-                    expected = conflict.latest?.number ?? 0
-                    self.conflict = nil
-                }
-                .font(.sophia(.control))
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("project-conventions-accept-conflict")
-            }
-            if canEdit {
-                HStack(spacing: 8) {
-                    if dirty {
-                        Text("有未发布的修改".localizedForApp)
-                            .font(.sophia(.detail))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                    }
-                    Spacer(minLength: 0)
-                    Button {
-                        sophiaDismissKeyboard()
-                        Task { await publish() }
-                    } label: {
-                        Text("发布".localizedForApp)
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(canPublish ? SophiaTheme.onAccent : SophiaTheme.secondaryText)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .background(canPublish ? SophiaTheme.accent : SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canPublish)
-                    .accessibilityIdentifier("project-conventions-publish")
-                }
-            }
-        }
-    }
-
-    private var editorHeader: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "doc.text")
-                .font(.sophia(.control, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accentDeep)
-                .frame(width: 34, height: 34)
-                .background(SophiaTheme.planBadgeBackground, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(selected?.name ?? "新建约定".localizedForApp)
-                    .font(.sophia(.control, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if let latest = selected?.latest {
-                    Text(AppLanguage.localizedFormat("已发布 %@", revision(latest.number)))
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                }
-            }
-            .frame(minHeight: 34)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let selected, !selected.versions.isEmpty {
-                Menu {
-                    ForEach(selected.versions.reversed()) { version in
-                        Button(revision(version.number)) { text = version.body }
-                            .accessibilityIdentifier("project-conventions-version-\(version.number)")
-                    }
-                } label: {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.sophia(.control, weight: .semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(dirty)
-                .accessibilityLabel("历史版本".localizedForApp)
-                .accessibilityIdentifier("project-conventions-history")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var linksSection: some View {
-        if let selected {
-            let selectedLinks = links.filter { $0.conventionId == selected.id }
-            let canLink = canEdit && model.can("file.read")
-            if canLink || !selectedLinks.isEmpty {
-                AIProviderSettingsCard("已关联目录", systemImage: "link") {
-                    if selectedLinks.isEmpty {
-                        aiProviderSettingsHint("尚未关联目录")
-                    }
-                    ForEach(selectedLinks) { link in
-                        linkedDirectory(link)
-                        aiProviderSettingsDivider()
-                    }
-                    if canLink {
-                        ExecutionEnvironmentPicker(environments: environments.filter { $0.status != "revoked" },
-                                                   selection: $linkEnvironment, showsTitle: true,
-                                                   identifier: "project-conventions-environment")
-                        AIProviderSettingsTextField(title: "项目根目录", text: $directory,
-                                                    identifier: "project-conventions-directory", monospaced: true)
-                        Button("关联目录") {
-                            sophiaDismissKeyboard()
-                            Task { await linkDirectory(selected.id, environment: linkEnvironment, path: directory, remove: false) }
-                        }
-                        .font(.sophia(.control, weight: .semibold))
-                        .controlSize(.large)
-                        .buttonStyle(.bordered)
-                        .sophiaFormButtonBorder()
-                        .disabled(!directory.hasPrefix("/"))
-                        .accessibilityIdentifier("project-conventions-link")
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
-            }
-        }
-    }
-
-    private func linkedDirectory(_ link: ProjectConventionLinkInfo) -> some View {
-        let canWriteFile = canEdit && model.can("file.write")
-        let canUnlink = canEdit && model.can("file.read")
-        return HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                environmentLabel(link.environmentId)
-                Text(link.path ?? link.directory)
-                    .font(.sophia(.detail, design: .monospaced))
-                    .textSelection(.enabled)
-                if link.fileMode == true {
-                    Text([revision(link.appliedVersion), link.fileBranch].compactMap { $0 }.joined(separator: " · "))
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                }
-                if let error = link.error {
-                    Text(error)
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.failed)
-                        .textSelection(.enabled)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if canWriteFile || canUnlink {
-                Menu {
-                    if canWriteFile {
-                        Button("预览写入 AGENTS.md") { Task { await preview(link, remove: false) } }
-                            .accessibilityIdentifier("project-conventions-preview-file")
-                        if link.fileMode == true {
-                            Button("改为随会话生效") { Task { await preview(link, remove: true) } }
-                                .accessibilityIdentifier("project-conventions-session-mode")
-                        }
-                    }
-                    if canUnlink {
-                        Button("解除关联", role: .destructive) {
-                            Task { await linkDirectory(link.conventionId, environment: link.environmentId, path: link.directory, remove: true) }
-                        }
-                        .accessibilityIdentifier("project-conventions-unlink")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.sophia(.control, weight: .semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("更多操作".localizedForApp)
-                .accessibilityIdentifier("project-conventions-directory-actions-\(link.id)")
-            }
-        }
-    }
-
-    private func selectRequestedConvention() {
-        guard let id = requestedSelection else { return }
-        requestedSelection = nil
-        guard id != selection else { return }
-        if dirty { discardSelection = id }
-        else { open(docs.first { $0.id == id }) }
-    }
-
-    private func environmentLabel(_ id: String) -> some View {
-        ExecutionEnvironmentLabel(id: id, environment: environments.first { $0.id == id })
-            .font(.sophia(.detail))
-    }
-
-    private func revision(_ number: UInt64?) -> String {
-        guard let number, number > 0 else { return "—" }
-        return "v\(number)"
-    }
-
-    private func open(_ doc: ProjectConventionInfo?) {
-        selection = doc?.id ?? ""
-        name = doc?.name ?? ""
-        text = doc?.latest?.body ?? ""
-        expected = doc?.latest?.number ?? 0
-        conflict = nil
-    }
-
-    private func load(initial: Bool) async {
-        do {
-            let client = try model.apiClient()
-            if let workdir { target = try await client.conventionTarget(workdir: workdir, environmentID: environmentID, jobID: jobID) }
-            environments = try await model.executionEnvironments()
-            guard model.can("config.read") else { return }
-            let result = try await client.projectConventions()
-            docs = result.conventions
-            links = result.links
-            if initial { open(docs.first { $0.id == target?.current.id } ?? docs.first) }
-        } catch is CancellationError { return }
-        catch { report(error) }
-    }
-
-    private func operation(_ action: (APIClient) async throws -> Void) async {
-        guard !busy else { return }
-        busy = true
-        presentedError = nil
-        defer { busy = false }
-        do { try await action(model.apiClient()) }
-        catch is CancellationError { return }
-        catch { report(error) }
-    }
-
-    private func publish() async {
-        await operation { client in
-            do {
-                let saved = try await client.publishConvention(
-                    id: selection.isEmpty ? nil : selection, body: .init(name: name, body: text, expectedVersion: expected)
-                )
-                if let index = docs.firstIndex(where: { $0.id == saved.id }) {
-                    docs[index] = saved
-                } else {
-                    docs.append(saved)
-                }
-                open(saved)
-                await load(initial: false)
-            } catch let error as APIError where error.httpStatusCode == 409 {
-                let result = try await client.projectConventions()
-                docs = result.conventions
-                links = result.links
-                conflict = result.conventions.first { $0.id == selection }
-                throw error
-            }
-        }
-    }
-
-    private func linkDirectory(_ id: String, environment: String, path: String, remove: Bool) async {
-        await operation { client in
-            try await client.linkConvention(id: id, body: .init(environmentId: environment, directory: path, remove: remove))
-            await load(initial: false)
-        }
-    }
-
-    private func preview(_ link: ProjectConventionLinkInfo, remove: Bool) async {
-        guard let version = selected?.latest?.number else { return }
-        await operation { client in
-            var change = ProjectConventionFileChange(environmentId: link.environmentId, directory: link.directory,
-                                                     remove: remove, expectedVersion: version)
-            let preview = try await client.previewConventionFile(id: link.conventionId, change: change)
-            change.preview = preview.token
-            pendingPreview = FileReview(id: link.conventionId, change: change, preview: preview)
-        }
-    }
-
-    private func apply(_ review: FileReview) async {
-        await operation { client in
-            try await client.applyConventionFile(id: review.id, change: review.change)
-            await load(initial: false)
-        }
-    }
-
-    private func report(_ error: Error) {
-        presentedError = PresentedError(
-            title: (error as? APIError)?.summary ?? "执行失败",
-            detail: (error as? APIError)?.detail ?? String(describing: error)
-        )
     }
 }
 

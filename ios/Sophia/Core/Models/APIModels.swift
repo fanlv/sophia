@@ -458,8 +458,6 @@ struct UsageStatsReport: Decodable, Sendable {
     let error: String?
     var dashboard: UsageDashboardReport?
     var activity: UsageActivityReport?
-    var agents: [UsageDashboardAgent]?
-    var aiProviderIds: [String]?
     var aiProviders: [String: UsageDashboardAIProvider]?
     var aiProviderError: String?
     var comparisonError: String?
@@ -569,11 +567,6 @@ struct UsageDashboardPeriod: Decodable, Identifiable, Sendable {
         aiProviders = try container.decodeIfPresent([String: UsageDashboardTotals].self, forKey: .aiProviders)
         totals = try UsageDashboardTotals(from: decoder)
     }
-}
-
-struct UsageDashboardAgent: Decodable, Identifiable, Sendable {
-    let id: String
-    let title: String
 }
 
 struct UsageDashboardAIProvider: Decodable, Sendable {
@@ -753,6 +746,8 @@ struct AgentSummary: Codable, Identifiable, Hashable, Sendable {
     var isMain: Bool? = nil
     var environmentId: String? = nil
     var bindingVersion: UInt64? = nil
+    var workdirTemplate: String? = nil
+    var workdirError: String? = nil
 
     var isMainAgent: Bool { isMain == true }
 
@@ -795,6 +790,18 @@ struct ExecutionEnvironmentsResponse: Decodable, Sendable {
     let environments: [ExecutionEnvironmentInfo]
 }
 
+struct ProjectConventionDirectory: Codable, Equatable, Identifiable, Sendable {
+    let environmentId: String
+    let path: String
+
+    var id: String { "\(environmentId):\(path)" }
+}
+
+struct ProjectConventionDirectoriesResponse: Decodable, Sendable {
+    let directories: [ProjectConventionDirectory]
+    let environments: [ExecutionEnvironmentInfo]
+}
+
 struct ExecutionEnvironmentPairingCode: Decodable, Sendable {
     let code: String
     let expiresAt: Int64
@@ -820,9 +827,7 @@ struct ExecutionEnvironmentDetail: Decodable, Sendable {
     let timers: Int?
     let fileShares: Int?
     let operations: [String: Int]?
-    let conventionFiles: [String: Int]?
     let timerError: String?
-    let conventionError: String?
     let events: [ExecutionEnvironmentEvent]?
 }
 
@@ -853,6 +858,31 @@ struct AgentDetails: Decodable, Identifiable, Sendable {
 struct AgentDefaultWorkdirResponse: Decodable, Sendable {
     let code: Int
     let workdir: String
+}
+
+struct AgentWorkdirLookup: Hashable, Sendable {
+    enum Source: Hashable, Sendable {
+        case agent(id: String, template: String)
+        case draft(String)
+    }
+
+    let environmentID: String
+    let source: Source
+    let connectionRevision: UInt64
+
+    static func forAgent(_ agent: AgentSummary?, environmentID: String, revision: UInt64) -> Self? {
+        guard let agent, let template = agent.workdirTemplate else { return nil }
+        return Self(environmentID: environmentID, source: .agent(id: agent.id, template: template), connectionRevision: revision)
+    }
+
+    static func isTemplate(_ value: String) -> Bool {
+        value.range(of: #"\$\$|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*"#, options: .regularExpression) != nil
+    }
+}
+
+struct AgentWorkdirResolution: Sendable {
+    var workdir: String? = nil
+    var error: String? = nil
 }
 
 struct SaveAgentRequest: Encodable, Sendable {
@@ -959,7 +989,6 @@ struct ScheduleInfo: Codable, Identifiable, Hashable, Sendable {
     var workflowVersion: String?
     var approvalPreview: String?
     var environmentId: String? = nil
-    var projectConventionVersion: UInt64? = nil
     var providerRevision: String? = nil
     var graphWorkflowId: String?
     var agentId: String?
@@ -990,8 +1019,8 @@ struct ScheduleMutationRequest: Encodable, Sendable {
     let cronExpr: String
     let enabled: Bool
     let graphWorkflowId: String
-    let agentId: String
-    let workdir: String
+    let agentId: String?
+    let workdir: String?
     let maxConcurrent: Int
     let timeout: Int
     var kind: String?
@@ -1017,21 +1046,7 @@ struct TimerRunRequest: Encodable, Sendable {
 
 struct TimerExecution: Decodable, Identifiable, Hashable, Sendable {
     struct Configuration: Decodable, Hashable, Sendable {
-        let prompt: String?
-        let graphWorkflowId: String?
-        let workflowVersion: String?
-        var environmentId: String? = nil
-        var projectConventionVersion: UInt64? = nil
-        var providerRevision: String? = nil
-        let workdir: String?
-        let aiProviderId: String?
-        let modelId: String?
-        let runAt: String?
-        let cronExpr: String
         let timeZone: String?
-        let endDate: String?
-        let maxConcurrent: Int?
-        let timeout: Int?
     }
     let id: String
     let scheduleId: String
@@ -1045,8 +1060,6 @@ struct TimerExecution: Decodable, Identifiable, Hashable, Sendable {
     let error: String?
     let detailsError: String?
     let triggeredAt: String?
-    let scheduledAt: String?
-    let missedThrough: String?
     let startedAt: String?
     let finishedAt: String?
     let configuration: Configuration?
@@ -2536,7 +2549,6 @@ struct SendMessageResponse: Decodable, Sendable {
 }
 
 struct SessionFavorite: Decodable, Equatable, Identifiable, Sendable {
-    var environmentId: String? = nil
     let jobId: String
     let sessionId: String
     let title: String
@@ -4021,74 +4033,4 @@ struct AIProviderRoleConfigResponse: Decodable, Sendable {
         case code
         case config
     }
-}
-
-struct ProjectConventionVersionInfo: Decodable, Identifiable, Hashable, Sendable {
-    let number: UInt64
-    let body: String
-    let created: Int64
-    var id: UInt64 { number }
-}
-
-struct ProjectConventionInfo: Decodable, Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    let versions: [ProjectConventionVersionInfo]
-    var latest: ProjectConventionVersionInfo? { versions.last }
-}
-
-struct ProjectConventionLinkInfo: Decodable, Identifiable, Hashable, Sendable {
-    let conventionId: String
-    let environmentId: String
-    let directory: String
-    let path: String?
-    let fileMode: Bool?
-    let fileBranch: String?
-    let appliedVersion: UInt64?
-    let status: String?
-    let error: String?
-    var id: String { environmentId + ":" + directory }
-}
-
-struct ProjectConventionsResponse: Decodable, Sendable {
-    let conventions: [ProjectConventionInfo]
-    let links: [ProjectConventionLinkInfo]
-}
-
-struct ProjectConventionSnapshot: Decodable, Sendable {
-    let id: String?
-    let version: UInt64?
-}
-
-struct ProjectConventionTarget: Decodable, Sendable {
-    let current: ProjectConventionSnapshot
-    let adopted: ProjectConventionSnapshot
-}
-
-struct ProjectConventionPublish: Encodable, Sendable {
-    let name: String
-    let body: String
-    let expectedVersion: UInt64
-}
-
-struct ProjectConventionLinkEdit: Encodable, Sendable {
-    let environmentId: String
-    let directory: String
-    let remove: Bool
-}
-
-struct ProjectConventionFileChange: Encodable, Sendable {
-    let environmentId: String
-    let directory: String
-    let remove: Bool
-    let expectedVersion: UInt64
-    var preview: String? = nil
-}
-
-struct ProjectConventionFilePreview: Decodable, Sendable {
-    let directory: String
-    let branch: String
-    let token: String
-    let before: String?
-    let after: String?
 }

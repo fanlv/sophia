@@ -351,6 +351,40 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
+    func resolveAgentWorkdir(_ lookup: AgentWorkdirLookup) async throws -> String {
+        let input: URLQueryItem
+        switch lookup.source {
+        case .agent(let id, _): input = URLQueryItem(name: "agentId", value: id)
+        case .draft(let path): input = URLQueryItem(name: "workdir", value: path)
+        }
+        let response: AgentDefaultWorkdirResponse = try await request(
+            path: "api/v1/agent/resolve-workdir",
+            query: [input] + environmentQuery(environmentID: lookup.environmentID)
+        )
+        return response.workdir
+    }
+
+    func resolveAgentWorkdirs(_ lookups: [AgentWorkdirLookup]) async -> [AgentWorkdirLookup: AgentWorkdirResolution] {
+        await withTaskGroup(of: (AgentWorkdirLookup, AgentWorkdirResolution).self) { group in
+            for lookup in lookups {
+                group.addTask {
+                    do {
+                        return (lookup, AgentWorkdirResolution(workdir: try await resolveAgentWorkdir(lookup)))
+                    } catch let error as APIError {
+                        return (lookup, AgentWorkdirResolution(error: error.detail))
+                    } catch {
+                        return (lookup, AgentWorkdirResolution(error: String(describing: error)))
+                    }
+                }
+            }
+            var results: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
+            for await (lookup, result) in group {
+                results[lookup] = result
+            }
+            return results
+        }
+    }
+
     func agent(id: String) async throws -> AgentDetails {
         try await request(path: "api/v1/agent/\(id)")
     }
@@ -397,37 +431,6 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
-    func projectConventions() async throws -> ProjectConventionsResponse {
-        try await request(path: "api/v1/project-conventions")
-    }
-
-    func conventionTarget(workdir: String, environmentID: String?, jobID: String?) async throws -> ProjectConventionTarget {
-        try await request(
-            path: "api/v1/project-conventions/target",
-            query: [URLQueryItem(name: "workdir", value: workdir)] + environmentQuery(environmentID: environmentID, jobID: jobID)
-        )
-    }
-
-    func publishConvention(id: String?, body: ProjectConventionPublish) async throws -> ProjectConventionInfo {
-        let path = "api/v1/project-conventions"
-        if let id {
-            return try await request(path: path + "/" + id, method: "PUT", body: body)
-        }
-        return try await request(path: path, method: "POST", body: body)
-    }
-
-    func linkConvention(id: String, body: ProjectConventionLinkEdit) async throws {
-        let _: ProjectConventionLinkInfo = try await request(path: "api/v1/project-conventions/\(id)/link", method: "PUT", body: body)
-    }
-
-    func previewConventionFile(id: String, change: ProjectConventionFileChange) async throws -> ProjectConventionFilePreview {
-        try await request(path: "api/v1/project-conventions/\(id)/file-preview", method: "POST", body: change)
-    }
-
-    func applyConventionFile(id: String, change: ProjectConventionFileChange) async throws {
-        let _: ProjectConventionLinkInfo = try await request(path: "api/v1/project-conventions/\(id)/file-mode", method: "PUT", body: change)
-    }
-
     func executionEnvironmentMetrics(id: String) async throws -> SystemStatsReport {
         try await request(path: "api/v1/execution-environments/\(id)/metrics")
     }
@@ -435,6 +438,18 @@ struct APIClient: @unchecked Sendable {
     func executionEnvironments() async throws -> [ExecutionEnvironmentInfo] {
         let result: ExecutionEnvironmentsResponse = try await request(path: "api/v1/execution-environments")
         return result.environments
+    }
+
+    func projectConventionDirectories() async throws -> ProjectConventionDirectoriesResponse {
+        try await request(path: "api/v1/project-conventions/directories")
+    }
+
+    func updateProjectConventionDirectory(
+        _ directory: ProjectConventionDirectory, remove: Bool
+    ) async throws -> ProjectConventionDirectoriesResponse {
+        try await request(
+            path: "api/v1/project-conventions/directories", method: remove ? "DELETE" : "POST", body: directory
+        )
     }
 
     func executionEnvironmentDetail(id: String) async throws -> ExecutionEnvironmentDetail {
@@ -530,10 +545,7 @@ struct APIClient: @unchecked Sendable {
         allTime: Bool,
         compareWithPrevious: Bool,
         dashboard: Bool = false,
-        agentId: String? = nil,
-        aiProviderId: String? = nil,
-        pastDay: Bool = false,
-        environmentID: String? = nil
+        pastDay: Bool = false
     ) async throws -> UsageStatsReport {
         var query: [URLQueryItem] = []
         if let from, !from.isEmpty {
@@ -552,18 +564,12 @@ struct APIClient: @unchecked Sendable {
             query.append(URLQueryItem(name: "dashboard", value: "1"))
         } else {
             query.append(URLQueryItem(name: "activity", value: "1"))
-            if let aiProviderId, !aiProviderId.isEmpty {
-                query.append(URLQueryItem(name: "aiProviderId", value: aiProviderId))
-            }
-        }
-        if let agentId, !agentId.isEmpty {
-            query.append(URLQueryItem(name: "agentId", value: agentId))
         }
         if pastDay {
             query.append(URLQueryItem(name: "hours", value: "24"))
         }
 
-        let endpoint = endpointURL(path: "api/v1/stats/usage", query: query + environmentQuery(environmentID: environmentID))
+        let endpoint = endpointURL(path: "api/v1/stats/usage", query: query)
         var urlRequest = URLRequest(url: endpoint)
         urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
 

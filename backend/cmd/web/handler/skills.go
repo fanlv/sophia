@@ -22,7 +22,7 @@ import (
 // backend's own working directory: ACP AI Providers run with the agent workdir as
 // their cwd, so that directory is the only one whose project skills an AI Provider can
 // actually load.
-func (h *Handler) resolveSkillScope(global bool, agentID, jobID string) (skills.Scope, error) {
+func (h *Handler) resolveSkillScope(ctx context.Context, global bool, environmentID, agentID, jobID string) (skills.Scope, error) {
 	if global {
 		return skills.Scope{Global: true}, nil
 	}
@@ -41,16 +41,27 @@ func (h *Handler) resolveSkillScope(global bool, agentID, jobID string) (skills.
 	if !ok || ws == nil {
 		return skills.Scope{}, fmt.Errorf("agent not found: %s", agentID)
 	}
-	if strings.TrimSpace(ws.Workdir) == "" {
+	dir := ws.Workdir
+	if ws.WorkdirTemplate != "" {
+		if model.ExecutionEnvironmentID(ws.EnvironmentID) != environmentID {
+			return skills.Scope{}, fmt.Errorf("Agent %q changed its execution environment; reopen the project skills", agentID)
+		}
+		var err error
+		dir, err = h.agents.ResolveDirectory(ctx, environmentID, ws.WorkdirTemplate, true)
+		if err != nil {
+			return skills.Scope{}, err
+		}
+	}
+	if strings.TrimSpace(dir) == "" {
 		return skills.Scope{}, fmt.Errorf("agent %s has no workdir configured", agentID)
 	}
-	return skills.Scope{Dir: ws.Workdir}, nil
+	return skills.Scope{Dir: dir}, nil
 }
 
 // SkillList returns installed skills for one scope from cache.
 func (h *Handler) SkillList(ctx context.Context, c *app.RequestContext) {
 	global, agentID, jobID := c.Query("global") == "true", c.Query("agentId"), c.Query("jobId")
-	id, scope, ok := h.authorizeSkillScope(c, global, fileExecutionTarget{AgentID: agentID, JobID: jobID}, environments.FileRead)
+	id, scope, ok := h.authorizeSkillScope(ctx, c, global, fileExecutionTarget{AgentID: agentID, JobID: jobID}, environments.FileRead)
 	if !ok {
 		return
 	}
@@ -68,7 +79,7 @@ func (h *Handler) SkillList(ctx context.Context, c *app.RequestContext) {
 	c.JSON(http.StatusOK, model.SkillListResponse{Code: 0, Skills: items, Ready: ready, Error: errText})
 }
 
-func (h *Handler) authorizeSkillScope(c *app.RequestContext, global bool, target fileExecutionTarget, permission string) (string, skills.Scope, bool) {
+func (h *Handler) authorizeSkillScope(ctx context.Context, c *app.RequestContext, global bool, target fileExecutionTarget, permission string) (string, skills.Scope, bool) {
 	if firstNonEmptyString(target.JobID, c.Query("jobId")) != "" {
 		p, _ := CurrentPrincipal(c)
 		if !h.authService.HasPermission(p, auth.PermissionJobRead) {
@@ -80,7 +91,7 @@ func (h *Handler) authorizeSkillScope(c *app.RequestContext, global bool, target
 	if !ok {
 		return "", skills.Scope{}, false
 	}
-	scope, err := h.resolveSkillScope(global, target.AgentID, target.JobID)
+	scope, err := h.resolveSkillScope(h.withEnvironmentPrincipal(ctx, c), global, id, target.AgentID, target.JobID)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
 		return "", skills.Scope{}, false
@@ -124,7 +135,7 @@ func (h *Handler) SkillAdd(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	id, scope, ok := h.authorizeSkillScope(c, req.Global, fileExecutionTarget{
+	id, scope, ok := h.authorizeSkillScope(ctx, c, req.Global, fileExecutionTarget{
 		EnvironmentID: req.EnvironmentID, AgentID: req.AgentID, JobID: req.JobID,
 	}, environments.FileWrite)
 	if !ok {
@@ -150,7 +161,7 @@ func (h *Handler) SkillRemove(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	id, scope, ok := h.authorizeSkillScope(c, req.Global, fileExecutionTarget{
+	id, scope, ok := h.authorizeSkillScope(ctx, c, req.Global, fileExecutionTarget{
 		EnvironmentID: req.EnvironmentID, AgentID: req.AgentID, JobID: req.JobID,
 	}, environments.FileWrite)
 	if !ok {
@@ -180,7 +191,7 @@ func (h *Handler) SkillUpdate(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	id, scope, ok := h.authorizeSkillScope(c, req.Global, fileExecutionTarget{
+	id, scope, ok := h.authorizeSkillScope(ctx, c, req.Global, fileExecutionTarget{
 		EnvironmentID: req.EnvironmentID, AgentID: req.AgentID, JobID: req.JobID,
 	}, environments.FileWrite)
 	if !ok {

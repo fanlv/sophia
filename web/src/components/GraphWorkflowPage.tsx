@@ -64,7 +64,6 @@ import { useAuthPrincipal } from '../auth';
 import { fetchAgentList } from '../api/agents';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../api/executionEnvironments';
 import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
-import { getConventionTarget, type ConventionSnapshot } from '../api/projectConventions';
 import './GraphWorkflowPage.css';
 
 interface GraphWorkflowPageProps {
@@ -582,9 +581,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   const canWriteWorkflows = principal?.permissions.includes('workflow.write') ?? false;
   const canExecuteWorkflows = principal?.permissions.includes('workflow.execute') ?? false;
   const canExecuteJobs = principal?.permissions.includes('job.execute') ?? false;
-  const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
-  const [convention, setConvention] = useState<{ target: string; value?: ConventionSnapshot; error?: string }>();
   const isMobile = useIsMobile();
   const [workflows, setWorkflows] = useState<GraphWorkflowSummary[]>([]);
   // Which library tab is active: 'user' = workflows authored in this UI,
@@ -972,25 +969,12 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
   const launchAgent = agents.find(agent => agent.id === firstSessionPrompt(inspectorConfig)?.config?.agentId?.trim());
   const environmentId = viewingRun ? selectedRun?.environmentId : launchAgent?.environmentId || 'local';
   const directory = viewingRun ? inspectorConfig.workdir : inspectorConfig.workdir?.trim() || launchAgent?.workdir;
-  const conventionTarget = JSON.stringify([environmentId, directory, launchAgent?.bindingVersion]);
-  const currentConvention = convention?.target === conventionTarget ? convention : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
     void listExecutionEnvironments(controller.signal).then(setEnvironments).catch(() => {});
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    if (viewingRun || !launchAgent?.id || !directory || !canReadFiles) return;
-    const controller = new AbortController();
-    void getConventionTarget(directory, environmentId, undefined, controller.signal)
-      .then(result => setConvention({ target: conventionTarget, value: result.current }))
-      .catch(err => {
-        if (!controller.signal.aborted) setConvention({ target: conventionTarget, error: String(err) });
-      });
-    return () => controller.abort();
-  }, [canReadFiles, conventionTarget, directory, environmentId, launchAgent?.id, viewingRun]);
 
   // ---- Data loading ----
   const loadWorkflows = useCallback(async (options?: { preserveMessage?: boolean; keepSelected?: boolean }) => {
@@ -2362,11 +2346,6 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
             <div className="graph-run-strip" data-testid="graph-run-target">
               <ExecutionEnvironmentLabel id={environmentId || 'local'} environment={environments.find(item => item.id === (environmentId || 'local'))} />
               <code>{directory}</code>
-              {currentConvention?.value?.version ? (
-                <span>{t('executionEnvironments.conventionVersion', { version: currentConvention.value.version })}</span>
-              ) : currentConvention?.error ? (
-                <span className="graph-run-strip-error">{currentConvention.error}</span>
-              ) : currentConvention && <span>{t('executionEnvironments.noConvention')}</span>}
             </div>
           )}
           {viewingRun && (

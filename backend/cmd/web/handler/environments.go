@@ -58,14 +58,18 @@ func (h *Handler) withEnvironmentPrincipal(ctx context.Context, c *app.RequestCo
 var errEnvironmentForbidden = errors.New("execution environment permission denied")
 
 func (h *Handler) checkEnvironment(ctx context.Context, id, permission string) error {
+	return checkEnvironment(ctx, h.environments, id, permission)
+}
+
+func checkEnvironment(ctx context.Context, service *environments.Service, id, permission string) error {
 	if model.ExecutionEnvironmentID(id) == model.LocalEnvironmentID {
 		return nil
 	}
-	if h.environments == nil {
+	if service == nil {
 		return environments.ErrOffline
 	}
 	if p, bound := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal); bound &&
-		!h.environments.Can(id, p.id, permission, p.admin) {
+		!service.Can(id, p.id, permission, p.admin) {
 		return fmt.Errorf("%w: %s for %q", errEnvironmentForbidden, permission, id)
 	}
 	return nil
@@ -162,20 +166,6 @@ func (h *Handler) ExecutionEnvironmentDetail(ctx context.Context, c *app.Request
 			result["timerError"] = err.Error()
 		} else {
 			result["timers"] = count
-		}
-	}
-	if (p.admin || h.authService.HasPermission(principal, auth.PermissionFileRead)) && h.environments.Can(id, p.id, environments.FileRead, p.admin) && h.projectConventions != nil {
-		_, links, err := h.projectConventions.List()
-		if err != nil {
-			result["conventionError"] = err.Error()
-		} else {
-			counts := make(map[string]int)
-			for _, link := range links {
-				if link.EnvironmentID == id && link.FileMode {
-					counts[link.Status]++
-				}
-			}
-			result["conventionFiles"] = counts
 		}
 	}
 	c.Header("Cache-Control", "no-store")

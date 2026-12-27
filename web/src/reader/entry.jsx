@@ -13,7 +13,7 @@ import './integration.css';
 
 const PushInbox = lazy(() => import('./PushInbox.jsx'));
 
-function ReaderPage({ userId, canReadPush }) {
+function ReaderPage({ userId, canReadPush, canShare }) {
   const [environments, setEnvironments] = useState([]);
   const [environmentId, setEnvironmentId] = useState('');
   const [error, setError] = useState('');
@@ -50,7 +50,8 @@ function ReaderPage({ userId, canReadPush }) {
   </div></div>;
 
   return <ReaderScope.Provider value={scope}>
-    <Reader key={environmentId} environments={environments} environmentId={environmentId} onEnvironmentChange={selectEnvironment} canReadPush={canReadPush}/>
+    <Reader key={environmentId} environments={environments} environmentId={environmentId} onEnvironmentChange={selectEnvironment}
+      canReadPush={canReadPush} canShare={canShare}/>
   </ReaderScope.Provider>;
 }
 
@@ -68,6 +69,7 @@ function AuthenticatedReader() {
   const principal = useAuthPrincipal();
   const canReadFiles = principal?.permissions.includes('file.read');
   const canReadPush = principal?.permissions.includes('job.read');
+  const canShare = principal?.permissions.includes('file.share');
   const wantsPush = new URLSearchParams(window.location.search).get('view') === 'pushMessages';
   const openInbox = canReadPush && !canReadFiles && !wantsPush;
   useEffect(() => {
@@ -77,13 +79,13 @@ function AuthenticatedReader() {
   if (!principal || openInbox) return null;
   const userId = principal.user.id;
   if (canReadPush && wantsPush) {
-    return <PushPage key={userId} userId={userId} canReadFiles={canReadFiles} canShare={principal.permissions.includes('file.share')}/>;
+    return <PushPage key={userId} userId={userId} canReadFiles={canReadFiles} canShare={canShare}/>;
   }
   if (wantsPush) return <div className="app"><div className="state" role="status">
     <p>{t('pushMessages.accessDenied')}</p>
     {canReadFiles && <a href={readerPath}>{t('fileBrowser.files')}</a>}
   </div></div>;
-  if (canReadFiles) return <ReaderPage key={userId} userId={userId} canReadPush={canReadPush}/>;
+  if (canReadFiles) return <ReaderPage key={userId} userId={userId} canReadPush={canReadPush} canShare={canShare}/>;
   return <div className="app"><div className="state" role="status"><h2>无法打开 Reader</h2><p>当前账号没有阅读权限。</p></div></div>;
 }
 

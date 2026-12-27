@@ -54,7 +54,7 @@ func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 	if !h.requireEnvironment(c, environmentID, environments.Terminal) {
 		return
 	}
-	dir, scope, err := h.terminalWorkdir(ctx, location, req.Workdir != "" && req.AgentID != "")
+	dir, scope, err := h.terminalWorkdir(h.withEnvironmentPrincipal(ctx, c), location, req.Workdir != "" && req.AgentID != "")
 	if err != nil {
 		if environmentID == model.LocalEnvironmentID {
 			httputil.BadRequest(c, err.Error())
@@ -78,6 +78,7 @@ type terminalLocation struct {
 	environmentID string
 	dir           string
 	agentRoot     string
+	agentTemplate string
 }
 
 func (h *Handler) terminalLocation(req model.TerminalPrepareRequest) (terminalLocation, error) {
@@ -101,7 +102,7 @@ func (h *Handler) terminalLocation(req model.TerminalPrepareRequest) (terminalLo
 		if dir == "" {
 			return terminalLocation{}, fmt.Errorf("Agent %q has no working directory", req.AgentID)
 		}
-		return terminalLocation{environmentID: model.ExecutionEnvironmentID(agent.EnvironmentID), dir: dir, agentRoot: agent.Workdir}, nil
+		return terminalLocation{environmentID: model.ExecutionEnvironmentID(agent.EnvironmentID), dir: dir, agentRoot: agent.Workdir, agentTemplate: agent.WorkdirTemplate}, nil
 	case req.JobID == "" && req.AgentID == "" && req.EnvironmentID != "":
 		return terminalLocation{environmentID: req.EnvironmentID, dir: req.Workdir}, nil
 	default:
@@ -111,6 +112,16 @@ func (h *Handler) terminalLocation(req model.TerminalPrepareRequest) (terminalLo
 
 func (h *Handler) terminalWorkdir(ctx context.Context, location terminalLocation, customDirectory bool) (string, string, error) {
 	id, dir, agentRoot := location.environmentID, location.dir, location.agentRoot
+	if location.agentTemplate != "" {
+		var err error
+		agentRoot, err = h.agents.ResolveDirectory(ctx, id, location.agentTemplate, true)
+		if err != nil {
+			return "", "", err
+		}
+		if !customDirectory {
+			dir = agentRoot
+		}
+	}
 	if dir == "" {
 		var err error
 		dir, err = h.defaultTerminalWorkdir(id)

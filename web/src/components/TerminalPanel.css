@@ -53,29 +53,33 @@
   color: var(--fg);
 }
 
-.terminal-location .execution-environment-picker {
-  width: fit-content;
-}
-
-.terminal-location .execution-environment-picker + code {
-  margin-top: 3px;
-}
-
-.terminal-location code {
+.terminal-location-row {
   display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.terminal-location-row > :is(.execution-environment-picker, .execution-environment-label) {
+  flex: none;
+  max-width: 60%;
+}
+
+.terminal-location-row code {
+  display: flex;
+  min-width: 0;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.55;
   white-space: nowrap;
 }
 
-.terminal-location code span,
-.terminal-location code strong {
+.terminal-location-row code span,
+.terminal-location-row code strong {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.terminal-location code strong {
+.terminal-location-row code strong {
   flex: 0 0 auto;
   max-width: 100%;
   color: var(--fg);

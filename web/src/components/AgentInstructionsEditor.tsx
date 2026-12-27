@@ -1,48 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import {
+  listProjectConventionDirectories, projectConventionDirectoryKey,
+  type ProjectConventionDirectories,
+} from '../api/projectConventions';
 import { useAuthPrincipal } from '../auth';
-import type { AgentSummary } from '../types';
 import { readFile, writeFile } from '../utils/file';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FileTypeIcon } from './FileTypeIcon';
-import { ProjectConventionsSettings } from './settings/ProjectConventionsSettings';
 import { PanelDialog } from './PanelDialog';
 import './FormControls.css';
 import './AgentInstructionsEditor.css';
 
 interface AgentInstructionsEditorProps {
-  workdir: string;
-  agents?: readonly AgentSummary[];
-  jobId?: string;
-  environmentId?: string;
   file?: InstructionsFile;
   onClose: () => void;
 }
 
 type InstructionsFile = 'AGENTS.local.md' | 'AGENTS.md';
-type DiscardIntent = { kind: 'file'; file: InstructionsFile } | { kind: 'agent'; agent?: AgentSummary } | { kind: 'close' };
+type DiscardIntent = { kind: 'file'; file: InstructionsFile }
+  | { kind: 'directory'; key: string } | { kind: 'close' };
 
 const INSTRUCTIONS_FILES: InstructionsFile[] = ['AGENTS.local.md', 'AGENTS.md'];
 
-export function AgentInstructionsEditor({
-  workdir: currentWorkdir, agents = [], jobId: currentJobId, environmentId: currentEnvironmentId, file, onClose,
-}: AgentInstructionsEditorProps) {
+export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEditorProps) {
   const { t } = useTranslation();
   const canWrite = useAuthPrincipal()?.permissions.includes('file.write') ?? false;
-  const [showShared, setShowShared] = useState(false);
-  const [selectedAgent, setSelectedAgent] = useState<AgentSummary>();
+  const [catalog, setCatalog] = useState<ProjectConventionDirectories>();
+  const [directoryLoadError, setDirectoryLoadError] = useState('');
+  const [directoryKey, setDirectoryKey] = useState('');
   const [selectedFile, setSelectedFile] = useState<InstructionsFile>();
-  const [defaultFile, setDefaultFile] = useState<InstructionsFile>('AGENTS.md');
-  const requestedFile = file ?? selectedFile ?? (selectedAgent ? 'AGENTS.md' : undefined);
-  const target = requestedFile ?? defaultFile;
-  const workdir = (selectedAgent?.workdir ?? currentWorkdir).trim();
-  const environmentId = selectedAgent ? selectedAgent.environmentId || 'local' : currentEnvironmentId;
-  const jobId = selectedAgent ? undefined : currentJobId;
-  const directory = workdir.replace(/\/+$/, '');
-  const filePath = `${directory}/${target}`;
-  const agentOptions = agents.filter(agent => agent.workdir.trim() || agent.id === selectedAgent?.id);
-  if (selectedAgent && !agentOptions.some(agent => agent.id === selectedAgent.id)) agentOptions.push(selectedAgent);
+  const target = file ?? selectedFile ?? 'AGENTS.md';
+  const directoryOptions = catalog?.directories.map(item => {
+    const id = item.environmentId;
+    const environment = id === 'local' ? t('executionEnvironments.local')
+      : catalog?.environments.find(entry => entry.id === id)?.name || id;
+    return { key: projectConventionDirectoryKey(item), label: `${environment} · ${item.path}`, directory: item };
+  }) ?? [];
+  const selectedDirectory = directoryOptions.find(option => option.key === directoryKey) ?? directoryOptions[0];
+  const directory = selectedDirectory?.directory.path.replace(/\/+$/, '') ?? '';
+  const filePath = selectedDirectory ? `${directory}/${target}` : '';
+  const environmentId = selectedDirectory?.directory.environmentId;
   const [content, setContent] = useState('');
   const [version, setVersion] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -59,28 +58,29 @@ export function AgentInstructionsEditor({
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const contentRef = useRef('');
   const lineCount = useMemo(() => content ? content.split('\n').length : 0, [content]);
-  const showDirectoryPicker = !showShared && agentOptions.length > 0;
-  const showTargetTabs = !file && !!workdir;
 
   useEffect(() => {
-    if (!workdir) return;
+    const controller = new AbortController();
+    void listProjectConventionDirectories(controller.signal).then(result => {
+      if (!controller.signal.aborted) setCatalog(result);
+    }).catch(error => {
+      if (!controller.signal.aborted) setDirectoryLoadError(error instanceof Error ? error.message : String(error));
+    });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!filePath) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const read = (name: InstructionsFile) => readFile(`${directory}/${name}`, jobId, { missingAsEmpty: true, signal, environmentId });
     const load = async () => {
-      let name = requestedFile ?? 'AGENTS.local.md';
       setLoading(true);
       setLoadError('');
       setDirty(false);
       setSaveError('');
       setLastSavedAt(null);
       try {
-        let data = await read(name);
-        if (signal.aborted) return;
-        if (!requestedFile && !data.content.trim()) {
-          name = 'AGENTS.md';
-          data = await read(name);
-        }
+        const data = await readFile(filePath, undefined, { missingAsEmpty: true, signal, environmentId });
         if (signal.aborted) return;
         if (data.binary || data.truncated) throw new Error(data.content);
         contentRef.current = data.content;
@@ -91,15 +91,12 @@ export function AgentInstructionsEditor({
           setLoadError(reason instanceof Error ? reason.message : String(reason));
         }
       } finally {
-        if (!signal.aborted) {
-          setDefaultFile(name);
-          setLoading(false);
-        }
+        if (!signal.aborted) setLoading(false);
       }
     };
     void load();
     return () => controller.abort();
-  }, [directory, environmentId, jobId, requestedFile, selectedAgent, workdir]);
+  }, [filePath, environmentId]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = e.target.value;
@@ -121,9 +118,9 @@ export function AgentInstructionsEditor({
     setSaving(true);
     setSaveError('');
     try {
-      await writeFile(filePath, saved, jobId, { environmentId, version });
+      await writeFile(filePath, saved, undefined, { environmentId, version });
       if (environmentId && environmentId !== 'local') {
-        const updated = await readFile(filePath, jobId, { environmentId });
+        const updated = await readFile(filePath, undefined, { environmentId });
         setVersion(updated.content === saved ? updated.version : undefined);
       }
       // Record the successful save independently of the post-save draft
@@ -139,7 +136,7 @@ export function AgentInstructionsEditor({
     } finally {
       setSaving(false);
     }
-  }, [filePath, content, environmentId, jobId, version]);
+  }, [filePath, content, environmentId, version]);
 
   const changeTarget = (next: InstructionsFile) => {
     setLoading(true);
@@ -152,20 +149,19 @@ export function AgentInstructionsEditor({
     else changeTarget(next);
   };
 
-  const changeAgent = (next?: AgentSummary) => {
+  const changeDirectory = (key: string) => {
     setLoading(true);
-    setSelectedAgent(next);
+    setDirectoryKey(key);
     setSelectedFile(undefined);
   };
 
-  const handleAgentChange = (id: string) => {
-    const next = agentOptions.find(agent => agent.id === id);
-    if (dirty) setDiscardIntent({ kind: 'agent', agent: next });
-    else changeAgent(next);
+  const handleDirectoryChange = (key: string) => {
+    if (key === selectedDirectory?.key) return;
+    if (dirty) setDiscardIntent({ kind: 'directory', key });
+    else changeDirectory(key);
   };
 
   const requestClose = () => {
-    if (showShared) { setShowShared(false); return; }
     if (dirty) setDiscardIntent({ kind: 'close' });
     else onClose();
   };
@@ -173,33 +169,26 @@ export function AgentInstructionsEditor({
   return (
     <>
       <PanelDialog title={t('chat.headerActions.instructions')} onClose={requestClose} insetOnMobile className="instructions-editor-dialog">
-        {(showDirectoryPicker || showTargetTabs) && (
+        {selectedDirectory && (
           <div className="instructions-editor-header">
-            {showDirectoryPicker && (
-              <label className="form-field instructions-editor-directory">
-                <span>{t('chat.projectInstructions.directory')}</span>
-                <select className="form-control" value={selectedAgent?.id ?? ''} disabled={saving}
-                  onChange={event => handleAgentChange(event.target.value)}>
-                  <option value="" disabled={!currentWorkdir.trim()}>
-                    {t(currentWorkdir.trim() ? 'chat.projectInstructions.currentDirectory' : 'chat.projectInstructions.chooseAgent')}
-                  </option>
-                  {agentOptions.map(agent => (
-                    <option key={agent.id} value={agent.id}>{agent.title.trim() || agent.id}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {showTargetTabs && (
+            <label className="form-field instructions-editor-directory">
+              <span>{t('chat.projectInstructions.directory')}</span>
+              <select className="form-control" value={selectedDirectory.key} disabled={saving}
+                title={selectedDirectory.label} onChange={event => handleDirectoryChange(event.target.value)}>
+                {directoryOptions.map(option => (
+                  <option key={option.key} value={option.key}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            {!file && (
               <div className="instructions-editor-target-tabs">
-                <button type="button" className="instructions-editor-target-tab" aria-pressed={showShared}
-                  disabled={saving || loading} onClick={() => setShowShared(true)}>{t('projectConventions.title')}</button>
                 {INSTRUCTIONS_FILES.map((opt) => (
                   <button
                     key={opt}
                     type="button"
                     className="instructions-editor-target-tab"
-                    aria-pressed={!showShared && target === opt}
-                    onClick={() => { setShowShared(false); handleTargetChange(opt); }}
+                    aria-pressed={target === opt}
+                    onClick={() => handleTargetChange(opt)}
                     disabled={saving || loading}
                   >
                     {opt}
@@ -209,7 +198,15 @@ export function AgentInstructionsEditor({
             )}
           </div>
         )}
-        {showShared ? <ProjectConventionsSettings workdir={workdir} jobId={jobId} environmentId={environmentId} /> : workdir && (
+        {directoryLoadError && <div className="instructions-editor-error" role="alert">
+          {t('common.loadFailed')}{'\n'}{directoryLoadError}
+        </div>}
+        {!selectedDirectory && !directoryLoadError && (
+          <div className="instructions-editor-loading" role="status">
+            {t(catalog ? 'settings.projectConventions.empty' : 'common.loading')}
+          </div>
+        )}
+        {selectedDirectory && (
           <>
             <div className="instructions-editor-document" aria-busy={loading}>
               <div className="instructions-editor-file" title={filePath}>
@@ -284,7 +281,7 @@ export function AgentInstructionsEditor({
               onClose();
             } else {
               setDiscardIntent(null);
-              if (discardIntent.kind === 'agent') changeAgent(discardIntent.agent);
+              if (discardIntent.kind === 'directory') changeDirectory(discardIntent.key);
               else changeTarget(discardIntent.file);
             }
           }}

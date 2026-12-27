@@ -24,9 +24,7 @@ func (s *serviceImpl) SetUsageRecorder(r usagestats.Recorder) {
 // NOT fall back to Job.FirstModelID because that field is the JobList
 // "first session" denormalisation and would mis-attribute model time when
 // the per-step or session model has moved on.
-//
-// Called when an interactive or Graph AI Provider turn finishes.
-func (s *serviceImpl) recordUsageSnapshot(job *model.Job, handler *aiProviderEventHandler, aiProviderID, modelID, environmentID string, finishedAtMs, durationMs int64) {
+func (s *serviceImpl) recordUsageSnapshot(job *model.Job, handler *aiProviderEventHandler, aiProviderID, modelID string, finishedAtMs, durationMs int64) {
 	s.mu.RLock()
 	recorder := s.usageRecorder
 	s.mu.RUnlock()
@@ -44,8 +42,5 @@ func (s *serviceImpl) recordUsageSnapshot(job *model.Job, handler *aiProviderEve
 	snap := handler.usage.SnapshotWithEventID(handler.usageEventID, wsID, modelID, finishedAtMs, durationMs)
 	snap.AIProviderID = aiProviderID
 	snap.SessionID = handler.sessionID
-	if job != nil {
-		snap.EnvironmentID = environmentID
-	}
 	recorder.Record(snap)
 }

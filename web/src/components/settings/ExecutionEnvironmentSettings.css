@@ -260,8 +260,12 @@
   border-block-start: 1px solid var(--border);
 }
 
-.execution-environment-detail-form > .form-field {
-  max-width: 320px;
+.execution-environment-identity-fields {
+  display: grid;
+  grid-template-columns: minmax(68px, max-content) minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+  max-width: 440px;
 }
 
 .execution-environment-pair-fields {
