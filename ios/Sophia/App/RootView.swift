@@ -197,8 +197,8 @@ private struct MainView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .fullScreenCover(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
-            TaskListDialog(
+        .sheet(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
+            TaskListSheet(
                 showsOnlyActiveJobs: $showsOnlyActiveJobs,
                 onSelectJob: { job in
                     if job.id == taskListChatID, job.mode != "graph" {
@@ -210,8 +210,8 @@ private struct MainView: View {
                 onJobDeleted: taskListJobDeleted
             )
         }
-        .fullScreenCover(isPresented: $presentsSessionFavorites, onDismiss: sessionFavoritesDismissed) {
-            SessionFavoritesDialog(topFavoriteID: $topFavoriteID) { route in
+        .sheet(isPresented: $presentsSessionFavorites, onDismiss: sessionFavoritesDismissed) {
+            SessionFavoritesSheet(topFavoriteID: $topFavoriteID) { route in
                 guard presentsSessionFavorites, jobsPath.isEmpty else { return }
                 selectedFavoriteRoute = (route, model.currentConnectionGeneration)
                 presentsSessionFavorites = false

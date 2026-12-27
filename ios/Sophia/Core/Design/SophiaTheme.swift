@@ -777,11 +777,14 @@ extension View {
         modifier(SophiaSheetStyleModifier())
     }
 
-    func sophiaCenteredDialog(
-        maxWidth: CGFloat = 780,
-        maxHeight: CGFloat = 720,
-        onSwipeToDismiss: (() -> Void)? = nil
-    ) -> some View {
+    func sophiaResizableSheetStyle(onSwipeBack: (() -> Void)? = nil) -> some View {
+        toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .presentationDetents([.medium, .large])
+            .modifier(SophiaSheetStyleModifier(onSwipeBack: onSwipeBack))
+    }
+
+    func sophiaCenteredDialog(maxWidth: CGFloat = 780, maxHeight: CGFloat = 720) -> some View {
         GeometryReader { geometry in
             let width = min(maxWidth, max(0, geometry.size.width - 24))
             let height = min(maxHeight, max(0, geometry.size.height - 24))
@@ -791,25 +794,13 @@ extension View {
                 .shadow(color: SophiaTheme.dialogBackdrop, radius: 20, y: 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background {
-            if let onSwipeToDismiss {
-                SophiaSheetSwipeBackInstaller(onDismiss: onSwipeToDismiss)
-            }
-        }
         .presentationBackground(SophiaTheme.dialogBackdrop)
     }
 
-    func sophiaDialogRoot(_ title: Text, closeIdentifier: String, onClose: @escaping () -> Void) -> some View {
-        accessibilityAction(.escape) { onClose() }
+    func sophiaSheetRoot(_ title: Text, onDismiss: @escaping () -> Void) -> some View {
+        accessibilityAction(.escape) { onDismiss() }
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭", action: onClose)
-                        .accessibilityIdentifier(closeIdentifier)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
     }
 
     /// Keeps navigation titles on the same typeface and size as the dashboard's
@@ -832,8 +823,8 @@ extension View {
         modifier(SophiaNavigationTitleModifier(title: title, accessibilityIdentifier: accessibilityIdentifier, label: label()))
     }
 
-    func sophiaPlainNavigationBackButton() -> some View {
-        modifier(SophiaPlainNavigationBackButtonModifier())
+    func sophiaPlainNavigationBackButton(usesSystemSwipeBack: Bool = true) -> some View {
+        modifier(SophiaPlainNavigationBackButtonModifier(usesSystemSwipeBack: usesSystemSwipeBack))
     }
 
     func sophiaAdaptiveSegmentedPicker() -> some View {
@@ -905,11 +896,16 @@ private struct SophiaNavigationTitleModifier<Label: View>: ViewModifier {
 
 private struct SophiaPlainNavigationBackButtonModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    let usesSystemSwipeBack: Bool
 
     func body(content: Content) -> some View {
         content
             .navigationBarBackButtonHidden(true)
-            .background(SophiaNavigationSwipeBackEnabler())
+            .background {
+                if usesSystemSwipeBack {
+                    SophiaNavigationSwipeBackEnabler()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: {
@@ -1099,25 +1095,26 @@ extension View {
 
 private struct SophiaSheetStyleModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    var onSwipeBack: (() -> Void)?
 
     func body(content: Content) -> some View {
         content
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
             .presentationBackground(SophiaTheme.canvas)
-            .background(SophiaSheetSwipeBackInstaller { dismiss() })
+            .background(SophiaSheetSwipeBackInstaller(onSwipeBack: onSwipeBack ?? { dismiss() }))
     }
 }
 
 private struct SophiaSheetSwipeBackInstaller: UIViewControllerRepresentable {
-    let onDismiss: () -> Void
+    let onSwipeBack: () -> Void
 
     func makeUIViewController(context: Context) -> ResolverViewController {
-        ResolverViewController(onDismiss: onDismiss)
+        ResolverViewController(onSwipeBack: onSwipeBack)
     }
 
     func updateUIViewController(_ uiViewController: ResolverViewController, context: Context) {
-        uiViewController.onDismiss = onDismiss
+        uiViewController.onSwipeBack = onSwipeBack
         uiViewController.installGestureRecognizerIfPossible()
     }
 
@@ -1126,7 +1123,7 @@ private struct SophiaSheetSwipeBackInstaller: UIViewControllerRepresentable {
     }
 
     final class ResolverViewController: UIViewController, UIGestureRecognizerDelegate {
-        fileprivate var onDismiss: () -> Void
+        fileprivate var onSwipeBack: () -> Void
         private weak var gestureContainer: UIView?
         private lazy var gestureRecognizer: UIScreenEdgePanGestureRecognizer = {
             let recognizer = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleSwipeBack(_:)))
@@ -1135,8 +1132,8 @@ private struct SophiaSheetSwipeBackInstaller: UIViewControllerRepresentable {
             return recognizer
         }()
 
-        init(onDismiss: @escaping () -> Void) {
-            self.onDismiss = onDismiss
+        init(onSwipeBack: @escaping () -> Void) {
+            self.onSwipeBack = onSwipeBack
             super.init(nibName: nil, bundle: nil)
         }
 
@@ -1185,7 +1182,7 @@ private struct SophiaSheetSwipeBackInstaller: UIViewControllerRepresentable {
             let translation = gestureRecognizer.translation(in: gestureRecognizer.view)
             let velocity = gestureRecognizer.velocity(in: gestureRecognizer.view)
             guard translation.x >= 72 || velocity.x >= 700 else { return }
-            onDismiss()
+            onSwipeBack()
         }
     }
 }

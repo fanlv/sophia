@@ -851,10 +851,21 @@ final class SophiaUITests: XCTestCase {
         app.launch()
 
         app.openTaskList()
+        if UIDevice.current.userInterfaceIdiom == .phone, app.frame.height > app.frame.width {
+            let titleBar = app.navigationBars["任务列表"]
+            let initialTop = titleBar.frame.minY
+            XCTAssertGreaterThan(initialTop, app.frame.minY + app.frame.height / 3)
+
+            let header = titleBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            header.press(forDuration: 0.05, thenDragTo: top)
+            XCTAssertLessThan(titleBar.frame.minY, initialTop - 80)
+        }
         let targetJob = app.buttons["job-job-task-list-14"]
         let scrollView = app.scrollViews["task-list-scroll"]
         XCTAssertTrue(scrollView.exists)
-        for _ in 0..<12 where !targetJob.isHittable {
+        for _ in 0..<12 {
+            if targetJob.isHittable, targetJob.frame.maxY <= scrollView.frame.maxY + 1 { break }
             scrollView.swipeUp()
         }
         XCTAssertTrue(targetJob.waitForExistence(timeout: 2))
@@ -1538,7 +1549,9 @@ private extension XCUIApplication {
     func closeTaskList() {
         let listBar = navigationBars["任务列表"]
         guard listBar.exists else { return }
-        listBar.buttons["task-list-close"].tap()
+        let header = listBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        let bottom = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        header.press(forDuration: 0.05, thenDragTo: bottom)
         XCTAssertTrue(listBar.waitForNonExistence(timeout: 3))
     }
 }

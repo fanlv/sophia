@@ -29,7 +29,7 @@ struct AgentDirectoryToolbarButton: View {
         .accessibilityLabel(directoryAccessibilityLabel ?? "查看当前Agent目录".localizedForApp)
         .accessibilityHint(remembersHomeDirectory ? "" : agentRoot ?? "当前Agent没有可浏览的目录。".localizedForApp)
         .accessibilityIdentifier(identifier)
-        .fullScreenCover(isPresented: $presentsDirectory) {
+        .sheet(isPresented: $presentsDirectory) {
             AgentDirectoryBrowserView(
                 agentTitle: agentTitle,
                 agentRoot: agentRoot ?? "",
@@ -91,18 +91,21 @@ struct AgentDirectoryBrowserView: View {
     var body: some View {
         NavigationStack(path: $routes) {
             rootContent
-                .sophiaDialogRoot(
-                    jobID == nil ? Text("文件浏览器") : Text(verbatim: agentTitle),
-                    closeIdentifier: "files-close"
-                ) { dismiss() }
+                .sophiaSheetRoot(jobID == nil ? Text("文件浏览器") : Text(verbatim: agentTitle)) { dismiss() }
                 .navigationDestination(for: AgentDirectoryRoute.self) { route in
                     directoryView(route)
                         .sophiaNavigationTitle(route.name)
-                        .sophiaPlainNavigationBackButton()
+                        .sophiaPlainNavigationBackButton(usesSystemSwipeBack: false)
                 }
         }
         .id(environmentGeneration)
-        .sophiaCenteredDialog(onSwipeToDismiss: routes.isEmpty ? { dismiss() } : nil)
+        .sophiaResizableSheetStyle {
+            if routes.isEmpty {
+                dismiss()
+            } else {
+                routes.removeLast()
+            }
+        }
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .task(id: environmentRefresh) { await loadEnvironments() }
         .sheet(isPresented: $showsAuthorizedRoots) {

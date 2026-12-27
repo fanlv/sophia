@@ -185,13 +185,13 @@ struct JobsView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .fullScreenCover(item: $directoryAgent) { agent in
+            .sheet(item: $directoryAgent) { agent in
                 AgentDirectoryBrowserView(
                     agentTitle: agent.displayName,
                     agentRoot: agent.workdir, environmentID: agent.environmentId
                 )
             }
-            .fullScreenCover(item: $terminalAgent) { agent in
+            .sheet(item: $terminalAgent) { agent in
                 TerminalView(target: .agent(id: agent.id, environmentID: agent.environmentId ?? "local"))
             }
             .onChange(of: activeHomeSelection?.id) { _, _ in
@@ -529,7 +529,7 @@ struct JobsView: View {
     }
 }
 
-struct SessionFavoritesDialog: View {
+struct SessionFavoritesSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -546,7 +546,7 @@ struct SessionFavoritesDialog: View {
         NavigationStack {
             favoritesPage
         }
-        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
+        .sophiaResizableSheetStyle()
         .sheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
@@ -596,7 +596,7 @@ struct SessionFavoritesDialog: View {
         }
         .accessibilityIdentifier("session-favorites-list")
         .scrollPosition(id: $topFavoriteID, anchor: .top)
-        .sophiaDialogRoot(Text("收藏的会话"), closeIdentifier: "session-favorites-close") { dismiss() }
+        .sophiaSheetRoot(Text("收藏的会话")) { dismiss() }
         .refreshable { await model.refreshSessionFavorites() }
         .task(id: refreshRevision) {
             guard refreshRevision != nil else { return }
@@ -707,7 +707,7 @@ private func agentSelector(title: String, identifier: String, action: @escaping 
     .accessibilityIdentifier(identifier)
 }
 
-struct TaskListDialog: View {
+struct TaskListSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Binding var showsOnlyActiveJobs: Bool
@@ -721,7 +721,7 @@ struct TaskListDialog: View {
         NavigationStack {
             taskListPage
         }
-        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
+        .sophiaResizableSheetStyle()
         .sheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
@@ -781,7 +781,7 @@ struct TaskListDialog: View {
             .padding(.bottom, 12)
         }
         .accessibilityIdentifier("task-list-scroll")
-        .sophiaDialogRoot(Text("任务列表"), closeIdentifier: "task-list-close") { dismiss() }
+        .sophiaSheetRoot(Text("任务列表")) { dismiss() }
         .refreshable { await model.refreshDashboard() }
         .task(id: model.connectionState.isConnected) {
             guard model.connectionState.isConnected else { return }

@@ -67,7 +67,7 @@ struct TerminalToolbarButton: View {
             .buttonStyle(.plain)
             .accessibilityLabel("打开终端".localizedForApp)
             .accessibilityIdentifier(identifier)
-            .fullScreenCover(isPresented: $presentsTerminal) {
+            .sheet(isPresented: $presentsTerminal) {
                 TerminalView(target: target)
             }
         }
@@ -95,12 +95,12 @@ struct TerminalView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .sophiaDialogRoot(Text("终端"), closeIdentifier: "terminal-close") { dismiss() }
+            .sophiaSheetRoot(Text("终端")) { dismiss() }
             .sheet(item: $error) { error in
                 ErrorDetailView(error: error)
             }
         }
-        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
+        .sophiaResizableSheetStyle()
         .task {
             do {
                 let client = try model.apiClient()
