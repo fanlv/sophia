@@ -36,7 +36,6 @@ function catalogAIProvider(aiProviderId: string, overrides: Record<string, unkno
     icon_url: '🤖',
     definition: { bin: aiProviderId, acp_program: aiProviderId, acp_args: [] },
     supports_headless_print: false,
-    deprecated: false,
     lifecycle: 'active',
     current_revision: 'revision-1',
     install_method: 'npm',
@@ -169,12 +168,11 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     expect(within(secondCard).queryByTestId('ai-provider-install-card-details')).not.toBeInTheDocument();
   });
 
-  it('offers one-click update only for installed, supported, non-deprecated built-in candidates', async () => {
+  it('offers one-click update for installed built-in AI Providers with a supported update', async () => {
     const aiProviders = [
       catalogAIProvider('missing-ai-provider', { display_name: 'Missing AI Provider', installed: false, availability: 'not_installed' }),
       catalogAIProvider('eligible-ai-provider', { display_name: 'Eligible AI Provider' }),
       catalogAIProvider('custom-ai-provider', { source: 'custom', display_name: 'Custom AI Provider' }),
-      catalogAIProvider('deprecated-ai-provider', { deprecated: true }),
       catalogAIProvider('unsupported-ai-provider'),
       catalogAIProvider('current-ai-provider'),
     ];
@@ -198,7 +196,6 @@ describe('AIProviderInstallSettings batch upgrades', () => {
             aiProviders: [
               versionInfo('eligible-ai-provider'),
               versionInfo('custom-ai-provider'),
-              versionInfo('deprecated-ai-provider'),
               versionInfo('missing-ai-provider'),
               versionInfo('unsupported-ai-provider', { upgrade_supported: false }),
               versionInfo('current-ai-provider', { update_available: false }),

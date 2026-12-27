@@ -1132,7 +1132,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
                     ...message,
                     sessionId: event.sessionId || message.sessionId,
                     pending: false,
-                    failed: false,
                     deliveryStatus: 'sent',
                     sendError: undefined,
                     providerHandoff: event.providerHandoff ?? message.providerHandoff,
@@ -1606,7 +1605,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         if (msg.role === 'user') {
           converted.push({
             id: msg.id, role: MessageRoleEnum.USER, content: msg.content, createdAt: messageStartedAt,
-            status: MessageStatusEnum.Finished, sessionId: sid, pending: false, failed: false,
+            status: MessageStatusEnum.Finished, sessionId: sid,
             imageUrls: msg.imageUrls, fileAttachments: msg.fileAttachments,
             isShellOutput: !!msg.isShellOutput, handoffPrompt: msg.handoffPrompt,
             providerHandoff: msg.providerHandoff,
@@ -2790,7 +2789,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
               ? {
                   ...msg,
                   pending: stillProcessing,
-                  failed: messageState === 'interrupted',
                   deliveryStatus: messageState === 'interrupted' ? 'failed' : 'sent',
                   sendError: messageState === 'interrupted'
                     ? '消息已被服务端接收，但处理因服务重启而中断；如需重新执行，请作为新消息发送。'
@@ -2837,7 +2835,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       setMessages((prev) =>
         prev.map((msg) =>
           msg.id === userMessageId
-            ? { ...msg, pending: false, failed: true, deliveryStatus: 'failed', sendError: errorMessage }
+            ? { ...msg, pending: false, deliveryStatus: 'failed', sendError: errorMessage }
             : msg
         )
       );

@@ -122,11 +122,6 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	// refreshed selector lists back. Body carries an optional sessionId (live
 	// session switch) or aiProviderType (Home session-less preview).
 	aiProvider.POST("/config", permit(auth.PermissionJobExecute), h.SetACPConfig)
-	// Built-in AI Provider installation: candidates are the not-installed,
-	// not-deprecated catalog entries; install only accepts an AIProviderID and
-	// executes the catalog's preset flow, then rechecks installation and
-	// runs a full ACP validation.
-	aiProvider.GET("/install/candidates", permit(auth.PermissionAIProviderRead), h.AIProviderInstallCandidates)
 	aiProvider.POST("/custom", permit(auth.PermissionAIProviderManage), h.CreateCustomAIProvider)
 	aiProvider.PUT("/custom/:aiProviderId", permit(auth.PermissionAIProviderManage), h.UpdateCustomAIProvider)
 	aiProvider.POST("/custom/:aiProviderId/restore", permit(auth.PermissionAIProviderManage), h.RestoreCustomAIProvider)
@@ -152,7 +147,6 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	reader.POST("/fs/open", h.ReaderOpenPath)
 	reader.GET("/fs/list", h.ReaderList)
 	reader.GET("/fs/file", h.ReaderFile)
-	reader.GET("/file", h.ReaderFile)
 	reader.GET("/image", h.ReaderImage)
 	reader.GET("/comments", h.ReaderComments)
 	reader.POST("/comments", h.ReaderComments)
@@ -193,7 +187,6 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	settings := config.Group("/settings")
 	settings.GET("/get", permit(auth.PermissionConfigRead), h.GetSettings)
 	settings.POST("/save", permit(auth.PermissionConfigWrite), h.SaveSettings)
-	settings.PUT("/general", permit(auth.PermissionConfigWrite), h.SaveGeneralSettings)
 	settings.PATCH("/general", permit(auth.PermissionConfigWrite), h.SaveGeneralSettings)
 	settings.GET("/file-link-origin", permit(auth.PermissionFileRead, auth.PermissionSystemManage), h.GetFileLinkOrigin)
 	settings.PUT("/language", permit(auth.PermissionConfigWrite), h.SaveLanguage)

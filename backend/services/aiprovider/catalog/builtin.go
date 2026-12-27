@@ -37,7 +37,6 @@ type BuiltinAIProvider struct {
 	DisplayName           string
 	IconURL               string
 	SupportsHeadlessPrint bool
-	Deprecated            bool
 	Install               aiproviderinstall.InstallSpec
 }
 

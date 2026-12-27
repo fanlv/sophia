@@ -75,7 +75,6 @@ interface CatalogAIProvider {
   display_icon_url?: string;
   definition: RuntimeDefinition;
   supports_headless_print: boolean;
-  deprecated: boolean;
   lifecycle: string;
   current_revision?: string;
   install_method?: string;
@@ -296,7 +295,6 @@ function isCatalogAIProvider(value: unknown): value is CatalogAIProvider {
     && Array.isArray(definition.acp_args)
     && definition.acp_args.every((arg) => typeof arg === 'string')
     && typeof value.supports_headless_print === 'boolean'
-    && typeof value.deprecated === 'boolean'
     && typeof value.lifecycle === 'string'
     && typeof value.installed === 'boolean'
     && hasOptionalBoolean(value, 'cli_installed')
@@ -623,7 +621,7 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   }, [loadData, loadVersions]);
 
   const installedProviders = catalog.filter((aiProvider) =>
-    (aiProvider.installed || aiProvider.cli_installed) && aiProvider.lifecycle === 'active' && !aiProvider.deprecated);
+    (aiProvider.installed || aiProvider.cli_installed) && aiProvider.lifecycle === 'active');
   const installedIds = new Set(installedProviders.map((aiProvider) => aiProvider.ai_provider_id));
   const catalogById = new Map(catalog.map(provider => [provider.ai_provider_id, provider]));
   const accountById = new Map(accountProviders.map(entry => [entry.id, entry]));
@@ -1155,18 +1153,17 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
     const accountsCount = accountEntry?.profiles && accountCounts ? accountCounts[aiProvider.ai_provider_id] ?? 0 : undefined;
     const component: InstallComponent | undefined = aiProvider.runtime_installed !== undefined ? 'runtime' : undefined;
     const cliInstalled = aiProvider.cli_installed;
-    const connects = aiProvider.installed && !aiProvider.deprecated && aiProvider.lifecycle === 'active';
+    const connects = aiProvider.installed && aiProvider.lifecycle === 'active';
     const uninstalls = aiProvider.source === 'builtin' && connects && aiProvider.auto_uninstallable;
     const connectionLabel = t(aiProvider.availability === 'needs_authentication' ? 'settings.aiProviders.auth.login' : 'settings.aiProviders.auth.manage');
-    const showManual = aiProvider.source === 'builtin' && !aiProvider.deprecated
-      && !aiProvider.installed && !aiProvider.auto_installable;
+    const showManual = aiProvider.source === 'builtin' && !aiProvider.installed && !aiProvider.auto_installable;
     const showManualUpdate = !!accountEntry && versionInfo?.update_available && !versionInfo.upgrade_supported && !!versionInfo.upgrade_instructions;
     return (
       <div key={aiProvider.ai_provider_id} className="ai-provider-install-card" data-testid="ai-provider-install-card"
         data-ai-provider-id={aiProvider.ai_provider_id} data-expanded={expanded}>
         <div className="ai-provider-install-card-head">
           <div className="ai-provider-install-card-actions">
-            {aiProvider.source === 'builtin' && !aiProvider.deprecated && !aiProvider.installed && aiProvider.auto_installable && (
+            {aiProvider.source === 'builtin' && !aiProvider.installed && aiProvider.auto_installable && (
               <button
                 type="button"
                 className="ai-provider-quiet-button ai-provider-install-btn"

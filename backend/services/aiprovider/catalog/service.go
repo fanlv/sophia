@@ -26,7 +26,6 @@ type ResolvedAIProvider struct {
 	Command               string
 	Bin                   string
 	SupportsHeadlessPrint bool
-	Deprecated            bool
 	Lifecycle             model.AIProviderLifecycle
 }
 
@@ -163,7 +162,6 @@ func (s *Service) ListItems(ctx context.Context) ([]model.AIProviderCatalogItem,
 				CLIExecutableEnv:      aiProvider.CLIExecutableEnv,
 				HistoricalIdentifiers: identifiers,
 				SupportsHeadlessPrint: aiProvider.SupportsHeadlessPrint,
-				Deprecated:            aiProvider.Deprecated,
 				Lifecycle:             model.AIProviderLifecycleActive,
 				InstallMethod:         string(aiProvider.Install.Method),
 				InstallCommands:       aiProvider.Install.StepDisplays(platform),
@@ -263,7 +261,6 @@ func (s *Service) Resolve(ctx context.Context, identifier string) (ResolvedAIPro
 			Command:               builtin.Command,
 			Bin:                   builtin.Bin,
 			SupportsHeadlessPrint: builtin.SupportsHeadlessPrint,
-			Deprecated:            builtin.Deprecated,
 			Lifecycle:             model.AIProviderLifecycleActive,
 		}, true, nil
 	}
@@ -543,9 +540,6 @@ func (s *Service) reconcileBuiltinRevisions(ctx context.Context) error {
 		changed = true
 	}
 	for _, builtin := range builtins {
-		if builtin.Deprecated {
-			continue
-		}
 		candidate := model.AIProviderRuntimeRevision{
 			Revision:   RevisionForDefinition(builtin.RuntimeDefinition()),
 			Definition: builtin.RuntimeDefinition(),
@@ -761,15 +755,11 @@ func (s *Service) PruneUnreferencedBuiltinRevisions(
 	var removed []model.AIProviderRuntimeBinding
 	changed := false
 	for _, builtin := range BuiltinSnapshot() {
-		current := ""
-		if !builtin.Deprecated {
-			current = BindingForBuiltin(builtin).Revision
-		}
+		current := BindingForBuiltin(builtin).Revision
 		revisions := snapshot.BuiltinRevisions[builtin.AIProviderID]
 		kept := make([]model.AIProviderRuntimeRevision, 0, len(revisions))
 		for _, revision := range revisions {
-			if (current != "" && revision.Revision == current) ||
-				referenced[builtin.AIProviderID][revision.Revision] {
+			if revision.Revision == current || referenced[builtin.AIProviderID][revision.Revision] {
 				kept = append(kept, revision)
 				continue
 			}

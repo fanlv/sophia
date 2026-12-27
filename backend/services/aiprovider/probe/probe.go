@@ -102,9 +102,6 @@ func InitAllowedAIProviderCommands() {
 	validateCatalog()
 	checker := aiproviderinstall.Checker{}
 	for _, a := range KnownACPAIProviders {
-		if a.Deprecated {
-			continue
-		}
 		installed := checker.Check(aiproviderinstall.Definition{
 			Bin:        a.Bin,
 			ACPProgram: a.ACPProgram,
@@ -131,14 +128,10 @@ func FindACPAIProviderByID(aiProviderID string) (ACPAIProviderDef, bool) {
 
 // InstalledACPAIProviders returns the subset of KnownACPAIProviders whose plain CLI Bin
 // and ACP startup program are both executable by the backend process.
-// Deprecated entries never participate.
 func InstalledACPAIProviders() []ACPAIProviderDef {
 	checker := aiproviderinstall.Checker{}
 	var installed []ACPAIProviderDef
 	for _, a := range KnownACPAIProviders {
-		if a.Deprecated {
-			continue
-		}
 		status := checker.Check(aiproviderinstall.Definition{
 			Bin:        a.Bin,
 			ACPProgram: a.ACPProgram,

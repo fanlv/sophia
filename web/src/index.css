@@ -288,7 +288,6 @@ button {
   .reader-button, .file-preview-icon, .file-preview-button,
   .graph-primary-icon-btn, .graph-primary-btn, .graph-secondary-btn, .graph-danger-btn, .graph-run-btn,
   .graph-library-tab, .graph-view-toggle > button,
-  .push-message-controls button[aria-pressed], .push-message-toolbar button, .push-message-more, .push-message-error button,
   .terminal-icon-button, .terminal-key
 ) {
   border: 1px solid var(--button-border, transparent);

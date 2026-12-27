@@ -105,7 +105,7 @@ func (h *Handler) validateAgentDefaults(ctx context.Context, aiProviderID, model
 	}
 	switch entry.Source {
 	case model.AIProviderCatalogSourceBuiltin:
-		if entry.Builtin == nil || entry.Builtin.Deprecated {
+		if entry.Builtin == nil {
 			return fmt.Errorf("default AIProviderID %q is not active", aiProviderID)
 		}
 	case model.AIProviderCatalogSourceCustom:

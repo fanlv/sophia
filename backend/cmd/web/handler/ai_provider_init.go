@@ -46,11 +46,10 @@ func (h *Handler) createSession(
 		if !found {
 			return nil, fmt.Errorf("resolve AI Provider %q for new session failed: AI Provider does not exist", aiProviderType)
 		}
-		if resolved.Deprecated || resolved.Lifecycle != model.AIProviderLifecycleActive {
+		if resolved.Lifecycle != model.AIProviderLifecycleActive {
 			return nil, fmt.Errorf(
-				"AIProviderID %q cannot create a session: deprecated=%t lifecycle=%s",
+				"AIProviderID %q cannot create a session: lifecycle=%s",
 				resolved.AIProviderID,
-				resolved.Deprecated,
 				resolved.Lifecycle,
 			)
 		}

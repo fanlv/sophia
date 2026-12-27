@@ -491,10 +491,10 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       return;
     }
     const controller = new AbortController();
-    const endpoint = file.direct
-      ? 'fs/file?' + new URLSearchParams({ path: file.fullPath }).toString()
-      : 'file?' + query(file.root.id, file.path);
-    api(endpoint, { signal: controller.signal }).then(result => {
+    const params = file.direct
+      ? new URLSearchParams({ path: file.fullPath }).toString()
+      : query(file.root.id, file.path);
+    api('fs/file?' + params, { signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       setDocumentData({ ...result, file, key: file.key, tick: reloadTick });
       setRecent(prev => [file.key, ...prev.filter(k => k !== file.key)].slice(0, 100));

@@ -92,7 +92,7 @@ func (r Runner) providerRequest(ctx context.Context, req Request, conn *websocke
 		}
 	}
 	provider, ok := catalog.ResolveBuiltin(providerID)
-	if !ok || provider.Deprecated {
+	if !ok {
 		return WriteReply(conn, nil, fmt.Errorf("unknown AI Provider %q", req.Provider))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)

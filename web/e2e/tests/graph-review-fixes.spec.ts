@@ -1095,7 +1095,7 @@ test('graph review #47: run/start Agent and directory request errors return 400 
     },
   })
   expect(invalidWorkdir.status(), `expected invalid workdir 400, got ${invalidWorkdir.status()}: ${await invalidWorkdir.text()}`).toBe(400)
-  expect((await invalidWorkdir.json()).msg).toContain('work directory')
+  expect((await invalidWorkdir.json()).msg).toContain('workdir does not exist')
 
   expect(await countGraphJobs(request, agent.agentId)).toBe(before)
 })

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { AIProviderInfo } from '../types';
 
 export function aiProviderConfigurationLabels(
@@ -142,17 +142,6 @@ export function invalidateAIProviderDisplays(refs?: Array<string | null | undefi
     if (ref && cache.delete(ref)) changed = true;
   }
   if (changed) notify();
-}
-
-// useAIProviderDisplay resolves one historical reference. In share mode
-// (resolve=false) it only reads the primed cache; privately it schedules a
-// batched resolve on miss.
-export function useAIProviderDisplay(ref: string | null | undefined, resolve: boolean): CacheValue | undefined {
-  useSyncExternalStore(subscribe, getVersion);
-  useEffect(() => {
-    if (resolve && ref && !cache.has(ref)) ensureAIProviderDisplays([ref]);
-  }, [ref, resolve]);
-  return peekAIProviderDisplay(ref);
 }
 
 // useAIProviderDisplayVersion re-renders the caller whenever any resolution lands.

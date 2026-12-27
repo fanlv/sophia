@@ -2461,29 +2461,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func saveAgentDefaults(agentID: String, aiProvider: String, model: String) async throws {
-        if isRunningUITests { return }
-        guard let index = agents.firstIndex(where: { $0.id == agentID }) else {
-            throw APIError(summary: "Agent不存在", detail: "未找到Agent \(agentID)")
-        }
-        let available = try await makeClient().aiProviders().aiProviderList.first { candidate in
-            candidate.available && (candidate.aiProviderId == aiProvider || candidate.type == aiProvider)
-        }
-        guard let available else {
-            throw APIError(summary: "AI 提供商不可用", detail: "AI 提供商 \(aiProvider) 不存在或当前不可用。")
-        }
-        let canonicalAIProvider = available.aiProviderId
-        let validModel = available.models?.availableModels.contains(where: { $0.modelId == model }) == true
-            ? model
-            : ""
-        let saved = try await makeClient().updateAgentDefaults(
-            agents[index],
-            defaultAIProvider: canonicalAIProvider,
-            defaultModel: validModel
-        )
-        agents[index] = saved
-    }
-
     func stopJob(id: String) async throws {
         try await makeClient().stopJob(id: id)
         hasPendingSync = true

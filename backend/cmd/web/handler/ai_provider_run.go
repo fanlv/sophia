@@ -255,13 +255,6 @@ func (h *Handler) ensureSessionAIProviderBinding(
 				s.AIProviderRevision,
 			)
 		}
-		if entry.Source == model.AIProviderCatalogSourceBuiltin && entry.Builtin != nil && entry.Builtin.Deprecated {
-			return model.AIProviderRuntimeBinding{}, fmt.Errorf(
-				"AIProviderID %q revision %q cannot execute: AI Provider is deprecated",
-				s.AIProviderID,
-				s.AIProviderRevision,
-			)
-		}
 		if entry.Source == model.AIProviderCatalogSourceCustom &&
 			(entry.Custom == nil || entry.Custom.Lifecycle != model.AIProviderLifecycleActive) {
 			lifecycle := model.AIProviderLifecycle("")
@@ -318,14 +311,6 @@ func (h *Handler) ensureSessionAIProviderBinding(
 	if !entryFound {
 		return model.AIProviderRuntimeBinding{}, fmt.Errorf(
 			"session %q AIProviderID %q revision %q cannot execute: AI Provider does not exist",
-			s.ID,
-			binding.AIProviderID,
-			binding.Revision,
-		)
-	}
-	if entry.Source == model.AIProviderCatalogSourceBuiltin && entry.Builtin != nil && entry.Builtin.Deprecated {
-		return model.AIProviderRuntimeBinding{}, fmt.Errorf(
-			"session %q AIProviderID %q revision %q cannot execute: AI Provider is deprecated",
 			s.ID,
 			binding.AIProviderID,
 			binding.Revision,

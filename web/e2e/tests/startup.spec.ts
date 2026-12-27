@@ -932,7 +932,7 @@ test('the mobile navigation drawer opens settings without resizing the page', as
   expect(await agent.boundingBox()).toEqual(agentBounds)
 })
 
-test('switches language from settings in real browser', async ({ page }) => {
+test('switches language from settings in real browser', async ({ page, request }) => {
   await openAppWithAuth(page)
 
   await page.getByTestId('settings-open-button').click()
@@ -942,25 +942,34 @@ test('switches language from settings in real browser', async ({ page }) => {
   await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'general')
   await expect(page.getByTestId('settings-language-select')).toHaveValue('en')
 
-  await page.getByTestId('settings-language-select').selectOption('zh')
+  try {
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/v1/config/settings/language')),
+      page.getByTestId('settings-language-select').selectOption('zh'),
+    ])
+    expect(saved.ok(), await saved.text()).toBe(true)
 
-  await expect(page.getByTestId('settings-modal')).toContainText('设置')
-  await expect(settings.getByRole('button', { name: 'AI 提供商', exact: true })).toBeVisible()
-  await expect(page.getByTestId('settings-content')).toContainText('用户配置')
-  await expect(page.getByTestId('settings-language-select')).toHaveValue('zh')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-  await expect.poll(async () => page.evaluate(() => localStorage.getItem('quartet-language'))).toBe('zh')
+    await expect(page.getByTestId('settings-modal')).toContainText('设置')
+    await expect(settings.getByRole('button', { name: 'AI 提供商', exact: true })).toBeVisible()
+    await expect(page.getByTestId('settings-content')).toContainText('用户配置')
+    await expect(page.getByTestId('settings-language-select')).toHaveValue('zh')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect.poll(async () => page.evaluate(() => localStorage.getItem('quartet-language'))).toBe('zh')
 
-  await expect(page.locator('[data-settings-tab="lark"]')).toHaveCount(0)
-  await expect(page.locator('[data-settings-tab="wechat"]')).toHaveCount(0)
-  await page.locator('[data-settings-tab="notifications"]').click()
-  await expect(settings.getByRole('tablist', { name: '通知与集成' }).getByRole('tab')).toHaveText([
-    'APNs 推送', 'Lark 配置', '微信配置', 'Shell 通知',
-  ])
-  await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'apns')
-  await page.locator('[data-settings-subtab="wechat"]').click()
-  await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'wechat')
-  await expect(page.getByTestId('settings-modal').locator('footer').getByRole('button', { name: '退出登录' })).toBeVisible()
+    await expect(page.locator('[data-settings-tab="lark"]')).toHaveCount(0)
+    await expect(page.locator('[data-settings-tab="wechat"]')).toHaveCount(0)
+    await page.locator('[data-settings-tab="notifications"]').click()
+    await expect(settings.getByRole('tablist', { name: '通知与集成' }).getByRole('tab')).toHaveText([
+      'APNs 推送', 'Lark 配置', '微信配置', 'Shell 通知',
+    ])
+    await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'apns')
+    await page.locator('[data-settings-subtab="wechat"]').click()
+    await expect(page.getByTestId('settings-content')).toHaveAttribute('data-active-tab', 'wechat')
+    await expect(page.getByTestId('settings-modal').locator('footer').getByRole('button', { name: '退出登录' })).toBeVisible()
+  } finally {
+    const restored = await request.put('/api/v1/config/settings/language', { data: { language: 'en' } })
+    expect(restored.ok(), await restored.text()).toBe(true)
+  }
 })
 
 test('keeps composing text and does not send when Enter is pressed during IME composition', async ({ page }) => {

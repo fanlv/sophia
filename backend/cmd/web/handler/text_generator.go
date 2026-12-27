@@ -21,9 +21,6 @@ func (h *Handler) resolveRoleAIProvider(ctx context.Context, id string, headless
 	if !found {
 		return resolved, fmt.Errorf("AI Provider %q does not exist", id)
 	}
-	if resolved.Deprecated {
-		return resolved, fmt.Errorf("AI Provider %q is deprecated", resolved.AIProviderID)
-	}
 	if resolved.Lifecycle != model.AIProviderLifecycleActive {
 		return resolved, fmt.Errorf("AI Provider %q lifecycle is %q, want %q", resolved.AIProviderID, resolved.Lifecycle, model.AIProviderLifecycleActive)
 	}

@@ -78,11 +78,11 @@ type Service struct {
 	warnings               []string
 }
 
-func NewService(ctx context.Context, resolveProvider func(context.Context, string) (string, error)) (*Service, error) {
-	return NewServiceWithDirectoryResolution(ctx, resolveProvider, nil)
-}
-
-func NewServiceWithDirectoryResolution(ctx context.Context, resolveProvider func(context.Context, string) (string, error), resolveRemoteDirectory func(context.Context, string, string, bool) (string, error)) (*Service, error) {
+func NewService(
+	ctx context.Context,
+	resolveProvider func(context.Context, string) (string, error),
+	resolveRemoteDirectory func(context.Context, string, string, bool) (string, error),
+) (*Service, error) {
 	repo, err := repository.NewAgentRepo()
 	if err != nil {
 		return nil, err

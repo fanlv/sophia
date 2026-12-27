@@ -292,12 +292,6 @@ button.model-tag {
   cursor: wait;
 }
 
-.model-dropdown-empty {
-  padding: 16px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 13px;
-}
 
 .model-dropdown-item {
   display: flex;

@@ -129,7 +129,6 @@ export function JobChat(props: JobChatProps) {
       status: MessageStatusEnum.Finished,
       clientMessageId: id,
       pending: true,
-      failed: false,
       deliveryStatus: 'sending',
       imageUrls: initialImageUrls?.length ? initialImageUrls : undefined,
       fileAttachments: initialFileAttachments?.length ? initialFileAttachments : undefined,

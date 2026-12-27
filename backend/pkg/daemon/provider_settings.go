@@ -45,8 +45,8 @@ func (r Runner) serveProviderSettings(ctx context.Context, req Request, conn *we
 	case errors.Is(err, accounts.ErrConflict), errors.Is(err, codexaccounts.ErrConflict),
 		errors.Is(err, install.ErrInstallInFlight), errors.Is(err, authentication.ErrInProgress):
 		err = fmt.Errorf("%w: %v", ErrFileConflict, err)
-	case errors.Is(err, accounts.ErrInvalid), errors.Is(err, codexaccounts.ErrLoginSyncUnavailable), errors.Is(err, probe.ErrUnknownAIProviderID),
-		errors.Is(err, probe.ErrAIProviderDeprecated), errors.Is(err, probe.ErrManualUpgradeOnly),
+	case errors.Is(err, accounts.ErrInvalid), errors.Is(err, codexaccounts.ErrLoginSyncUnavailable),
+		errors.Is(err, probe.ErrUnknownAIProviderID), errors.Is(err, probe.ErrManualUpgradeOnly),
 		errors.Is(err, probe.ErrManualInstallOnly), errors.Is(err, probe.ErrAIProviderNotInstalled),
 		errors.Is(err, probe.ErrNotUninstallable), errors.Is(err, codexaccounts.ErrInvalidReset):
 		err = invalidProviderRequest(err)
@@ -201,7 +201,7 @@ func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error)
 
 func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
 	provider, ok := catalog.FindBuiltinByID(req.Provider)
-	if !ok || provider.Deprecated {
+	if !ok {
 		return nil, invalidProviderRequest(fmt.Errorf("AI Provider %q is unavailable", req.Provider))
 	}
 	if req.Query == "proxy-binding" {
@@ -248,7 +248,7 @@ func providerAttemptError(err error) error {
 
 func (s *providerState) revalidate(ctx context.Context, id, revision string) (any, error) {
 	provider, ok := catalog.FindBuiltinByID(id)
-	if !ok || provider.Deprecated {
+	if !ok {
 		return nil, invalidProviderRequest(fmt.Errorf("AI Provider %q is unavailable", id))
 	}
 	binding := catalog.BindingForBuiltin(provider)

@@ -80,7 +80,6 @@ async function migrateStoredAIProviderReferences(agentId?: string): Promise<void
     const items = Array.isArray(catalogData?.aiProviders) ? catalogData.aiProviders as Array<{
       ai_provider_id: string;
       lifecycle?: string;
-      deprecated?: boolean;
       definition?: { bin?: string; acp_program?: string; acp_args?: string[] };
       historical_identifiers?: Array<{ value?: string }>;
     }> : [];
@@ -90,7 +89,7 @@ async function migrateStoredAIProviderReferences(agentId?: string): Promise<void
       byIdentifier.set(aiProvider.type, aiProvider.ai_provider_id);
     }
     for (const item of items) {
-      if (item.lifecycle !== 'active' || item.deprecated) continue;
+      if (item.lifecycle !== 'active') continue;
       byIdentifier.set(item.ai_provider_id, item.ai_provider_id);
       if (item.definition?.bin) byIdentifier.set(item.definition.bin, item.ai_provider_id);
       if (item.definition?.acp_program) {

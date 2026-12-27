@@ -166,9 +166,7 @@ func (h *Handler) StatsUsage(ctx context.Context, c *app.RequestContext) {
 
 	agentID := strings.TrimSpace(string(c.Query("agentId")))
 	pastDay := string(c.Query("hours")) == "24"
-	dashboard := c.Query("dashboard") == "1"
-	// Older clients could select the activity response through environmentId.
-	if c.Query("activity") == "1" || !dashboard && c.Query("environmentId") != "" {
+	if c.Query("activity") == "1" {
 		query := usagestats.ActivityQuery{
 			From: from, To: to, AgentID: agentID,
 			AIProviderID: strings.TrimSpace(string(c.Query("aiProviderId"))), Hourly: pastDay,
@@ -180,7 +178,7 @@ func (h *Handler) StatsUsage(ctx context.Context, c *app.RequestContext) {
 		h.statsUsageActivity(ctx, c, query, !allTime && string(c.Query("compare")) == "1")
 		return
 	}
-	if dashboard {
+	if c.Query("dashboard") == "1" {
 		h.statsUsageDashboard(ctx, c, from, to, agentID, pastDay)
 		return
 	}

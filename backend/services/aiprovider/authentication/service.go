@@ -69,8 +69,7 @@ func (s *Service) binding(ctx context.Context, aiProviderID, revision string) (m
 	if err != nil {
 		return resolved, err
 	}
-	if (entry.Builtin != nil && entry.Builtin.Deprecated) ||
-		(entry.Custom != nil && entry.Custom.Lifecycle != model.AIProviderLifecycleActive) {
+	if entry.Custom != nil && entry.Custom.Lifecycle != model.AIProviderLifecycleActive {
 		return resolved, fmt.Errorf("AIProviderID %q is not active", aiProviderID)
 	}
 	if revision != "" && revision != resolved.Revision {

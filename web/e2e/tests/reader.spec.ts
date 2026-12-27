@@ -114,7 +114,7 @@ test('Reader opens in its own tab and enforces sessions, CSRF, and file permissi
   const anonymous = await browser.newContext({ baseURL: e2eFrontendURL })
   try {
     const routes = {
-      GET: ['library', 'opened-dirs', 'index', 'fs/list', 'fs/file', 'file', 'image', 'comments'],
+      GET: ['library', 'opened-dirs', 'index', 'fs/list', 'fs/file', 'image', 'comments'],
       POST: ['library', 'opened-dirs', 'fs/open', 'comments'], PATCH: ['comments'], PUT: ['opened-dirs', 'comments'],
       DELETE: ['library', 'opened-dirs', 'comments'],
     }
@@ -490,8 +490,8 @@ test('Reader decodes text and applies file, image, and saved-root boundaries', a
     expect(files).toContain('编码.txt')
     expect(files).not.toContain('其他.json')
     expect(files).not.toContain('软链接.md')
-    expect((await request.get(readerApi('file', { root, path: '../上级.md' }))).status()).toBe(403)
-    if (process.platform !== 'win32') expect((await request.get(readerApi('file', { root, path: '软链接.md' }))).status()).toBe(403)
+    expect((await request.get(readerApi('fs/file', { root, path: '../上级.md' }))).status()).toBe(403)
+    if (process.platform !== 'win32') expect((await request.get(readerApi('fs/file', { root, path: '软链接.md' }))).status()).toBe(403)
 
     await page.goto(pageForFile(large))
     await expect(page.getByText('这份文档超过 1 MB，已用纯文本打开。')).toBeVisible()
@@ -499,7 +499,7 @@ test('Reader decodes text and applies file, image, and saved-root boundaries', a
   } finally {
     expect((await request.delete(readerApi('library', { root }))).ok()).toBe(true)
   }
-  expect((await request.get(readerApi('file', { root, path: '编码.txt' }))).status()).toBe(404)
+  expect((await request.get(readerApi('fs/file', { root, path: '编码.txt' }))).status()).toBe(404)
 })
 
 async function selectText(page: Page, selector: string, needle: string) {

@@ -10,7 +10,7 @@ import (
 
 func TestServiceCreateValidatesWorkdir(t *testing.T) {
 	t.Setenv("LOCAL_MEMORY", t.TempDir())
-	svc, err := NewService(context.Background(), nil)
+	svc, err := NewService(context.Background(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestServiceCreateValidatesWorkdir(t *testing.T) {
 func TestServiceUpdateChecksVersionsAndPersistsDefaults(t *testing.T) {
 	t.Setenv("LOCAL_MEMORY", t.TempDir())
 	ctx := context.Background()
-	svc, err := NewService(ctx, nil)
+	svc, err := NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestServiceUpdateChecksVersionsAndPersistsDefaults(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := NewService(ctx, nil)
+	restarted, err := NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

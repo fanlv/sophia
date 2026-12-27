@@ -51,17 +51,3 @@ func (config AIProviderProxyConfig) Client() *http.Client {
 	transport.Proxy = config.ProxyFunc()
 	return &http.Client{Transport: transport}
 }
-
-func (config AIProviderProxyConfig) Env() map[string]string {
-	env := make(map[string]string)
-	if config.HTTP != "" {
-		env["http_proxy"], env["HTTP_PROXY"] = config.HTTP, config.HTTP
-	}
-	if config.HTTPS != "" {
-		env["https_proxy"], env["HTTPS_PROXY"] = config.HTTPS, config.HTTPS
-	}
-	if config.Bypass != "" {
-		env["no_proxy"], env["NO_PROXY"] = config.Bypass, config.Bypass
-	}
-	return env
-}

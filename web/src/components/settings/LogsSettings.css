@@ -190,8 +190,4 @@
   .logs-list {
     font-size: 12.5px;
   }
-
-  .logs-btn {
-    font-size: var(--text-control);
-  }
 }

@@ -98,7 +98,7 @@ func (r Runner) executionDirectory(req Request) (string, error) {
 
 func providerDefinition(req Request) (acp.RuntimeDefinition, error) {
 	provider, found := catalog.FindBuiltinByID(req.Provider)
-	if !found || provider.Deprecated {
+	if !found {
 		return acp.RuntimeDefinition{}, fmt.Errorf("AI Provider %q is unavailable on this daemon", req.Provider)
 	}
 	def := provider.RuntimeDefinition()
@@ -114,9 +114,6 @@ func providerDefinition(req Request) (acp.RuntimeDefinition, error) {
 func (r Runner) providers(ctx context.Context, capabilities bool) []ProviderInfo {
 	var result []ProviderInfo
 	for _, provider := range catalog.BuiltinSnapshot() {
-		if provider.Deprecated {
-			continue
-		}
 		def := provider.RuntimeDefinition()
 		check := (install.Checker{}).Check(install.Definition{Bin: def.Bin, ACPProgram: def.ACPProgram})
 		result = append(result, ProviderInfo{ID: provider.AIProviderID, Name: provider.DisplayName,

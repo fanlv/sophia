@@ -104,7 +104,7 @@ func TestCreateRunJobUsesFirstPromptAgentWithSavedDirectory(t *testing.T) {
 	if err := os.MkdirAll(workflowWorkdir, 0755); err != nil {
 		t.Fatalf("mkdir workflow workdir failed: %v", err)
 	}
-	agents, err := agent.NewService(context.Background(), nil)
+	agents, err := agent.NewService(context.Background(), nil, nil)
 	if err != nil {
 		t.Fatalf("Agent service failed: %v", err)
 	}

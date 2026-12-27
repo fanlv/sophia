@@ -108,7 +108,7 @@ func (s *Service) inspect(ctx context.Context, entry catalog.Entry) model.AIProv
 	var definition model.AIProviderRuntimeDefinition
 	var spec aiproviderinstall.InstallSpec
 	switch {
-	case entry.Builtin != nil && !entry.Builtin.Deprecated:
+	case entry.Builtin != nil:
 		id, definition = entry.Builtin.AIProviderID, entry.Builtin.RuntimeDefinition()
 		spec, cliEnvKey = entry.Builtin.Install, entry.Builtin.CLIExecutableEnv
 	case entry.Custom != nil && entry.Custom.Lifecycle == model.AIProviderLifecycleActive:

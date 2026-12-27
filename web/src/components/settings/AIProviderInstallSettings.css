@@ -434,8 +434,7 @@
   background: var(--warn);
 }
 
-.ai-provider-status-unavailable::before,
-.ai-provider-status-deprecated::before {
+.ai-provider-status-unavailable::before {
   background: var(--danger);
 }
 

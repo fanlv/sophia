@@ -6,9 +6,7 @@ import {
   migrateAgentPrefsToServer,
   registerAgentPrefs,
   registerAgentColors,
-  saveAgentPrefs,
   setLastUsedAgentId,
-  validAgentDefaultModel,
   agentColor,
 } from './agent';
 
@@ -34,16 +32,6 @@ describe('agent utils', () => {
     expect(second).toBe(first);
   });
 
-  it('loads, saves and removes per-agent preferences', () => {
-    expect(loadAgentPrefs('agent-prefs')).toEqual({});
-
-    saveAgentPrefs('agent-prefs', { defaultAIProvider: 'quartet', defaultModel: 'opus' });
-    expect(loadAgentPrefs('agent-prefs')).toEqual({ defaultAIProvider: 'quartet', defaultModel: 'opus' });
-
-    saveAgentPrefs('agent-prefs', {});
-    expect(loadAgentPrefs('agent-prefs')).toEqual({});
-  });
-
   it('ignores invalid preference payloads and storage errors', () => {
     localStorage.setItem('agentPrefs_agent-bad', '{bad json');
     expect(loadAgentPrefs('agent-bad')).toEqual({});
@@ -66,13 +54,6 @@ describe('agent utils', () => {
 
     setLastUsedAgentId('agent-last');
     expect(getLastUsedAgentId()).toBe('agent-last');
-  });
-
-  it('keeps only models exposed by the selected AI Provider', () => {
-    const models = [{ modelId: 'owned-model' }];
-    expect(validAgentDefaultModel('owned-model', models)).toBe('owned-model');
-    expect(validAgentDefaultModel('other-ai-provider-model', models)).toBeUndefined();
-    expect(validAgentDefaultModel(undefined, models)).toBeUndefined();
   });
 
   it('migrates legacy defaults with a versioned PATCH and clears local storage on success', async () => {

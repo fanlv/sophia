@@ -32,7 +32,6 @@ enum SophiaTheme {
     static let onConnecting = dynamic(light: 0xFFFFFF, dark: 0x07152E)
     static let running = terminalGreen
     static let warning = dynamic(light: 0xA16207, dark: 0xFACC15)
-    static let onWarning = dynamic(light: 0xFFFFFF, dark: 0x2E1B03)
     /// AI 提供商生命周期操作使用稳定的功能分色：安装绿、升级蓝、卸载红。
     static let installAction = dynamic(light: 0x15803D, dark: 0x4ADE80)
     static let upgradeAction = dynamic(light: 0x2563EB, dark: 0x60A5FA)
@@ -40,8 +39,6 @@ enum SophiaTheme {
     static let softwareUpdate = upgradeAction
     static let uninstallAction = dynamic(light: 0xDC2626, dark: 0xF87171)
     static let onUninstallAction = dynamic(light: 0xFFFFFF, dark: 0x2B070B)
-    static let aiProviderActionDisabled = elevated
-    static let onAIProviderActionDisabled = secondaryText
     static let failed = dynamic(light: 0xB62435, dark: 0xFF5364)
     static let chatStop = Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255)
     static let onDanger = dynamic(light: 0xFFFFFF, dark: 0x190205)

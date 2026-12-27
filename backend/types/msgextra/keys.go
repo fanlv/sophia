@@ -58,13 +58,7 @@ const (
 	KeyReplyToSessionID    = "reply_to_session_id"
 	KeyQuote               = "quote"
 
-	// KeyTokenCountCache is the legacy per-message cache used before text and
-	// image accounting were separated. Kept so persisted messages still decode.
-	KeyTokenCountCache = "_ai_provider_middleware_token_count"
-
-	// KeyTextTokenCountCacheV2 caches text-only tokens. The legacy cache may
-	// include generated image-path markup, so image-aware counting must not
-	// reuse it before adding the independently calculated image-token subset.
+	// KeyTextTokenCountCacheV2 caches text-only tokens. Image tokens are calculated separately.
 	KeyTextTokenCountCacheV2 = "_ai_provider_middleware_text_token_count_v2"
 
 	// KeyPlaceholderToolResult marks a role=tool message as a synthetic

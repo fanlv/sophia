@@ -13693,23 +13693,6 @@
         }
       }
     },
-    "已废弃" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deprecated"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已废弃"
-          }
-        }
-      }
-    },
     "已收藏" : {
       "extractionState" : "stale",
       "localizations" : {

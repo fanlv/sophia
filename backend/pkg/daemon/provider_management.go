@@ -166,7 +166,7 @@ func (r Runner) manageProvider(ctx context.Context, req Request, conn *websocket
 		return WriteReply(conn, nil, fmt.Errorf("Provider management is unavailable"))
 	}
 	provider, ok := catalog.FindBuiltinByID(req.Provider)
-	if !ok || provider.Deprecated {
+	if !ok {
 		return WriteReply(conn, nil, fmt.Errorf("unknown AI Provider %q", req.Provider))
 	}
 	var change ProviderChange

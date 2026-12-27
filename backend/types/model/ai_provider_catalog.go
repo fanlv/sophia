@@ -78,7 +78,6 @@ type AIProviderCatalogItem struct {
 	CLIExecutableEnv      string                        `json:"cli_executable_env,omitempty"`
 	HistoricalIdentifiers []AIProviderCatalogIdentifier `json:"historical_identifiers,omitempty"`
 	SupportsHeadlessPrint bool                          `json:"supports_headless_print"`
-	Deprecated            bool                          `json:"deprecated"`
 	Lifecycle             AIProviderLifecycle           `json:"lifecycle"`
 	CurrentRevision       string                        `json:"current_revision,omitempty"`
 	InstallMethod         string                        `json:"install_method,omitempty"`

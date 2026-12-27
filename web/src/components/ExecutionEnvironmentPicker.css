@@ -244,21 +244,3 @@
     width: 100%;
   }
 }
-
-.execution-environment-static-field {
-  display: flex;
-  align-items: center;
-  min-height: var(--compact-control-height);
-  padding-inline: 8px;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-control);
-  background: var(--field-bg);
-  color: var(--fg);
-  font-size: var(--text-control);
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .execution-environment-static-field {
-    min-height: var(--touch-target-size);
-  }
-}

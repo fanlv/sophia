@@ -15,38 +15,6 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-// AIProviderInstallCandidates lists built-in AI Providers that are not installed and not
-// deprecated, with their preset install method and instructions. Manual-only
-// entries are included (the UI shows their guide instead of an install
-// button).
-func (h *Handler) AIProviderInstallCandidates(ctx context.Context, c *app.RequestContext) {
-	checker := aiproviderinstall.Checker{}
-	platform := aiproviderinstall.CurrentPlatform()
-	candidates := make([]model.AIProviderInstallCandidate, 0)
-	for _, a := range probe.KnownACPAIProviders {
-		if a.Deprecated {
-			continue
-		}
-		status := checker.Check(aiproviderinstall.Definition{Bin: a.Bin, ACPProgram: a.ACPProgram})
-		if status.Installed {
-			continue
-		}
-		candidates = append(candidates, model.AIProviderInstallCandidate{
-			AIProviderID:    a.AIProviderID,
-			Bin:             a.Bin,
-			ACPProgram:      a.ACPProgram,
-			Command:         a.Command,
-			DisplayName:     a.DisplayName,
-			IconURL:         IconCacheURL(a.IconURL),
-			InstallMethod:   string(a.Install.Method),
-			InstallCommands: a.Install.StepDisplays(platform),
-			Instructions:    a.Install.Instructions,
-			AutoInstallable: a.Install.AutoInstallable(platform),
-		})
-	}
-	c.JSON(http.StatusOK, model.AIProviderInstallCandidatesResponse{Code: 0, Candidates: candidates})
-}
-
 // AIProviderInstall runs the preset install flow for one built-in AI Provider. The
 // request only carries an AIProviderID; the executed commands always come from the
 // catalog. The executed steps' full output, the install recheck, and the ACP
@@ -80,9 +48,7 @@ func (h *Handler) AIProviderInstall(ctx context.Context, c *app.RequestContext) 
 	result, err := h.acpProbeCache.InstallBuiltinComponent(ctx, req.AIProviderID, req.Component)
 	if err != nil {
 		switch {
-		case errors.Is(err, probe.ErrUnknownAIProviderID):
-			httputil.BadRequest(c, err.Error())
-		case errors.Is(err, probe.ErrAIProviderDeprecated), errors.Is(err, probe.ErrManualInstallOnly):
+		case errors.Is(err, probe.ErrUnknownAIProviderID), errors.Is(err, probe.ErrManualInstallOnly):
 			httputil.BadRequest(c, err.Error())
 		case errors.Is(err, aiproviderinstall.ErrInstallInFlight):
 			httputil.Conflict(c, err.Error())

@@ -616,18 +616,6 @@ struct APIClient: @unchecked Sendable {
         return report
     }
 
-    func updateAgentDefaults(_ agent: AgentSummary, defaultAIProvider: String, defaultModel: String) async throws -> AgentSummary {
-        return try await request(
-            path: "api/v1/agent/\(agent.id)",
-            method: "PATCH",
-            body: UpdateAgentRequest(
-                expectedVersion: agent.version,
-                defaultAIProvider: defaultAIProvider,
-                defaultModel: defaultModel
-            )
-        )
-    }
-
     func aiProviders() async throws -> AIProviderListResponse {
         try await aiProviders(environmentID: nil)
     }

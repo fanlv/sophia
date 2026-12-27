@@ -1,26 +1,5 @@
 package model
 
-// AIProviderInstallCandidate describes one not-yet-installed built-in AI Provider shown
-// in the add-ai-provider form. Manual-only entries carry Instructions and no
-// InstallCommands.
-type AIProviderInstallCandidate struct {
-	AIProviderID    string   `json:"ai_provider_id"`
-	Bin             string   `json:"bin"`
-	ACPProgram      string   `json:"acp_program"`
-	Command         string   `json:"command"`
-	DisplayName     string   `json:"display_name"`
-	IconURL         string   `json:"icon_url"`
-	InstallMethod   string   `json:"install_method"`
-	InstallCommands []string `json:"install_commands,omitempty"`
-	Instructions    string   `json:"instructions,omitempty"`
-	AutoInstallable bool     `json:"auto_installable"`
-}
-
-type AIProviderInstallCandidatesResponse struct {
-	Code       int                          `json:"code"`
-	Candidates []AIProviderInstallCandidate `json:"candidates"`
-}
-
 // AIProviderInstallRequest installs a built-in AI Provider by its catalog AIProviderID. The
 // backend only ever runs the preset catalog flow for that AIProviderID — clients
 // cannot supply commands.

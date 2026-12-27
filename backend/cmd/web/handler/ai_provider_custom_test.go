@@ -45,7 +45,7 @@ func TestReconcileDeletingai_providers_RestartPreservesAgentDefaults(t *testing.
 		modelID      = "model-before-delete"
 	)
 
-	beforeRestart, err := agent.NewService(ctx, nil)
+	beforeRestart, err := agent.NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatalf("create agent service before restart: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestReconcileDeletingai_providers_RestartPreservesAgentDefaults(t *testing.
 	}
 
 	// Construct fresh services from disk to model the startup recovery path.
-	afterRestart, err := agent.NewService(ctx, nil)
+	afterRestart, err := agent.NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatalf("reload agent service after restart: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestReconcileDeletingai_providers_RestartPreservesAgentDefaults(t *testing.
 
 	h.reconcileDeletingAIProviders(ctx)
 
-	reloadedAgents, err := agent.NewService(ctx, nil)
+	reloadedAgents, err := agent.NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatalf("reload agent service after reconciliation: %v", err)
 	}

@@ -70,7 +70,6 @@ func (h *Handler) AIProviderUpgrade(ctx context.Context, c *app.RequestContext) 
 	if err != nil {
 		switch {
 		case errors.Is(err, probe.ErrUnknownAIProviderID),
-			errors.Is(err, probe.ErrAIProviderDeprecated),
 			errors.Is(err, probe.ErrManualInstallOnly),
 			errors.Is(err, probe.ErrManualUpgradeOnly),
 			errors.Is(err, probe.ErrAIProviderNotInstalled):

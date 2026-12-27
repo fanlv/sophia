@@ -38,8 +38,6 @@ func ProjectCatalogStatus(item *model.AIProviderCatalogItem, envVersion int64) {
 		item.LastValidationAt = validation.RefreshedAt
 	}
 	switch {
-	case item.Deprecated:
-		item.Availability = "deprecated"
 	case item.Lifecycle == model.AIProviderLifecycleDeleting:
 		item.Availability = "deleting"
 	case item.Lifecycle == model.AIProviderLifecycleDeleted:

@@ -346,11 +346,10 @@ func (r *jobRunnerImpl) ResolveAIProviderSnapshotWithLease(
 	if !found {
 		return model.GraphAIProviderSnapshot{}, nil, fmt.Errorf("resolve AI Provider %q failed: AI Provider does not exist", identifier)
 	}
-	if resolved.Deprecated || resolved.Lifecycle != model.AIProviderLifecycleActive {
+	if resolved.Lifecycle != model.AIProviderLifecycleActive {
 		return model.GraphAIProviderSnapshot{}, nil, fmt.Errorf(
-			"AIProviderID %q is not available for a new GraphRun: deprecated=%t lifecycle=%s",
+			"AIProviderID %q is not available for a new GraphRun: lifecycle=%s",
 			resolved.AIProviderID,
-			resolved.Deprecated,
 			resolved.Lifecycle,
 		)
 	}
@@ -396,14 +395,6 @@ func (r *jobRunnerImpl) ValidateAIProviderBindingWithLease(
 	if !found {
 		return nil, fmt.Errorf(
 			"AIProviderID %q revision %q cannot execute Graph: AI Provider does not exist",
-			binding.AIProviderID,
-			binding.Revision,
-		)
-	}
-	if entry.Source == model.AIProviderCatalogSourceBuiltin &&
-		entry.Builtin != nil && entry.Builtin.Deprecated {
-		return nil, fmt.Errorf(
-			"AIProviderID %q revision %q cannot execute Graph: AI Provider is deprecated",
 			binding.AIProviderID,
 			binding.Revision,
 		)

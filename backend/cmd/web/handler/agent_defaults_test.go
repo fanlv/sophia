@@ -86,7 +86,7 @@ func agentDefaultsTestHandler(t *testing.T, aiProviders []model.CustomAIProvider
 	t.Setenv("HOME", filepath.Join(root, "home"))
 	ctx := context.Background()
 
-	agents, err := agent.NewService(ctx, nil)
+	agents, err := agent.NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatalf("create agent service: %v", err)
 	}

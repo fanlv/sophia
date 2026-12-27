@@ -525,12 +525,11 @@ func (h *Handler) resolveJobMessageTarget(
 	if !found {
 		return "", nil, fmt.Errorf("resolve AI Provider %q before interactive run failed: AI Provider does not exist", provider)
 	}
-	if resolved.Deprecated || resolved.Lifecycle != model.AIProviderLifecycleActive {
+	if resolved.Lifecycle != model.AIProviderLifecycleActive {
 		return "", nil, fmt.Errorf(
-			"AIProviderID %q revision %q cannot start an interactive run: deprecated=%t lifecycle=%q",
+			"AIProviderID %q revision %q cannot start an interactive run: lifecycle=%q",
 			resolved.AIProviderID,
 			resolved.Revision,
-			resolved.Deprecated,
 			resolved.Lifecycle,
 		)
 	}
@@ -573,14 +572,6 @@ func (h *Handler) validateInteractiveExecutionAIProvider(ctx context.Context, ai
 	if !found {
 		return fmt.Errorf(
 			"AIProviderID %q revision %q cannot start an interactive run: AI Provider does not exist",
-			aiProviderID,
-			revision,
-		)
-	}
-	if entry.Source == model.AIProviderCatalogSourceBuiltin &&
-		entry.Builtin != nil && entry.Builtin.Deprecated {
-		return fmt.Errorf(
-			"AIProviderID %q revision %q cannot start an interactive run: AI Provider is deprecated",
 			aiProviderID,
 			revision,
 		)

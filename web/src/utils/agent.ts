@@ -105,14 +105,6 @@ export interface AgentPrefs {
 
 }
 
-export function validAgentDefaultModel(
-  modelId: string | undefined,
-  availableModels: Array<{ modelId: string }> | undefined,
-): string | undefined {
-  if (!modelId) return undefined;
-  return availableModels?.some((model) => model.modelId === modelId) ? modelId : undefined;
-}
-
 const serverPrefsRegistry = new Map<string, AgentPrefs>();
 export const LAST_AI_PROVIDER_TYPE_KEY = 'last_ai_provider_type';
 
@@ -146,18 +138,6 @@ export function loadAgentPrefs(wsId: string | undefined | null): AgentPrefs {
     };
   } catch {
     return {};
-  }
-}
-
-export function saveAgentPrefs(wsId: string, prefs: AgentPrefs) {
-  if (!wsId) return;
-  const clean: AgentPrefs = {};
-  if (prefs.defaultAIProvider) clean.defaultAIProvider = prefs.defaultAIProvider;
-  if (prefs.defaultModel) clean.defaultModel = prefs.defaultModel;
-  if (Object.keys(clean).length === 0) {
-    localStorage.removeItem(prefsKey(wsId));
-  } else {
-    localStorage.setItem(prefsKey(wsId), JSON.stringify(clean));
   }
 }
 
@@ -274,7 +254,7 @@ export async function migrateAgentPrefsToServer(
 // Session key: track the most recently used agent so first-open can
 // restore it. Keyed per agent so multi-agent switching in one session
 // keeps all entries.
-export const LAST_AGENT_STORAGE_KEY = 'last_used_agent_id';
+const LAST_AGENT_STORAGE_KEY = 'last_used_agent_id';
 
 export function getLastUsedAgentId(): string | undefined {
   try {

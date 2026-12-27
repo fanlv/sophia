@@ -204,11 +204,6 @@
   opacity: 0.7;
 }
 
-.workdir-icon {
-  font-size: var(--text-reading);
-  flex-shrink: 0;
-}
-
 .workdir-label {
   font-weight: 600;
   color: var(--fg);

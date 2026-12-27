@@ -129,12 +129,11 @@ func (h *Handler) setACPConfigPreview(ctx context.Context, req *model.SetACPConf
 	if !found {
 		return nil, fmt.Errorf("resolve AI Provider %q for config preview failed: AI Provider does not exist", req.AIProviderType)
 	}
-	if resolved.Deprecated || resolved.Lifecycle != model.AIProviderLifecycleActive {
+	if resolved.Lifecycle != model.AIProviderLifecycleActive {
 		return nil, fmt.Errorf(
-			"AIProviderID %q revision %q cannot preview ACP config: deprecated=%t lifecycle=%q",
+			"AIProviderID %q revision %q cannot preview ACP config: lifecycle=%q",
 			resolved.AIProviderID,
 			resolved.Revision,
-			resolved.Deprecated,
 			resolved.Lifecycle,
 		)
 	}

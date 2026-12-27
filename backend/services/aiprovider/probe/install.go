@@ -16,7 +16,6 @@ import (
 // errors.Is. Messages are wrapped with full context before reaching users.
 var (
 	ErrUnknownAIProviderID    = errors.New("unknown built-in AI Provider id")
-	ErrAIProviderDeprecated   = errors.New("built-in AI Provider is deprecated")
 	ErrManualInstallOnly      = errors.New("built-in AI Provider only supports manual installation")
 	ErrAIProviderNotInstalled = errors.New("built-in AI Provider is not installed")
 	ErrManualUpgradeOnly      = errors.New("installed AI Provider requires manual upgrade")
@@ -41,7 +40,7 @@ func (s *CacheService) installEnv(def ACPAIProviderDef) map[string]string {
 // step's complete output, the recheck outcome, and the validation outcome;
 // a failing install or validation is reported inside the result, not as an
 // error. Errors are reserved for requests that cannot start an install at
-// all (unknown/deprecated/manual-only AI Provider, another install in flight).
+// all (unknown or manual-only AI Provider, another install in flight).
 func (s *CacheService) InstallBuiltinAIProvider(ctx context.Context, aiProviderID string) (*model.AIProviderInstallResult, error) {
 	return s.InstallBuiltinComponent(ctx, aiProviderID, "")
 }
@@ -109,9 +108,6 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 	def, ok := FindACPAIProviderByID(aiProviderID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownAIProviderID, aiProviderID)
-	}
-	if def.Deprecated {
-		return nil, fmt.Errorf("%w: %q (%s)", ErrAIProviderDeprecated, aiProviderID, def.DisplayName)
 	}
 	platform := aiproviderinstall.CurrentPlatform()
 	if (!upgrade && !def.Install.AutoInstallable(platform)) || (upgrade && !def.Install.AutoUpgradeable(platform)) {

@@ -384,7 +384,7 @@ func TestJobStop_GraphControlErrorsAreNotReportedAsSuccess(t *testing.T) {
 func TestAgentDeleteKeepsItsJobs(t *testing.T) {
 	t.Setenv("LOCAL_MEMORY", t.TempDir())
 	ctx := context.Background()
-	agents, err := agentsvc.NewService(ctx, nil)
+	agents, err := agentsvc.NewService(ctx, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

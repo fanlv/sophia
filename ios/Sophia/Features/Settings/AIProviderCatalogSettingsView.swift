@@ -493,7 +493,7 @@ struct AIProviderCatalogSettingsView: View {
     }
 
     private func isInInstalledDirectory(_ item: AIProviderCatalogItem) -> Bool {
-        (item.installed || item.cliInstalled == true) && item.lifecycle == "active" && !item.deprecated
+        (item.installed || item.cliInstalled == true) && item.lifecycle == "active"
     }
 
     private var filteredItems: [AIProviderCatalogItem] {
@@ -745,7 +745,7 @@ struct AIProviderCatalogSettingsView: View {
                         .disabled(isCheckingVersions || operationPending)
                         .accessibilityIdentifier("ai-provider-catalog-upgrade-\(item.aiProviderId)")
                     }
-                    if item.isBuiltin, !item.deprecated, !item.installed, !item.autoInstallable {
+                    if item.isBuiltin, !item.installed, !item.autoInstallable {
                         aiProviderSettingsHint(item.installInstructions
                             ?? "请在 Sophia 服务端安装 CLI 和 ACP 适配器，再点击「检查更新」重新检测。")
                     }
@@ -817,7 +817,7 @@ struct AIProviderCatalogSettingsView: View {
         let name = entry?.name ?? (item.displayName.isEmpty ? item.aiProviderId : item.displayName)
         let savedCount = entry?.profiles != nil ? accountCounts.map { $0[item.id] ?? 0 } : nil
         let status = item.availability == "available" ? "已安装".localizedForApp : item.availabilityLabel
-        let canInstall = canManage && item.isBuiltin && !item.deprecated && !item.installed && item.autoInstallable
+        let canInstall = canManage && item.isBuiltin && !item.installed && item.autoInstallable
         return Button { toggleProvider(item.id) } label: {
             HStack(spacing: 9) {
                 AIProviderIdentityIcon(iconUrl: item.displayIconUrl ?? item.iconUrl)
@@ -1011,7 +1011,6 @@ struct AIProviderCatalogSettingsView: View {
         case "available": SophiaTheme.success
         case "unavailable", "deleted": SophiaTheme.failed
         case "not_installed": SophiaTheme.secondaryText
-        case "deprecated": SophiaTheme.secondaryText
         case "pending_validation", "validating", "deleting", "needs_authentication": SophiaTheme.warning
         default: SophiaTheme.secondaryText
         }
@@ -1796,20 +1795,20 @@ private struct AIProviderCatalogActionsSheet: View {
     let onInspectResult: () -> Void
 
     private var canInstall: Bool {
-        canManage && item.isBuiltin && !item.deprecated && !item.installed && item.autoInstallable
+        canManage && item.isBuiltin && !item.installed && item.autoInstallable
     }
 
     private var canUpgrade: Bool {
-        canManage && item.isBuiltin && !item.deprecated && item.installed
+        canManage && item.isBuiltin && item.installed
             && (version?.updateAvailable ?? false) && (version?.upgradeSupported ?? false)
     }
 
     private var canUninstall: Bool {
-        canManage && item.isBuiltin && !item.deprecated && item.installed && item.autoUninstallable
+        canManage && item.isBuiltin && item.installed && item.autoUninstallable
     }
 
     private var canRevalidate: Bool {
-        canManage && item.lifecycle != "deleted" && !item.deprecated && item.installed
+        canManage && item.lifecycle != "deleted" && item.installed
     }
 
     private var canEditCustom: Bool { canManage && item.isCustom && item.lifecycle == "active" }

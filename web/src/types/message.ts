@@ -1,6 +1,6 @@
 import { MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum } from './protocol';
 
-export interface BaseMessage {
+interface BaseMessage {
   id: string;
   role: MessageRoleEnum;
   createdAt: number;
@@ -11,9 +11,6 @@ export interface BaseMessage {
   workdir?: string;
   clientMessageId?: string;
   pending?: boolean;
-  failed?: boolean;
-  deliveryStatus?: 'sending' | 'sent' | 'failed';
-  sendError?: string;
   /**
    * True for the stand-in copy of the user message that opened the round the
    * loaded window is showing. The real record is already on disk but sits
@@ -59,6 +56,8 @@ export interface ExecutionEnvironmentHandoff {
 
 export interface UserMessage extends BaseMessage {
   role: MessageRoleEnum.USER;
+  deliveryStatus?: 'sending' | 'sent' | 'failed';
+  sendError?: string;
   imageUrls?: string[];
   fileAttachments?: FileAttachment[];
   handoffPrompt?: HandoffPromptReference;

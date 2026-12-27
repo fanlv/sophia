@@ -233,7 +233,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize project convention directories: %w", err)
 	}
-	agents, err := agent.NewServiceWithDirectoryResolution(ctx, func(ctx context.Context, id string) (string, error) {
+	agents, err := agent.NewService(ctx, func(ctx context.Context, id string) (string, error) {
 		provider, found, err := aiProviderCatalog.Resolve(ctx, id)
 		if err != nil {
 			return "", err

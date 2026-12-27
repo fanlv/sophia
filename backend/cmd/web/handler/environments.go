@@ -478,7 +478,7 @@ func (h *Handler) checkRemoteProvider(ctx context.Context, id, provider string) 
 	if h.environments == nil {
 		return environments.ErrOffline
 	}
-	if builtin, found := catalog.FindBuiltinByID(provider); !found || builtin.Deprecated {
+	if _, found := catalog.FindBuiltinByID(provider); !found {
 		return fmt.Errorf("AI Provider %q is unavailable on execution environment %q", provider, id)
 	}
 	var inventory []daemon.ProviderInfo

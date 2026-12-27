@@ -195,9 +195,6 @@ func (s *settingsServiceImpl) validateEnvironmentAIProvider(aiProviderID string)
 	if !found {
 		return fmt.Errorf("validate ACP environment AIProviderID %q failed: AI Provider does not exist", aiProviderID)
 	}
-	if entry.Deprecated {
-		return fmt.Errorf("validate ACP environment AIProviderID %q failed: AI Provider is deprecated", aiProviderID)
-	}
 	if entry.Lifecycle != model.AIProviderLifecycleActive {
 		return fmt.Errorf("validate ACP environment AIProviderID %q failed: AI Provider lifecycle is %q, want %q", aiProviderID, entry.Lifecycle, model.AIProviderLifecycleActive)
 	}
@@ -566,7 +563,6 @@ func (s *settingsServiceImpl) findAIProvider(ctx context.Context, identifier str
 				Command:               builtin.Command,
 				Bin:                   builtin.Bin,
 				SupportsHeadlessPrint: builtin.SupportsHeadlessPrint,
-				Deprecated:            builtin.Deprecated,
 				Lifecycle:             model.AIProviderLifecycleActive,
 			}, true, nil
 		}

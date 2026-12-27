@@ -1081,12 +1081,6 @@ struct GitBranchResponse: Decodable, Sendable {
     let branch: String
 }
 
-struct UpdateAgentRequest: Encodable, Sendable {
-    let expectedVersion: UInt64
-    let defaultAIProvider: String
-    let defaultModel: String
-}
-
 struct AIProviderSummary: Decodable, Identifiable, Hashable, Sendable {
     let aiProviderId: String
     let type: String
@@ -3161,7 +3155,6 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
     let definition: AIProviderRuntimeDefinition
     let cliExecutableEnv: String?
     let supportsHeadlessPrint: Bool
-    let deprecated: Bool
     let lifecycle: String
     let currentRevision: String?
     let installMethod: String?
@@ -3185,10 +3178,6 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
     var isBuiltin: Bool { source == "builtin" }
     var isCustom: Bool { source == "custom" }
 
-    var sourceLabel: String {
-        isCustom ? "自定义".localizedForApp : "内置".localizedForApp
-    }
-
     var availabilityLabel: String {
         switch availability {
         case "available": "可用".localizedForApp
@@ -3197,20 +3186,9 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
         case "pending_validation": "等待验证".localizedForApp
         case "validating": "正在验证".localizedForApp
         case "needs_authentication": "需要登录".localizedForApp
-        case "deprecated": "已废弃".localizedForApp
         case "deleting": "正在删除".localizedForApp
         case "deleted": "已删除".localizedForApp
         default: availability
-        }
-    }
-
-    var installMethodLabel: String? {
-        guard let installMethod, !installMethod.isEmpty else { return nil }
-        switch installMethod {
-        case "npm": return "npm 安装".localizedForApp
-        case "script": return "脚本安装".localizedForApp
-        case "manual": return "手动安装".localizedForApp
-        default: return installMethod
         }
     }
 
@@ -3223,7 +3201,6 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
         case definition
         case cliExecutableEnv = "cli_executable_env"
         case supportsHeadlessPrint = "supports_headless_print"
-        case deprecated
         case lifecycle
         case currentRevision = "current_revision"
         case installMethod = "install_method"
@@ -3255,7 +3232,6 @@ struct AIProviderCatalogItem: Decodable, Identifiable, Hashable, Sendable {
             ?? AIProviderRuntimeDefinition(bin: "", acpProgram: "", acpArgs: [])
         cliExecutableEnv = try values.decodeIfPresent(String.self, forKey: .cliExecutableEnv)
         supportsHeadlessPrint = try values.decodeIfPresent(Bool.self, forKey: .supportsHeadlessPrint) ?? false
-        deprecated = try values.decodeIfPresent(Bool.self, forKey: .deprecated) ?? false
         lifecycle = try values.decodeIfPresent(String.self, forKey: .lifecycle) ?? "active"
         currentRevision = try values.decodeIfPresent(String.self, forKey: .currentRevision)
         installMethod = try values.decodeIfPresent(String.self, forKey: .installMethod)
@@ -3292,7 +3268,6 @@ extension AIProviderCatalogItem {
             "icon_url": "",
             "definition": ["bin": aiProviderId, "acp_program": aiProviderId, "acp_args": []],
             "supports_headless_print": true,
-            "deprecated": false,
             "lifecycle": "active",
             "current_revision": "ui-test",
             "install_method": "npm",

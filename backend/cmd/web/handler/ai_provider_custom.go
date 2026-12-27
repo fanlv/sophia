@@ -440,10 +440,6 @@ func (h *Handler) RevalidateAIProvider(ctx context.Context, c *app.RequestContex
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-	if entry.Source == model.AIProviderCatalogSourceBuiltin && entry.Builtin != nil && entry.Builtin.Deprecated {
-		httputil.BadRequest(c, fmt.Sprintf("AIProviderID %q is deprecated", aiProviderID))
-		return
-	}
 	if entry.Source == model.AIProviderCatalogSourceCustom &&
 		(entry.Custom == nil || entry.Custom.Lifecycle != model.AIProviderLifecycleActive) {
 		httputil.BadRequest(c, fmt.Sprintf("AIProviderID %q is not active", aiProviderID))
