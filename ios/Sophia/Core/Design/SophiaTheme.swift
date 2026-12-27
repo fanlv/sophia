@@ -219,13 +219,14 @@ struct SophiaRefreshButton: View {
     var systemImage = SophiaRefreshButton.symbol
     var isLoading = false
     var compact = false
+    var showsTitle = false
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
-            Group {
+            HStack(spacing: 6) {
                 if isLoading {
                     ProgressView()
                         .controlSize(compact ? .mini : .small)
@@ -234,8 +235,13 @@ struct SophiaRefreshButton: View {
                     Image(systemName: systemImage)
                         .font(compact ? .chat(.detail, weight: .semibold) : .sophia(.control, weight: .semibold))
                 }
+                if showsTitle {
+                    Text(title)
+                        .font(.sophia(.control, weight: .semibold))
+                }
             }
             .foregroundStyle(SophiaTheme.accentDeep)
+            .padding(.horizontal, showsTitle ? 10 : 0)
             .frame(minWidth: compact ? 30 : 34, minHeight: compact ? 30 : 34)
             .background(SophiaTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
             .opacity(isEnabled ? 1 : 0.55)

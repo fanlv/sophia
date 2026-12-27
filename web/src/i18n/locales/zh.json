@@ -2433,7 +2433,10 @@
     "add": "收藏会话",
     "remove": "取消收藏",
     "removeNamed": "取消收藏「{{title}}」",
-    "empty": "暂无收藏的会话"
+    "empty": "暂无收藏的会话",
+    "loadFailed": "收藏加载失败",
+    "updateFailed": "收藏更新失败",
+    "errorDetails": "查看错误详情"
   },
   "groupChat": {
       "title": "首页",

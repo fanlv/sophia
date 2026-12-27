@@ -1241,7 +1241,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     usesReplyDefault: reply != nil
                 )
                 composerConfiguration
-                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
             }
             .disabled(isSending)
             if model.can("stats.read") {
@@ -1270,6 +1269,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     presentError: model.present,
                     identifier: "group-chat-attachment"
                 )
+
+                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
             }
             .disabled(isSending)
 

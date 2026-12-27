@@ -1473,11 +1473,11 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["AI 提供商版本 v1.0.0"].exists)
         XCTAssertFalse(app.buttons["刷新 AI 提供商用量"].exists)
 
-        var controls = [voice, resources, history, attachment]
+        var controls = [resources, history]
         if let stopID {
             controls.append(app.buttons[stopID])
         }
-        controls.append(send)
+        controls.append(contentsOf: [attachment, voice, send])
         for control in controls {
             XCTAssertTrue(control.exists)
         }

@@ -950,9 +950,6 @@ struct JobChatView<HomeActions: View>: View {
                     }
                     composerContext
 
-                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
-                        .id(route.summary.id)
-
                     if appModel.can("stats.read") {
                         SystemResourcesCard(environmentID: composerEnvironmentID, placement: .composer)
                     }
@@ -965,14 +962,6 @@ struct JobChatView<HomeActions: View>: View {
                         showsMessageLibrary = true
                     }
                     .disabled(chat.loading || changingACPConfiguration)
-
-                    ChatComposerAttachmentButton(
-                        hasAttachments: hasPendingAttachment,
-                        dismissKeyboard: { composerFocused = false },
-                        uploads: $pendingAttachments,
-                        importCount: $attachmentImportCount,
-                        presentError: appModel.present
-                    )
 
                     if chat.isRunning {
                         Button(role: .destructive) {
@@ -990,6 +979,17 @@ struct JobChatView<HomeActions: View>: View {
                         .accessibilityLabel("停止生成")
                         .accessibilityIdentifier("chat-stop")
                     }
+
+                    ChatComposerAttachmentButton(
+                        hasAttachments: hasPendingAttachment,
+                        dismissKeyboard: { composerFocused = false },
+                        uploads: $pendingAttachments,
+                        importCount: $attachmentImportCount,
+                        presentError: appModel.present
+                    )
+
+                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                        .id(route.summary.id)
 
                     Button {
                         composerFocused = false

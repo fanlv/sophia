@@ -557,14 +557,7 @@ struct SessionFavoritesSheet: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let error = state.loadError {
-                    ContentUnavailableView {
-                        Label("无法加载收藏的会话", systemImage: "star")
-                    } actions: {
-                        Button("重试") { Task { await model.refreshSessionFavorites() } }
-                            .accessibilityIdentifier("session-favorites-retry")
-                        Button("查看完整错误") { model.present(error) }
-                            .accessibilityIdentifier("session-favorites-error")
-                    }
+                    loadFailure(error, state: state)
                 }
                 if let items = state.items, !items.isEmpty {
                     LazyVStack(spacing: 0) {
@@ -605,6 +598,44 @@ struct SessionFavoritesSheet: View {
         .task(id: opening) {
             if let favorite = opening { await openConversation(favorite) }
         }
+    }
+
+    private func loadFailure(_ error: Error, state: AppModel.SessionFavoritesState) -> some View {
+        let retry = SophiaRefreshButton(title: "重试", isLoading: state.isRefreshing, showsTitle: true) {
+            Task { await model.refreshSessionFavorites() }
+        }
+        .disabled(state.isSaving || !model.connectionState.isConnected)
+        .accessibilityIdentifier("session-favorites-retry")
+
+        let details = Button {
+            model.present(error)
+        } label: {
+            Text("查看完整错误")
+                .font(.sophia(.control))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("session-favorites-error")
+
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("无法加载收藏的会话")
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.failed)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    retry
+                    details
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    retry
+                    details
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
     }
 
     private func favoriteRow(_ favorite: SessionFavorite) -> some View {

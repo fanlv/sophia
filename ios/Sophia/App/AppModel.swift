@@ -84,6 +84,7 @@ final class AppModel: ObservableObject {
     struct SessionFavoritesState {
         var items: [SessionFavorite]?
         var loadError: Error?
+        var isRefreshing = false
         var isSaving = false
     }
 
@@ -2148,6 +2149,12 @@ final class AppModel: ObservableObject {
         let connection = connectionGeneration
         sessionFavoritesLoadGeneration &+= 1
         let generation = sessionFavoritesLoadGeneration
+        sessionFavorites.isRefreshing = true
+        defer {
+            if connection == connectionGeneration, generation == sessionFavoritesLoadGeneration, sessionFavorites.isRefreshing {
+                sessionFavorites.isRefreshing = false
+            }
+        }
         func isCurrent() -> Bool {
             !Task.isCancelled && connection == connectionGeneration && generation == sessionFavoritesLoadGeneration
         }
@@ -2167,6 +2174,7 @@ final class AppModel: ObservableObject {
               let currentItems = sessionFavorites.items else { return }
         let connection = connectionGeneration
         sessionFavoritesLoadGeneration &+= 1
+        sessionFavorites.isRefreshing = false
         sessionFavorites.isSaving = true
         defer {
             if connection == connectionGeneration { sessionFavorites.isSaving = false }

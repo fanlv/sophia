@@ -27,6 +27,7 @@ export type SessionFavorites = ReturnType<typeof useSessionFavorites>;
 
 export function useSessionFavorites(userId?: string) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [refreshingFor, setRefreshingFor] = useState<string>();
   const [updatingFor, setUpdatingFor] = useState<string>();
   const reading = useRef<AbortController | null>(null);
   const writing = useRef<AbortController | null>(null);
@@ -36,6 +37,7 @@ export function useSessionFavorites(userId?: string) {
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
+    setRefreshingFor(userId);
     try {
       const { favorites } = await requestJSON<{ favorites: SessionFavorite[] }>('/api/v1/sessions/favorites', {
         signal: controller.signal,
@@ -46,7 +48,10 @@ export function useSessionFavorites(userId?: string) {
         setSnapshot(current => ({ userId, items: current?.userId === userId ? current.items : undefined, error: String(err) }));
       }
     } finally {
-      if (reading.current === controller) reading.current = null;
+      if (reading.current === controller) {
+        reading.current = null;
+        setRefreshingFor(undefined);
+      }
     }
   }, [userId]);
 
@@ -90,5 +95,13 @@ export function useSessionFavorites(userId?: string) {
   const current = snapshot?.userId === userId ? snapshot : undefined;
   const items = current?.items;
   const keys = useMemo(() => new Set(items?.map(sessionFavoriteKey)), [items]);
-  return { items, keys, error: current?.error, updating: !!userId && updatingFor === userId, refresh, setFavorite };
+  return {
+    items,
+    keys,
+    error: current?.error,
+    refreshing: !!userId && refreshingFor === userId,
+    updating: !!userId && updatingFor === userId,
+    refresh,
+    setFavorite,
+  };
 }

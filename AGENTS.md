@@ -36,7 +36,9 @@ Sophia 是开源项目。不得提交任何用户的个人信息（如真实姓�
 ## 目录与入口
 
 - `backend/` 是 Go 后端，`web/` 是 React/Vite SPA，`ios/` 是 SwiftUI 客户端。
-- `cmd/sophia-cli` 通过 HTTP API 驱动项目 Skills，按后端地址保存 Cookie 和 CSRF 会话。`skill/` 包含 `sophia-workflow`、`sophia-schedule`、`sophia-notify`、`sophia-job`。
+- `cmd/sophia-cli` 通过 HTTP API 驱动项目 Skills，按后端地址保存 Cookie 和 CSRF 会话。`skill/` 包含 `sophia-workflow`、`sophia-schedule`、`sophia-notify`、`sophia-job` 和 `sophia-ssh`。
+- `cmd/sophia-daemon-cli` 是远端执行环境的配对、运行和服务管理入口。共享协议与远端操作在 `backend/pkg/daemon`，服务端环境注册、授权和转发在 `backend/services/environments`。可用 `go build ./cmd/sophia-daemon-cli` 单独构建。 [执行环境](README.zh-CN.md#执行环境)
+- Web 阅读器是同源的独立入口 `/reader/`。页面在 `web/src/reader/`，目录和批注接口在 `backend/services/reader`、`backend/repository/reader.go` 与 `backend/cmd/web/handler/reader*.go`。推送消息归档由 `backend/services/taskpush` 提供。
 
 ## 客户端事件流
 

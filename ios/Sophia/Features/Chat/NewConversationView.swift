@@ -246,7 +246,6 @@ struct NewConversationView: View {
                 configurationControls
                 ChatComposerDurationChip(label: "0ms")
                 ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
-                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
 
                 if model.can("stats.read") {
                     SystemResourcesCard(environmentID: environmentID, placement: .composer)
@@ -270,6 +269,8 @@ struct NewConversationView: View {
                     presentError: present,
                     identifier: "new-task-attachment-menu"
                 )
+
+                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
 
                 Button {
                     composerFocused = false

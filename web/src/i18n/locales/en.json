@@ -2466,7 +2466,10 @@
     "add": "Favorite conversation",
     "remove": "Remove from favorites",
     "removeNamed": "Remove {{title}} from favorites",
-    "empty": "No favorite conversations yet"
+    "empty": "No favorite conversations yet",
+    "loadFailed": "Couldn’t load favorites",
+    "updateFailed": "Couldn’t update favorites",
+    "errorDetails": "Show error details"
   },
   "groupChat": {
       "title": "Group chat",
