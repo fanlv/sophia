@@ -126,6 +126,7 @@
 }
 
 .execution-environment-device,
+.execution-environment-version,
 .execution-environment-seen {
   color: var(--muted);
   font-size: var(--text-caption);
@@ -311,7 +312,6 @@
   .execution-environment-row-icon {
     width: 32px;
     height: 32px;
-    align-self: start;
   }
 
   .execution-environment-row-chevron {
@@ -321,7 +321,7 @@
   }
 
   .execution-environment-seen {
-    grid-column: 2 / -1;
+    grid-column: 2;
     display: flex;
     flex-wrap: wrap;
     gap: 2px 6px;

@@ -90,20 +90,12 @@ struct TerminalView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle("终端".localizedForApp)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭".localizedForApp) { dismiss() }
-                        .accessibilityIdentifier("terminal-close")
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
+            .sophiaDialogRoot(Text("终端"), closeIdentifier: "terminal-close") { dismiss() }
             .sheet(item: $error) { error in
                 ErrorDetailView(error: error)
             }
         }
-        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
+        .sophiaCenteredNavigationDialog { dismiss() }
         .task {
             do {
                 let client = try model.apiClient()

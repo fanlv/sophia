@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -14,8 +15,9 @@ import (
 )
 
 const (
-	runLockFile = "daemon.lock"
-	stopFile    = "daemon.stop"
+	runLockFile           = "daemon.lock"
+	stopFile              = "daemon.stop"
+	daemonActivationRetry = time.Minute
 )
 
 var errLocked = errors.New("another Sophia daemon operation holds the lock")
@@ -53,8 +55,38 @@ func stateLockHeld(state, name string) (bool, error) {
 	}
 }
 
-func daemonRunning(state string) (bool, error) {
-	return stateLockHeld(state, runLockFile)
+func daemonRunStatus(state string, servicePID int) (bool, string, error) {
+	file, err := os.Open(filepath.Join(state, runLockFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	defer file.Close()
+	switch err := platformLock(file); {
+	case err == nil:
+		return false, "", nil
+	case !errors.Is(err, errLocked):
+		return false, "", fmt.Errorf("lock %s: %w", file.Name(), err)
+	}
+	var pid int
+	var loaded string
+	if _, err := fmt.Fscanln(io.LimitReader(file, 256), &pid, &loaded); err != nil || pid <= 0 {
+		return true, "", nil
+	}
+	if servicePID > 0 && pid != servicePID || !platformProcessAlive(pid) {
+		return true, "", nil
+	}
+	return true, loaded, nil
+}
+
+func recordRunningVersion(lock *os.File) error {
+	n, err := fmt.Fprintln(lock, os.Getpid(), version)
+	if err != nil {
+		return err
+	}
+	return lock.Truncate(int64(n))
 }
 
 func foreground(ctx context.Context, args []string, state string) error {
@@ -111,6 +143,9 @@ func foreground(ctx context.Context, args []string, state string) error {
 	if err != nil {
 		return err
 	}
+	if err := recordRunningVersion(lock); err != nil {
+		logger.Warnf(ctx, "Could not record the running Sophia daemon version: %v", err)
+	}
 	worker, err := daemon.NewRunner(ctx, state)
 	if err != nil {
 		return err
@@ -119,23 +154,29 @@ func foreground(ctx context.Context, args []string, state string) error {
 		fmt.Println(localText("Sophia daemon is running in this terminal. It will connect to Sophia and accept tasks. Press Ctrl+C to stop.",
 			"Sophia daemon 正在当前终端运行，将连接 Sophia 并接收任务。按 Ctrl+C 停止。"))
 	}
+	updateCtx, stopUpdates := context.WithCancel(ctx)
+	updatesDone := make(chan struct{})
+	go func() {
+		defer close(updatesDone)
+		checkForUpdates(updateCtx, binary)
+	}()
+	defer func() {
+		stopUpdates()
+		<-updatesDone
+	}()
+
+	var retryActivationAt time.Time
 	for {
 		session, stop := context.WithCancel(ctx)
 		restart := make(chan struct{})
 		watcherDone := make(chan struct{})
 		go func() {
 			defer close(watcherDone)
-			watchDaemon(session, stop, state, binary, restart)
-		}()
-		updatesDone := make(chan struct{})
-		go func() {
-			defer close(updatesDone)
-			checkForUpdates(session, binary)
+			watchDaemon(session, stop, state, binary, retryActivationAt, restart)
 		}()
 		err := (daemon.Client{Restart: restart}).Run(session, config, worker, daemon.HostInfo(version))
 		stop()
 		<-watcherDone
-		<-updatesDone
 		if !errors.Is(err, daemon.ErrRestartRequested) || ctx.Err() != nil {
 			return err
 		}
@@ -143,14 +184,14 @@ func foreground(ctx context.Context, args []string, state string) error {
 		if err != nil || uninstalling {
 			return err
 		}
-		logger.Infof(ctx, "Restarting Sophia daemon to load the installed update")
-		if err := execDaemon(binary); err != nil {
+		if err := activateDaemonUpdate(ctx, binary); err != nil {
 			logger.Warnf(ctx, "Could not activate the daemon update: %v", err)
+			retryActivationAt = time.Now().Add(daemonActivationRetry)
 		}
 	}
 }
 
-func watchDaemon(ctx context.Context, stop context.CancelFunc, state, binary string, restart chan<- struct{}) {
+func watchDaemon(ctx context.Context, stop context.CancelFunc, state, binary string, retryAt time.Time, restart chan<- struct{}) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var checkedBinary os.FileInfo
@@ -168,16 +209,23 @@ func watchDaemon(ctx context.Context, stop context.CancelFunc, state, binary str
 			stop()
 			return
 		}
-		if restart == nil {
+		if restart == nil || time.Now().Before(retryAt) {
 			continue
 		}
 		current, err := os.Stat(binary)
 		if err != nil || checkedBinary != nil && os.SameFile(checkedBinary, current) {
 			continue
 		}
-		checkedBinary = current
 		installed, err := binaryVersion(ctx, binary)
-		if err == nil && newerRelease(version, installed) {
+		if err != nil {
+			if ctx.Err() == nil {
+				logger.Warnf(ctx, "Could not check the installed Sophia daemon version: %v", err)
+				retryAt = time.Now().Add(daemonActivationRetry)
+			}
+			continue
+		}
+		checkedBinary = current
+		if newerRelease(version, installed) {
 			close(restart)
 			restart = nil
 		}

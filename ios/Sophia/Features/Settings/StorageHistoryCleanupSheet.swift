@@ -120,6 +120,7 @@ struct StorageHistoryCleanupSheet: View {
                         .disabled(isBusy)
                         .accessibilityIdentifier("storage-history-close")
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 AIProviderSettingsSaveBar(

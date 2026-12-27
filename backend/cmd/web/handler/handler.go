@@ -35,6 +35,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/messagepreset"
 	"github.com/fanlv/sophia/backend/services/prompt"
+	"github.com/fanlv/sophia/backend/services/reader"
 	"github.com/fanlv/sophia/backend/services/schedule"
 	"github.com/fanlv/sophia/backend/services/session"
 	"github.com/fanlv/sophia/backend/services/skills"
@@ -133,6 +134,7 @@ type Handler struct {
 	jobService               job.Service
 	messagePresetService     *messagepreset.Service
 	fileCommentsService      *filecomments.Service
+	readerLibrary            reader.Library
 	fileShareService         fileshare.Service
 	recentDirsService        agent.RecentDirsService
 	userInputService         userinput.Service

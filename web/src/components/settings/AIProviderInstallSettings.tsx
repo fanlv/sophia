@@ -526,8 +526,6 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   const [batchUpgrade, setBatchUpgrade] = useState<BatchUpgradeProgress | null>(null);
   const [expandedAIProviderId, setExpandedAIProviderId] = useState<string | null>(initialProvider ?? null);
   const [accountRefresh, setAccountRefresh] = useState(0);
-  const [showMoreProviders, setShowMoreProviders] = useState<boolean | null>(null);
-  const [showExtensions, setShowExtensions] = useState(false);
   const batchUpgradeRunningRef = useRef(false);
   const installActionRunningRef = useRef(false);
   const catalogRequest = useRef(0);
@@ -630,14 +628,10 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   const catalogById = new Map(catalog.map(provider => [provider.ai_provider_id, provider]));
   const accountById = new Map(accountProviders.map(entry => [entry.id, entry]));
   const codexAccountEntry = accountById.get('codex');
-  const directoryIds = accountProviders.length
-    ? accountProviders.filter(entry => !entry.has_runtime || catalogById.has(entry.id)).map(entry => entry.id)
-    : catalog.map(provider => provider.ai_provider_id);
-  const showInMainList = (id: string) => id === 'codex' || installedIds.has(id) || !!accountById.get(id)?.usage;
-  const primaryProviders = directoryIds.filter(showInMainList);
-  const otherProviders = directoryIds.filter(id => !showInMainList(id));
-  const extensions = accountProviders.length ? catalog.filter(provider => !accountById.has(provider.ai_provider_id)) : [];
-  const moreProvidersExpanded = showMoreProviders ?? primaryProviders.length === 0;
+  const directoryIds = [...new Set([
+    ...accountProviders.filter(entry => !entry.has_runtime || catalogById.has(entry.id)).map(entry => entry.id),
+    ...catalog.map(provider => provider.ai_provider_id),
+  ])].sort((left, right) => Number(installedIds.has(right)) - Number(installedIds.has(left)));
   const operationPending = !!(installBusy || batchUpgrade || managementPending || form || authenticationAIProvider);
   const canUpgrade = (aiProvider: CatalogAIProvider) => {
     const version = versions[aiProvider.ai_provider_id];
@@ -1682,55 +1676,14 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
       {codexAccountEntry?.profiles === 'codex' && (
         <AIProviderAccountsPanel provider={codexAccountEntry} request={authRequest} refreshKey={accountRefresh} />
       )}
-      {catalog.length === 0 && directoryIds.length === 0 && Object.keys(results).length === 0 && (
+      {directoryIds.length === 0 && Object.keys(results).length === 0 && (
         <div className="ai-provider-install-empty">{t('settings.aiProviders.empty')}</div>
       )}
 
       {accountNamesError && <pre className="ai-provider-install-request-error" role="alert">{accountNamesError}</pre>}
       <div className="ai-provider-directory-group">
-        {primaryProviders.map(renderDirectoryProvider)}
-        {otherProviders.length > 0 && (
-          <>
-            <button
-              className="ai-provider-more-toggle"
-              aria-controls="ai-provider-more-list"
-              aria-expanded={moreProvidersExpanded}
-              onClick={() => {
-                if (moreProvidersExpanded && expandedAIProviderId && otherProviders.includes(expandedAIProviderId)) {
-                  setExpandedAIProviderId(null);
-                }
-                setShowMoreProviders(!moreProvidersExpanded);
-              }}
-              type="button"
-            >
-              {t('settings.aiProviders.directory.more')}
-              <AIProviderDirectoryIcon name="chevron" />
-            </button>
-            <div id="ai-provider-more-list" className="ai-provider-install-list">
-              {otherProviders.filter(id =>
-                moreProvidersExpanded || installBusy?.id === id || !!requestErrors[id],
-              ).map(renderDirectoryProvider)}
-            </div>
-          </>
-        )}
+        {directoryIds.map(renderDirectoryProvider)}
       </div>
-      {extensions.length > 0 && (
-        <div className="ai-provider-directory-group">
-          <button className="ai-provider-more-toggle" type="button"
-            aria-expanded={showExtensions} aria-controls="ai-provider-extensions"
-            onClick={() => {
-              if (showExtensions && extensions.some(item => item.ai_provider_id === expandedAIProviderId)) setExpandedAIProviderId(null);
-              setShowExtensions(value => !value);
-            }}>
-            {t('settings.aiProviders.accounts.extensions')}
-            <AIProviderDirectoryIcon name="chevron" />
-          </button>
-          <div id="ai-provider-extensions" className="ai-provider-install-list">
-            {extensions.filter(item => showExtensions || installBusy?.id === item.ai_provider_id || requestErrors[item.ai_provider_id])
-              .map(renderCard)}
-          </div>
-        </div>
-      )}
 
       {form && (
         <div className="ai-provider-custom-form-overlay" onMouseDown={(event) => {

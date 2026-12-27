@@ -33,29 +33,43 @@ struct TwoStepVerificationView: View {
                     .onSubmit(submit)
             }
 
-            Button(inProgress ? "正在验证…" : "验证", action: submit)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(inProgress || !canSubmit)
-                .accessibilityIdentifier("connection-totp-verify")
-
-            if enrollment == nil {
-                Button(enteringRecoveryCode ? "使用验证器" : "使用恢复码") {
-                    code = ""
-                    usingRecoveryCode.toggle()
-                }
-                .frame(minHeight: 44)
-                .disabled(inProgress)
-                .accessibilityIdentifier("connection-toggle-recovery")
+            Button(action: submit) {
+                Text(inProgress ? "正在验证…" : "验证")
+                    .frame(maxWidth: .infinity)
             }
-            Button("返回登录") { model.cancelLoginVerification() }
-                .frame(minHeight: 44)
-                .disabled(inProgress)
-                .accessibilityIdentifier("connection-totp-back")
+            .buttonStyle(SophiaPrimaryFormButtonStyle())
+            .disabled(inProgress || !canSubmit)
+            .accessibilityIdentifier("connection-totp-verify")
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { secondaryActions }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 0) { secondaryActions }
+            }
+            .font(.sophia(.control, weight: .medium))
+            .disabled(inProgress)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    @ViewBuilder
+    private var secondaryActions: some View {
+        if enrollment == nil {
+            Button {
+                code = ""
+                usingRecoveryCode.toggle()
+            } label: {
+                Text(enteringRecoveryCode ? "使用验证器" : "使用恢复码")
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("connection-toggle-recovery")
+        }
+        Button { model.cancelLoginVerification() } label: {
+            Text("返回登录").frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("connection-totp-back")
     }
 
     private var canSubmit: Bool {
@@ -79,10 +93,12 @@ struct LoginRecoveryCodesView: View {
             Text("恢复码")
                 .font(.sophia(.large, weight: .semibold))
             RecoveryCodesContent(codes: model.loginRecoveryCodes)
-            Button("完成") { Task { await model.finishDisplayingLoginRecoveryCodes() } }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .accessibilityIdentifier("connection-recovery-done")
+            Button { Task { await model.finishDisplayingLoginRecoveryCodes() } } label: {
+                Text("完成")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SophiaPrimaryFormButtonStyle())
+            .accessibilityIdentifier("connection-recovery-done")
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,11 +209,13 @@ private struct TOTPSettingsSheet: View {
                             .textSelection(.enabled)
                     }
 
-                    Button(submitTitle.localizedForApp, role: action == .disable ? .destructive : nil) {
+                    Button(role: action == .disable ? .destructive : nil) {
                         Task { await submit() }
+                    } label: {
+                        Text(submitTitle.localizedForApp)
+                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(SophiaPrimaryFormButtonStyle())
                     .disabled(submitting || !canSubmit)
                     .accessibilityIdentifier("settings-totp-submit")
                 }

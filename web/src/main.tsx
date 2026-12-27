@@ -11,9 +11,9 @@ import { BootComplete } from './components/BootComplete'
 import { ConfirmationProvider } from './components/ConfirmationProvider'
 import { markBootStage, reportBootFailure } from './utils/boot'
 import { installFrontendLogForwarder } from './utils/frontend-log'
-import { normalizeAgentUrl } from './utils/appRoute'
+import { normalizeAgentUrl, readerInboxPath } from './utils/appRoute'
 import { migrateAgentStorage } from './utils/agentMigration'
-import { AUTH_EXPIRED_EVENT, getCSRFToken, setAuthPrincipal } from './auth'
+import { installAuthFetch } from './utils/authFetch'
 
 markBootStage('main-module-executing')
 
@@ -299,79 +299,39 @@ const FilePreviewPage = lazy(() =>
 )
 const TerminalPage = lazy(() => import('./components/TerminalPage'))
 
-const originalFetch: typeof window.fetch = window.fetch.bind(window)
-
-function mergeHeaders(base?: HeadersInit, extra?: HeadersInit): Headers {
-  const headers = new Headers(base)
-  if (extra) {
-    new Headers(extra).forEach((value, key) => {
-      headers.set(key, value)
-    })
-  }
-  return headers
-}
-
-function isSameOrigin(url: string): boolean {
-  try {
-    return new URL(url, window.location.href).origin === window.location.origin
-  } catch {
-    return false
-  }
-}
-
-window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-  if (input instanceof Request) {
-    // Request.url is already absolute, resolved against the document.
-    if (!isSameOrigin(input.url)) return originalFetch(input, init)
-    const headers = mergeHeaders(input.headers, init?.headers)
-    const method = (init?.method || input.method || 'GET').toUpperCase()
-    const csrf = getCSRFToken()
-    if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-CSRF-Token', csrf)
-    const req = new Request(input, { ...init, headers, credentials: init?.credentials ?? 'include' })
-    return originalFetch(req).then(handleAuthResponse)
-  }
-
-  if (!isSameOrigin(String(input))) return originalFetch(input, init)
-
-  const headers = mergeHeaders(init?.headers)
-  const method = (init?.method || 'GET').toUpperCase()
-  const csrf = getCSRFToken()
-  if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-CSRF-Token', csrf)
-  return originalFetch(input, { ...init, headers, credentials: init?.credentials ?? 'include' }).then(handleAuthResponse)
-}) as typeof window.fetch
-
-function handleAuthResponse(response: Response): Response {
-  if (response.status === 401) {
-    setAuthPrincipal(null)
-    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
-  }
-  return response
-}
+installAuthFetch()
 
 markBootStage('react-render-start')
 const pageUrl = new URL(window.location.href)
 const view = pageUrl.searchParams.get('view')
-if (view === 'file-preview' && pageUrl.searchParams.get('fileShareToken') && pageUrl.searchParams.has('path')) {
-  pageUrl.searchParams.delete('path')
-  window.history.replaceState(window.history.state, '', pageUrl)
+if (view === 'pushMessages') {
+  const inbox = new URL(readerInboxPath, pageUrl)
+  const id = pageUrl.searchParams.get('messageId')
+  if (id) inbox.searchParams.set('messageId', id)
+  window.location.replace(inbox)
+} else {
+  if (view === 'file-preview' && pageUrl.searchParams.get('fileShareToken') && pageUrl.searchParams.has('path')) {
+    pageUrl.searchParams.delete('path')
+    window.history.replaceState(window.history.state, '', pageUrl)
+  }
+  normalizeAgentUrl()
+  migrateAgentStorage()
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <BootComplete />
+      <AuthGate>
+        <ConfirmationProvider>
+          {view === 'terminal' ? (
+            <Suspense fallback={<div className="app-lazy-loading" role="status">{i18n.t('common.loading')}</div>}>
+              <TerminalPage />
+            </Suspense>
+          ) : view === 'file-preview' ? (
+            <Suspense fallback={<ArticleLoadingSkeleton label={i18n.t('filePreview.loadingFile')} />}>
+              <FilePreviewPage />
+            </Suspense>
+          ) : <App />}
+        </ConfirmationProvider>
+      </AuthGate>
+    </StrictMode>,
+  )
 }
-normalizeAgentUrl()
-migrateAgentStorage()
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BootComplete />
-    <AuthGate>
-      <ConfirmationProvider>
-        {view === 'terminal' ? (
-          <Suspense fallback={<div className="app-lazy-loading" role="status">{i18n.t('common.loading')}</div>}>
-            <TerminalPage />
-          </Suspense>
-        ) : view === 'file-preview' ? (
-          <Suspense fallback={<ArticleLoadingSkeleton label={i18n.t('filePreview.loadingFile')} />}>
-            <FilePreviewPage />
-          </Suspense>
-        ) : <App />}
-      </ConfirmationProvider>
-    </AuthGate>
-  </StrictMode>,
-)

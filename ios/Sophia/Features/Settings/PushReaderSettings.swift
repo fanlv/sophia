@@ -172,6 +172,7 @@ struct PushReaderSettingsButton: View {
                         Button("关闭") { isPresented = false }
                             .accessibilityIdentifier("push-reader-close-settings")
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .sophiaSheetStyle()

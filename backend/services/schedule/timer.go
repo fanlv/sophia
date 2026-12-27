@@ -23,13 +23,14 @@ var (
 const singleRunRetention = 24 * time.Hour
 
 type TimerJobs struct {
-	Resolve  func(context.Context, *model.ScheduledTask) (*model.TimerTarget, error)
-	Validate func(context.Context, *model.TimerTarget) error
-	Find     func(string) (*model.Job, bool)
-	List     func() []*model.Job
-	ID       func(string) string
-	Prepare  func(context.Context, *model.TimerEntry) (*model.Job, error)
-	Launch   func(context.Context, *model.TimerEntry, *model.Job) error
+	Resolve            func(context.Context, *model.ScheduledTask) (*model.TimerTarget, error)
+	RefreshRunDefaults func(context.Context, *model.TimerTarget) error
+	Validate           func(context.Context, *model.TimerTarget) error
+	Find               func(string) (*model.Job, bool)
+	List               func() []*model.Job
+	ID                 func(string) string
+	Prepare            func(context.Context, *model.TimerEntry) (*model.Job, error)
+	Launch             func(context.Context, *model.TimerEntry, *model.Job) error
 }
 
 type TimerManager struct {

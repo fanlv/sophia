@@ -62,13 +62,13 @@ async function fetchPrincipal(): Promise<AuthPrincipal> {
   return response.json() as Promise<AuthPrincipal>;
 }
 
-interface AuthGateProps { children: React.ReactNode }
+interface AuthGateProps { children: React.ReactNode; allowPublicShares?: boolean }
 
-export function AuthGate({ children }: AuthGateProps) {
+export function AuthGate({ children, allowPublicShares = true }: AuthGateProps) {
   const { t } = useTranslation();
   const gateRef = useRef<HTMLDivElement>(null);
-  const skipGate = useMemo(() => hasPublicJobShare(), []);
-  const guestFileShare = useMemo(() => hasPublicFileShare(), []);
+  const skipGate = useMemo(() => allowPublicShares && hasPublicJobShare(), [allowPublicShares]);
+  const guestFileShare = useMemo(() => allowPublicShares && hasPublicFileShare(), [allowPublicShares]);
   const [stage, setStage] = useState<GateStage>(skipGate ? 'ready' : 'probing');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -317,14 +317,16 @@ export function AuthGate({ children }: AuthGateProps) {
               disabled={submitting || (verification.mode === 'recovery' ? !verificationCode.trim() : verificationCode.length !== 6)}>
               {submitting ? t('auth.submitting') : t('totp.verify')}
             </button>
-            {verification.mode === 'totp' && (
-              <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting} onClick={() => showVerificationMode('recovery')}>{t('totp.useRecoveryCode')}</button>
-            )}
-            {verification.mode === 'recovery' && (
-              <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting} onClick={() => showVerificationMode('totp')}>{t('totp.useAuthenticator')}</button>
-            )}
-            <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting}
-              onClick={() => { setDetail(''); restartVerification(); }}>{t('totp.backToSignIn')}</button>
+            <div className="auth-gate-verification-actions">
+              {verification.mode !== 'rebind' && (
+                <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting}
+                  onClick={() => showVerificationMode(verification.mode === 'totp' ? 'recovery' : 'totp')}>
+                  {t(verification.mode === 'totp' ? 'totp.useRecoveryCode' : 'totp.useAuthenticator')}
+                </button>
+              )}
+              <button className="auth-gate-btn auth-gate-btn-secondary" type="button" disabled={submitting}
+                onClick={() => { setDetail(''); restartVerification(); }}>{t('totp.backToSignIn')}</button>
+            </div>
           </form>
         )}
         {stage === 'recoveryCodes' && recoveryResult && (

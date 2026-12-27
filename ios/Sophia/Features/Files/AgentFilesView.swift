@@ -93,33 +93,10 @@ struct AgentDirectoryBrowserView: View {
     var body: some View {
         NavigationStack(path: $routes) {
             rootContent
-                .background(SophiaTheme.canvas)
-                .sophiaNavigationTitle(jobID == nil ? "文件浏览器".localizedForApp : agentTitle)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("关闭") { dismiss() }
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                    if model.can("file.read") && (!normalizedRoot.isEmpty || !agentsWithDirectories.isEmpty) {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Menu {
-                                if !normalizedRoot.isEmpty {
-                                    Button("共享项目约定".localizedForApp) { showsConventions = true }
-                                    Button("AGENTS.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.md")) }
-                                    Button("AGENTS.local.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.local.md")) }
-                                }
-                                if !agentsWithDirectories.isEmpty {
-                                    Button("查看 Agent 的 AGENTS.md".localizedForApp) { showsInstructionsAgents = true }
-                                        .accessibilityIdentifier("agent-instructions-picker")
-                                }
-                            } label: {
-                                Image(systemName: "doc.text")
-                            }
-                            .accessibilityLabel("项目约定".localizedForApp)
-                            .accessibilityIdentifier("agent-directory-instructions")
-                        }
-                    }
-                }
+                .sophiaDialogRoot(
+                    jobID == nil ? Text("文件浏览器") : Text(verbatim: agentTitle),
+                    closeIdentifier: "files-close"
+                ) { dismiss() }
                 .navigationDestination(for: AgentDirectoryRoute.self) { route in
                     directoryView(route)
                         .sophiaNavigationTitle(route.name)
@@ -127,7 +104,7 @@ struct AgentDirectoryBrowserView: View {
                 }
         }
         .id(environmentGeneration)
-        .sophiaCenteredDialog()
+        .sophiaCenteredNavigationDialog(onSwipeToDismiss: routes.isEmpty ? { dismiss() } : nil)
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .task(id: environmentRefresh) { await loadEnvironments() }
         .sheet(isPresented: $showsAuthorizedRoots) {
@@ -145,6 +122,7 @@ struct AgentDirectoryBrowserView: View {
         .sheet(isPresented: $showsConventions) {
             NavigationStack {
                 ProjectConventionsView(workdir: normalizedRoot, environmentID: environmentID, jobID: jobID)
+                    .sophiaNavigationTitle("共享项目约定")
             }
         }
         .sheet(isPresented: $showsInstructionsAgents, onDismiss: openSelectedAgentInstructions) {
@@ -203,6 +181,9 @@ struct AgentDirectoryBrowserView: View {
                     authorizedRootsButton
                 }
                 Spacer(minLength: 0)
+                if route == nil && (!normalizedRoot.isEmpty || !agentsWithDirectories.isEmpty) {
+                    projectConventionsMenu
+                }
             }
             .padding(.horizontal, 16)
             AgentDirectoryView(
@@ -233,7 +214,30 @@ struct AgentDirectoryBrowserView: View {
                 }
             )
         }
-        .background(SophiaTheme.surface)
+        .background(SophiaTheme.canvas)
+    }
+
+    private var projectConventionsMenu: some View {
+        Menu {
+            if !normalizedRoot.isEmpty {
+                Button("共享项目约定".localizedForApp) { showsConventions = true }
+                Button("AGENTS.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.md")) }
+                Button("AGENTS.local.md") { openFile(Self.instructionsPath(normalizedRoot, "AGENTS.local.md")) }
+            }
+            if !agentsWithDirectories.isEmpty {
+                Button("查看 Agent 的 AGENTS.md".localizedForApp) { showsInstructionsAgents = true }
+                    .accessibilityIdentifier("agent-instructions-picker")
+            }
+        } label: {
+            Image(systemName: "doc.text")
+                .font(.sophia(.regular, weight: .semibold))
+                .foregroundStyle(SophiaTheme.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("项目约定".localizedForApp)
+        .accessibilityIdentifier("agent-directory-instructions")
     }
 
     private var authorizedRootsButton: some View {
@@ -418,15 +422,6 @@ private struct AgentDirectoryView: View {
             .padding(.bottom, 12)
         }
         .background(SophiaTheme.canvas)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                SophiaRefreshButton(isLoading: isLoading) {
-                    Task { await load() }
-                }
-                .accessibilityIdentifier("files-refresh")
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
         .onAppear {
             if isCurrentEnvironment(), let listedPath { onVisit(listedPath, true) }
         }
@@ -516,6 +511,11 @@ private struct AgentDirectoryView: View {
             }
             .toggleStyle(SophiaCheckmarkToggleStyle(layout: dynamicTypeSize.isAccessibilitySize ? .trailing : .compact))
             .accessibilityIdentifier("files-show-hidden")
+
+            SophiaRefreshButton(isLoading: isLoading) {
+                Task { await load() }
+            }
+            .accessibilityIdentifier("files-refresh")
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, 10)

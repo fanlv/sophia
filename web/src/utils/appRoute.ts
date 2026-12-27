@@ -1,6 +1,9 @@
 import { migratedAgentID } from './agentMigration';
 
-export type AgentView = 'stats' | 'timers' | 'graph' | 'pushMessages';
+export type AgentView = 'stats' | 'timers' | 'graph';
+
+export const readerPath = '/reader/';
+export const readerInboxPath = '/reader/?view=pushMessages';
 
 function query(): URLSearchParams {
   return new URLSearchParams(window.location.search);
@@ -32,7 +35,7 @@ export function getShareTokenFromUrl(): string | undefined {
 
 export function getAgentViewFromUrl(): AgentView | undefined {
   const view = query().get('view');
-  if (view === 'stats' || view === 'timers' || view === 'graph' || view === 'pushMessages') return view;
+  if (view === 'stats' || view === 'timers' || view === 'graph') return view;
 }
 
 export function isAgentHomeUrl(): boolean {

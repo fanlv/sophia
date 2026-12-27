@@ -387,6 +387,15 @@ func FileCommentsDir() (string, error) {
 	return filepath.Join(dir, "file-comments"), nil
 }
 
+// ReaderDataDir contains each user's saved Reader libraries and annotations.
+func ReaderDataDir() (string, error) {
+	dir, err := SophiaDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "reader"), nil
+}
+
 // PromptsDir returns {LOCAL_MEMORY}/sophia/config/prompts/, the
 // human-maintained prompt directory.
 func PromptsDir() (string, error) {

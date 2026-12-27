@@ -14,6 +14,16 @@ extension ExecutionEnvironmentInfo {
         let system = [operatingSystemName, arch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         return [hostname ?? "", system].filter { !$0.isEmpty }.joined(separator: " · ")
     }
+
+    var statusIndicator: SophiaStatusIndicator {
+        let tint: Color = switch status {
+        case "online": SophiaTheme.accentDeep
+        case "disabled": SophiaTheme.warning
+        case "revoked": SophiaTheme.failed
+        default: SophiaTheme.secondaryText
+        }
+        return SophiaStatusIndicator(text: displayStatus, tint: tint)
+    }
 }
 
 struct ExecutionEnvironmentIcon: View {
@@ -42,33 +52,6 @@ struct ExecutionEnvironmentIcon: View {
     }
 }
 
-struct ExecutionEnvironmentStatus: View {
-    let environment: ExecutionEnvironmentInfo
-
-    private var tint: Color {
-        switch environment.status {
-        case "online": SophiaTheme.accentDeep
-        case "disabled": SophiaTheme.warning
-        case "revoked": SophiaTheme.failed
-        default: SophiaTheme.secondaryText
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(tint).frame(width: 5, height: 5)
-                .accessibilityHidden(true)
-            Text(environment.displayStatus)
-                .font(.sophia(.compact, weight: .medium))
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(tint.opacity(0.12), in: Capsule())
-    }
-}
-
 struct ExecutionEnvironmentLabel: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -90,7 +73,7 @@ struct ExecutionEnvironmentLabel: View {
             Text(name)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             if let environment {
-                ExecutionEnvironmentStatus(environment: environment)
+                environment.statusIndicator
             }
         }
         .accessibilityElement(children: .combine)
@@ -106,17 +89,28 @@ struct ExecutionEnvironmentPicker: View {
     @Binding var selection: String
     var allowsAll = false
     var showsTitle = false
+    var title = "执行环境"
+    var placeholder: String?
+    var includesUnlistedLocal = true
     var canSelect: (ExecutionEnvironmentInfo) -> Bool = { _ in true }
     let identifier: String
     var choiceIdentifier: String?
     var onOpen: (() -> Void)?
 
     private var selected: ExecutionEnvironmentInfo? { environments.first { $0.id == selection } }
+    private var isPlaceholder: Bool { selection.isEmpty && placeholder != nil }
+    private var selectionName: String {
+        if selection.isEmpty, let placeholder { return placeholder.localizedForApp }
+        return ExecutionEnvironmentLabel.name(for: selection, environment: selected)
+    }
 
     private var choices: [SophiaChoice] {
         var rows: [SophiaChoice] = []
         if allowsAll { rows.append(choice(id: "", environment: nil)) }
-        rows.append(choice(id: "local", environment: environments.first { $0.id == "local" }))
+        let local = environments.first { $0.id == "local" }
+        if includesUnlistedLocal || local != nil {
+            rows.append(choice(id: "local", environment: local))
+        }
         rows.append(contentsOf: environments.filter { $0.id != "local" }.map { choice(id: $0.id, environment: $0) })
         if !selection.isEmpty, selection != "local", selected == nil {
             rows.append(choice(id: selection, environment: nil))
@@ -125,59 +119,74 @@ struct ExecutionEnvironmentPicker: View {
     }
 
     private func choice(id: String, environment: ExecutionEnvironmentInfo?) -> SophiaChoice {
-        let subtitle = [environment?.displayStatus, environment?.deviceSummary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return SophiaChoice(
+        SophiaChoice(
             id: id, title: ExecutionEnvironmentLabel.name(for: id, environment: environment),
-            detail: subtitle, disabled: id != selection && environment.map { !canSelect($0) } == true,
+            detail: environment?.deviceSummary, status: environment?.statusIndicator,
+            disabled: id != selection && environment.map { !canSelect($0) } == true,
             systemImage: ExecutionEnvironmentIcon.symbol(for: id)
         )
     }
 
     var body: some View {
-        Button {
-            sophiaDismissKeyboard()
-            onOpen?()
-            isPresented = true
-        } label: {
-            let layout = showsTitle && dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                if showsTitle {
-                    Text("执行环境".localizedForApp)
-                        .font(.sophia(.detail, weight: .medium))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                HStack(spacing: 6) {
-                    ExecutionEnvironmentLabel(id: selection, environment: selected)
-                    Image(systemName: "chevron.down")
-                        .font(.sophia(.compact, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                }
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.primaryText)
+        VStack(alignment: .leading, spacing: 6) {
+            if showsTitle {
+                Text(title.localizedForApp)
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .sophiaFieldSurface(cornerRadius: 7, focused: isPresented)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+            Button {
+                sophiaDismissKeyboard()
+                onOpen?()
+                isPresented = true
+            } label: {
+                triggerLabel
+            }
+            .buttonStyle(.plain)
+            .opacity(isEnabled ? 1 : 0.55)
+            .accessibilityLabel(title.localizedForApp)
+            .accessibilityValue([selectionName, selected?.displayStatus].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityIdentifier(identifier)
         }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.55)
-        .accessibilityLabel("执行环境".localizedForApp)
-        .accessibilityValue([ExecutionEnvironmentLabel.name(for: selection, environment: selected), selected?.displayStatus]
-            .compactMap { $0 }.joined(separator: ", "))
-        .accessibilityIdentifier(identifier)
         .sheet(isPresented: $isPresented) {
             SophiaChoiceSheet(
-                title: "执行环境", choices: choices, selection: selectionBinding,
+                title: title, choices: choices, selection: selectionBinding,
                 accessibilityPrefix: choiceIdentifier ?? "\(identifier)-choice"
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
+    }
+
+    private var triggerLabel: some View {
+        HStack(spacing: 8) {
+            if !isPlaceholder { ExecutionEnvironmentIcon(id: selection) }
+            if showsTitle {
+                WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
+                    selectionText
+                    selected?.statusIndicator
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                selectionText
+            }
+            Image(systemName: "chevron.down")
+                .font(.sophia(.compact, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+        }
+        .padding(.horizontal, showsTitle ? 12 : 8)
+        .padding(.vertical, 6)
+        .frame(minHeight: showsTitle ? 48 : 32)
+        .sophiaFieldSurface(cornerRadius: showsTitle ? 12 : 8, focused: isPresented)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private var selectionText: some View {
+        Text(verbatim: selectionName)
+            .font(.sophia(.detail, weight: .semibold))
+            .foregroundStyle(isPlaceholder ? SophiaTheme.secondaryText : SophiaTheme.primaryText)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (showsTitle ? 2 : 1))
     }
 
     private var selectionBinding: Binding<String> {

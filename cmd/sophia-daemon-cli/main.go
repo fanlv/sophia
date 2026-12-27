@@ -30,9 +30,9 @@ const help = `Usage: sophia-daemon-cli [--state-dir DIR] <command>
   version               Print the daemon version.
 
 For daily use, pair and then run service install. If the daemon is already
-running, run reports that and exits. Release builds also check for updates
-automatically while running. See pair --help for unattended enrollment
-and uninstall --help for offline removal.
+running, run reports that and exits. Release builds check for updates at
+startup and periodically, download new releases, and switch when idle.
+See pair --help for unattended enrollment and uninstall --help for offline removal.
 `
 
 const helpChinese = `用法：sophia-daemon-cli [--state-dir DIR] <命令>
@@ -46,7 +46,8 @@ const helpChinese = `用法：sophia-daemon-cli [--state-dir DIR] <命令>
   version               显示当前版本。
 
 日常使用时，配对后执行 service install 即可。已运行时再次执行 run
-只会提示当前状态。发行版在运行期间会自动检查更新。离线卸载见 uninstall --help。
+只会提示当前状态。发行版会在启动时和运行期间自动检查，下载新版并在空闲时切换。
+离线卸载见 uninstall --help。
 `
 
 func localText(english, chinese string) string {

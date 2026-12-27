@@ -355,20 +355,9 @@ func (s *Service) Mutate(ctx context.Context, action, id string, request model.C
 		if err != nil {
 			return nil, err
 		}
-		if name == "" {
-			name = strings.TrimSpace(info.Email)
-			if name == "" {
-				shortID, _, _ := strings.Cut(candidate.Info.ID, "-")
-				name = "Codex " + shortID
-			}
-		}
-		info.ID, info.Name, info.Note = candidate.Info.ID, name, strings.TrimSpace(request.Note)
-		info.CreatedAt, info.UpdatedAt, info.LastUsedAt = candidate.Info.CreatedAt, time.Now().UnixMilli(), candidate.Info.LastUsedAt
-		candidate.Info, candidate.Identity = info, identity
-		for _, existing := range state.Accounts {
-			if existing.Info.ID != candidate.Info.ID && existing.Auth == candidate.Auth && sameText(existing.Config, candidate.Config) {
-				return nil, fmt.Errorf("%w as account %q (%s); update that record instead", errDuplicateAccountFiles, existing.Info.Name, existing.Info.ID)
-			}
+		candidate.Info, candidate.Identity = accountMetadata(candidate.Info, info, name, request.Note), identity
+		if existing := duplicateAccountFiles(state.Accounts, candidate); existing != nil {
+			return nil, fmt.Errorf("%w as account %q (%s); update that record instead", errDuplicateAccountFiles, existing.Info.Name, existing.Info.ID)
 		}
 	case "activate", "delete":
 		if index < 0 {
@@ -539,6 +528,30 @@ func (s *Service) Mutate(ctx context.Context, action, id string, request model.C
 		return nil, err
 	}
 	return s.response(state, files, env), nil
+}
+
+func accountMetadata(previous, info model.CodexAccount, name, note string) model.CodexAccount {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = strings.TrimSpace(info.Email)
+		if name == "" {
+			shortID, _, _ := strings.Cut(previous.ID, "-")
+			name = "Codex " + shortID
+		}
+	}
+	info.ID, info.Name, info.Note = previous.ID, name, strings.TrimSpace(note)
+	info.CreatedAt, info.UpdatedAt, info.LastUsedAt = previous.CreatedAt, time.Now().UnixMilli(), previous.LastUsedAt
+	return info
+}
+
+func duplicateAccountFiles(accounts []repository.StoredCodexAccount, candidate repository.StoredCodexAccount) *repository.StoredCodexAccount {
+	for i := range accounts {
+		existing := &accounts[i]
+		if existing.Info.ID != candidate.Info.ID && existing.Auth == candidate.Auth && sameText(existing.Config, candidate.Config) {
+			return existing
+		}
+	}
+	return nil
 }
 
 func appendOperation(state *repository.CodexAccountStore, operation model.CodexAccountOperation) {

@@ -228,6 +228,12 @@ final class SophiaUITests: XCTestCase {
         pushMessages.tap()
         XCTAssertTrue(app.navigationBars["推送消息"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["暂无推送消息"].exists)
+        let pushFilters = app.segmentedControls["push-messages-read-filter"]
+        XCTAssertTrue(pushFilters.buttons["未读"].exists)
+        pushFilters.buttons["未读"].tap()
+        XCTAssertTrue(app.staticTexts["暂无未读推送消息"].exists)
+        pushFilters.buttons["已读"].tap()
+        XCTAssertTrue(app.staticTexts["暂无已读推送消息"].exists)
         XCTAssertFalse(app.searchFields.firstMatch.exists)
         app.navigationBars.buttons["返回"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
@@ -242,6 +248,33 @@ final class SophiaUITests: XCTestCase {
         XCTAssertEqual(app.textFields["connection-server"].value as? String, "https://quartet.example.test/")
         XCTAssertEqual(app.textFields["connection-username"].value as? String, "admin")
         XCTAssertEqual(app.secureTextFields["connection-password"].value as? String, "请输入密码")
+    }
+
+    func testSettingsDestinationsHaveOneBackButton() {
+        for (identifier, title) in [
+            ("settings-project-conventions", "共享项目约定"),
+            ("settings-execution-environments", "执行环境")
+        ] {
+            launchDashboard()
+            app.openHomeAction("home-settings-button")
+            let settingsBar = app.navigationBars["设置"]
+            XCTAssertTrue(settingsBar.waitForExistence(timeout: 3))
+
+            let entry = app.buttons[identifier]
+            for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
+            XCTAssertTrue(entry.isHittable)
+            entry.tap()
+
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 3))
+            let backButtons = bar.buttons.matching(identifier: "返回")
+            XCTAssertEqual(backButtons.count, 1)
+            if identifier == "settings-execution-environments" {
+                XCTAssertTrue(app.buttons["execution-environment-local"].waitForExistence(timeout: 3))
+                backButtons.firstMatch.tap()
+                XCTAssertTrue(settingsBar.waitForExistence(timeout: 3))
+            }
+        }
     }
 
     func testLongChatFirstMessageStartsNearNavigationBar() {
@@ -462,7 +495,7 @@ final class SophiaUITests: XCTestCase {
         let upgradeAction = app.buttons["ai-provider-catalog-action-upgrade"]
         XCTAssertTrue(upgradeAction.waitForExistence(timeout: 3))
         upgradeAction.tap()
-        XCTAssertTrue(app.navigationBars["升级这个 AI 提供商？"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["升级这个 AI 提供商？"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["ai-provider-catalog-confirm"].exists)
         app.buttons["ai-provider-catalog-confirm"].tap()
         XCTAssertTrue(app.staticTexts.matching(
@@ -515,7 +548,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ai-provider-catalog-upgrade-all"].waitForExistence(timeout: 5))
 
         app.buttons["ai-provider-catalog-upgrade-all"].tap()
-        XCTAssertTrue(app.navigationBars["更新全部 AI 提供商？"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["更新全部 AI 提供商？"].waitForExistence(timeout: 3))
         let confirmation = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "TraeCode", "Codex")
         ).firstMatch
@@ -538,7 +571,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["3 个可更新"].waitForExistence(timeout: 5))
 
         app.buttons["ai-provider-catalog-upgrade-all"].tap()
-        XCTAssertTrue(app.navigationBars["更新全部 AI 提供商？"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["更新全部 AI 提供商？"].waitForExistence(timeout: 3))
         app.buttons["ai-provider-catalog-confirm"].tap()
 
         XCTAssertTrue(app.descendants(matching: .any).matching(

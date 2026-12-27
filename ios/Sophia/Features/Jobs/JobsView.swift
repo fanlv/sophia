@@ -2,14 +2,18 @@ import SwiftUI
 import UIKit
 
 struct JobsView: View {
-    enum Destination: Hashable {
+    enum JobList: Hashable {
+        case taskList
         case sessionFavorites
+    }
+
+    enum Destination: Hashable {
         case scheduledTasks
         case timerExecution(TimerExecution, timeZone: String?)
         case stats
         case settings
         case graphLaunch
-        case job(ChatRoute, returnsToTaskList: Bool = false)
+        case job(ChatRoute, returningTo: JobList? = nil)
         case jobDetail(JobSummary)
         case taskPush(TaskPushDestination)
     }
@@ -54,6 +58,7 @@ struct JobsView: View {
     @Binding var path: [Destination]
     @Binding var homeSelection: HomeSelection?
     @Binding var presentsTaskList: Bool
+    @Binding var presentsSessionFavorites: Bool
     @Binding var returningDirectlyHome: Bool
     @Binding var homeAgentOverride: HomeScope?
     @Binding var homeRestoreAttempt: UInt
@@ -71,11 +76,6 @@ struct JobsView: View {
             homePage
                 .navigationDestination(for: Destination.self) { destination in
                     switch destination {
-                    case .sessionFavorites:
-                        SessionFavoritesView { route in
-                            guard path.last == .sessionFavorites else { return }
-                            path.append(.job(route))
-                        }
                     case .scheduledTasks:
                         ScheduledTasksView(
                             selection: $scheduledTasksSelection,
@@ -138,14 +138,16 @@ struct JobsView: View {
         }
         .onChange(of: path) { previous, current in
             timerJobRequest = nil
-            let shouldRestoreTaskList = !returningDirectlyHome
+            let shouldRestoreJobList = !returningDirectlyHome && current.isEmpty
             returningDirectlyHome = false
             guard previous.count > current.count else { return }
             switch previous.first {
             case .taskPush(let destination):
                 model.dismissTaskPushDestination(destination)
-            case .job(_, returnsToTaskList: true):
-                if shouldRestoreTaskList, current.isEmpty { presentsTaskList = true }
+            case .job(_, returningTo: .taskList) where shouldRestoreJobList:
+                presentsTaskList = true
+            case .job(_, returningTo: .sessionFavorites) where shouldRestoreJobList:
+                presentsSessionFavorites = true
             default:
                 break
             }
@@ -221,7 +223,7 @@ struct JobsView: View {
     }
 
     private var favoritesRefreshRevision: UInt64? {
-        guard path.isEmpty, scenePhase == .active, model.connectionState.isConnected else { return nil }
+        guard path.isEmpty, !presentsSessionFavorites, scenePhase == .active, model.connectionState.isConnected else { return nil }
         return model.connectionRevision
     }
 
@@ -455,7 +457,7 @@ struct JobsView: View {
             if model.can("job.read") {
                 toolbarButton("收藏的会话", icon: "star", identifier: "session-favorites-button") {
                     sophiaDismissKeyboard()
-                    path.append(.sessionFavorites)
+                    presentsSessionFavorites = true
                 }
             }
 
@@ -541,12 +543,18 @@ struct JobsView: View {
     }
 }
 
-private struct SessionFavoritesView: View {
+struct SessionFavoritesDialog: View {
+    struct Selection {
+        var environmentID = ""
+        var topFavoriteID: String?
+    }
+
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var opening: SessionFavorite?
     @State private var favoriteEnvironments: [ExecutionEnvironmentInfo] = []
-    @State private var favoriteEnvironmentID = ""
+    @Binding var selection: Selection
     let onOpen: (ChatRoute) -> Void
 
     private var refreshRevision: UInt64? {
@@ -555,8 +563,20 @@ private struct SessionFavoritesView: View {
     }
 
     var body: some View {
+        NavigationStack {
+            favoritesPage
+        }
+        .sophiaCenteredNavigationDialog { dismiss() }
+        .sheet(item: $model.presentedError) { error in
+            ErrorDetailView(error: error)
+        }
+    }
+
+    private var favoritesPage: some View {
         let state = model.sessionFavorites
-        ScrollView {
+        let environmentID = selection.environmentID
+        let items = state.items?.filter { environmentID.isEmpty || ($0.environmentId ?? "local") == environmentID }
+        return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let error = state.loadError {
                     ContentUnavailableView {
@@ -568,20 +588,24 @@ private struct SessionFavoritesView: View {
                             .accessibilityIdentifier("session-favorites-error")
                     }
                 }
-                if favoriteEnvironments.count > 1 || !favoriteEnvironmentID.isEmpty {
-                    ExecutionEnvironmentPicker(environments: favoriteEnvironments, selection: $favoriteEnvironmentID,
+                if favoriteEnvironments.count > 1 || !environmentID.isEmpty {
+                    ExecutionEnvironmentPicker(environments: favoriteEnvironments, selection: $selection.environmentID,
                                                allowsAll: true, identifier: "favorite-environment-filter")
                 }
-                if let items = state.items?.filter({ favoriteEnvironmentID.isEmpty || ($0.environmentId ?? "local") == favoriteEnvironmentID }),
-                   !items.isEmpty {
+                if let items, !items.isEmpty {
                     LazyVStack(spacing: 0) {
                         ForEach(items) { favorite in
-                            if favorite.id != items.first?.id {
-                                Divider().overlay(SophiaTheme.divider).padding(.horizontal, 14)
+                            VStack(spacing: 0) {
+                                favoriteRow(favorite)
+                                if favorite.id != items.last?.id {
+                                    Rectangle()
+                                        .fill(SophiaTheme.divider)
+                                        .frame(height: 1)
+                                }
                             }
-                            favoriteRow(favorite)
                         }
                     }
+                    .scrollTargetLayout()
                     .sophiaRecordListStyle()
                 } else if state.loadError == nil {
                     if state.items == nil {
@@ -593,13 +617,12 @@ private struct SessionFavoritesView: View {
                     }
                 }
             }
-            .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .background(SophiaTheme.canvas)
-        .sophiaNavigationTitle("收藏的会话")
-        .sophiaPlainNavigationBackButton()
         .accessibilityIdentifier("session-favorites-list")
+        .scrollPosition(id: $selection.topFavoriteID, anchor: .top)
+        .sophiaDialogRoot(Text("收藏的会话"), closeIdentifier: "session-favorites-close") { dismiss() }
         .refreshable { await model.refreshSessionFavorites() }
         .task(id: refreshRevision) {
             guard refreshRevision != nil else { return }
@@ -727,9 +750,7 @@ struct TaskListDialog: View {
         NavigationStack {
             taskListPage
         }
-        .toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .sophiaCenteredDialog(onSwipeToDismiss: { dismiss() })
+        .sophiaCenteredNavigationDialog { dismiss() }
         .sheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
@@ -789,16 +810,7 @@ struct TaskListDialog: View {
             .padding(.bottom, 12)
         }
         .accessibilityIdentifier("task-list-scroll")
-        .accessibilityAction(.escape) { dismiss() }
-        .background(SophiaTheme.canvas)
-        .sophiaNavigationTitle("任务列表")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("关闭") { dismiss() }
-                    .accessibilityIdentifier("task-list-close")
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
+        .sophiaDialogRoot(Text("任务列表"), closeIdentifier: "task-list-close") { dismiss() }
         .refreshable { await model.refreshDashboard() }
         .task(id: model.connectionState.isConnected) {
             guard model.connectionState.isConnected else { return }

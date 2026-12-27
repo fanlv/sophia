@@ -17,6 +17,10 @@ func platformLock(file *os.File) error {
 	return err
 }
 
+func platformProcessAlive(pid int) bool {
+	return unix.Kill(pid, 0) == nil
+}
+
 func execDaemon(binary string) error {
 	return unix.Exec(binary, append([]string{binary}, os.Args[1:]...), os.Environ())
 }

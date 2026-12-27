@@ -12,6 +12,7 @@ enum SophiaTheme {
     static let fieldFill = dynamic(light: 0xF1F5F2, dark: 0x18221B)
     static let fieldBorder = dynamic(light: 0xE0E7E1, dark: 0x2C3A30)
     static let dialogBackdrop = Color.black.opacity(0.24)
+    static let formButtonCornerRadius: CGFloat = 12
 
     // Forest green owns brand and primary actions; amber remains semantic warning.
     private static let lightAccent: UInt32 = 0x16A34A
@@ -758,6 +759,10 @@ private struct RunningSweepSegment: Shape {
 }
 
 extension View {
+    func sophiaFormButtonBorder() -> some View {
+        buttonBorderShape(.roundedRectangle(radius: SophiaTheme.formButtonCornerRadius))
+    }
+
     func sophiaFieldSurface(cornerRadius: CGFloat = 12, focused: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(focused ? SophiaTheme.surface : SophiaTheme.fieldFill, in: shape)
@@ -793,6 +798,25 @@ extension View {
         .presentationBackground(SophiaTheme.dialogBackdrop)
     }
 
+    func sophiaCenteredNavigationDialog(onSwipeToDismiss: (() -> Void)?) -> some View {
+        toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .sophiaCenteredDialog(onSwipeToDismiss: onSwipeToDismiss)
+    }
+
+    func sophiaDialogRoot(_ title: Text, closeIdentifier: String, onClose: @escaping () -> Void) -> some View {
+        background(SophiaTheme.canvas)
+            .sophiaNavigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭", action: onClose)
+                        .accessibilityIdentifier(closeIdentifier)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            .accessibilityAction(.escape) { onClose() }
+    }
+
     /// Keeps navigation titles on the same typeface and size as the dashboard's
     /// agent title while retaining a real navigation title for accessibility.
     func sophiaNavigationTitle(_ title: String) -> some View {
@@ -826,6 +850,25 @@ extension View {
         return background(SophiaTheme.surface, in: shape)
             .clipShape(shape)
             .overlay { shape.strokeBorder(SophiaTheme.divider).allowsHitTesting(false) }
+    }
+}
+
+struct SophiaPrimaryFormButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let tone: SophiaConfirmationTone = configuration.role == .destructive ? .destructive : .standard
+        return configuration.label
+            .font(.sophia(.control, weight: .semibold))
+            .foregroundStyle(isEnabled ? tone.actionForeground : SophiaTheme.secondaryText)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .background(isEnabled ? tone.actionColor : SophiaTheme.elevated,
+                        in: .rect(cornerRadius: SophiaTheme.formButtonCornerRadius))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Rectangle())
     }
 }
 
@@ -1397,11 +1440,28 @@ struct SophiaUsageBadgeRow: View {
     }
 }
 
+struct SophiaStatusIndicator: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().fill(tint)
+                .frame(width: 5, height: 5)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .font(.sophia(.compact, weight: .medium))
+        }
+        .foregroundStyle(tint)
+    }
+}
+
 /// 标准“选一个”弹窗里的一行。`disabled` 用于当前不可选、但仍需要让用户看到的选项。
 struct SophiaChoice: Identifiable {
     let id: String
     let title: String
     let detail: String?
+    let status: SophiaStatusIndicator?
     /// 补充信息（如 AI 提供商的版本号），与 `detail` 在同一条副标题中显示。
     /// 内容由调用方拼好并本地化，弹窗不再二次查表。
     let footnote: String?
@@ -1424,6 +1484,7 @@ struct SophiaChoice: Identifiable {
         id: String,
         title: String,
         detail: String? = nil,
+        status: SophiaStatusIndicator? = nil,
         footnote: String? = nil,
         footnoteIsFailure: Bool = false,
         badges: [SophiaUsageBadge] = [],
@@ -1438,6 +1499,7 @@ struct SophiaChoice: Identifiable {
         self.id = id
         self.title = title
         self.detail = detail
+        self.status = status
         self.footnote = footnote
         self.footnoteIsFailure = footnoteIsFailure
         self.badges = badges
@@ -1459,6 +1521,7 @@ struct SophiaChoiceSheet: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let title: String
     let choices: [SophiaChoice]
@@ -1560,6 +1623,9 @@ struct SophiaChoiceSheet: View {
         let selected = choice.id == selection
         let detail = resolvedDetail(choice)
         let footnote = resolvedFootnote(choice)
+        let title = Text(choice.title.localizedForApp)
+            .font(.sophia(.control, weight: .semibold))
+            .foregroundStyle(SophiaTheme.primaryText)
         // 选中按钮和错误入口必须是兄弟节点：嵌在 Button label 里的按钮收不到点击。
         return HStack(spacing: 0) {
             Button {
@@ -1572,7 +1638,8 @@ struct SophiaChoiceSheet: View {
                             .font(.sophia(.regular, weight: .semibold))
                             .foregroundStyle(SophiaTheme.accentDeep)
                             .frame(width: 32, height: 32)
-                            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                            .background(selected ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated,
+                                        in: RoundedRectangle(cornerRadius: 8))
                             .accessibilityHidden(true)
                     } else {
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -1585,10 +1652,14 @@ struct SophiaChoiceSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(choice.title.localizedForApp)
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let status = choice.status {
+                            WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
+                                title
+                                status
+                            }
+                        } else {
+                            title
+                        }
                         if detail != nil || footnote != nil {
                             HStack(spacing: 4) {
                                 if let detail {
@@ -1611,7 +1682,7 @@ struct SophiaChoiceSheet: View {
                                         )
                                 }
                             }
-                            .lineLimit(1)
+                            .lineLimit(detailLineLimit(for: choice))
                             .truncationMode(choice.detailTruncationMode)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -1621,13 +1692,15 @@ struct SophiaChoiceSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     // 额度角标可能折成多行，始终按内容的完整高度撑开选项行。
                     .fixedSize(horizontal: false, vertical: true)
 
-                    if choice.systemImage != nil, selected {
+                    if choice.systemImage != nil {
                         Image(systemName: "checkmark")
                             .font(.sophia(.detail, weight: .semibold))
                             .foregroundStyle(SophiaTheme.accentDeep)
+                            .opacity(selected ? 1 : 0)
                             .accessibilityHidden(true)
                     } else {
                         Spacer(minLength: 8)
@@ -1686,6 +1759,11 @@ struct SophiaChoiceSheet: View {
         }
     }
 
+    private func detailLineLimit(for choice: SophiaChoice) -> Int? {
+        if dynamicTypeSize.isAccessibilitySize { return nil }
+        return choice.status == nil ? 1 : 2
+    }
+
     /// 和主标题一字不差的副标题没有信息量，直接不显示。
     private func resolvedDetail(_ choice: SophiaChoice) -> String? {
         guard let detail = choice.detail?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1703,7 +1781,7 @@ struct SophiaChoiceSheet: View {
 
     private func choiceLabel(_ choice: SophiaChoice) -> String {
         let badges = choice.badges.map(\.accessibilityText).joined(separator: ", ")
-        return [choice.title.localizedForApp, resolvedDetail(choice), choice.footnote, badges]
+        return [choice.title.localizedForApp, choice.status?.text, resolvedDetail(choice), choice.footnote, badges]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")

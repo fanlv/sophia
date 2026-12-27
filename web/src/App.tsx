@@ -59,20 +59,17 @@ const StatsPage = lazy(() =>
 );
 
 const TimerManagement = lazy(() => import('./components/TimerManagement'));
-const PushMessagesPage = lazy(() => import('./components/PushMessagesPage'));
 
 const agentViewPermissions = {
   stats: 'stats.read',
   timers: 'schedule.read',
   graph: 'workflow.read',
-  pushMessages: 'job.read',
 } satisfies Record<AgentView, string>;
 
 const agentViewTitles = {
   stats: 'stats.title',
   timers: 'timers.title',
   graph: 'graph.header.title',
-  pushMessages: 'pushMessages.title',
 } satisfies Record<AgentView, string>;
 
 function LazyPageFallback() {
@@ -1051,7 +1048,6 @@ function AgentApp() {
               />
             )}
             {visibleView === 'timers' && <TimerManagement permissions={principal.permissions} />}
-            {visibleView === 'pushMessages' && <PushMessagesPage key={principal.user.id} refreshKey={homeRefreshKey} />}
             {visibleView === 'graph' && (
               <GraphWorkflowPage
                 onDirtyChange={handleGraphDirtyChange}

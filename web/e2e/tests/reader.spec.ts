@@ -1,0 +1,689 @@
+import { spawn, execFile } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { e2eBackendURL, e2eFrontendURL, e2ePassword, e2eUsername } from '../fixtures/e2e-environment'
+import { detached, stopChild } from '../fixtures/processes'
+import { addReaderUser } from '../fixtures/reader-users'
+import { expect, test, type Page } from '../fixtures/test'
+
+declare global {
+  interface Window {
+    readerCopied: string[]
+    readerPrinted: boolean
+  }
+}
+
+test.use({ locale: 'zh-CN', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+test.describe.configure({ mode: 'default' })
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b8AAAAASUVORK5CYII=', 'base64')
+const readerApi = (endpoint: string, params: Record<string, string> = {}) =>
+  `/api/v1/reader/${endpoint}?${new URLSearchParams(params)}`
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const title = (page: Page) => page.locator('.article-title')
+const directInput = (page: Page) => page.getByRole('textbox', { name: '输入文件路径打开' })
+const tree = (page: Page) => page.getByRole('navigation', { name: '目录树' })
+
+async function fixture(prefix: string) {
+  return realpath(await mkdtemp(path.join(process.env.QUARTET_E2E_RUN_DIR!, 'local-memory', `reader-${prefix}-`)))
+}
+
+function pageForFile(file: string) {
+  return `/reader/?${new URLSearchParams({ path: file })}`
+}
+
+async function openPath(page: Page, file: string) {
+  await directInput(page).fill(file)
+  await directInput(page).press('Enter')
+}
+
+async function clipboardFixture(page: Page) {
+  await page.addInitScript(() => {
+    window.readerCopied = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { window.readerCopied.push(text) } },
+    })
+    window.print = () => { window.readerPrinted = true }
+  })
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  expect(await page.evaluate(() => Array.from(
+    document.querySelectorAll('body,.app,.workspace,#reading,.body-layout,.article,.toolbar'),
+  ).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className))).toEqual([])
+}
+
+async function addLibraryDirectory(page: Page, directory: string) {
+  await page.locator('.side-footer').getByRole('button', { name: '添加目录' }).click()
+  const dialog = page.getByRole('dialog', { name: '添加目录' })
+  await dialog.getByLabel('目录路径').fill(directory)
+  await dialog.getByRole('button', { name: '添加目录', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
+async function removeLibraryDirectory(page: Page, name: string) {
+  await button(page, `管理目录 ${name}`).click()
+  await tree(page).getByRole('button', { name: '移除目录', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '移除目录' })
+  await dialog.getByRole('button', { name: '移除目录', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
+test('Reader opens in its own tab and enforces sessions, CSRF, and file permission', async ({ page, browser, request }) => {
+  await page.goto('/')
+  const entry = page.getByRole('group', { name: /工具|Tools/ }).getByRole('link', { name: 'Reader' })
+  const popupReady = page.waitForEvent('popup')
+  await entry.click()
+  const popup = await popupReady
+  await expect(popup).toHaveURL(/\/reader\/$/)
+  await expect(popup.getByRole('complementary', { name: '本地文库' })).toBeVisible()
+  await expect(popup.getByLabel('环境', { exact: true })).toHaveValue('local')
+  await expect(popup.locator('.app-sidebar-tools')).toHaveCount(0)
+  await expect(page).not.toHaveURL(/\/reader\//)
+
+  const dir = await fixture('auth')
+  const file = path.join(dir, '登录验证.md')
+  await writeFile(file, '# 登录验证')
+  const anonymous = await browser.newContext({ baseURL: e2eFrontendURL })
+  try {
+    const routes = {
+      GET: ['library', 'index', 'fs/list', 'fs/file', 'file', 'image', 'comments'],
+      POST: ['library', 'fs/open', 'comments'], PATCH: ['comments'], PUT: ['comments'], DELETE: ['library', 'comments'],
+    }
+    for (const [method, endpoints] of Object.entries(routes)) {
+      for (const endpoint of endpoints) {
+        const result = await anonymous.request.fetch(readerApi(endpoint, { path: file }), { method })
+        expect(result.status(), `${method} ${endpoint}`).toBe(401)
+      }
+    }
+    const protectedPage = await anonymous.newPage()
+    await protectedPage.goto(pageForFile(file) + '&shareToken=public&jobId=public')
+    await expect(protectedPage.getByTestId('auth-gate')).toHaveAttribute('data-stage', 'login')
+    await expect(protectedPage.locator('.workspace')).toHaveCount(0)
+    await protectedPage.getByTestId('auth-gate-username').fill(e2eUsername)
+    await protectedPage.getByTestId('auth-gate-password').fill(e2ePassword)
+    await protectedPage.getByTestId('auth-gate-submit-button').click()
+    await expect(title(protectedPage)).toHaveText('登录验证')
+    expect((await anonymous.request.post(readerApi('fs/open'), { data: { path: file } })).status()).toBe(403)
+    await anonymous.clearCookies()
+    await button(protectedPage, '刷新目录和正文').click()
+    await expect(protectedPage.getByTestId('auth-gate')).toHaveAttribute('data-stage', 'login')
+    await expect(title(protectedPage)).toHaveCount(0)
+  } finally {
+    await anonymous.close()
+  }
+
+  const restricted = await addReaderUser(request, ['agent.read'])
+  try {
+    expect((await request.get(readerApi('library'), { headers: restricted.headers })).status()).toBe(403)
+  } finally {
+    await restricted.dispose()
+  }
+})
+
+test('Reader preserves Markdown rendering, reading controls, and responsive layout', async ({ page }) => {
+  test.setTimeout(45_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  const external: string[] = []
+  await page.route('https://example.invalid/**', route => {
+    external.push(route.request().url())
+    return route.abort()
+  })
+  await clipboardFixture(page)
+  const dir = await fixture('rendering')
+  await mkdir(path.join(dir, '旅行随笔'))
+  await writeFile(path.join(dir, '旅行随笔', '山景.png'), png)
+  const filler = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 段正文用于验证章节跳转和阅读位置恢复。`).join('\n\n')
+  const article = path.join(dir, '旅行随笔', '山行.md')
+  const guide = path.join(dir, 'Markdown 速查.md')
+  await writeFile(article, `# 山行\n\n![山景](山景.png)\n\n## 清晨\n\n${filler}\n\n## 山脊\n\n${filler}\n\n## 午后\n\n山风拂过。\n`)
+  await writeFile(path.join(dir, '旅行随笔', '清单.txt'), '[ ] 水壶\n<b>原样显示</b>')
+  await writeFile(guide, [
+    '# Markdown 速查', '', '## 示例', '', filler, '',
+    '| 语法 | 功能 |', '| --- | --- |', '| 表格 | 排版 |', '',
+    '- [x] 任务列表', '', '测试脚注[^note]。', '', '[^note]: 脚注正文。', '',
+    '```js', 'const reader = true;', '```', '',
+    '## 图表', '', '```mermaid', 'flowchart LR', 'A[目录] --> B[正文]', '```', '',
+    '```mermaid', 'sequenceDiagram', 'Reader->>Library: Open', '```', '',
+    '```mermaid', 'stateDiagram-v2', '[*] --> Reading', 'Reading --> [*]', '```', '',
+    '```mermaid', 'pie title 文档类型', '"Markdown" : 75', '"纯文本" : 25', '```', '',
+    '```mermaid', 'erDiagram', 'LIBRARY ||--o{ DOCUMENT : contains', '```', '',
+    '```mermaid', 'A --> --> B[[[', '```', '',
+    '[山行](旅行随笔/山行.md#山脊)', '', '![外部](https://example.invalid/pixel.png)', '',
+    '<div>HTML 内容在这里</div>', '',
+  ].join('\n'))
+
+  await page.goto(pageForFile(article))
+  await expect(title(page)).toHaveText('山行')
+  const image = page.getByRole('img', { name: '山景' })
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1)
+  await button(page, '放大图片：山景').click()
+  await expect(page.getByRole('dialog', { name: '图片预览' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: '图片预览' })).toHaveCount(0)
+  for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [820, 1180], [768, 1024], [390, 844], [320, 660], [1920, 1080]]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.locator('.outline')).toHaveCount(width > 1120 ? 1 : 0)
+    await expect(page.getByRole('complementary', { name: '本地文库' })).toHaveCount(width > 820 ? 1 : 0)
+    await expectNoHorizontalOverflow(page)
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button(page, '阅读设置').click()
+  await button(page, '增大字号').click()
+  await button(page, '宋体').click()
+  await button(page, '宽松').click()
+  await button(page, '宽').click()
+  await expect(page.locator('.prose')).toHaveCSS('font-size', '18px')
+  await expect(page.locator('.prose')).toHaveCSS('line-height', '39.6px')
+  await expect(page.locator('.app')).toHaveAttribute('data-font', 'serif')
+  await expect(page.locator('.app')).toHaveAttribute('style', /--measure: 960px/)
+  await button(page, '恢复默认设置').click()
+  await button(page, '关闭设置').click()
+  await button(page, '收藏文章').click()
+  await button(page, '山脊').click()
+  const reading = page.getByRole('main', { name: '阅读区' })
+  const ridge = reading.getByRole('heading', { name: '山脊', exact: true })
+  const ridgeOffset = () => ridge.evaluate(el => el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top)
+  await expect.poll(ridgeOffset).toBeCloseTo(32, 0)
+  await expect.poll(() => reading.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
+  const saved = await reading.evaluate(el => el.scrollTop)
+  await button(page, '清单.txt').click()
+  await expect(page.locator('.literal')).toContainText('<b>原样显示</b>')
+  await button(page, '我的收藏').click()
+  await page.getByRole('dialog', { name: '我的收藏' }).getByRole('button', { name: /山行\.md/ }).click()
+  await expect(title(page)).toHaveText('山行')
+  await expect.poll(() => reading.evaluate((el, value) => Math.abs(el.scrollTop - value), saved)).toBeLessThan(3)
+  await button(page, '专注阅读').click()
+  await expect(page.locator('.sidebar')).toBeHidden()
+  await button(page, '文章大纲').click()
+  await expect(page.locator('.outline.floating')).toBeVisible()
+  await button(page, '关闭大纲').click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.sidebar')).toBeVisible()
+  await button(page, '回到顶部').click()
+  await expect.poll(() => reading.evaluate(el => el.scrollTop)).toBe(0)
+  await button(page, '取消收藏').click()
+
+  await openPath(page, guide)
+  await expect(title(page)).toHaveText('Markdown 速查')
+  await expect(page.locator('.prose table')).toContainText('排版')
+  await expect(page.locator('.prose input[type="checkbox"]')).toBeChecked()
+  await expect(page.locator('.prose')).toContainText('脚注正文')
+  await expect(page.locator('.hljs-keyword').first()).toHaveText('const')
+  await page.locator('.code-block').getByRole('button', { name: '复制代码' }).click()
+  await expect.poll(() => page.evaluate(() => window.readerCopied.at(-1))).toBe('const reader = true;')
+  await expect(page.locator('.blocked')).toContainText('未加载外部图片')
+  await expect(page.getByText('HTML 内容在这里')).toHaveCount(0)
+  const charts = page.locator('.mermaid-block[data-mermaid="ready"] .mermaid-stage svg')
+  await expect(charts).toHaveCount(5)
+  await expect(page.locator('.mermaid-block[data-mermaid="error"] pre code')).toContainText('A --> --> B')
+  await button(page, '切换深色模式').click()
+  await expect.poll(() => charts.first().innerHTML()).toContain('#233858')
+  await expect(page.locator('.app')).toHaveCSS('background-color', 'rgb(26, 30, 37)')
+  await button(page, '阅读设置').click()
+  await button(page, '纸张').click()
+  await button(page, '关闭设置').click()
+  await expect(page.locator('.app')).toHaveCSS('background-color', 'rgb(251, 246, 233)')
+  await expect.poll(() => charts.first().innerHTML()).toContain('#f2e6cf')
+  const diagram = page.locator('.mermaid-block').first()
+  await diagram.getByRole('button', { name: '查看源码' }).click()
+  await expect(diagram.locator('pre code')).toContainText('flowchart LR')
+  await diagram.getByRole('button', { name: '查看图表' }).click()
+  await diagram.getByRole('button', { name: '放大图表' }).click()
+  const zoom = page.locator('.mermaid-lightbox')
+  await expect(zoom.locator('.mermaid-zoom-canvas > svg')).toBeVisible()
+  const initialZoom = await zoom.locator('.zoom-reset').innerText()
+  await button(page, '放大图表比例').click()
+  await expect(zoom.locator('.zoom-reset')).not.toHaveText(initialZoom)
+  await page.keyboard.press('Escape')
+  await expect(zoom).toHaveCount(0)
+
+  await page.getByRole('link', { name: '山行', exact: true }).click()
+  await expect(title(page)).toHaveText('山行')
+  await expect.poll(() => reading.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
+  await button(page, '后退').click()
+  await expect(title(page)).toHaveText('Markdown 速查')
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(title(page)).toHaveText('山行')
+  await button(page, '更多').click()
+  await button(page, '查看原文').click()
+  await expect(page.locator('.literal')).toContainText('# 山行')
+  await button(page, '返回阅读').click()
+  await button(page, '更多').click()
+  await button(page, '打印文档').click()
+  await expect.poll(() => page.evaluate(() => window.readerPrinted)).toBe(true)
+  await page.reload()
+  await expect(title(page)).toHaveText('山行')
+  await expect(page.locator('.app')).toHaveAttribute('data-theme', 'paper')
+  expect(errors).toEqual([])
+  expect(external).toEqual([])
+})
+
+test('Reader browses multiple directories, persists the library, and refreshes files', async ({ page }) => {
+  await clipboardFixture(page)
+  const dir = await fixture('folders')
+  const saved = path.join(dir, '常驻文库')
+  const nested = path.join(saved, '子目录')
+  const first = path.join(dir, '第一项目', '笔记')
+  const second = path.join(dir, '第二项目', '笔记')
+  await Promise.all([nested, first, second].map(name => mkdir(name, { recursive: true })))
+  await writeFile(path.join(saved, 'README.md'), '# 常驻文档\n\n[二级笔记](子目录/二级.md)')
+  await writeFile(path.join(nested, '二级.md'), '# 二级笔记')
+  await Promise.all(Array.from({ length: 165 }, (_, i) => writeFile(path.join(nested, `note-${i + 1}.md`), `# 笔记 ${i + 1}`)))
+  await writeFile(path.join(first, '首页.md'), '# 第一项目')
+  await writeFile(path.join(first, '.隐藏.md'), '# 隐藏文档')
+  await writeFile(path.join(first, '清单.txt'), '清单初始内容')
+  await writeFile(path.join(path.dirname(first), '上层.md'), '# 上层文档')
+  await writeFile(path.join(second, '说明.md'), '# 第二项目')
+  await page.goto('/reader/')
+  await expect(directInput(page)).toBeVisible()
+
+  await page.locator('.side-footer').getByRole('button', { name: '添加目录' }).click()
+  const picker = page.getByRole('dialog', { name: '添加目录' })
+  await picker.getByLabel('目录路径').fill(dir)
+  await picker.getByRole('button', { name: '浏览…' }).click()
+  await picker.getByRole('button', { name: '常驻文库' }).click()
+  await expect(picker.getByLabel('目录路径')).toHaveValue(saved)
+  await picker.getByRole('button', { name: '添加目录', exact: true }).click()
+  await expect(title(page)).toHaveText('常驻文档')
+  await page.keyboard.press('Control+k')
+  await page.getByRole('textbox', { name: '搜索文件' }).fill('二级.md')
+  await page.keyboard.press('Enter')
+  await expect(title(page)).toHaveText('二级笔记')
+  await tree(page).locator('.more-files').click()
+  await expect(tree(page).locator('.file-name')).toHaveCount(167)
+
+  await openPath(page, '"' + path.join(first, '首页.md') + '"')
+  await expect(title(page)).toHaveText('第一项目')
+  await expect(tree(page).getByText('.隐藏.md', { exact: true })).toHaveCount(0)
+  await button(page, '显示隐藏文件').click()
+  await expect(tree(page).getByText('.隐藏.md', { exact: true })).toBeVisible()
+  await button(page, '隐藏点开头文件').click()
+  await expect(tree(page).getByText('.隐藏.md', { exact: true })).toHaveCount(0)
+  await directInput(page).blur()
+  await page.keyboard.press('/')
+  const find = page.getByRole('textbox', { name: '搜索文件' })
+  await find.fill(pathToFileURL(path.join(second, '说明.md')).href)
+  await find.press('Enter')
+  await expect(title(page)).toHaveText('第二项目')
+  await expect(page.locator('.opened-folder.root')).toHaveCount(2)
+  await expect(page.locator('.dir-hint')).toHaveText(['第二项目', '第一项目'])
+  await button(page, '复制文档路径').click()
+  await expect.poll(() => page.evaluate(() => window.readerCopied.at(-1))).toBe(path.join(second, '说明.md'))
+  await page.locator('.opened-folder.root').first().getByRole('button', { name: '复制目录路径 笔记', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.readerCopied.at(-1))).toBe(second)
+  await button(page, '全部折叠').click()
+  await expect(tree(page).locator('[aria-current="page"]')).toHaveCount(0)
+  await button(page, '定位当前文件').click()
+  await expect(tree(page).locator('[aria-current="page"]')).toContainText('说明.md')
+  await button(page, '最近阅读').click()
+  await page.getByRole('dialog', { name: '最近阅读' }).getByRole('button', { name: /首页\.md/ }).click()
+  await expect(title(page)).toHaveText('第一项目')
+
+  const firstFolder = page.locator('.opened-folder.root').filter({ has: page.locator('.file-name').filter({ hasText: '首页.md' }) })
+  await firstFolder.getByRole('button', { name: /^返回上一级/ }).click()
+  await expect(tree(page).getByRole('button', { name: '上层.md' })).toBeVisible()
+  await button(page, '清单.txt').click()
+  await expect(page.locator('.literal')).toHaveText('清单初始内容')
+  await writeFile(path.join(first, '清单.txt'), '刷新后的内容')
+  await button(page, '刷新目录和正文').click()
+  await expect(page.locator('.literal')).toHaveText('刷新后的内容')
+  await page.reload()
+  await expect(page.locator('.literal')).toHaveText('刷新后的内容')
+  await expect(page.locator('.opened-folder.root')).toHaveCount(2)
+  await expect(button(page, '管理目录 常驻文库')).toBeVisible()
+  await button(page, '移除目录 第一项目').click()
+  await expect(title(page)).toHaveText('第二项目')
+
+  await openPath(page, path.join(dir, '不存在.md'))
+  await expect(page.getByRole('alert')).toContainText('不存在.md')
+  await directInput(page).clear()
+  await removeLibraryDirectory(page, '常驻文库')
+  await expect(button(page, '管理目录 常驻文库')).toHaveCount(0)
+  expect(await readFile(path.join(saved, 'README.md'), 'utf8')).toContain('# 常驻文档')
+  await button(page, '移除目录 笔记').click()
+  await expect(page.locator('.tree-empty')).toBeVisible()
+})
+
+test('Reader decodes text and applies file, image, and saved-root boundaries', async ({ page, request }) => {
+  const dir = await fixture('formats')
+  const library = path.join(dir, '格式文库')
+  await mkdir(library)
+  const gbk = path.join(library, '编码.txt')
+  const little = path.join(library, '小端.text')
+  const big = path.join(library, '大端.log')
+  const large = path.join(library, '大文档.md')
+  const unsupported = path.join(library, '其他.json')
+  const binary = path.join(library, '二进制.md')
+  const image = path.join(library, '图.svg')
+  const outside = path.join(dir, '上级.md')
+  await Promise.all([
+    writeFile(gbk, Buffer.from([0xd6, 0xd0, 0xce, 0xc4])),
+    writeFile(little, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('小端编码', 'utf16le')])),
+    writeFile(big, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('大端编码', 'utf16le').swap16()])),
+    writeFile(large, '大'.repeat(400_000)),
+    writeFile(unsupported, '{}'), writeFile(binary, Buffer.from([0, 1, 2])),
+    writeFile(outside, '# 上级文档'),
+    writeFile(image, '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>'),
+  ])
+  if (process.platform !== 'win32') await symlink(outside, path.join(library, '软链接.md'))
+
+  for (const [file, text] of [[gbk, '中文'], [little, '小端编码'], [big, '大端编码']]) {
+    const response = await request.get(readerApi('fs/file', { path: file }))
+    expect(response.ok(), await response.text()).toBe(true)
+    await expect(response.json()).resolves.toMatchObject({ text, plain: true })
+  }
+  for (const file of [unsupported, binary]) {
+    expect((await request.get(readerApi('fs/file', { path: file }))).status()).toBe(415)
+  }
+  const tooLarge = path.join(library, '超过限制.md')
+  await writeFile(tooLarge, Buffer.alloc(8 * 1024 * 1024 + 1))
+  expect((await request.get(readerApi('fs/file', { path: tooLarge }))).status()).toBe(413)
+  const svg = await request.get(readerApi('image', { path: image }))
+  expect(svg.ok()).toBe(true)
+  expect(svg.headers()['content-security-policy']).toContain('sandbox')
+  expect(svg.headers()['cache-control']).toBe('no-store')
+
+  const catalog = await request.post(readerApi('library'), { data: { path: library } })
+  expect(catalog.ok(), await catalog.text()).toBe(true)
+  const root = (await catalog.json()).roots[0].id as string
+  try {
+    const index = await request.get(readerApi('index', { root }))
+    const files = (await index.json()).files as string[]
+    expect(files).toContain('编码.txt')
+    expect(files).not.toContain('其他.json')
+    expect(files).not.toContain('软链接.md')
+    expect((await request.get(readerApi('file', { root, path: '../上级.md' }))).status()).toBe(403)
+    if (process.platform !== 'win32') expect((await request.get(readerApi('file', { root, path: '软链接.md' }))).status()).toBe(403)
+
+    await page.goto(pageForFile(large))
+    await expect(page.getByText('这份文档超过 1 MB，已用纯文本打开。')).toBeVisible()
+    await expect(page.locator('.article')).toHaveAttribute('data-format', 'text')
+  } finally {
+    expect((await request.delete(readerApi('library', { root }))).ok()).toBe(true)
+  }
+  expect((await request.get(readerApi('file', { root, path: '编码.txt' }))).status()).toBe(404)
+})
+
+async function selectText(page: Page, selector: string, needle: string) {
+  const block = page.locator(selector).filter({ hasText: needle })
+  await block.scrollIntoViewIfNeeded()
+  await block.evaluate((root, text) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const segments: Array<{ node: Node; start: number; end: number }> = []
+    let full = ''
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = full.length
+      full += node.nodeValue ?? ''
+      segments.push({ node, start, end: full.length })
+    }
+    const start = full.indexOf(text)
+    const end = start + text.length
+    const first = segments.find(segment => start >= segment.start && start < segment.end)
+    const last = segments.find(segment => end > segment.start && end <= segment.end)
+    if (!first || !last) throw new Error(`Text selection not found: ${text}`)
+    const range = document.createRange()
+    range.setStart(first.node, start - first.start)
+    range.setEnd(last.node, end - last.start)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }, needle)
+}
+
+test('Reader anchors comments to source lines and supports editing, export, and undo', async ({ page }) => {
+  await clipboardFixture(page)
+  const dir = await fixture('comments')
+  const md = path.join(dir, '方案评审.md')
+  const txt = path.join(dir, '检查清单.txt')
+  const markdown = [
+    '---', 'owner: Example', '---', '', '# 方案评审', '',
+    '第一行介绍背景与业务诉求，', '第二行描述核心超时重试机制，', '第三行说明灰度发布计划。', '',
+    '## 关键代码', '', '```js', 'const timeout = 3000;', 'const retryLimit = 3;', '```', '',
+    '## 架构图', '', '```mermaid', 'flowchart LR', '  A[请求] --> B[重试]', '```', '',
+    '## 总结', '', '最后一行结论内容。',
+  ].join('\n')
+  const plain = '第一行配置检查\n第二行性能压测\n第三行回滚演练\n'
+  await writeFile(md, markdown)
+  await writeFile(txt, plain)
+  await page.goto(pageForFile(md))
+  await expect(title(page)).toHaveText('方案评审')
+  await page.getByText('文档属性').click()
+  await expect(page.locator('.front pre')).toContainText('owner: Example')
+  await expect(page.locator('.mermaid-block[data-mermaid="ready"] svg').last()).toBeVisible()
+
+  const selection = page.locator('.comment-selection-bar')
+  const composer = page.locator('.comment-composer')
+  const hover = page.locator('.comment-hover-trigger')
+  const badge = page.locator('.comment-badge')
+  const summary = page.getByRole('dialog', { name: /评论汇总/ })
+  async function commentOnSelection(selector: string, quote: string, line: string, content: string, total: number) {
+    await selectText(page, selector, quote)
+    await expect(selection).toContainText(line)
+    await selection.click()
+    await expect(composer.locator('.line-chip')).toHaveText(line)
+    const input = composer.locator('textarea')
+    await input.fill(content)
+    await input.press('Control+Enter')
+    await expect(badge).toHaveText(String(total))
+  }
+  await commentOnSelection('.prose p', '超时重试', '第 8 行', '增加退避策略', 1)
+  await commentOnSelection('.code-block pre code', 'const retryLimit = 3;', '第 15 行', '改为环境变量', 2)
+  await page.locator('.mermaid-block').hover()
+  await hover.click()
+  await expect(composer.locator('.line-chip')).toHaveText('第 20-23 行')
+  await composer.locator('textarea').fill('补充回滚分支')
+  await composer.locator('button[type="submit"]').click()
+  await expect(badge).toHaveText('3')
+  await title(page).hover()
+  await hover.click()
+  await expect(composer.locator('.line-chip')).toHaveText('第 5 行')
+  await composer.locator('textarea').fill('标题待调整')
+  await composer.locator('button[type="submit"]').click()
+  await expect(badge).toHaveText('4')
+  await title(page).click()
+  const popover = page.locator('.comment-popover')
+  await expect(popover.locator('textarea')).toHaveValue('标题待调整')
+  await expect(page.locator('.comments-panel')).toHaveCount(0)
+  await popover.locator('textarea').fill('调整标题版本')
+  await popover.locator('textarea').press('Control+Enter')
+  await expect(popover).toHaveCount(0)
+  const titlePin = page.locator('.comment-pin[aria-label*="第 5 行"]')
+  await titlePin.click()
+  await expect(popover.locator('textarea')).toHaveValue('调整标题版本')
+  await popover.locator('textarea').fill('未保存的草稿')
+  await page.keyboard.press('Escape')
+  await expect(popover).toHaveCount(0)
+  await titlePin.click()
+  await expect(popover.locator('textarea')).toHaveValue('调整标题版本')
+  await page.locator('.meta').click()
+  await expect(popover).toHaveCount(0)
+
+  await commentOnSelection('.prose p', '灰度发布', '第 9 行', '观察灰度进度', 5)
+  await page.locator('.comment-pin').filter({ hasText: /^2$/ }).click()
+  await expect(popover.locator('.popover-tab')).toHaveCount(2)
+  await popover.locator('.popover-tab').nth(1).click()
+  await expect(popover.locator('.line-chip')).toHaveText('第 9 行')
+  await popover.locator('.delete-comment-btn').click()
+  await expect(badge).toHaveText('4')
+  await expect(popover.locator('.popover-tab')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await page.locator('.comments-toggle-button').click()
+  const cards = page.locator('.comment-card')
+  await expect(cards.locator('.comment-line-btn')).toHaveText(['#1 第 5 行', '#2 第 8 行', '#3 第 15 行', '#4 第 20-23 行'], { useInnerText: true })
+  await cards.first().getByRole('button', { name: '编辑评论' }).click()
+  const edit = page.locator('.comment-edit-form')
+  await edit.locator('textarea').fill('最终标题建议')
+  await edit.locator('button[type="submit"]').click()
+  await expect(cards.first()).toContainText('最终标题建议')
+  await cards.first().getByRole('button', { name: '删除评论' }).click()
+  await expect(cards).toHaveCount(3)
+  await cards.last().locator('.comment-line-btn').click()
+  await expect(page.locator('.mermaid-block[data-commented="1"]')).toBeInViewport()
+
+  await page.reload()
+  await expect(badge).toHaveText('3')
+  await button(page, '更多').click()
+  await button(page, '查看原文').click()
+  await expect(page.locator('.literal-line[data-line-start="8"][data-commented="1"]')).toBeVisible()
+  await expect(page.locator('.literal-line[data-line-start="15"][data-commented="1"]')).toBeVisible()
+  await button(page, '返回阅读').click()
+  await page.locator('.comments-summary-trigger').click()
+  const exported = summary.locator('.summary-textarea')
+  await expect(exported).toHaveValue(new RegExp(`文件：${md}.*第 8 行.*超时重试.*增加退避策略.*第 15 行.*const retryLimit = 3;.*第 20-23 行.*补充回滚分支`, 's'))
+  expect(await page.evaluate(() => window.readerCopied.at(-1))).toBe(await exported.inputValue())
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 320, height: 660 })
+  await page.locator('.comment-pin').first().click()
+  await expect(popover).toHaveClass(/mobile/)
+  await expectNoHorizontalOverflow(page)
+  await page.keyboard.press('Escape')
+  await page.locator('.comments-toggle-button').click()
+  await expect(page.locator('.comments-panel.floating')).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  await page.locator('.comments-clear-trigger').click()
+  await expect(badge).toHaveCount(0)
+  await button(page, '撤销').click()
+  await expect(badge).toHaveText('3')
+  await page.reload()
+  await expect(badge).toHaveText('3')
+  await page.locator('.comments-clear-trigger').click()
+  await expect(button(page, '撤销')).toBeVisible()
+  await page.reload()
+  await expect(title(page)).toHaveText('方案评审')
+  await expect(badge).toHaveCount(0)
+
+  await button(page, '检查清单.txt').click()
+  await page.locator('.literal-line[data-line-start="2"]').hover()
+  await hover.click()
+  await expect(composer.locator('.line-chip')).toHaveText('第 2 行')
+  await composer.locator('textarea').fill('确认压测指标')
+  await composer.locator('button[type="submit"]').click()
+  await page.locator('.comments-summary-trigger').click()
+  await expect(exported).toHaveValue(/第 2 行[\s\S]*第二行性能压测[\s\S]*确认压测指标/)
+  await summary.locator('.summary-clear-btn').click()
+  await expect(summary).toHaveCount(0)
+  await expect(badge).toHaveCount(0)
+  expect(await readFile(md, 'utf8')).toBe(markdown)
+  expect(await readFile(txt, 'utf8')).toBe(plain)
+})
+
+test('Reader uses the selected remote environment and isolates its library and comments', async ({ page, request }) => {
+  test.skip(process.platform !== 'darwin' && process.platform !== 'linux', 'The Sophia daemon runs on macOS and Linux')
+  test.setTimeout(60_000)
+  const dir = await fixture('environment')
+  const remoteRoot = path.join(dir, '远程文库')
+  const remoteSubdir = path.join(remoteRoot, '子目录')
+  const remoteFile = path.join(remoteRoot, 'README.md')
+  const outside = path.join(dir, '工作区之外.md')
+  const localRoot = path.join(dir, '本机文库')
+  await mkdir(remoteSubdir, { recursive: true })
+  await mkdir(localRoot)
+  await writeFile(remoteFile, '# 远程说明\n\n![配图](子目录/配图.png)\n\n[远程笔记](子目录/笔记.md)')
+  await writeFile(path.join(remoteSubdir, '笔记.md'), '# 远程笔记')
+  await writeFile(path.join(remoteSubdir, '配图.png'), png)
+  await writeFile(outside, '# 未授权文档')
+  await writeFile(path.join(localRoot, '本机.md'), '# 本机文档')
+
+  const binary = path.join(dir, 'reader-daemon')
+  await promisify(execFile)('go', ['build', '-o', binary, './web/e2e/fixtures/reader-daemon'], {
+    cwd: new URL('../../..', import.meta.url),
+  })
+  const pair = await request.post('/api/v1/execution-environments/pairing-code', { data: { name: 'Reader 测试机' } })
+  expect(pair.ok(), await pair.text()).toBe(true)
+  const { code } = await pair.json() as { code: string }
+  const restricted = await addReaderUser(request, ['file.read'])
+  const daemon = spawn(binary, [e2eBackendURL, path.join(dir, 'daemon-state')], { detached, stdio: ['pipe', 'pipe', 'pipe'] })
+  let daemonErrors = ''
+  daemon.stderr.on('data', chunk => { daemonErrors += String(chunk) })
+  let environmentId: string | undefined
+  try {
+    daemon.stdin.end(code)
+    const id = await Promise.race([
+      once(daemon.stdout, 'data').then(([data]) => String(data).split('\n')[0].trim()),
+      once(daemon, 'exit').then(() => { throw new Error(daemonErrors) }),
+    ])
+    expect(id).toMatch(/^env-[a-f\d-]+$/)
+    environmentId = id
+    const environmentRoute = `/api/v1/execution-environments/${id}`
+    const update = await request.patch(environmentRoute, {
+      data: { roots: [remoteRoot], grants: { [restricted.userId]: ['view'] } },
+    })
+    expect(update.ok(), await update.text()).toBe(true)
+    await expect.poll(async () => {
+      const response = await request.get('/api/v1/execution-environments')
+      const { environments } = await response.json() as { environments: Array<{ id: string; status: string }> }
+      return environments.find(item => item.id === id)?.status
+    }, { timeout: 15_000, message: daemonErrors }).toBe('online')
+    expect((await request.get(readerApi('fs/file', { environmentId: id, path: outside }))).status()).toBe(403)
+    expect((await request.get(readerApi('fs/file', { environmentId: id, path: remoteFile }), {
+      headers: restricted.headers,
+    })).status()).toBe(403)
+
+    await page.goto(pageForFile(path.join(localRoot, '本机.md')))
+    await expect(title(page)).toHaveText('本机文档')
+    const environment = page.getByLabel('环境', { exact: true })
+    await environment.selectOption(id)
+    await expect(title(page)).toHaveCount(0)
+    await expect(tree(page)).not.toContainText('本机.md')
+    await openPath(page, 'README.md')
+    await expect(title(page)).toHaveText('远程说明')
+    await expect.poll(() => page.getByRole('img', { name: '配图' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
+    await openPath(page, '子目录')
+    await expect(title(page)).toHaveText('远程笔记')
+    await expect(button(page, '子目录')).toHaveAttribute('aria-expanded', 'true')
+    await button(page, '笔记.md').click()
+    await expect(title(page)).toHaveText('远程笔记')
+    await button(page, '后退').click()
+    await expect(title(page)).toHaveText('远程说明')
+    await addLibraryDirectory(page, remoteRoot)
+    await expect(button(page, '管理目录 远程文库')).toBeVisible()
+    await expect(title(page)).toHaveText('远程说明')
+
+    const parameters = { path: remoteFile, environmentId: id }
+    const saved = await request.post(readerApi('comments', parameters), {
+      data: { path: remoteFile, startLine: 1, content: '远程批注' },
+    })
+    expect(saved.ok(), await saved.text()).toBe(true)
+    expect((await (await request.get(readerApi('comments', { path: remoteFile }))).json()).comments).toEqual([])
+    expect((await (await request.get(readerApi('library'))).json()).roots).toEqual([])
+
+    const grant = await request.patch(environmentRoute, { data: { grants: { [restricted.userId]: ['view', 'file.read'] } } })
+    expect(grant.ok(), await grant.text()).toBe(true)
+    const otherAccountComments = await request.get(readerApi('comments', parameters), { headers: restricted.headers })
+    expect(otherAccountComments.ok(), await otherAccountComments.text()).toBe(true)
+    expect((await otherAccountComments.json()).comments).toEqual([])
+    expect((await (await request.get(readerApi('library', { environmentId: id }), { headers: restricted.headers })).json()).roots).toEqual([])
+
+    await environment.selectOption('local')
+    await expect(title(page)).toHaveText('本机文档')
+    await expect(button(page, '管理目录 远程文库')).toHaveCount(0)
+    await environment.selectOption(id)
+    await expect(title(page)).toHaveText('远程说明')
+    await expect(page.locator('.comment-badge')).toHaveText('1')
+    await page.reload()
+    await expect(environment).toHaveValue(id)
+    await expect(title(page)).toHaveText('远程说明')
+    await expect(page.locator('.comment-badge')).toHaveText('1')
+    await stopChild(daemon)
+    await openPath(page, 'README.md')
+    await expect(page.getByRole('alert')).toContainText(/offline/i)
+    await environment.selectOption('local')
+    await expect(title(page)).toHaveText('本机文档')
+  } finally {
+    await stopChild(daemon)
+    if (environmentId) await request.delete(`/api/v1/execution-environments/${environmentId}/registration`)
+    await restricted.dispose()
+  }
+})

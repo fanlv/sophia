@@ -91,9 +91,9 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "There are no other online execution environments." } }
       }
     },
-    "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。" : {
+    "将来源环境已保存的 Codex 账号和当前文件登录导入目标账号库。同步后可从账号列表切换使用。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save the source environment’s current file-based Codex sign-in to the destination account library. You can switch to it from the account list." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Import the source environment’s saved Codex accounts and current file-based sign-in into the destination account library. You can switch accounts from the list after syncing." } }
       }
     },
     "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。" : {
@@ -1173,22 +1173,6 @@
         }
       }
     },
-    "Sophia 扩展与自定义提供商" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sophia extensions and custom providers"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sophia 扩展与自定义提供商"
-          }
-        }
-      }
-    },
     "将在 Sophia 服务端卸载“%@”。账号、设置和会话记录会保留。\n\n%@" : {
       "localizations" : {
         "en" : {
@@ -1281,22 +1265,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索 AI 提供商"
-          }
-        }
-      }
-    },
-    "更多提供商" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More providers"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更多提供商"
           }
         }
       }
@@ -4357,6 +4325,12 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "No push messages" } }
       }
+    },
+    "暂无已读推送消息": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No read push messages" } } }
+    },
+    "阅读状态": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Read status" } } }
     },
     "文章大纲": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Article outline" } } }
@@ -9683,7 +9657,6 @@
       }
     },
     "全部" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

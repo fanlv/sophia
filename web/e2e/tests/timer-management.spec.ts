@@ -70,12 +70,12 @@ async function completed(api: APIRequestContext, scheduleId: string, executionId
   return (await executions(api, scheduleId, executionId))[0]
 }
 
-async function createAIProvider(api: APIRequestContext) {
+async function createAIProvider(api: APIRequestContext, modelID = 'timer-test-model') {
   const fixture = fileURLToPath(new URL('../fixtures/timer-ai-provider.cjs', import.meta.url))
   const { aiProvider } = await json<{ aiProvider: { ai_provider_id: string } }>(api.post('/api/v1/ai-provider/custom', {
     data: {
       display_name: 'Timer deterministic ACP',
-      definition: { bin: process.execPath, acp_program: process.execPath, acp_args: [fixture] },
+      definition: { bin: process.execPath, acp_program: process.execPath, acp_args: [fixture, modelID] },
     },
   }))
   return aiProvider.ai_provider_id
@@ -309,6 +309,79 @@ test('checks timer permissions, freezes the version, and deduplicates concurrent
   }
 })
 
+test('uses updated Agent defaults on the next automatic workflow run', async ({ request }) => {
+  test.setTimeout(135_000)
+  const firstModel = 'timer-first-model'
+  const nextModel = 'timer-next-model'
+  const firstProvider = await createAIProvider(request, firstModel)
+  const nextProvider = await createAIProvider(request, nextModel)
+  const workdir = await fs.realpath(await fs.mkdtemp(path.join(process.env.QUARTET_E2E_RUN_DIR!, 'timer-agent-')))
+  const agent = await json<{ id: string; version: number }>(request.post('/api/v1/agent/create', {
+    data: { title: 'Timer Agent defaults', workdir, defaultAIProvider: firstProvider, defaultModel: firstModel },
+  }))
+  const { workflow } = await json<{ workflow: { id: string } }>(request.post('/api/v1/graph/workflow', {
+    data: {
+      name: 'Timer workflow with Agent defaults',
+      config: {
+        nodes: [
+          { id: 'start', type: 'start' },
+          { id: 'summary', type: 'prompt', config: { agentId: agent.id, prompt: 'Summarize this episode', sessionStrategy: 'new' } },
+          { id: 'fixed', type: 'prompt', config: { aiProviderType: firstProvider, modelId: firstModel, prompt: 'Check the summary', sessionStrategy: 'new' } },
+          { id: 'end', type: 'end' },
+        ],
+        edges: [
+          { id: 'prepare', sourceNodeId: 'start', targetNodeId: 'summary' },
+          { id: 'check', sourceNodeId: 'summary', targetNodeId: 'fixed' },
+          { id: 'finish', sourceNodeId: 'fixed', targetNodeId: 'end' },
+        ],
+      },
+    },
+  }))
+
+  const at = new Date(Math.ceil((Date.now() + 25_000) / 60_000) * 60_000)
+  const timer = await newTimer(request, {
+    graphWorkflowId: workflow.id, agentId: agent.id, workdir, maxRuns: 3,
+    cronExpr: `${at.getUTCMinutes()} ${at.getUTCHours()} * * *`,
+  })
+  expect(timer.nextRunAt).toBe(at.getTime())
+
+  const runNow = async () => {
+    const entry = await json<Execution>(request.post(`${endpoint}/${timer.id}/run`, {
+      data: { clientRequestId: randomUUID(), expectedApproval: timer.approvalPreview },
+    }))
+    return completed(request, timer.id, entry.id)
+  }
+  const sessions = (executionId: string) => json<{ sessions: { nodeId: string; aiProviderId: string; modelId: string }[] }>(
+    request.get(`${endpoint}/sessions`, { params: { executionId } }),
+  )
+  const first = await runNow()
+  const originalSessions = await sessions(first.id)
+  const fixedNode = { nodeId: 'fixed', aiProviderId: firstProvider, modelId: firstModel }
+  expect(originalSessions.sessions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ nodeId: 'summary', aiProviderId: firstProvider, modelId: firstModel }),
+    expect.objectContaining(fixedNode),
+  ]))
+
+  await json(request.patch(`/api/v1/agent/${agent.id}`, {
+    data: { expectedVersion: agent.version, defaultAIProvider: nextProvider, defaultModel: nextModel },
+  }))
+  let automatic: Execution | undefined
+  await expect.poll(async () => {
+    automatic = (await executions(request, timer.id)).find(entry => entry.trigger === 'automatic')
+    return automatic?.id
+  }, { timeout: 95_000, intervals: [1_000, 2_000] }).toBeDefined()
+  const automaticResult = await completed(request, timer.id, automatic!.id)
+  const manualResult = await runNow()
+  for (const entry of [automaticResult, manualResult]) {
+    expect(entry.configuration?.workflowVersion).toBe(timer.workflowVersion)
+    expect((await sessions(entry.id)).sessions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ nodeId: 'summary', aiProviderId: nextProvider, modelId: nextModel }),
+      expect.objectContaining(fixedNode),
+    ]))
+  }
+  expect(await sessions(first.id)).toEqual(originalSessions)
+})
+
 async function isolatedTimerBackend(info: TestInfo, label = 'isolated') {
   const { backendBinary, repoRoot } = JSON.parse(await fs.readFile(path.join(process.env.QUARTET_E2E_RUN_DIR!, 'env.json'), 'utf8')) as {
     backendBinary: string; repoRoot: string;
@@ -462,7 +535,12 @@ test('recovers accepted Jobs and releases ambiguous runs after a real restart', 
     await fs.writeFile(cliSessionFile, JSON.stringify({
       sessions: { [server.address]: { cookie, csrfToken: principal.csrfToken } },
     }), { mode: 0o600 })
-    const cliEnv = { ...process.env, QUARTET_BASE_URL: server.address, QUARTET_CLI_SESSION_FILE: cliSessionFile }
+    const cliEnv = {
+      ...process.env,
+      SOPHIA_BASE_URL: server.address,
+      SOPHIA_CLI_SESSION_FILE: cliSessionFile,
+      SOPHIA_PAIRED_INSTALLATION: '',
+    }
     const fromCLI = JSON.parse(execFileSync(cli, ['schedule', 'create', '--name', 'CLI timer', '--cron', '0 8 * * *',
       '--workflow', workflow.id, '--timezone', 'UTC', '--disabled'], { env: cliEnv, encoding: 'utf8' })) as Schedule
     expect((await json<Schedule>(api.get(`${endpoint}/${fromCLI.id}`))).planState).toBe('disabled')

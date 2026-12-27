@@ -30,6 +30,8 @@ const (
 	maxDaemonAsset            = 128 << 20
 	releaseMetadataTimeout    = 30 * time.Second
 	daemonDownloadIdleTimeout = 30 * time.Second
+	autoUpdateInterval        = 6 * time.Hour
+	autoUpdateFailureRetry    = 15 * time.Minute
 )
 
 var errDaemonDownloadIdle = fmt.Errorf("no download progress for %s: %w", daemonDownloadIdleTimeout, context.DeadlineExceeded)
@@ -73,7 +75,7 @@ func update(ctx context.Context, args []string) error {
 		fmt.Printf(localText("Installed %s. A running daemon switches to it when idle.\n",
 			"已安装 %s，运行中的 daemon 会在空闲时切换。\n"), current)
 	} else {
-		fmt.Printf(localText("Version %s is up to date.\n", "当前版本 %s 无需更新。\n"), current)
+		fmt.Printf(localText("Installed version %s is up to date.\n", "已安装的版本 %s 无需更新。\n"), current)
 	}
 	return nil
 }
@@ -174,7 +176,7 @@ func checkForUpdates(ctx context.Context, binary string) {
 	if _, ok := releaseVersion(version); !ok {
 		return
 	}
-	timer := time.NewTimer(time.Minute)
+	timer := time.NewTimer(0)
 	defer timer.Stop()
 	client := updateHTTPClient()
 	defer client.CloseIdleConnections()
@@ -193,12 +195,12 @@ func checkForUpdates(ctx context.Context, binary string) {
 			continue
 		case err != nil:
 			logger.Warnf(ctx, "Sophia daemon update failed: %v", err)
-			timer.Reset(15 * time.Minute)
+			timer.Reset(autoUpdateFailureRetry)
 			continue
 		case changed:
 			logger.Infof(ctx, "Installed Sophia daemon update %s; activation waits for active streams to finish", release)
 		}
-		timer.Reset(6 * time.Hour)
+		timer.Reset(autoUpdateInterval)
 	}
 }
 
@@ -239,11 +241,35 @@ func releaseResponse(ctx context.Context, client *http.Client, address string, s
 func binaryVersion(ctx context.Context, binary string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	output, err := executil.CommandContext(ctx, binary, "version").CombinedOutput()
+	cmd := executil.CommandContext(ctx, binary, "version")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("check version of %s: %w: %s", binary, err, strings.TrimSpace(string(output)))
+		details := strings.TrimSpace(string(output) + "\n" + stderr.String())
+		return "", fmt.Errorf("check version of %s: %w: %s", binary, err, details)
 	}
 	return strings.TrimSpace(string(output)), nil
+}
+
+func activateDaemonUpdate(ctx context.Context, binary string) error {
+	lock, err := lockDirectory(filepath.Dir(binary))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	installed, err := binaryVersion(ctx, binary)
+	if err != nil || !newerRelease(version, installed) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	logger.Infof(ctx, "Restarting Sophia daemon to upgrade from %s to %s", version, installed)
+	if err := execDaemon(binary); err != nil {
+		return fmt.Errorf("execute %s (%s): %w", binary, installed, err)
+	}
+	return nil
 }
 
 func installLatest(ctx context.Context, client *http.Client, binary string, progress *updateProgress) (string, bool, error) {

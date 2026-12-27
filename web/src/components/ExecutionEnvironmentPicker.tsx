@@ -48,21 +48,25 @@ export function ExecutionEnvironmentLabel({ id, environment, language }: {
 }
 
 export function ExecutionEnvironmentPicker({
-  id, environments, value, onChange, disabled, allowAll, canSelect, compact, className, language,
+  id, label, environments, value, onChange, disabled, allowAll, canSelect, compact, className, language,
+  placeholder, includeUnlistedLocal = true,
 }: Omit<ChoicePickerProps, 'label' | 'emptyLabel' | 'valueLabel'> & {
+  label?: string;
   environments: ExecutionEnvironment[];
   allowAll?: boolean;
   canSelect?: (environment: ExecutionEnvironment) => boolean;
   compact?: boolean;
   className?: string;
   language?: string;
+  placeholder?: string;
+  includeUnlistedLocal?: boolean;
 }) {
   const { t } = useTranslation(undefined, { lng: language });
   const selected = environments.find(environment => environment.id === value);
   const local = environments.find(environment => environment.id === 'local');
   const options = [
     ...(allowAll ? [{ id: '', name: t('executionEnvironments.all'), environment: undefined }] : []),
-    { id: 'local', name: t('executionEnvironments.local'), environment: local },
+    ...(local || includeUnlistedLocal ? [{ id: 'local', name: t('executionEnvironments.local'), environment: local }] : []),
     ...environments.filter(environment => environment.id !== 'local').map(environment => ({
       id: environment.id, name: environment.name, environment,
     })),
@@ -76,11 +80,14 @@ export function ExecutionEnvironmentPicker({
     disabled: !!environment && id !== value && canSelect?.(environment) === false,
   }));
 
-  const title = t('executionEnvironments.title');
+  const title = label ?? t('executionEnvironments.title');
+  const isPlaceholder = !value && placeholder !== undefined;
   return (
     <ChoicePicker id={id} label={title} mobileTitle={title} value={value} options={options}
-      className={['execution-environment-picker', compact && 'execution-environment-picker-compact', className].filter(Boolean).join(' ')}
-      leading={<ExecutionEnvironmentIcon id={value} />}
+      className={['execution-environment-picker', compact && 'execution-environment-picker-compact',
+        isPlaceholder && 'execution-environment-picker-placeholder', className].filter(Boolean).join(' ')}
+      valueLabel={isPlaceholder ? placeholder : undefined}
+      leading={!isPlaceholder && <ExecutionEnvironmentIcon id={value} />}
       trailing={selected && <ExecutionEnvironmentStatus status={selected.status} language={language} />}
       disabled={disabled} preferBelow
       onChange={next => { if (next !== value) onChange(next); }} />

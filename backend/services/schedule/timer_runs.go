@@ -71,7 +71,10 @@ func (m *TimerManager) admit(ctx context.Context, ledger *model.TimerLedger, tas
 	if trigger == "manual" {
 		entry.ActorID = model.TaskPushActor(ctx)
 	}
-	if resolveErr == nil && trigger == "automatic" && ledger.ApprovedTarget == nil {
+	if resolveErr == nil && ledger.Enabled && ledger.ApprovedTarget != nil {
+		// Capture the inherited defaults on this execution's copy before saving it.
+		resolveErr = m.jobs.RefreshRunDefaults(ctx, target)
+	} else if resolveErr == nil && trigger == "automatic" && ledger.ApprovedTarget == nil {
 		// An older enabled schedule may first resolve successfully after migration.
 		resolveErr = m.validateTarget(ctx, target)
 		if resolveErr == nil {

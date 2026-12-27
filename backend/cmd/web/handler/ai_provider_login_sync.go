@@ -55,20 +55,25 @@ func (h *Handler) SyncAIProviderLogin(ctx context.Context, c *app.RequestContext
 
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
-	service := loginsync.Service{Accounts: h.aiProviderAccounts, Codex: h.codexAccounts}
-	var transfer daemon.ProviderLoginTransfer
+	allCodexAccounts := provider == "codex"
+	exportQuery, importQuery := "login-sync-export", "login-sync-import"
+	if allCodexAccounts {
+		exportQuery, importQuery = daemon.CodexLoginSyncExport, daemon.CodexLoginSyncImport
+	}
+	var transfer loginsync.Transfer
 	if source == model.LocalEnvironmentID {
-		transfer.Login, err = service.Export(ctx, provider)
+		service := loginsync.Service{Accounts: h.aiProviderAccounts, Codex: h.codexAccounts}
+		transfer, err = service.Export(ctx, provider, allCodexAccounts)
 		if err != nil {
 			writeLoginSyncError(ctx, c, err)
 			return
 		}
 	} else if !h.callRemoteProviderSettings(ctx, c, source, environments.ProviderManage,
-		daemon.Request{Provider: provider, Query: "login-sync-export"}, nil, &transfer) {
+		daemon.Request{Provider: provider, Query: exportQuery}, nil, &transfer) {
 		return
 	}
 	transfer.SourceName = sourceDetails.Name
-	h.applyProviderLogin(ctx, c, target, provider, "login-sync-import", transfer)
+	h.applyProviderLogin(ctx, c, target, provider, importQuery, transfer)
 }
 
 func (h *Handler) ImportAIProviderLogin(ctx context.Context, c *app.RequestContext) {
@@ -114,10 +119,10 @@ func (h *Handler) ImportAIProviderLogin(ctx context.Context, c *app.RequestConte
 		httputil.BadRequest(c, "login file is empty")
 		return
 	}
-	h.applyProviderLogin(ctx, c, target, provider, "login-file-import", daemon.ProviderLoginTransfer{Login: string(data)})
+	h.applyProviderLogin(ctx, c, target, provider, "login-file-import", loginsync.Transfer{Login: string(data)})
 }
 
-func (h *Handler) applyProviderLogin(ctx context.Context, c *app.RequestContext, target, provider, operation string, transfer daemon.ProviderLoginTransfer) {
+func (h *Handler) applyProviderLogin(ctx context.Context, c *app.RequestContext, target, provider, operation string, transfer loginsync.Transfer) {
 	changesCurrent := loginsync.ChangesCurrentLogin(provider)
 	if changesCurrent {
 		release, err := h.beginProviderChange(ctx, target, provider, false)
@@ -129,7 +134,7 @@ func (h *Handler) applyProviderLogin(ctx context.Context, c *app.RequestContext,
 	}
 	if target == model.LocalEnvironmentID {
 		service := loginsync.Service{Accounts: h.aiProviderAccounts, Codex: h.codexAccounts}
-		if err := service.Import(ctx, provider, transfer.Login, transfer.SourceName); err != nil {
+		if err := service.Import(ctx, provider, transfer); err != nil {
 			writeLoginSyncError(ctx, c, err)
 			return
 		}

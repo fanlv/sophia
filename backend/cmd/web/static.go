@@ -53,6 +53,21 @@ func registerStaticFallback(h *server.Hertz) {
 			httputil.NotFound(c, "unknown api endpoint: "+reqPath)
 			return
 		}
+		if reqPath == "/reader" || reqPath == "/reader/" {
+			reqPath = "/reader/index.html"
+		}
+		if reqPath == "/reader/index.html" {
+			c.Header("Referrer-Policy", "no-referrer")
+			imageSources := "'self' data:"
+			if c.Query("view") == "pushMessages" {
+				imageSources += " https: http:"
+			}
+			c.Header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; img-src "+imageSources+"; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+			if !fileExists(filepath.Join(root, reqPath)) {
+				httputil.NotFound(c, "Reader UI not built: missing "+filepath.Join(root, reqPath))
+				return
+			}
+		}
 
 		if fp, ok := resolveStaticFile(root, reqPath); ok {
 			setStaticCacheHeaders(c, reqPath)

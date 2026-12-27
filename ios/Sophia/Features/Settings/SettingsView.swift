@@ -646,44 +646,24 @@ private struct ExecutionEnvironmentSettingsView: View {
     @State private var showsPairing = false
 
     var body: some View {
-        List {
+        ScrollView {
             if let environments, !environments.isEmpty {
-                Section {
-                    ForEach(environments) { environment in
-                        NavigationLink {
-                            ExecutionEnvironmentDetailView(environment: environment, onChanged: load, onDeleted: {
-                                self.environments?.removeAll { $0.id == environment.id }
-                                await load()
-                            })
-                        } label: {
-                            environmentRow(environment)
-                        }
-                        .accessibilityIdentifier("execution-environment-\(environment.id)")
-                        .listRowBackground(SophiaTheme.surface)
-                    }
-                } header: {
-                    Text(AppLanguage.localizedFormat("%lld 个在线 · 共 %lld 个",
-                                                     Int64(environments.filter { $0.status == "online" }.count),
-                                                     Int64(environments.count)))
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .textCase(nil)
-                }
+                environmentList(environments)
+                    .frame(maxWidth: 720)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
             } else if isLoading {
                 ProgressView()
                     .frame(maxWidth: .infinity)
-                    .listRowBackground(SophiaTheme.canvas)
+                    .padding(.vertical, 28)
             } else if environments != nil {
                 ContentUnavailableView {
                     Label("暂无可用的执行环境。", systemImage: "desktopcomputer")
                 }
-                .listRowBackground(SophiaTheme.canvas)
             }
         }
-        .scrollContentBackground(.hidden)
         .background(SophiaTheme.canvas)
-        .sophiaNavigationTitle("执行环境")
-        .sophiaPlainNavigationBackButton()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 SophiaRefreshButton(title: "刷新执行环境", isLoading: isLoading) { Task { await load() } }
@@ -715,37 +695,82 @@ private struct ExecutionEnvironmentSettingsView: View {
         .refreshable { await load() }
     }
 
-    private func environmentRow(_ environment: ExecutionEnvironmentInfo) -> some View {
-        var summaryParts = [environment.deviceSummary]
-        if environment.id != "local", let version = environment.version, !version.isEmpty {
-            summaryParts.append("\("Daemon 版本".localizedForApp) \(version)")
-        }
-        let summary = summaryParts.filter { !$0.isEmpty }.joined(separator: " · ")
+    private func environmentList(_ entries: [ExecutionEnvironmentInfo]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AppLanguage.localizedFormat("%lld 个在线 · 共 %lld 个",
+                                            Int64(entries.filter { $0.status == "online" }.count),
+                                            Int64(entries.count)))
+                .font(.sophia(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .padding(.horizontal, 4)
 
-        return HStack(alignment: .top, spacing: 10) {
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { environment in
+                    if environment.id != entries.first?.id {
+                        Divider().overlay(SophiaTheme.divider).padding(.leading, 58).padding(.trailing, 12)
+                    }
+                    NavigationLink {
+                        ExecutionEnvironmentDetailView(environment: environment, onChanged: load, onDeleted: {
+                            self.environments?.removeAll { $0.id == environment.id }
+                            await load()
+                        })
+                    } label: {
+                        environmentRow(environment)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("execution-environment-\(environment.id)")
+                }
+            }
+            .sophiaRecordListStyle()
+        }
+    }
+
+    private func environmentRow(_ environment: ExecutionEnvironmentInfo) -> some View {
+        HStack(spacing: 10) {
             ExecutionEnvironmentIcon(id: environment.id, boxed: true)
-            VStack(alignment: .leading, spacing: 4) {
-                WrappingHStack(spacing: 6, rowAlignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
                     Text(ExecutionEnvironmentLabel.name(for: environment.id, environment: environment))
                         .font(.sophia(.regular, weight: .semibold))
                         .foregroundStyle(SophiaTheme.primaryText)
-                    ExecutionEnvironmentStatus(environment: environment)
+                    environment.statusIndicator
                 }
-                if !summary.isEmpty {
-                    Text(summary)
+                if !environment.deviceSummary.isEmpty {
+                    Text(environment.deviceSummary)
                         .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
                 }
-                if let lastSeen = environment.lastSeen, lastSeen > 0 {
-                    Text(AppLanguage.localizedFormat("最近在线 %@", Date(timeIntervalSince1970: Double(lastSeen) / 1_000)
-                        .formatted(.dateTime.month().day().hour().minute())))
-                        .font(.sophia(.compact))
-                        .foregroundStyle(SophiaTheme.secondaryText)
+                let metadata = environmentMetadata(environment)
+                if !metadata.isEmpty {
+                    WrappingHStack(spacing: 10, rowSpacing: 2) {
+                        ForEach(metadata, id: \.self) { Text($0) }
+                    }
+                    .font(.sophia(.compact))
                 }
             }
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward")
+                .font(.sophia(.compact, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, 3)
-        .frame(minHeight: 44)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+    }
+
+    private func environmentMetadata(_ environment: ExecutionEnvironmentInfo) -> [String] {
+        var parts: [String] = []
+        if environment.id != "local", let version = environment.version, !version.isEmpty {
+            parts.append("\("Daemon 版本".localizedForApp) \(version)")
+        }
+        if let lastSeen = environment.lastSeen, lastSeen > 0 {
+            let date = Date(timeIntervalSince1970: Double(lastSeen) / 1_000)
+                .formatted(.dateTime.month().day().hour().minute())
+            parts.append(AppLanguage.localizedFormat("最近在线 %@", date))
+        }
+        return parts
     }
 
     private func load() async {
@@ -800,10 +825,9 @@ private struct ExecutionEnvironmentPairingView: View {
                         Task { await generateCode() }
                     } label: {
                         Label("生成配对码".localizedForApp, systemImage: "link")
-                            .font(.sophia(.control, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SophiaPrimaryFormButtonStyle())
                     .disabled(busy || configuredEntryAddress == nil)
                     .listRowBackground(SophiaTheme.surface)
                     .accessibilityIdentifier("execution-environment-generate-code")
@@ -918,7 +942,7 @@ private struct ExecutionEnvironmentDetailView: View {
             if let detail {
                 let device = detail.environment
                 Section {
-                    LabeledContent("状态".localizedForApp) { ExecutionEnvironmentStatus(environment: device) }
+                    LabeledContent("状态".localizedForApp) { device.statusIndicator }
                     if let hostname = device.hostname { LabeledContent("主机名".localizedForApp, value: hostname) }
                     if let ip = device.peerIp { LabeledContent("对端 IP".localizedForApp, value: ip) }
                     if let user = device.user { LabeledContent("执行用户".localizedForApp, value: user) }
@@ -1203,13 +1227,7 @@ struct ProjectConventionsView: View {
         !busy && dirty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && conflict == nil
     }
 
-    @ViewBuilder
     var body: some View {
-        if workdir == nil { content.sophiaPlainNavigationBackButton() }
-        else { content }
-    }
-
-    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let workdir {
@@ -1256,7 +1274,6 @@ struct ProjectConventionsView: View {
         }
         .disabled(busy)
         .background(SophiaTheme.canvas)
-        .sophiaNavigationTitle("共享项目约定")
         .task {
             guard loading else { return }
             linkEnvironment = environmentID ?? "local"
@@ -1313,6 +1330,7 @@ struct ProjectConventionsView: View {
                         Button("关闭") { pendingPreview = nil }
                             .accessibilityIdentifier("project-conventions-close-preview")
                     }
+                    .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .confirmationAction) {
                         Button("确认写入") {
                             pendingPreview = nil
@@ -1320,6 +1338,7 @@ struct ProjectConventionsView: View {
                         }
                         .accessibilityIdentifier("project-conventions-apply-file")
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .presentationDetents([.large])
@@ -1454,6 +1473,7 @@ struct ProjectConventionsView: View {
                         .font(.sophia(.control, weight: .semibold))
                         .controlSize(.large)
                         .buttonStyle(.bordered)
+                        .sophiaFormButtonBorder()
                         .disabled(!directory.hasPrefix("/"))
                         .accessibilityIdentifier("project-conventions-link")
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1647,6 +1667,7 @@ private struct ProviderEnvironmentPicker<Content: View>: View {
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .background(SophiaTheme.canvas)
             content(environments.first { $0.id == selection && $0.id != "local" && $0.status != "revoked" })
                 .id(selection)

@@ -171,19 +171,26 @@ describe('AIProviderInstallSettings batch upgrades', () => {
 
   it('offers one-click update only for installed, supported, non-deprecated built-in candidates', async () => {
     const aiProviders = [
+      catalogAIProvider('missing-ai-provider', { display_name: 'Missing AI Provider', installed: false, availability: 'not_installed' }),
       catalogAIProvider('eligible-ai-provider', { display_name: 'Eligible AI Provider' }),
       catalogAIProvider('custom-ai-provider', { source: 'custom', display_name: 'Custom AI Provider' }),
       catalogAIProvider('deprecated-ai-provider', { deprecated: true }),
-      catalogAIProvider('missing-ai-provider', { display_name: 'Missing AI Provider', installed: false, availability: 'not_installed' }),
       catalogAIProvider('unsupported-ai-provider'),
       catalogAIProvider('current-ai-provider'),
+    ];
+    const accountProviders = [
+      { id: 'missing-ai-provider', name: 'Missing AI Provider', has_runtime: true },
+      { id: 'eligible-ai-provider', name: 'Eligible AI Provider', has_runtime: true },
+      { id: 'usage-only', name: 'Usage Only Provider', has_runtime: false, usage: true },
     ];
     vi.mocked(fetch).mockImplementation(async (input) => {
       switch (requestPath(input)) {
         case '/api/v1/ai-provider/catalog':
-          return jsonResponse({ code: 0, aiProviders });
+          return jsonResponse({ code: 0, aiProviders, account_providers: accountProviders });
         case '/api/v1/ai-provider/catalog/deleted':
           return jsonResponse({ code: 0, aiProviders: [] });
+        case '/api/v1/ai-provider/account-names':
+          return jsonResponse({ code: 0, names: {} });
         case '/api/v1/ai-provider/versions':
           return jsonResponse({
             code: 0,
@@ -216,11 +223,12 @@ describe('AIProviderInstallSettings batch upgrades', () => {
     expect(screen.getAllByTestId('ai-provider-upgrade-button')).toHaveLength(1);
     expect(upgradeButton.compareDocumentPosition(eligibleToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(uninstallButton.compareDocumentPosition(eligibleToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText('Missing AI Provider')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'More providers' }));
-    expect(eligibleCard).toBeInTheDocument();
     const missingCard = aiProviderCard('Missing AI Provider');
+    const customCard = aiProviderCard('Custom AI Provider');
+    expect(customCard.parentElement).toBe(missingCard.parentElement);
+    expect(customCard.compareDocumentPosition(missingCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(missingCard.parentElement!).getByText('Usage Only Provider')).toBeInTheDocument();
     const missingToggle = within(missingCard).getByTestId('ai-provider-install-card-toggle');
     const installButton = within(missingCard).getByTestId('ai-provider-install-button');
     expect(missingToggle).toHaveAttribute('aria-expanded', 'false');

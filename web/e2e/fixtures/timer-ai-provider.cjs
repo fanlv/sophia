@@ -8,9 +8,10 @@ if (process.argv.includes('--version')) {
 }
 
 const sessions = new Set()
+const modelID = process.argv[2] || 'timer-test-model'
 const configOptions = [{
-  id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'timer-test-model',
-  options: [{ value: 'timer-test-model', name: 'Timer test model' }],
+  id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: modelID,
+  options: [{ value: modelID, name: 'Timer test model' }],
 }]
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
 

@@ -15,25 +15,43 @@ type Service struct {
 	Codex    *codexaccounts.Service
 }
 
-func (s Service) Export(ctx context.Context, provider string) (string, error) {
+// Transfer stays on the backend and paired daemon connections. Clients only
+// receive the result of the import.
+type Transfer struct {
+	Login         string                      `json:"login,omitempty"`
+	SourceName    string                      `json:"sourceName,omitempty"`
+	CodexAccounts []codexaccounts.SyncedLogin `json:"codexAccounts,omitempty"`
+}
+
+func (s Service) Export(ctx context.Context, provider string, allCodexAccounts bool) (Transfer, error) {
 	switch provider {
 	case "codex":
-		return s.Codex.CurrentFileLogin()
+		if allCodexAccounts {
+			logins, err := s.Codex.SyncedLogins()
+			return Transfer{CodexAccounts: logins}, err
+		}
+		login, err := s.Codex.CurrentFileLogin()
+		return Transfer{Login: login}, err
 	case "codebuddy":
-		return s.Accounts.CodeBuddyLoginExport()
+		login, err := s.Accounts.CodeBuddyLoginExport()
+		return Transfer{Login: login}, err
 	case "opencode":
-		return s.Accounts.OpenCodeLoginExport(ctx)
+		login, err := s.Accounts.OpenCodeLoginExport(ctx)
+		return Transfer{Login: login}, err
 	default:
-		return "", fmt.Errorf("%w: %q does not support login sync", accounts.ErrInvalid, provider)
+		return Transfer{}, fmt.Errorf("%w: %q does not support login sync", accounts.ErrInvalid, provider)
 	}
 }
 
-func (s Service) Import(ctx context.Context, provider, login, sourceName string) error {
+func (s Service) Import(ctx context.Context, provider string, transfer Transfer) error {
 	switch provider {
 	case "codex":
-		return s.Codex.SaveSyncedLogin(ctx, login, sourceName)
+		if transfer.CodexAccounts != nil {
+			return s.Codex.SaveSyncedLogins(ctx, transfer.CodexAccounts, transfer.SourceName)
+		}
+		return s.Codex.SaveSyncedLogin(ctx, transfer.Login, transfer.SourceName)
 	case "codebuddy", "claude", "grok", "opencode":
-		return s.Accounts.ImportLoginFile(ctx, provider, login)
+		return s.Accounts.ImportLoginFile(ctx, provider, transfer.Login)
 	default:
 		return fmt.Errorf("%w: %q does not support login sync", accounts.ErrInvalid, provider)
 	}

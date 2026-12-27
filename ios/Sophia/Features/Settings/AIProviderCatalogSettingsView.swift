@@ -229,9 +229,7 @@ struct AIProviderCatalogSettingsView: View {
     @State private var accountRefresh = 0
     @State private var transferredProviderID: String?
     @State private var scrollPosition = ScrollPosition()
-    @State private var showExtensions = false
     @State private var filter: AIProviderCatalogFilter = .all
-    @State private var showMoreProviders: Bool?
     @State private var catalogRequest = 0
     @State private var versionRequest = 0
     @State private var hasLoadedCatalog = false
@@ -417,7 +415,7 @@ struct AIProviderCatalogSettingsView: View {
                 if !accountNamesError.isEmpty {
                     AIProviderSettingsMessageView(kind: .failure, text: accountNamesError)
                 }
-                if items.isEmpty && accounts.isEmpty {
+                if directoryProviderIDs.isEmpty {
                     AIProviderSettingsCard {
                         aiProviderSettingsHint("AI 提供商目录为空。安装内置 AI 提供商或新增一个自定义 AI 提供商后会出现在这里。")
                     }
@@ -457,51 +455,14 @@ struct AIProviderCatalogSettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var providerDirectory: some View {
-        let directoryIDs = directoryProviderIDs
         let installedIDs = Set(installedItems.map(\.id))
-        let primary = directoryIDs.filter { $0 == "codex" || installedIDs.contains($0) || accountEntry(for: $0)?.usage == true }
-        let visible = filter == .all ? primary : filteredItems.map(\.id)
-        let additional = filter == .all ? directoryIDs.filter { !primary.contains($0) } : []
-        let moreExpanded = showMoreProviders ?? primary.isEmpty
-        if !visible.isEmpty || !additional.isEmpty {
-            AIProviderDirectoryGroup {
-                ForEach(visible, id: \.self) { id in
-                    if id != visible.first { aiProviderDirectoryDivider().padding(.horizontal, 14) }
-                    directoryProviderRow(id)
-                }
-                if !additional.isEmpty {
-                    if !visible.isEmpty { aiProviderDirectoryDivider() }
-                    directoryDisclosure("更多提供商", expanded: moreExpanded, identifier: "ai-provider-catalog-more-providers") {
-                        if moreExpanded, let expandedAIProviderId, additional.contains(expandedAIProviderId) {
-                            self.expandedAIProviderId = nil
-                        }
-                        showMoreProviders = !moreExpanded
-                    }
-                    ForEach(additional, id: \.self) { id in
-                        if moreExpanded || busy?.aiProviderId == id {
-                            aiProviderDirectoryDivider().padding(.horizontal, 14)
-                            directoryProviderRow(id)
-                        }
-                    }
-                }
-            }
-        }
-        if filter == .all && !extensionItems.isEmpty {
-            AIProviderDirectoryGroup {
-                directoryDisclosure(
-                    "Sophia 扩展与自定义提供商", expanded: showExtensions, identifier: "ai-provider-catalog-extensions"
-                ) {
-                    if showExtensions && extensionItems.contains(where: { $0.id == expandedAIProviderId }) {
-                        expandedAIProviderId = nil
-                    }
-                    showExtensions.toggle()
-                }
-                ForEach(extensionItems.filter { showExtensions || busy?.aiProviderId == $0.aiProviderId }) { item in
-                    aiProviderDirectoryDivider().padding(.horizontal, 14)
-                    providerRow(item)
-                }
+        let visibleIDs = filter == .all ? directoryProviderIDs : filteredItems.map(\.id)
+        let orderedIDs = visibleIDs.sorted { installedIDs.contains($0) && !installedIDs.contains($1) }
+        return AIProviderDirectoryGroup {
+            ForEach(orderedIDs, id: \.self) { id in
+                if id != orderedIDs.first { aiProviderDirectoryDivider().padding(.horizontal, 14) }
+                directoryProviderRow(id)
             }
         }
     }
@@ -510,14 +471,12 @@ struct AIProviderCatalogSettingsView: View {
         items.filter(isInInstalledDirectory)
     }
 
-    private var extensionItems: [AIProviderCatalogItem] {
-        accounts.isEmpty ? [] : items.filter { accountEntry(for: $0.aiProviderId) == nil }
-    }
-
     private var directoryProviderIDs: [String] {
-        if accounts.isEmpty { return items.map(\.id) }
-        let runtimeIDs = Set(items.map(\.id))
-        return accounts.filter { !$0.hasRuntime || runtimeIDs.contains($0.id) }.map(\.id)
+        let runtimeIDs = items.map(\.id)
+        let runtimeIDSet = Set(runtimeIDs)
+        let accountIDs = accounts.filter { !$0.hasRuntime || runtimeIDSet.contains($0.id) }.map(\.id)
+        let accountIDSet = Set(accountIDs)
+        return accountIDs + runtimeIDs.filter { !accountIDSet.contains($0) }
     }
 
     @ViewBuilder
@@ -546,26 +505,6 @@ struct AIProviderCatalogSettingsView: View {
             case .custom: return item.isCustom
             }
         }
-    }
-
-    private func directoryDisclosure(_ title: String, expanded: Bool, identifier: String, toggle: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) { toggle() }
-        } label: {
-            HStack {
-                Text(title.localizedForApp)
-                Spacer(minLength: 0)
-                directoryChevron(expanded)
-            }
-            .font(.sophia(.control, weight: .medium))
-            .foregroundStyle(SophiaTheme.secondaryText)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue((expanded ? "已展开" : "已折叠").localizedForApp)
-        .accessibilityIdentifier(identifier)
     }
 
     private func accountOnlyRow(_ entry: AIProviderAccountEntry) -> some View {
@@ -2137,7 +2076,6 @@ private struct AIProviderLoginTransferSheet: View {
 
     @State private var sources: [ExecutionEnvironmentInfo]?
     @State private var sourceID = ""
-    @State private var showsSources = false
     @State private var fileURL: URL?
     @State private var showsFileImporter = false
     @State private var busy = false
@@ -2158,7 +2096,7 @@ private struct AIProviderLoginTransferSheet: View {
             }
         } else {
             switch provider.id {
-            case "codex": return "将来源环境当前的 Codex 文件登录保存到目标账号库，同步后可从账号列表切换使用。"
+            case "codex": return "将来源环境已保存的 Codex 账号和当前文件登录导入目标账号库。同步后可从账号列表切换使用。"
             case "opencode": return "使用 OpenCode 2 将来源环境当前配置中的已保存登录导入目标环境的当前配置。"
             default: break
             }
@@ -2186,10 +2124,10 @@ private struct AIProviderLoginTransferSheet: View {
                     )
                     .disabled(busy)
                 } else if let sources, !sources.isEmpty {
-                    let source = sources.first { $0.id == sourceID }
-                    AIProviderSettingsSelectionRow(
-                        title: "来源环境", value: source?.displayName ?? "选择来源环境", placeholder: source == nil,
-                        identifier: "ai-provider-login-sync-source", action: { showsSources = true }
+                    ExecutionEnvironmentPicker(
+                        environments: sources, selection: $sourceID, showsTitle: true, title: "来源环境",
+                        placeholder: "选择来源环境", includesUnlistedLocal: false,
+                        identifier: "ai-provider-login-sync-source", choiceIdentifier: "ai-provider-login-sync-environment"
                     )
                     .disabled(busy)
                 } else if errorDetail.isEmpty {
@@ -2209,16 +2147,6 @@ private struct AIProviderLoginTransferSheet: View {
             } catch {
                 errorDetail = aiProviderSettingsErrorDetail(error)
             }
-        }
-        .sheet(isPresented: $showsSources) {
-            SophiaChoiceSheet(
-                title: "来源环境", choices: (sources ?? []).map { environment in
-                    SophiaChoice(id: environment.id, title: environment.displayName, detail: environment.deviceSummary,
-                                 systemImage: ExecutionEnvironmentIcon.symbol(for: environment.id))
-                }, selection: $sourceID, accessibilityPrefix: "ai-provider-login-sync-environment"
-            )
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
         }
     }
 

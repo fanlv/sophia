@@ -111,10 +111,7 @@ export function ExecutionEnvironmentSettings() {
           {environments.map((environment, index) => {
             const expanded = expandedId === environment.id;
             const name = environment.id === 'local' ? t('executionEnvironments.local') : environment.name || environment.id;
-            const deviceSummary = [
-              environmentDeviceSummary(environment),
-              environment.id !== 'local' && environment.version && `${t('executionEnvironments.version')} ${environment.version}`,
-            ].filter(Boolean).join(' · ');
+            const deviceSummary = environmentDeviceSummary(environment);
             const lastSeen = environment.lastSeen ? new Date(environment.lastSeen) : undefined;
             const rowId = `${listId}-${index}`;
             return (
@@ -129,6 +126,9 @@ export function ExecutionEnvironmentSettings() {
                       <ExecutionEnvironmentStatus status={environment.status} />
                     </span>
                     {deviceSummary && <span className="execution-environment-device">{deviceSummary}</span>}
+                    {environment.id !== 'local' && environment.version && (
+                      <span className="execution-environment-version">{t('executionEnvironments.version')} {environment.version}</span>
+                    )}
                   </span>
                   {lastSeen && <span className="execution-environment-seen">
                     <span>{t('executionEnvironments.lastSeen')}</span>

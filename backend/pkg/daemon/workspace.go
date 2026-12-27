@@ -30,12 +30,16 @@ type FileInfo struct {
 }
 
 type Listing struct {
-	Code    int        `json:"code"`
-	Current string     `json:"current"`
-	Parent  string     `json:"parent"`
-	Dirs    []string   `json:"dirs"`
-	Files   []FileInfo `json:"files"`
+	Code      int        `json:"code"`
+	Current   string     `json:"current"`
+	Parent    string     `json:"parent"`
+	Dirs      []string   `json:"dirs"`
+	Files     []FileInfo `json:"files"`
+	Truncated bool       `json:"truncated,omitempty"`
 }
+
+// ListRegularEntries leaves symbolic links out of a directory listing.
+const ListRegularEntries = "regular-entries"
 
 type SearchResult struct {
 	Path string `json:"path"`
@@ -130,7 +134,7 @@ func (w *workspace) hidden(rel string) bool {
 	return private
 }
 
-func (w *workspace) list() (Listing, error) {
+func (w *workspace) list(regularEntries bool) (Listing, error) {
 	list := Listing{Current: filepath.Join(w.base, w.rel), Dirs: []string{}, Files: []FileInfo{}}
 	entries, err := fs.ReadDir(w.root.FS(), w.rel)
 	if err != nil {
@@ -140,6 +144,9 @@ func (w *workspace) list() (Listing, error) {
 		list.Parent = filepath.Dir(list.Current)
 	}
 	for _, entry := range entries {
+		if regularEntries && entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		rel := filepath.Join(w.rel, entry.Name())
 		if w.hidden(rel) {
 			continue
@@ -150,10 +157,15 @@ func (w *workspace) list() (Listing, error) {
 		}
 		if info.IsDir() {
 			list.Dirs = append(list.Dirs, entry.Name())
-		} else if info.Mode().IsRegular() && len(list.Files) < 2048 {
-			list.Files = append(list.Files, fileInfo(filepath.Join(w.base, rel), info))
+		} else if info.Mode().IsRegular() {
+			if len(list.Files) < 2048 {
+				list.Files = append(list.Files, fileInfo(filepath.Join(w.base, rel), info))
+			} else if regularEntries {
+				list.Truncated = true
+			}
 		}
 		if len(list.Dirs) >= 2048 {
+			list.Truncated = regularEntries
 			break
 		}
 	}
@@ -257,7 +269,7 @@ func (r *Runner) workspaceRequest(ctx context.Context, req Request, conn *websoc
 		}
 		return WriteReply(conn, info, nil)
 	case OpList:
-		result, err := w.list()
+		result, err := w.list(req.Query == ListRegularEntries)
 		return WriteReply(conn, result, err)
 	case OpMkdir:
 		if w.rel == "." {

@@ -5,6 +5,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var presentsTaskList = false
+    @State private var presentsSessionFavorites = false
 
     var body: some View {
         ZStack {
@@ -18,6 +19,7 @@ struct RootView: View {
             case .connected:
                 MainView(
                     presentsTaskList: $presentsTaskList,
+                    presentsSessionFavorites: $presentsSessionFavorites,
                     taskPushDestination: model.taskPushDestination
                 )
             }
@@ -40,10 +42,16 @@ struct RootView: View {
             model.claimImportedChatAttachments()
         }
         .onChange(of: model.canPresentDashboard) { _, canPresentDashboard in
-            if !canPresentDashboard { presentsTaskList = false }
+            if !canPresentDashboard {
+                presentsTaskList = false
+                presentsSessionFavorites = false
+            }
         }
         .sheet(item: Binding(
-            get: { presentsTaskList && model.canPresentDashboard ? nil : model.presentedError },
+            get: {
+                let showsJobList = presentsTaskList || presentsSessionFavorites
+                return showsJobList && model.canPresentDashboard ? nil : model.presentedError
+            },
             set: { model.presentedError = $0 }
         )) { error in
             ErrorDetailView(error: error)
@@ -135,6 +143,7 @@ private struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Binding var presentsTaskList: Bool
+    @Binding var presentsSessionFavorites: Bool
     let taskPushDestination: TaskPushDestination?
     @State private var jobsPath: [JobsView.Destination]
     @State private var homeSelection: JobsView.HomeSelection?
@@ -145,9 +154,16 @@ private struct MainView: View {
     @State private var taskListSelection: (job: JobSummary, connectionRevision: UInt64)?
     @State private var taskListChatID: String?
     @State private var showsOnlyActiveJobs = false
+    @State private var sessionFavoritesListSelection = SessionFavoritesDialog.Selection()
+    @State private var selectedFavoriteRoute: (route: ChatRoute, connectionGeneration: UInt64)?
 
-    init(presentsTaskList: Binding<Bool>, taskPushDestination: TaskPushDestination?) {
+    init(
+        presentsTaskList: Binding<Bool>,
+        presentsSessionFavorites: Binding<Bool>,
+        taskPushDestination: TaskPushDestination?
+    ) {
         _presentsTaskList = presentsTaskList
+        _presentsSessionFavorites = presentsSessionFavorites
         self.taskPushDestination = taskPushDestination
         _jobsPath = State(initialValue: taskPushDestination.map { [.taskPush($0)] } ?? [])
     }
@@ -157,6 +173,7 @@ private struct MainView: View {
             path: $jobsPath,
             homeSelection: $homeSelection,
             presentsTaskList: $presentsTaskList,
+            presentsSessionFavorites: $presentsSessionFavorites,
             returningDirectlyHome: $returningDirectlyHome,
             homeAgentOverride: $homeAgentOverride,
             homeRestoreAttempt: $homeRestoreAttempt,
@@ -193,6 +210,13 @@ private struct MainView: View {
                 onJobDeleted: taskListJobDeleted
             )
         }
+        .fullScreenCover(isPresented: $presentsSessionFavorites, onDismiss: sessionFavoritesDismissed) {
+            SessionFavoritesDialog(selection: $sessionFavoritesListSelection) { route in
+                guard presentsSessionFavorites, jobsPath.isEmpty else { return }
+                selectedFavoriteRoute = (route, model.currentConnectionGeneration)
+                presentsSessionFavorites = false
+            }
+        }
         .task(id: dashboardPollingConfiguration) {
             guard dashboardPollingConfiguration.isActive, !model.isRunningUITests else { return }
             while !Task.isCancelled {
@@ -209,6 +233,9 @@ private struct MainView: View {
             if let destination {
                 taskListSelection = nil
                 presentsTaskList = false
+                selectedFavoriteRoute = nil
+                presentsSessionFavorites = false
+                sessionFavoritesListSelection = .init()
                 agentPickerRequest = nil
                 jobsPath = [.taskPush(destination)]
             } else if case .taskPush = jobsPath.first {
@@ -219,13 +246,18 @@ private struct MainView: View {
             agentPickerRequest = nil
         }
         .onChange(of: model.conversationHomeAccount) { previous, current in
-            guard previous != nil, previous != current, case .job = jobsPath.first else { return }
-            openJobsPath([])
+            guard previous != nil, previous != current else { return }
+            selectedFavoriteRoute = nil
+            presentsSessionFavorites = false
+            sessionFavoritesListSelection = .init()
+            if case .job = jobsPath.first { openJobsPath([]) }
         }
         .onChange(of: model.chatFileImportRevision, initial: true) { _, _ in
             guard !model.importedChatAttachments.isEmpty else { return }
             taskListSelection = nil
             presentsTaskList = false
+            selectedFavoriteRoute = nil
+            presentsSessionFavorites = false
             guard model.visibleChatComposers.isEmpty else { return }
             openJobsPath([])
         }
@@ -283,7 +315,19 @@ private struct MainView: View {
                 model.rememberConversationHomeJob(job.id, in: agentID)
             }
         }
-        openJobsPath([.job(route, returnsToTaskList: true)])
+        openJobsPath([.job(route, returningTo: .taskList)])
+    }
+
+    private func sessionFavoritesDismissed() {
+        let selection = selectedFavoriteRoute
+        selectedFavoriteRoute = nil
+        guard let selection,
+              selection.connectionGeneration == model.currentConnectionGeneration,
+              jobsPath.isEmpty else {
+            sessionFavoritesListSelection = .init()
+            return
+        }
+        openJobsPath([.job(selection.route, returningTo: .sessionFavorites)])
     }
 
     private func openJobsPath(_ path: [JobsView.Destination]) {
@@ -291,6 +335,7 @@ private struct MainView: View {
         returningDirectlyHome = !jobsPath.isEmpty && path.isEmpty
         jobsPath = path
         if case .taskPush(let destination) = previous { model.dismissTaskPushDestination(destination) }
+        if case .job(_, returningTo: .sessionFavorites) = previous { sessionFavoritesListSelection = .init() }
     }
 
     private func openStatsAgent(_ agentID: String) {

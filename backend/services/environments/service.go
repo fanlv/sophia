@@ -588,9 +588,16 @@ func (s *Service) Open(ctx context.Context, id string, request daemon.Request, v
 		default:
 		}
 	}()
+	data, err := json.Marshal(request)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s request: %w", request.Operation, err)
+	}
+	if len(data) > daemon.ControlLimit {
+		return nil, fmt.Errorf("environment %q %s: daemon request exceeds the %d-byte message limit (%d bytes)", record.Name, request.Operation, daemon.ControlLimit, len(data))
+	}
 	p.writeMu.Lock()
 	_ = p.conn.SetWriteDeadline(time.Now().Add(daemon.WriteTimeout))
-	err = p.conn.WriteJSON(request)
+	err = p.conn.WriteMessage(websocket.TextMessage, data)
 	p.writeMu.Unlock()
 	if err != nil {
 		_ = p.conn.Close()

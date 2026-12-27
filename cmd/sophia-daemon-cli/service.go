@@ -21,7 +21,7 @@ const serviceHelp = `Usage: sophia-daemon-cli service <action>
   install [--boot]      Set up and start the background service.
   start                 Start the installed service now.
   stop                  Stop it until the next start, login, or boot.
-  status                See whether it is running and set to start automatically.
+  status                Show service status and CLI versions.
   logs                  Show its recent activity.
   uninstall             Stop and remove the service, keeping the pairing.
 
@@ -34,7 +34,7 @@ const serviceHelpChinese = `用法：sophia-daemon-cli service <操作>
   install [--boot]      安装并启动后台服务。
   start                 立即启动已安装的服务。
   stop                  暂停服务，到手动启动或下次登录、开机时恢复。
-  status                查看运行、自动启动和异常退出后重启的状态。
+  status                查看服务状态和 CLI 版本。
   logs                  查看最近的日志。
   uninstall             停止并移除后台服务，保留配对。
 
@@ -155,7 +155,7 @@ func printServiceStatus(cfg serviceConfig, info serviceInfo) error {
 	if info.state != "" {
 		state = info.state
 	}
-	locked, err := daemonRunning(state)
+	locked, loaded, err := daemonRunStatus(state, info.pid)
 	if err != nil {
 		return err
 	}
@@ -173,6 +173,13 @@ func printServiceStatus(cfg serviceConfig, info serviceInfo) error {
 		status = localText("Background service failed to start. See service logs.", "后台服务启动失败，请用 service logs 查看原因")
 	}
 	fmt.Printf("%s  %s\n", localText("Daemon", "运行状态"), status)
+	fmt.Printf("%s  %s\n", localText("CLI version", "CLI 版本"), version)
+	if locked || info.pid > 0 {
+		if loaded == "" {
+			loaded = localText("Unavailable", "未上报")
+		}
+		fmt.Printf("%s  %s\n", localText("Running version", "运行版本"), loaded)
+	}
 	startup := localText("Off", "未开启")
 	switch info.startup {
 	case startupAtLogin:

@@ -117,11 +117,10 @@ interface AppSidebarProps {
 const viewLabels = {
   graph: 'chat.headerActions.graph',
   timers: 'timers.title',
-  pushMessages: 'pushMessages.title',
   stats: 'stats.topbarTooltip',
 } satisfies Record<AgentView, string>;
 
-const viewOrder: AgentView[] = ['graph', 'timers', 'pushMessages', 'stats'];
+const viewOrder: AgentView[] = ['graph', 'timers', 'stats'];
 
 function loadCollapsedPreference(): boolean | null {
   try {

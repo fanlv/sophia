@@ -18,19 +18,18 @@ export interface PushMessagePage {
   nextCursor?: string;
 }
 
+export type PushMessageFilter = 'all' | 'read' | 'unread';
+
 const endpoint = '/api/v1/push/messages';
 
-export async function loadPushMessages(cursor: string | undefined, unreadOnly: boolean, signal: AbortSignal) {
-  const query = new URLSearchParams();
+export async function loadPushMessages(cursor: string | undefined, status: PushMessageFilter, signal: AbortSignal) {
+  const query = new URLSearchParams({ status });
   if (cursor) query.set('cursor', cursor);
-  if (unreadOnly) query.set('unreadOnly', 'true');
-  const response = await fetch(query.size ? `${endpoint}?${query}` : endpoint, { cache: 'no-store', signal });
-  return readAPIResponse<PushMessagePage>(response);
+  return requestPreviewJSON<PushMessagePage>(`${endpoint}?${query}`, { cache: 'no-store', signal });
 }
 
 export async function loadPushMessage(id: string, signal: AbortSignal) {
-  const response = await fetch(endpoint + '/' + encodeURIComponent(id), { cache: 'no-store', signal });
-  return readAPIResponse<PushMessage>(response);
+  return requestPreviewJSON<PushMessage>(`${endpoint}/${encodeURIComponent(id)}`, { cache: 'no-store', signal });
 }
 
 export async function requestPushMessageShare(

@@ -5,13 +5,41 @@ private struct PushArticleRoute: Hashable {
     let id: String
 }
 
+private enum PushReadFilter: CaseIterable {
+    case all, unread, read
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .all: "全部"
+        case .unread: "未读"
+        case .read: "已读"
+        }
+    }
+
+    var emptyTitle: LocalizedStringKey {
+        switch self {
+        case .all: "暂无推送消息"
+        case .unread: "暂无未读推送消息"
+        case .read: "暂无已读推送消息"
+        }
+    }
+
+    func includes(isRead: Bool) -> Bool {
+        switch self {
+        case .all: true
+        case .unread: !isRead
+        case .read: isRead
+        }
+    }
+}
+
 struct PushMessagesView: View {
     @ObservedObject var archive: PushArchive
     var opensFirstUnread = true
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var showsOnlyUnread = false
+    @State private var readFilter = PushReadFilter.all
     @State private var initialSelectionPending = true
     @State private var selectedMessageID: String?
     @State private var presentedError: PresentedError?
@@ -33,26 +61,6 @@ struct PushMessagesView: View {
             PushMessageDetailView(archive: archive, id: id)
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    initialSelectionPending = false
-                    showsOnlyUnread.toggle()
-                } label: {
-                    Image(systemName: showsOnlyUnread
-                          ? "line.3.horizontal.decrease.circle.fill"
-                          : "line.3.horizontal.decrease.circle")
-                        .font(.sophia(.control, weight: .semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(SophiaTheme.accent)
-                .accessibilityLabel("只看未读")
-                .accessibilityValue(LocalizedStringKey(showsOnlyUnread ? "筛选已开启" : "筛选未开启"))
-                .accessibilityAddTraits(showsOnlyUnread ? .isSelected : [])
-                .accessibilityIdentifier("push-messages-unread-filter")
-            }
-            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 SophiaRefreshButton(
                     title: "下载推送消息",
@@ -92,13 +100,21 @@ struct PushMessagesView: View {
 
     private func messageList(_ snapshot: PushArchiveSnapshot) -> some View {
         let messages = snapshot.messages.values
-            .filter { !showsOnlyUnread || !snapshot.isRead($0) }
+            .filter { readFilter.includes(isRead: snapshot.isRead($0)) }
             .sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
         let days = Dictionary(grouping: messages) { calendar.startOfDay(for: $0.date) }
             .sorted { $0.key > $1.key }
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
+                Picker("阅读状态", selection: $readFilter) {
+                    ForEach(PushReadFilter.allCases, id: \.self) { filter in
+                        Text(filter.title).tag(filter)
+                    }
+                }
+                .sophiaAdaptiveSegmentedPicker()
+                .accessibilityIdentifier("push-messages-read-filter")
+                .onChange(of: readFilter) { _, _ in initialSelectionPending = false }
                 syncStatus(snapshot)
                     .padding(.horizontal, 4)
                 if days.isEmpty {
@@ -110,7 +126,7 @@ struct PushMessagesView: View {
                                 .frame(width: 40, height: 40)
                                 .background(SophiaTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                                 .accessibilityHidden(true)
-                            Text(LocalizedStringKey(showsOnlyUnread ? "暂无未读推送消息" : "暂无推送消息"))
+                            Text(readFilter.emptyTitle)
                                 .font(.sophia(.detail))
                                 .foregroundStyle(SophiaTheme.secondaryText)
                         }
@@ -180,9 +196,10 @@ struct PushMessagesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                if unread {
-                    SophiaRecordStatus(title: "未读".localizedForApp, tint: SophiaTheme.accentDeep)
-                }
+                SophiaRecordStatus(
+                    title: unread ? "未读".localizedForApp : "已读".localizedForApp,
+                    tint: unread ? SophiaTheme.accentDeep : SophiaTheme.secondaryText
+                )
                 Image(systemName: "chevron.right")
                     .font(.sophia(.compact, weight: .semibold))
                     .foregroundStyle(SophiaTheme.secondaryText)
@@ -653,6 +670,7 @@ struct PushArchiveSheet: View {
                         Button("关闭") { dismiss() }
                             .accessibilityIdentifier("push-archive-close")
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
         }
     }
@@ -841,6 +859,7 @@ private struct PushMessageArticle: View {
                             Button("关闭") { showsOutline = false }
                                 .accessibilityIdentifier("push-message-close-outline")
                         }
+                        .sharedBackgroundVisibility(.hidden)
                     }
             }
             .sophiaSheetStyle()

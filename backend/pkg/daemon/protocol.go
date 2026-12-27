@@ -129,6 +129,10 @@ func WriteReply(conn *websocket.Conn, value any, err error) error {
 	var reply Reply
 	if err == nil && value != nil {
 		reply.Data, err = json.Marshal(value)
+		if size := len(reply.Data) + len("{\"data\":}\n"); size > ControlLimit {
+			reply.Data = nil
+			err = fmt.Errorf("daemon reply exceeds the %d-byte message limit (%d bytes)", ControlLimit, size)
+		}
 	}
 	if err != nil {
 		reply.Error = err.Error()

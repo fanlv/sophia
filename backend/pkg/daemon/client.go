@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
@@ -227,21 +228,21 @@ func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host H
 	}
 
 	ctx, cancel := context.WithCancelCause(ctx)
-	parallel := semaphore.NewWeighted(maxDaemonStreams)
+	streams := &clientStreams{slots: semaphore.NewWeighted(maxDaemonStreams), restart: c.Restart, cancel: cancel}
 	if c.Restart != nil {
-		go c.restartWhenIdle(ctx, parallel, cancel)
+		go streams.watchRestart(ctx)
 	}
 	defer func() {
 		cancel(nil)
 		if context.Cause(ctx) != ErrRestartRequested {
 			shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			defer stop()
-			_ = parallel.Acquire(shutdown, maxDaemonStreams)
+			_ = streams.slots.Acquire(shutdown, maxDaemonStreams)
 		}
 	}()
 	wait := time.Second
 	for ctx.Err() == nil {
-		err := c.connect(ctx, cfg, worker, host, parallel, func() { wait = time.Second })
+		err := c.connect(ctx, cfg, worker, host, streams, func() { wait = time.Second })
 		if errors.Is(err, errPairingRejected) {
 			return err
 		}
@@ -260,31 +261,52 @@ func (c Client) Run(ctx context.Context, cfg ClientConfig, worker Runner, host H
 	return context.Cause(ctx)
 }
 
-func (c Client) restartWhenIdle(ctx context.Context, parallel *semaphore.Weighted, cancel context.CancelCauseFunc) {
+type clientStreams struct {
+	// Serialize admission with the check for the first idle point after an update.
+	mu      sync.Mutex
+	slots   *semaphore.Weighted
+	restart <-chan struct{}
+	cancel  context.CancelCauseFunc
+}
+
+func (s *clientStreams) watchRestart(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 		return
-	case <-c.Restart:
+	case <-s.restart:
 	}
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		if parallel.TryAcquire(maxDaemonStreams) {
-			cancel(ErrRestartRequested)
-			if context.Cause(ctx) != ErrRestartRequested {
-				parallel.Release(maxDaemonStreams)
-			}
-			return
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.restartIfIdle()
+}
+
+func (s *clientStreams) start(ctx context.Context) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.restartIfIdle()
+	return ctx.Err() == nil && s.slots.TryAcquire(1)
+}
+
+func (s *clientStreams) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.slots.Release(1)
+	s.restartIfIdle()
+}
+
+// restartIfIdle runs with mu held so a stream cannot start during the handoff.
+func (s *clientStreams) restartIfIdle() {
+	select {
+	case <-s.restart:
+		if s.slots.TryAcquire(maxDaemonStreams) {
+			s.cancel(ErrRestartRequested)
+			s.slots.Release(maxDaemonStreams)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	default:
 	}
 }
 
-func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, host Hello, parallel *semaphore.Weighted, connected func()) error {
+func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, host Hello, streams *clientStreams, connected func()) error {
 	base, err := c.ResolvePairedEndpoint(ctx, cfg)
 	if err != nil {
 		return err
@@ -320,9 +342,9 @@ func (c Client) connect(ctx context.Context, cfg ClientConfig, worker Runner, ho
 		if err := conn.ReadJSON(&request); err != nil {
 			return err
 		}
-		if parallel.TryAcquire(1) {
+		if streams.start(ctx) {
 			go func() {
-				defer parallel.Release(1)
+				defer streams.finish()
 				if err := c.serveRequest(ctx, base, cfg, worker, request); err != nil && ctx.Err() == nil {
 					logger.Debugf(ctx, "daemon %s request ended: %v", request.Operation, err)
 				}

@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/environments"
-	graphsvc "github.com/fanlv/sophia/backend/services/graph"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/schedule"
 	"github.com/fanlv/sophia/backend/types/consts"
@@ -19,6 +19,7 @@ func (h *Handler) StartTimers(ctx context.Context) error {
 	timers, err := schedule.NewTimerManager(schedule.TimerJobs{
 		Resolve: h.resolveTimerTarget, Validate: h.validateTimerTarget, Find: h.jobService.Get, List: h.jobService.List,
 		ID: timerJobID, Prepare: h.prepareTimerJob, Launch: h.launchTimerJob,
+		RefreshRunDefaults: h.refreshTimerRunDefaults,
 	})
 	if err != nil {
 		return err
@@ -69,13 +70,8 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 		if err != nil {
 			return nil, fmt.Errorf("load workflow %s: %w", t.GraphWorkflowID, err)
 		}
-		cfg := workflow.Config
-		cfg.Workdir = t.Workdir
-		if err := graphsvc.ValidateNodeBindings(h.agents, cfg, t.EnvironmentID); err != nil {
-			return nil, err
-		}
 		target.Workflow = workflow
-		target.WorkflowAIProviders, err = h.approvedWorkflowProviders(ctx, cfg)
+		target.WorkflowAIProviders, err = h.timerWorkflowProviders(ctx, workflow.Config, t.EnvironmentID, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -298,34 +294,64 @@ func (h *Handler) resumeTimerGraph(ctx context.Context, j *model.Job, resume fun
 	return h.timers.Resume(ctx, j, resume)
 }
 
-func (h *Handler) approvedWorkflowProviders(ctx context.Context, cfg model.GraphConfig) (map[string]model.GraphAIProviderSnapshot, error) {
+func (h *Handler) refreshTimerRunDefaults(ctx context.Context, target *model.TimerTarget) error {
+	if target.Workflow == nil {
+		return nil
+	}
+	snapshots, err := h.timerWorkflowProviders(ctx, target.Workflow.Config, target.Task.EnvironmentID, target.WorkflowAIProviders)
+	if err != nil {
+		return err
+	}
+	target.WorkflowAIProviders = snapshots
+	return nil
+}
+
+func (h *Handler) timerWorkflowProviders(ctx context.Context, cfg model.GraphConfig, environmentID string, approved map[string]model.GraphAIProviderSnapshot) (map[string]model.GraphAIProviderSnapshot, error) {
 	snapshots := make(map[string]model.GraphAIProviderSnapshot)
+	agents := make(map[string]model.AgentConfig)
 	for _, node := range cfg.Nodes {
 		if (node.Type != model.GraphNodeTypePrompt && node.Type != model.GraphNodeTypeClarify) ||
 			node.Config.SessionStrategy == model.GraphSessionStrategyInherit {
 			continue
 		}
-		item := model.GraphAIProviderSnapshot{
-			AgentID: node.Config.AgentID, AIProviderType: node.Config.AIProviderType,
-			ModelID: node.Config.ModelID, ACPMode: node.Config.ACPMode, ACPThoughtLevel: node.Config.ACPThoughtLevel,
+		saved, pinned := approved[node.ID]
+		item := saved
+		if !pinned {
+			item = model.GraphAIProviderSnapshot{
+				AIProviderType: node.Config.AIProviderType, ModelID: node.Config.ModelID,
+				ACPMode: node.Config.ACPMode, ACPThoughtLevel: node.Config.ACPThoughtLevel,
+			}
 		}
-		if item.AgentID != "" {
-			entry, err := h.agents.Get(item.AgentID)
+		if agentID := strings.TrimSpace(node.Config.AgentID); agentID != "" {
+			agent, ok := agents[agentID]
+			if !ok {
+				entry, err := h.agents.Get(agentID)
+				if err != nil {
+					return nil, fmt.Errorf("workflow node %q: %w", node.ID, err)
+				}
+				if model.ExecutionEnvironmentID(entry.Directory.EnvironmentID) != model.ExecutionEnvironmentID(environmentID) {
+					return nil, fmt.Errorf("workflow node %q uses Agent %q in a different execution environment", node.ID, entry.Config.Name)
+				}
+				agent = entry.Config
+				agents[agentID] = agent
+			}
+			item.AgentID = agent.ID
+			if !pinned {
+				item.AgentInstructionsAsset = agent.InstructionsAsset
+			}
+			item.AIProviderType, item.ModelID, item.ACPThoughtLevel = agent.DefaultAIProvider, agent.DefaultModel, agent.DefaultThoughtLevel
+		}
+		if !pinned || item.AIProviderType != saved.AIProviderType {
+			binding, found, err := h.aiProviderCatalog.ResolveBinding(ctx, item.AIProviderType, "")
 			if err != nil {
-				return nil, fmt.Errorf("Workflow node %q: %w", node.ID, err)
+				return nil, fmt.Errorf("workflow node %q: %w", node.ID, err)
 			}
-			item.AgentInstructionsAsset = entry.Config.InstructionsAsset
-			item.AIProviderType, item.ModelID, item.ACPThoughtLevel = entry.Config.DefaultAIProvider, entry.Config.DefaultModel, entry.Config.DefaultThoughtLevel
-		}
-		binding, found, err := h.aiProviderCatalog.ResolveBinding(ctx, item.AIProviderType, "")
-		if err != nil || !found {
-			if err == nil {
-				err = fmt.Errorf("Provider %q not found", item.AIProviderType)
+			if !found {
+				return nil, fmt.Errorf("workflow node %q: AI Provider %q not found", node.ID, item.AIProviderType)
 			}
-			return nil, fmt.Errorf("Workflow node %q: %w", node.ID, err)
+			item.AIProviderID, item.Revision = binding.AIProviderID, binding.Revision
+			item.RuntimeKey, item.Definition = binding.RuntimeKey, binding.Definition
 		}
-		item.AIProviderID, item.Revision = binding.AIProviderID, binding.Revision
-		item.RuntimeKey, item.Definition = binding.RuntimeKey, binding.Definition
 		snapshots[node.ID] = item
 	}
 	return snapshots, nil

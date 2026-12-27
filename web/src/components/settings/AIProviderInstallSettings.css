@@ -103,7 +103,6 @@
 
 .ai-provider-quiet-button:focus-visible,
 .ai-provider-action-menu-items button:focus-visible,
-.ai-provider-more-toggle:focus-visible,
 .ai-provider-install-card-toggle:focus-visible,
 .ai-provider-runtime-details > summary:focus-visible,
 .ai-provider-account-command-disclosure > summary:focus-visible,
@@ -261,28 +260,21 @@
   background: var(--surface);
 }
 
-.ai-provider-directory-group:empty,
-.ai-provider-install-list:empty {
+.ai-provider-directory-group:empty {
   display: none;
 }
 
-.ai-provider-install-card:not(:first-child),
-.ai-provider-install-list > .ai-provider-install-card {
+.ai-provider-install-card:not(:first-child) {
   position: relative;
 }
 
-.ai-provider-install-card:not(:first-child)::before,
-.ai-provider-install-list > .ai-provider-install-card::before {
+.ai-provider-install-card:not(:first-child)::before {
   position: absolute;
   z-index: 1;
   inset: 0 var(--provider-row-inset) auto;
   border-block-start: 1px solid var(--border);
   pointer-events: none;
   content: '';
-}
-
-.ai-provider-more-toggle:not(:first-child) {
-  border-block-start: 1px solid var(--border);
 }
 
 .ai-provider-install-card-head {
@@ -329,22 +321,18 @@
   text-align: start;
 }
 
-.ai-provider-directory-group > .ai-provider-install-card:first-child .ai-provider-install-card-toggle,
-.ai-provider-more-toggle:first-child {
+.ai-provider-directory-group > .ai-provider-install-card:first-child .ai-provider-install-card-toggle {
   border-start-start-radius: 11px;
   border-start-end-radius: 11px;
 }
 
-.ai-provider-directory-group > .ai-provider-install-card:last-child[data-expanded='false'] .ai-provider-install-card-toggle,
-.ai-provider-directory-group > .ai-provider-more-toggle:has(+ .ai-provider-install-list:empty),
-.ai-provider-install-list > .ai-provider-install-card:last-child[data-expanded='false'] .ai-provider-install-card-toggle {
+.ai-provider-directory-group > .ai-provider-install-card:last-child[data-expanded='false'] .ai-provider-install-card-toggle {
   border-end-start-radius: 11px;
   border-end-end-radius: 11px;
 }
 
 .ai-provider-install-card-toggle:hover,
-.ai-provider-install-card-toggle[aria-expanded='true'],
-.ai-provider-more-toggle:hover {
+.ai-provider-install-card-toggle[aria-expanded='true'] {
   background: var(--provider-hover);
 }
 
@@ -463,34 +451,15 @@
 }
 
 .ai-provider-disclosure-icon svg,
-.ai-provider-more-toggle svg,
 .ai-provider-runtime-details > summary svg,
 .ai-provider-account-command-disclosure > summary svg {
   transition: transform var(--motion-fast) ease-out;
 }
 
 .ai-provider-install-card-toggle[aria-expanded='true'] .ai-provider-disclosure-icon svg,
-.ai-provider-more-toggle[aria-expanded='true'] svg,
 .ai-provider-runtime-details[open] > summary svg,
 .ai-provider-account-command-disclosure[open] > summary svg {
   transform: rotate(180deg);
-}
-
-.ai-provider-more-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px var(--provider-row-inset);
-  border: 0;
-  color: var(--muted);
-  background: transparent;
-  font-size: var(--text-control);
-  font-weight: 500;
-  text-align: start;
-  cursor: pointer;
 }
 
 .ai-provider-action-menu {
@@ -631,7 +600,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ai-provider-disclosure-icon svg,
-  .ai-provider-more-toggle svg,
   .ai-provider-runtime-details > summary svg,
   .ai-provider-account-command-disclosure > summary svg {
     transition: none;

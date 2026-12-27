@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
+import { ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
 import type { AccountProvider } from './AIProviderAccountsPanel';
 
@@ -19,6 +20,7 @@ export function AIProviderLoginDialog({ mode, provider, targetId, targetName, re
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const sourceFieldId = useId();
   const copy = 'settings.aiProviders.loginSync';
   const importing = mode === 'file';
   const canSubmit = importing ? !!file : !!sourceId;
@@ -73,14 +75,14 @@ export function AIProviderLoginDialog({ mode, provider, targetId, targetName, re
       {importing ? <label>{t(`${copy}.file`, { name: provider.login_import_file })}
         <input type="file" className="form-control" required disabled={busy}
           onChange={event => { setFile(event.target.files?.[0] ?? null); setError(''); }} />
-      </label> : sources?.length ? <label>{t(`${copy}.source`)}
-        <select className="form-control" value={sourceId} required disabled={busy} onChange={event => setSourceId(event.target.value)}>
-          <option value="" disabled>{t(`${copy}.chooseSource`)}</option>
-          {sources.map(source => <option key={source.id} value={source.id}>
-            {source.id === 'local' ? t('executionEnvironments.local') : source.name}
-          </option>)}
-        </select>
-      </label> : !error && <p role="status">{t(`${copy}.${sources ? 'noSources' : 'loading'}`)}</p>}
+      </label> : sources?.length ? (
+        <div className="form-picker-field">
+          <label htmlFor={sourceFieldId}>{t(`${copy}.source`)}</label>
+          <ExecutionEnvironmentPicker id={sourceFieldId} label={t(`${copy}.source`)} environments={sources}
+            value={sourceId} onChange={setSourceId} disabled={busy} placeholder={t(`${copy}.chooseSource`)}
+            includeUnlistedLocal={false} />
+        </div>
+      ) : !error && <p role="status">{t(`${copy}.${sources ? 'noSources' : 'loading'}`)}</p>}
       {error && <pre className="settings-error" role="alert">{error}</pre>}
     </div>
   </FormDialog>;

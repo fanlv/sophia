@@ -40,6 +40,9 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: buildOutDir,
     emptyOutDir: true,
+    rolldownOptions: {
+      input: [path.join(__dirname, 'index.html'), path.join(__dirname, 'reader/index.html')],
+    },
   },
   server: {
     host: '0.0.0.0',

@@ -25,6 +25,14 @@ var (
 
 const messagePageSize = 50
 
+type MessageReadStatus string
+
+const (
+	MessagesAll    MessageReadStatus = "all"
+	MessagesUnread MessageReadStatus = "unread"
+	MessagesRead   MessageReadStatus = "read"
+)
+
 func (s *Service) SendMessage(userID string, req model.PushMessageSendRequest) (model.PushMessageSendResponse, error) {
 	if err := s.messageArchiveError(); err != nil {
 		return model.PushMessageSendResponse{}, err
@@ -86,7 +94,12 @@ func (s *Service) SendMessage(userID string, req model.PushMessageSendRequest) (
 	return response, nil
 }
 
-func (s *Service) ListMessages(ctx context.Context, userID, cursor string, unreadOnly bool) (model.PushMessagePage, error) {
+func (s *Service) ListMessages(ctx context.Context, userID, cursor string, status MessageReadStatus) (model.PushMessagePage, error) {
+	switch status {
+	case MessagesAll, MessagesUnread, MessagesRead:
+	default:
+		return model.PushMessagePage{}, fmt.Errorf("%w: status must be all, unread, or read", ErrInvalidMessage)
+	}
 	if err := s.messageArchiveError(); err != nil {
 		return model.PushMessagePage{}, err
 	}
@@ -124,7 +137,7 @@ func (s *Service) ListMessages(ctx context.Context, userID, cursor string, unrea
 	}
 	page := model.PushMessagePage{Messages: make([]model.PushMessageSummary, 0, min(messagePageSize, len(records)))}
 	for _, record := range records {
-		if unreadOnly && record.ReadAt != 0 {
+		if status == MessagesUnread && record.ReadAt != 0 || status == MessagesRead && record.ReadAt == 0 {
 			continue
 		}
 		if len(page.Messages) == messagePageSize {

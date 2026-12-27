@@ -4,7 +4,7 @@
   height: 100%;
 }
 
-/* ===== Grouped tab pills ===== */
+/* ===== Grouped tabs ===== */
 .prompt-tab-groups {
   display: flex;
   flex-wrap: wrap;
@@ -46,7 +46,7 @@
   font-size: var(--text-control);
   font-weight: 500;
   color: var(--muted);
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.15s ease;

@@ -178,8 +178,7 @@ struct AgentSettingsView: View {
             } actions: {
                 if canWrite {
                     Button("新建 Agent") { isCreating = true }
-                        .buttonStyle(.borderedProminent)
-                        .tint(SophiaTheme.accent)
+                        .buttonStyle(SophiaPrimaryFormButtonStyle())
                 }
             }
         }
@@ -736,6 +735,7 @@ private struct AgentEditorView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.bordered)
+        .sophiaFormButtonBorder()
         .tint(SophiaTheme.accentDeep)
         .disabled(isLoadingAvatar)
         .accessibilityIdentifier("agent-editor-avatar")

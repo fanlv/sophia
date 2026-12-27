@@ -1,4 +1,4 @@
-:where(.markdown-reader-theme, .app-main:has(> .push-messages-page)) {
+:where(.markdown-reader-theme) {
   color-scheme: light;
   --surface: #ffffff;
   --canvas: #f6f8fa;
@@ -22,7 +22,7 @@
   --reader-code-number: #23599c;
 }
 
-:where(.markdown-reader-theme[data-appearance='paper'], .app-main:has(> .push-messages-page[data-appearance='paper'])) {
+:where(.markdown-reader-theme[data-appearance='paper']) {
   --surface: #fbf6e9;
   --canvas: #f4eddf;
   --elevated: #eee5d5;
@@ -41,7 +41,7 @@
   --accent-ring: rgb(121 80 30 / 34%);
 }
 
-:where(.markdown-reader-theme[data-appearance='dark'], .app-main:has(> .push-messages-page[data-appearance='dark'])) {
+:where(.markdown-reader-theme[data-appearance='dark']) {
   color-scheme: dark;
   --surface: #1a1e25;
   --canvas: #15181e;

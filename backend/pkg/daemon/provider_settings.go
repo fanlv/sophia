@@ -20,6 +20,11 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const (
+	CodexLoginSyncExport = "codex-login-sync-export"
+	CodexLoginSyncImport = "codex-login-sync-import"
+)
+
 // serveProviderSettings handles AI Provider settings on the execution machine.
 func (r Runner) serveProviderSettings(ctx context.Context, req Request, conn *websocket.Conn) error {
 	timeout := 90 * time.Second
@@ -119,7 +124,7 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 		return map[string]any{"code": 0, "names": names}, nil
 	case "account-info":
 		return s.accountInfo(ctx, id, req.Path)
-	case "login-sync-export", "login-sync-import", "login-file-import":
+	case "login-sync-export", "login-sync-import", "login-file-import", CodexLoginSyncExport, CodexLoginSyncImport:
 		return s.syncLogin(ctx, req)
 	case "account-usage":
 		version := s.GetACPEnvVersion(id)
@@ -162,26 +167,19 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 	}
 }
 
-// ProviderLoginTransfer is used on paired daemon connections only. The
-// browser and native client receive a status, never this payload.
-type ProviderLoginTransfer struct {
-	Login      string `json:"login"`
-	SourceName string `json:"sourceName,omitempty"`
-}
-
 func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error) {
 	entry, ok := catalog.FindAccountEntry(req.Provider)
-	if !ok || req.Query == "login-file-import" && entry.LoginImportFile == "" ||
+	allCodexAccounts := req.Query == CodexLoginSyncExport || req.Query == CodexLoginSyncImport
+	if !ok || allCodexAccounts && req.Provider != "codex" || req.Query == "login-file-import" && entry.LoginImportFile == "" ||
 		req.Query != "login-file-import" && !entry.LoginSync {
 		return nil, fmt.Errorf("%w: %q does not support this login transfer", accounts.ErrInvalid, req.Provider)
 	}
 	service := loginsync.Service{Accounts: s.accounts, Codex: s.codex}
-	if req.Query == "login-sync-export" {
-		login, err := service.Export(ctx, req.Provider)
-		return ProviderLoginTransfer{Login: login}, err
+	if req.Query == "login-sync-export" || req.Query == CodexLoginSyncExport {
+		return service.Export(ctx, req.Provider, allCodexAccounts)
 	}
-	var transfer ProviderLoginTransfer
-	if json.Unmarshal(req.Data, &transfer) != nil {
+	var transfer loginsync.Transfer
+	if json.Unmarshal(req.Data, &transfer) != nil || (transfer.CodexAccounts != nil) != allCodexAccounts {
 		return nil, fmt.Errorf("%w: malformed login transfer", accounts.ErrInvalid)
 	}
 	changesCurrent := loginsync.ChangesCurrentLogin(req.Provider)
@@ -192,7 +190,7 @@ func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error)
 		}
 		defer release()
 	}
-	if err := service.Import(ctx, req.Provider, transfer.Login, transfer.SourceName); err != nil {
+	if err := service.Import(ctx, req.Provider, transfer); err != nil {
 		return nil, err
 	}
 	if changesCurrent {

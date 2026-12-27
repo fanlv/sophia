@@ -2,6 +2,7 @@ import { useContext, useLayoutEffect, type ButtonHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
+import { readerInboxPath, readerPath } from '../utils/appRoute';
 
 const icons = {
   sophia: <>
@@ -23,12 +24,12 @@ const icons = {
     <path d="m6.5 10.5 4-4m3 0 4 4m0 3-4 4m-3 0-4-4" />
   </>,
   timers: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-  pushMessages: <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />,
   stats: <path d="M18 20V10M12 20V4M6 20v-6" />,
   history: <path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />,
   files: <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />,
   instructions: <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h8" />,
   terminal: <path d="m4 6 6 6-6 6m9 0h7" />,
+  reader: <path d="M12 7v14m0-14C9 4 5 4 2 5v14c3-1 7-1 10 2 3-3 7-3 10-2V5c-3-1-7-1-10 2Z" />,
   restart: <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />,
   settings: <>
     <circle cx="12" cy="12" r="3" />
@@ -83,6 +84,7 @@ export function SidebarToolRegistration(actions: SidebarToolActions) {
 
 export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructions }: SidebarToolActions) {
   const { t } = useTranslation();
+  const sidebar = useContext(SidebarContext);
   const permissions = useAuthPrincipal()?.permissions;
   const canReadJobs = permissions?.includes('job.read');
   const canReadFiles = permissions?.includes('file.read');
@@ -109,6 +111,12 @@ export function SidebarTools({ onOpenTaskList, onOpenTerminal, files, instructio
         <SidebarButton icon="terminal" label={t('terminal.title')} onClick={onOpenTerminal}
           title={t(onOpenTerminal ? 'terminal.open' : 'terminal.missingTarget')} disabled={!onOpenTerminal}
           aria-label={t('terminal.open')} aria-haspopup="dialog" />
+      )}
+      {(canReadFiles || canReadJobs) && (
+        <a className="app-sidebar-item" href={canReadFiles ? readerPath : readerInboxPath} target="_blank" rel="noopener noreferrer" title="Reader" aria-label="Reader" onClick={() => sidebar?.closeDrawer()}>
+          <SidebarIcon name="reader" />
+          <span className="app-sidebar-label">Reader</span>
+        </a>
       )}
     </div>
   );

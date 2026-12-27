@@ -47,7 +47,8 @@ func (h *Handler) callRemoteProviderSettings(ctx context.Context, c *app.Request
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := h.environments.RunCommand(ctx, id, req, out); err != nil {
-		if err.Error() == `unsupported daemon operation "provider-settings"` || err.Error() == fmt.Sprintf("unknown Provider settings operation %q", req.Query) {
+		message := err.Error()
+		if strings.HasSuffix(message, `unsupported daemon operation "provider-settings"`) || strings.HasSuffix(message, fmt.Sprintf("unknown Provider settings operation %q", req.Query)) {
 			httputil.Conflict(c, fmt.Sprintf("Update the Sophia daemon on execution environment %q to manage AI Provider settings. %v", id, err))
 			return false
 		}

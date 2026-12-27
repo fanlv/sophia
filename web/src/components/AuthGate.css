@@ -84,6 +84,16 @@
   align-self: stretch;
 }
 
+.auth-gate-verification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.auth-gate-verification-actions > .auth-gate-btn {
+  flex: 1 1 auto;
+}
+
 .auth-gate-input {
   flex: 1;
   min-width: 0;
