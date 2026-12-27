@@ -571,6 +571,11 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Two-step verification" } }
       }
     },
+    "开启后，登录时需要验证器动态码或恢复码。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When enabled, sign-in requires an authenticator code or a recovery code." } }
+      }
+    },
     "更换验证器" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace authenticator" } }
@@ -1850,22 +1855,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Agent 顺序已更新"
-          }
-        }
-      }
-    },
-    "Agent 颜色已重新生成": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent colors regenerated"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent 颜色已重新生成"
           }
         }
       }
@@ -13344,23 +13333,6 @@
         }
       }
     },
-    "Agent颜色已重新生成" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent colors regenerated"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent颜色已重新生成"
-          }
-        }
-      }
-    },
     "工具 %@，%@" : {
       "localizations" : {
         "en" : {
@@ -23929,22 +23901,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新检查"
-          }
-        }
-      }
-    },
-    "重新生成颜色" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Regenerate Colors"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新生成颜色"
           }
         }
       }

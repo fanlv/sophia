@@ -453,21 +453,6 @@ func (s *Service) Reorder(ids []string) error {
 	return s.saveConfigs(originals, updates)
 }
 
-func (s *Service) RegenerateColors() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, _ := s.list()
-	originals := make([]model.AgentConfig, 0, len(entries))
-	updates := make([]model.AgentConfig, 0, len(entries))
-	for _, entry := range entries {
-		config := entry.Config
-		originals = append(originals, config)
-		config.Color = model.RandomAgentColor()
-		updates = append(updates, config)
-	}
-	return s.saveConfigs(originals, updates)
-}
-
 func (s *Service) saveConfigs(originals, updates []model.AgentConfig) error {
 	now := time.Now()
 	for i, config := range updates {

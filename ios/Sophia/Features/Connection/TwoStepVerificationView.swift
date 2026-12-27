@@ -112,27 +112,30 @@ struct AccountSecurityView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("两步验证")
-                        .font(.sophia(.headline, weight: .semibold))
-                    Spacer()
-                    Text(model.totpEnabled ? "已开启" : "未开启")
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .accessibilityIdentifier("settings-totp-status")
-                }
+            VStack(spacing: 0) {
+                verificationStatus
                 if model.totpEnabled {
-                    actionButton(.replace)
-                    actionButton(.regenerate)
-                    actionButton(.disable)
+                    actionDivider
+                    actionRow(.replace, icon: "arrow.triangle.2.circlepath")
+                    actionDivider
+                    actionRow(.regenerate, icon: "key")
+                    actionDivider
+                    actionRow(.disable, icon: "lock.open")
                 } else {
-                    actionButton(.enable)
+                    Button { action = .enable } label: {
+                        Text(TOTPSettingsAction.enable.title.localizedForApp)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SophiaPrimaryFormButtonStyle())
+                    .accessibilityIdentifier("settings-totp-enable")
+                    .padding([.horizontal, .bottom], 16)
                 }
             }
-            .padding(16)
-            .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .padding(20)
+            .sophiaRecordListStyle()
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
         .background(SophiaTheme.canvas)
         .sheet(item: $action) { action in
@@ -141,12 +144,85 @@ struct AccountSecurityView: View {
         }
     }
 
-    private func actionButton(_ action: TOTPSettingsAction) -> some View {
-        Button(role: action == .disable ? .destructive : nil) { self.action = action } label: {
-            Text(action.title.localizedForApp)
-                .font(.sophia(.control, weight: .semibold))
-                .frame(minHeight: 44, alignment: .leading)
+    private var verificationStatus: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: model.totpEnabled ? "lock.shield.fill" : "lock.shield")
+                .font(.sophia(.headline, weight: .semibold))
+                .foregroundStyle(model.totpEnabled ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                .frame(minWidth: 36, minHeight: 36)
+                .background(SophiaTheme.elevated, in: .rect(cornerRadius: 9))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        verificationTitle.fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        statusLabel.fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        verificationTitle
+                        statusLabel
+                    }
+                }
+
+                Text("开启后，登录时需要验证器动态码或恢复码。")
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(16)
+    }
+
+    private var verificationTitle: some View {
+        Text("两步验证")
+            .font(.sophia(.headline, weight: .semibold))
+            .foregroundStyle(SophiaTheme.primaryText)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var statusLabel: some View {
+        Label {
+            Text(model.totpEnabled ? "已开启" : "未开启")
+        } icon: {
+            Image(systemName: model.totpEnabled ? "checkmark.circle.fill" : "minus.circle")
+                .accessibilityHidden(true)
+        }
+        .font(.sophia(.detail, weight: .medium))
+        .foregroundStyle(model.totpEnabled ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+        .accessibilityIdentifier("settings-totp-status")
+    }
+
+    private var actionDivider: some View {
+        aiProviderSettingsDivider().padding(.leading, 64)
+    }
+
+    private func actionRow(_ action: TOTPSettingsAction, icon: String) -> some View {
+        let destructive = action == .disable
+        return Button(role: destructive ? .destructive : nil) { self.action = action } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundStyle(destructive ? SophiaTheme.failed : SophiaTheme.accentDeep)
+                    .frame(minWidth: 36)
+                    .accessibilityHidden(true)
+                Text(action.title.localizedForApp)
+                    .foregroundStyle(destructive ? SophiaTheme.failed : SophiaTheme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.sophia(.compact, weight: .bold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .font(.sophia(.control))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("settings-totp-\(action.rawValue)")
     }
 }

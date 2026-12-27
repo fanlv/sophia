@@ -20,6 +20,7 @@ private enum AgentPendingAction {
 struct AgentSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var agents: [AgentSummary] = []
     @State private var aiProviders: [AIProviderSummary] = []
@@ -59,7 +60,12 @@ struct AgentSettingsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { isCreating = true } label: {
                         Image(systemName: "plus")
+                            .font(.sophia(.control, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accent)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(isWorking)
                     .accessibilityLabel("新建 Agent")
                     .accessibilityIdentifier("agent-settings-add")
@@ -116,7 +122,11 @@ struct AgentSettingsView: View {
     private var content: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                overviewCard
+                if !canWrite {
+                    AIProviderSettingsCard {
+                        aiProviderSettingsHint("当前账号只能查看 Agent。")
+                    }
+                }
 
                 if !loadError.isEmpty {
                     AIProviderSettingsMessageView(kind: .failure, text: loadError)
@@ -135,39 +145,23 @@ struct AgentSettingsView: View {
                 if agents.isEmpty {
                     emptyCard
                 } else {
-                    ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
-                        agentCard(agent, index: index)
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
+                            if index > 0 {
+                                aiProviderSettingsDivider().padding(.leading, 64)
+                            }
+                            agentRow(agent, index: index)
+                        }
                     }
+                    .sophiaRecordListStyle()
                 }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
         .refreshable { await load() }
-    }
-
-    private var overviewCard: some View {
-        AIProviderSettingsCard("Agent", systemImage: "folder.badge.gearshape") {
-            if canWrite {
-                Button { regenerateColors() } label: {
-                    HStack(spacing: 8) {
-                        if isWorking { ProgressView().tint(SophiaTheme.accent) }
-                        Label("重新生成颜色", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .font(.sophia(.control, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accentDeep)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 46)
-                    .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(isWorking || agents.isEmpty)
-                .opacity(isWorking || agents.isEmpty ? 0.45 : 1)
-                .accessibilityIdentifier("agent-settings-regenerate-colors")
-            } else {
-                aiProviderSettingsHint("当前账号只能查看 Agent。")
-            }
-        }
     }
 
     private var emptyCard: some View {
@@ -184,60 +178,27 @@ struct AgentSettingsView: View {
         }
     }
 
-    private func agentCard(_ agent: AgentSummary, index: Int) -> some View {
-        AIProviderSettingsCard {
+    private func agentRow(_ agent: AgentSummary, index: Int) -> some View {
+        VStack(spacing: 0) {
             Button {
                 openAgent(agent.id)
             } label: {
                 HStack(alignment: .top, spacing: 12) {
                     AgentAvatarView(name: agent.displayName, url: agent.avatarUrl, tint: SophiaTheme.agentTint(agent), size: 36)
 
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Text(agent.displayName)
-                                .font(.sophia(.control, weight: .semibold))
-                                .foregroundStyle(SophiaTheme.primaryText)
-                                .multilineTextAlignment(.leading)
-                            if agent.isMainAgent {
-                                Text("主 Agent")
-                                    .font(.sophia(.compact, weight: .bold))
-                                    .foregroundStyle(SophiaTheme.accentDeep)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(SophiaTheme.accent.opacity(0.1), in: Capsule())
-                            }
-                        }
-
-                        Text(agent.workdir.isEmpty ? agent.workdirTemplate ?? "未设置本机目录".localizedForApp : agent.workdir)
-                            .font(.sophia(.detail, design: .monospaced))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .multilineTextAlignment(.leading)
-
-                        if !agent.description.isEmpty {
-                            Text(agent.description)
-                                .font(.sophia(.detail))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-
-                        if !agentDefaultSummary(agent).isEmpty {
-                            Text(agentDefaultSummary(agent))
-                                .font(.sophia(.compact))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    agentSummary(agent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                     Image(systemName: "chevron.right")
                         .font(.sophia(.compact, weight: .bold))
                         .foregroundStyle(SophiaTheme.secondaryText)
-                        .padding(.top, 3)
+                        .padding(.top, 5)
+                        .accessibilityHidden(true)
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, canWrite ? 0 : 12)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -245,8 +206,7 @@ struct AgentSettingsView: View {
             .accessibilityIdentifier("agent-settings-row-\(agent.id)")
 
             if canWrite {
-                aiProviderSettingsDivider()
-                HStack(spacing: 8) {
+                HStack(spacing: 0) {
                     agentActionButton(
                         title: agent.favorite ? "取消收藏" : "收藏",
                         systemImage: agent.favorite ? "star.fill" : "star",
@@ -271,22 +231,58 @@ struct AgentSettingsView: View {
                         disabled: isWorking || !canMove(agent, at: index, offset: 1)
                     ) { moveAgent(at: index, offset: 1) }
 
-                    Button {
-                        actionAgent = agent
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .frame(width: 40, height: 40)
-                            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isWorking)
-                    .accessibilityLabel("更多操作")
-                    .accessibilityIdentifier("agent-settings-more-\(agent.id)")
+                    agentActionButton(
+                        title: "更多操作",
+                        systemImage: "ellipsis",
+                        identifier: "agent-settings-more-\(agent.id)",
+                        disabled: isWorking
+                    ) { actionAgent = agent }
                 }
+                .padding(.horizontal, 12)
             }
         }
+    }
+
+    private func agentSummary(_ agent: AgentSummary) -> some View {
+        let workdir = agent.workdir.isEmpty ? agent.workdirTemplate ?? "未设置本机目录".localizedForApp : agent.workdir
+        let defaults = agentDefaultSummary(agent)
+        return VStack(alignment: .leading, spacing: 4) {
+            WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
+                Text(verbatim: agent.displayName)
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if agent.isMainAgent {
+                    Text("主 Agent")
+                        .font(.sophia(.compact, weight: .bold))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                }
+            }
+
+            if !agent.description.isEmpty {
+                Text(verbatim: agent.description)
+                    .font(.sophia(.detail))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "folder")
+                    .font(.sophia(.compact))
+                    .accessibilityHidden(true)
+                Text(verbatim: workdir)
+                    .font(.sophia(.detail, design: .monospaced))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .truncationMode(.middle)
+            }
+
+            if !defaults.isEmpty {
+                Text(verbatim: defaults)
+                    .font(.sophia(.compact))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            }
+        }
+        .foregroundStyle(SophiaTheme.secondaryText)
+        .multilineTextAlignment(.leading)
     }
 
     private func agentActionButton(
@@ -301,8 +297,8 @@ struct AgentSettingsView: View {
             Image(systemName: systemImage)
                 .font(.sophia(.control, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 40, height: 40)
-                .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -427,14 +423,6 @@ struct AgentSettingsView: View {
             let response = try await client.reorderAgents(reordered.map(\.id))
             self.applyAgentList(response)
             self.message = .success("Agent 顺序已更新".localizedForApp)
-        }
-    }
-
-    private func regenerateColors() {
-        performMutation { client in
-            let response = try await client.regenerateAgentColors()
-            self.applyAgentList(response)
-            self.message = .success("Agent 颜色已重新生成".localizedForApp)
         }
     }
 

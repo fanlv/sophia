@@ -12,35 +12,27 @@
   font-weight: 600;
   color: var(--fg);
 }
-.ws-settings-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.ws-settings-header-actions .timer-button {
+.ws-settings-header > .timer-button {
   min-height: var(--compact-control-height);
   font-size: var(--text-control);
 }
 
 .ws-settings-empty { padding: 40px 16px; text-align: center; color: var(--muted); font-size: var(--text-small); }
 
-.ws-settings-list { display: flex; flex-direction: column; gap: 10px; }
+.ws-settings-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
 .ws-settings-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto auto;
   gap: 14px;
   align-items: center;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  transition: box-shadow .15s, border-color .15s, background .15s;
+  padding: 12px 16px;
 }
-.ws-settings-row:hover {
-  background: var(--surface);
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-soft);
+.ws-settings-row + .ws-settings-row {
+  border-top: 1px solid var(--border);
 }
 .ws-settings-row-main { min-width: 0; }
 .ws-settings-row-title {
@@ -55,11 +47,8 @@
 }
 .ws-settings-row-badge {
   font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-  font-weight: 500;
+  color: var(--accent-deep);
+  font-weight: 600;
 }
 .ws-settings-row-path {
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
@@ -87,60 +76,43 @@
   align-items: center;
   gap: 4px;
 }
-.ws-settings-row-order button {
-  width: var(--compact-control-height);
-  height: var(--compact-control-height);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+:is(.ws-settings-row-order, .ws-settings-row-actions) button {
+  min-height: var(--compact-control-height);
+  border: 1px solid transparent;
+  background: transparent;
   border-radius: var(--radius-control);
   color: var(--muted);
   cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.ws-settings-row-order button {
+  width: var(--compact-control-height);
+  padding: 0;
   font-size: var(--text-body);
   line-height: 1;
-  transition: background .15s, border-color .15s, color .15s;
 }
-.ws-settings-row-order button:hover:not(:disabled) {
+.ws-settings-row-actions button {
+  padding: 5px 12px;
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+:is(.ws-settings-row-order, .ws-settings-row-actions) button:hover:not(:disabled) {
   background: var(--elevated);
   color: var(--fg);
 }
-.ws-settings-row-order button:disabled {
-  color: var(--border-strong);
+:is(.ws-settings-row-order, .ws-settings-row-actions) button:disabled {
   cursor: not-allowed;
+  opacity: 0.5;
 }
 .ws-settings-row-order .ws-settings-favorite.active {
   color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-  background: var(--warn-soft);
 }
-.ws-settings-row-actions button {
-  min-height: var(--compact-control-height);
-  padding: 5px 12px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-  font-size: var(--text-caption);
-  font-weight: 500;
-  color: var(--muted);
-  transition: background .15s, border-color .15s, color .15s;
-}
-.ws-settings-row-actions button:hover:not(:disabled) {
-  background: var(--elevated);
-  color: var(--fg);
-}
-.ws-settings-row-actions button:disabled { color: var(--muted); cursor: not-allowed; opacity: 0.5; }
 .ws-settings-row-actions .danger {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
-  background: var(--surface);
 }
 .ws-settings-row-actions .danger:hover:not(:disabled) {
   background: var(--danger-soft);
-  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .ws-form-fields {
@@ -231,13 +203,6 @@
     gap: 10px;
     margin-bottom: 16px;
   }
-  .ws-settings-header-actions {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-  .ws-settings-list { gap: 8px; }
   .ws-settings-row {
     grid-template-columns: 36px minmax(0, 1fr);
     grid-template-rows: auto auto;

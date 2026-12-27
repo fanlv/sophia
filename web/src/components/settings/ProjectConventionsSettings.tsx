@@ -1,3 +1,4 @@
+import { Folder } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -58,6 +59,13 @@ export function ProjectConventionsSettings() {
   </>;
   if (!catalog) return <p role="status">{t('common.loading')}</p>;
 
+  const directoryGroups = new Map<string, ProjectConventionDirectory[]>();
+  for (const directory of catalog.directories) {
+    const group = directoryGroups.get(directory.environmentId);
+    if (group) group.push(directory);
+    else directoryGroups.set(directory.environmentId, [directory]);
+  }
+
   return (
     <section ref={section} tabIndex={-1} aria-label={t('chat.headerActions.instructions')}>
       {canWrite && (
@@ -78,23 +86,29 @@ export function ProjectConventionsSettings() {
         </form>
       )}
       {saveError && <pre className="settings-message error" role="alert">{saveError}</pre>}
-      {catalog.directories.length ? (
-        <ul className="project-convention-directory-list">
-          {catalog.directories.map(directory => (
-            <li key={projectConventionDirectoryKey(directory)}>
-              <div>
-                <ExecutionEnvironmentLabel id={directory.environmentId}
-                  environment={catalog.environments.find(environment => environment.id === directory.environmentId)} />
-                <code>{directory.path}</code>
-              </div>
-              {canWrite && <button type="button" className="settings-btn settings-btn-danger" disabled={saving}
-                aria-label={`${t('settings.projectConventions.remove')} ${directory.path}`}
-                onClick={() => void update(directory, 'DELETE')}>
-                {t('settings.projectConventions.remove')}
-              </button>}
-            </li>
+      {directoryGroups.size ? (
+        <div className="project-convention-directories">
+          {Array.from(directoryGroups, ([id, directories]) => (
+            <section key={id}>
+              <h3 className="project-convention-environment">
+                <ExecutionEnvironmentLabel id={id} environment={catalog.environments.find(environment => environment.id === id)} />
+              </h3>
+              <ul className="project-convention-directory-list">
+                {directories.map(directory => (
+                  <li key={projectConventionDirectoryKey(directory)}>
+                    <Folder size={14} aria-hidden="true" />
+                    <code>{directory.path}</code>
+                    {canWrite && <button type="button" className="settings-btn timer-button-danger" disabled={saving}
+                      aria-label={`${t('settings.projectConventions.remove')} ${directory.path}`}
+                      onClick={() => void update(directory, 'DELETE')}>
+                      {t('settings.projectConventions.remove')}
+                    </button>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       ) : <p className="project-convention-empty">{t('settings.projectConventions.empty')}</p>}
     </section>
   );

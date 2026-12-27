@@ -14,8 +14,24 @@
   min-width: 0;
 }
 
+.project-convention-directories {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.project-convention-directories > section {
+  min-width: 0;
+}
+
+.project-convention-environment {
+  margin: 0 0 6px 4px;
+  font-size: var(--text-control);
+  font-weight: 600;
+}
+
 .project-convention-directory-list {
-  margin: 12px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   border: 1px solid var(--border);
@@ -24,11 +40,12 @@
 }
 
 .project-convention-directory-list > li {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  min-height: var(--compact-control-height);
+  padding: 4px 8px 4px 12px;
   font-size: var(--text-control);
 }
 
@@ -36,14 +53,12 @@
   border-top: 1px solid var(--border);
 }
 
-.project-convention-directory-list > li > div {
-  min-width: 0;
+.project-convention-directory-list svg {
+  color: var(--muted);
 }
 
 .project-convention-directory-list code {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
+  color: var(--fg);
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   overflow-wrap: anywhere;

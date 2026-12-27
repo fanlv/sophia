@@ -414,10 +414,6 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
-    func regenerateAgentColors() async throws -> AgentsResponse {
-        try await request(path: "api/v1/agent/regenerate-colors", method: "POST")
-    }
-
     func deleteAgent(id: String) async throws {
         let _: StatusResponse = try await request(path: "api/v1/agent/\(id)", method: "DELETE")
     }

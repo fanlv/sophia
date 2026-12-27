@@ -231,6 +231,67 @@
   margin-top: 12px;
 }
 
+.account-totp-overview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.account-totp-shield {
+  padding: 7px;
+  border-radius: var(--radius-menu);
+  background: var(--elevated);
+  color: var(--accent-deep);
+}
+
+.account-totp-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+
+.account-totp-heading > h3 {
+  margin: 0;
+}
+
+.account-totp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--text-control);
+}
+
+.account-totp-status[data-enabled='true'] {
+  color: var(--accent-deep);
+}
+
+.account-totp-actions {
+  margin-top: 12px;
+}
+
+.account-totp-actions > button {
+  width: 100%;
+  min-height: max(var(--compact-control-height), var(--inline-control-height));
+  justify-content: flex-start;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  text-align: start;
+}
+
+.account-totp-actions svg {
+  flex-shrink: 0;
+}
+
+.account-totp-actions svg:last-child {
+  margin-inline-start: auto;
+}
+
 .settings-message,
 .settings-logout-error {
   padding: 8px 10px;

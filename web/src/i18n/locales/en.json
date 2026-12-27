@@ -232,6 +232,7 @@
   "totp": {
     "accountSection": "Account security",
     "title": "Two-step verification",
+    "requiresCode": "When enabled, sign-in requires an authenticator code or a recovery code.",
     "enabled": "On",
     "disabled": "Off",
     "enable": "Turn on two-step verification",
@@ -1460,8 +1461,6 @@
     },
     "agent": {
       "title": "Agents",
-      "regenerateColors": "Regenerate Colors",
-      "regenerating": "Generating...",
       "createAgent": "New Agent",
       "noAgents": "No Agents",
       "defaultBadge": "Main Agent",
@@ -1475,7 +1474,6 @@
       "deleteAgent": "Delete Agent",
       "deleteConfirm": "Delete Agent \"{{title}}\"? Existing conversations will be kept.",
       "deleteFailed": "Delete failed",
-      "regenerateFailed": "Regenerate failed",
       "formCreate": "New Agent",
       "formEdit": "Edit Agent",
       "setMain": "Set as main Agent",

@@ -295,7 +295,6 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	agents.PUT("/:id/main", permit(auth.PermissionConfigWrite), h.AgentSetMain)
 	agents.PUT("/:id/favorite", permit(auth.PermissionConfigWrite), h.AgentFavorite)
 	agents.PUT("/order", permit(auth.PermissionConfigWrite), h.AgentReorder)
-	agents.POST("/regenerate-colors", permit(auth.PermissionConfigWrite), h.AgentRegenerateColors)
 
 	// Usage stats routes
 	statsGroup := api.Group("/stats")

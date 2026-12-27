@@ -1,3 +1,4 @@
+import { ChevronRight, CircleCheck, CircleMinus, KeyRound, LockKeyholeOpen, RefreshCw, Shield, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { postTOTP, TOTPRequestError, type TOTPChange, type TOTPEnrollment } from '../../api/totp';
@@ -6,6 +7,12 @@ import { FormDialog } from '../FormDialog';
 import { TOTPCodeInput, TOTPEnrollmentDetails, TOTPRecoveryCodes } from '../TOTPFields';
 
 type Action = 'enable' | 'replace' | 'disable' | 'regenerate';
+
+const managementActions = [
+  { action: 'replace', Icon: RefreshCw },
+  { action: 'regenerate', Icon: KeyRound },
+  { action: 'disable', Icon: LockKeyholeOpen },
+] as const;
 
 interface Props {
   enabled: boolean;
@@ -70,22 +77,41 @@ export function AccountTOTPSettings({ enabled, busy, onBusyChange }: Props) {
   };
 
   const canSubmit = recoveryCodes || (enrollment ? code.length === 6 : !!password && (!enabled || code.length === 6));
+  const ShieldIcon = enabled ? ShieldCheck : Shield;
+  const StatusIcon = enabled ? CircleCheck : CircleMinus;
 
   return (
-    <section className="settings-section">
-      <h3 className="settings-section-title">{t('totp.accountSection')}</h3>
-      <p className="settings-section-desc">{t('totp.title')} · {t(enabled ? 'totp.enabled' : 'totp.disabled')}</p>
-      <div className="settings-btn-group">
-        {enabled ? (
-          <>
-            <button type="button" className="settings-btn" disabled={busy} onClick={() => setAction('replace')}>{t('totp.replace')}</button>
-            <button type="button" className="settings-btn" disabled={busy} onClick={() => setAction('regenerate')}>{t('totp.regenerate')}</button>
-            <button type="button" className="settings-btn settings-btn-danger" disabled={busy} onClick={() => setAction('disable')}>{t('totp.disable')}</button>
-          </>
-        ) : (
-          <button type="button" className="settings-btn settings-btn-primary" disabled={busy} onClick={() => setAction('enable')}>{t('totp.enable')}</button>
-        )}
+    <section className="settings-section" aria-label={t('totp.accountSection')}>
+      <div className="account-totp-overview">
+        <ShieldIcon className="account-totp-shield" size={34} aria-hidden="true" />
+        <div>
+          <div className="account-totp-heading">
+            <h3 className="settings-section-title">{t('totp.title')}</h3>
+            <span className="account-totp-status" data-enabled={enabled}>
+              <StatusIcon size={14} aria-hidden="true" />
+              {t(enabled ? 'totp.enabled' : 'totp.disabled')}
+            </span>
+          </div>
+          <p className="settings-section-desc">{t('totp.requiresCode')}</p>
+        </div>
       </div>
+      {enabled ? (
+        <div className="account-totp-actions">
+          {managementActions.map(({ action, Icon }) => (
+            <button key={action} type="button"
+              className={`settings-btn ${action === 'disable' ? 'timer-button-danger' : 'timer-button-quiet'}`}
+              disabled={busy} onClick={() => setAction(action)}>
+              <Icon size={16} aria-hidden="true" />
+              {t(`totp.${action}`)}
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="settings-btn-group">
+          <button type="button" className="settings-btn settings-btn-primary" disabled={busy} onClick={() => setAction('enable')}>{t('totp.enable')}</button>
+        </div>
+      )}
       {action && (
         <FormDialog
           title={t(recoveryCodes ? 'totp.recoveryCodes' : 'totp.' + action)}

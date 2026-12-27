@@ -213,14 +213,6 @@ func (h *Handler) AgentReorder(ctx context.Context, c *app.RequestContext) {
 	h.writeAgentList(ctx, c)
 }
 
-func (h *Handler) AgentRegenerateColors(ctx context.Context, c *app.RequestContext) {
-	if err := h.agents.RegenerateColors(); err != nil {
-		httputil.MapError(c, err, agentErrorMappings)
-		return
-	}
-	h.writeAgentList(ctx, c)
-}
-
 const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
 <rect width="32" height="32" rx="8" fill="#d4e9de"/>
 <g transform="translate(4 4)" fill="none" stroke="#155c41" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

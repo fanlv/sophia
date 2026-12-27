@@ -36,7 +36,6 @@ export function AgentsSettings() {
   const [formState, setFormState] = useState<{ mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; ws: AgentSettings }>({ mode: 'closed' });
   const [deleteConfirm, setDeleteConfirm] = useState<AgentItem | null>(null);
   const [aiProviders, setAIProviders] = useState<AIProviderInfo[]>([]);
-  const [regenerating, setRegenerating] = useState(false);
   const [organizing, setOrganizing] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
@@ -87,25 +86,6 @@ export function AgentsSettings() {
       .then((d) => setAIProviders((d?.ai_provider_list || []).filter((aiProvider: AIProviderInfo) => aiProvider.available === true)))
       .catch(() => setAIProviders([]));
   }, [refresh]);
-
-  const handleRegenerateColors = useCallback(async () => {
-    if (regenerating) return;
-    setRegenerating(true);
-    try {
-      const res = await fetch('/api/v1/agent/regenerate-colors', { method: 'POST' });
-      if (!res.ok) {
-        alert(`${t('settings.agent.regenerateFailed')}: ${await readResponseError(res)}`);
-        return;
-      }
-      const data = await res.json();
-      const list: AgentItem[] = data.agents;
-      applyAgentList(list);
-    } catch (err) {
-      alert(`${t('settings.agent.regenerateFailed')}: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setRegenerating(false);
-    }
-  }, [applyAgentList, regenerating, t]);
 
   const handleFavorite = useCallback(async (ws: AgentItem) => {
     if (organizing) return;
@@ -197,21 +177,7 @@ export function AgentsSettings() {
     <div className="ws-settings">
       <div className="ws-settings-header">
         <h3>{t('settings.agent.title')}</h3>
-        {canWrite && <div className="ws-settings-header-actions">
-          <button
-            className="timer-button"
-            onClick={handleRegenerateColors}
-            disabled={regenerating || loading || agents.length === 0}
-            title={t('settings.agent.regenerateColors')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 2v6h-6" />
-              <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-              <path d="M3 22v-6h6" />
-              <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
-            </svg>
-            {regenerating ? t('settings.agent.regenerating') : t('settings.agent.regenerateColors')}
-          </button>
+        {canWrite && (
           <button className="timer-button timer-button-primary" disabled={opening} onClick={() => setFormState({ mode: 'create' })}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="12" y1="5" x2="12" y2="19" />
@@ -219,7 +185,7 @@ export function AgentsSettings() {
             </svg>
             {t('settings.agent.createAgent')}
           </button>
-        </div>}
+        )}
       </div>
       {error && <p role="alert" className="ws-form-error">{error}</p>}
       {warnings.map((warning) => <p key={warning} className="ws-form-error">{warning}</p>)}

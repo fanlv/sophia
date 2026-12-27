@@ -228,6 +228,7 @@
   "totp": {
     "accountSection": "账号安全",
     "title": "两步验证",
+    "requiresCode": "开启后，登录时需要验证器动态码或恢复码。",
     "enabled": "已开启",
     "disabled": "未开启",
     "enable": "开启两步验证",
@@ -1441,8 +1442,6 @@
     },
     "agent": {
       "title": "Agent",
-      "regenerateColors": "重新生成颜色",
-      "regenerating": "生成中...",
       "createAgent": "新建 Agent",
       "noAgents": "暂无 Agent",
       "defaultBadge": "主 Agent",
@@ -1456,7 +1455,6 @@
       "deleteAgent": "删除 Agent",
       "deleteConfirm": "删除 Agent「{{title}}」？已有对话将保留。",
       "deleteFailed": "删除失败",
-      "regenerateFailed": "重新生成失败",
       "formCreate": "新建 Agent",
       "formEdit": "编辑 Agent",
       "setMain": "设为主 Agent",
