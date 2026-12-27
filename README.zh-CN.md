@@ -1,87 +1,67 @@
 # Sophia
 
 <p align="center">
-  <strong>本地优先的 AI 提供商工作台，覆盖对话、可视化工作流与定时自动化。</strong>
+  <strong>自托管 AI 编程工作台，支持对话、可视化工作流和定时自动化。</strong>
 </p>
 
 <p align="center">
   <a href="./README.md">English</a> | 简体中文
 </p>
 
-Sophia 把本机和已配对机器上的 AI 编程工具接入同一套 Web 与 iOS 工作台。通过
-[Agent Client Protocol（ACP）](https://agentclientprotocol.com/)统一运行对话和可复用的多 AI 提供商工作流，
-实时展示执行过程，并将任务历史保存在 Sophia 后端。
+Sophia 将本机和已配对机器上的 AI 编程工具接入同一套 Web 与 iOS 工作台。它通过
+[Agent Client Protocol（ACP）](https://agentclientprotocol.com/) 连接 AI 提供商，实时展示执行过程，
+并把对话和工作流历史保存在自己的 Sophia 服务端。
 
-Sophia 面向在个人电脑或其他受控环境中运行的可信共享实例。多个登录账号共享同一套 Agent 和
-业务数据，并通过角色限制可用能力。项目目前仍在快速开发中，在稳定版本发布前，API 和本地
-数据格式可能会发生变化。
+Sophia 可运行在个人电脑或其他可信主机上。实例中的账号共享 Agent 和项目数据，通过角色管理访问权限。
+项目仍在开发中，API 与本地数据格式可能发生变化。
 
 ## 核心功能
 
-- **统一接入多个 AI 提供商**：维护内置与自定义 ACP AI 提供商目录，探测可用模型和思考等级，并支持在
-  对话中切换 AI 提供商、模型和思考等级。
-- **按环境管理 AI 提供商**：在 Web 或 iOS 查看所选环境的可用工具、版本与用量，运行受支持的安装、
-  升级和卸载流程，并管理登录、环境变量与代理。部分提供商支持导入登录文件和跨环境登录同步。
-- **实时 AI 提供商对话**：首页支持向一个或多个 Agent 发消息。回答、思考、工具调用和完整错误实时展示。
-  支持任务置顶、会话收藏、只读分享和历史分页。普通任务运行期间发送的后续消息由服务端持久排队，Web 与 iOS 共用。
-- **安静的完成通知**：Graph 结束和对话轮次可以共用 Shell Hook 通知外部系统；当 Web 或 iOS
-  页面正在实时查看该 Job 时，对话通知默认跳过。
-- **Agent 与执行环境**：为每个 Agent 设置执行环境、默认工作目录和 AI 配置。可在本机或已配对的
-  macOS/Linux 机器上运行，按环境浏览文件、使用终端和查看资源。普通对话可在发送消息时切换执行位置。
-- **可视化 Graph 工作流**：通过画布连接 Prompt、Clarify、Shell、If/Else 和 Loop 节点，
-  支持变量、并发控制、静态校验、Hook、实时进度以及可恢复的人工确认步骤。
-- **定时自动化**：一次性或按 Cron 运行 Prompt 和 Graph 工作流，支持启停、超时、并发上限、立即运行和执行历史。
-- **阅读器与推送**：Web 阅读器浏览授权目录中的 Markdown，支持大纲、Mermaid、批注、收藏和分享。
-  Web 与 iOS 都可以查看已归档的推送全文，iOS 支持自托管 APNs 任务提醒。
-- **Web 界面外观**：在「设置 → UI 设置」调整界面主题和字体。
-- **本地持久化与统计**：将 Agent、任务、会话、工作流、定时任务和用量统计保存为本地文件。
-  可按 Agent、模型、工具和时间范围查看使用情况，并提供每日 Token 明细与模型提供方上报的
-  缓存命中率。
-- **即时通讯接入**：在设置中完成配置后，可通过飞书/Lark 和个人微信接收任务并回复结果。
-- **原生 iOS 客户端**：`ios/` 下的 SwiftUI 应用 Sophia 通过可达的服务地址连接同一个后端，支持对话、
-  附件、Graph 运行、定时任务和用量统计。
-- **CLI 与项目 Skill**：通过 `sophia-cli` 管理 Job、工作流、定时器和通知，或使用 OpenSSH 连接
-  已配对的远端执行环境。
+- **群聊与会话**。向主 Agent 发消息，或用 `@` 指定一个或多个 Agent。实时查看回答及工具调用，
+  继续已有会话，置顶任务、跨端收藏会话和生成只读分享链接。运行中的后续消息可在服务端排队。
+- **AI 提供商与模型**。在对话输入栏选择提供商、模型和思考等级。按执行环境管理受支持工具的安装、登录、
+  用量、环境变量和代理。部分提供商可导入登录文件并跨环境同步登录。
+- **Agent 与执行环境**。为每个 Agent 设置默认机器、工作目录和 AI 配置。发送下一条消息时可切换机器或
+  目录，也能按环境浏览文件、查看系统资源，或通过终端和 SSH 中继连接已配对的 macOS/Linux 主机。
+- **可视化工作流**。在 Web 画布编排 Prompt、Shell、If/Else、Loop 和 Clarify 节点，传递变量、
+  控制并发、查看实时进度及节点输出，支持失败后恢复和人工确认后继续。
+- **定时自动化**。一次性或按 Cron 运行 Prompt 和 Graph 工作流，可手动触发、设定超时和并发上限，
+  在执行历史中打开关联任务。
+- **原生 iOS 客户端**。在 iPhone 上使用同一套 Agent 与会话，通过底部面板打开任务、收藏、文件和终端。
+  支持发送附件、标记图片、查看工作流进度及接收自托管 APNs 任务提醒。
+- **阅读器与通知**。Web Reader 可阅读本机和配对环境授权目录中的 Markdown，支持大纲、Mermaid 图表、
+  批注和分享。Web 和 iOS 可查看推送归档，也可接入飞书/Lark、个人微信，或用 Shell 完成 Hook 通知外部系统。
+- **用量与设置**。按时间范围查看 Token、轮次、耗时、工具调用和缓存命中率。支持账号角色、两步验证以及
+  Web 界面主题和字体设置。
+- **CLI 与项目 Skill**。通过 `sophia-cli` 管理任务、工作流、定时器和通知，或用 SSH 连接已配对的主机。
 
 ## 界面预览
 
-### 首页与 Agent
+截图使用 Web 实际界面和 iPhone 模拟器中的演示数据。
 
-![Sophia 首页中的任务列表](./docs/images/home.png)
+### Web 工作台
 
-### AI 提供商对话
+| 群聊首页 | 对话与模型配置 |
+| --- | --- |
+| <img src="./docs/images/readme/web-home.png" width="480" alt="Sophia Web 群聊首页中的两个 Agent"> | <img src="./docs/images/readme/web-conversation.png" width="480" alt="Sophia Web 对话与模型配置"> |
 
-![Sophia AI 提供商对话与实时工具调用](./docs/images/chat.png)
+| 可视化工作流 | Markdown 阅读器 |
+| --- | --- |
+| <img src="./docs/images/readme/web-workflow.png" width="480" alt="包含并行检查和人工确认的发布工作流"> | <img src="./docs/images/readme/web-reader.png" width="480" alt="阅读器中的 Markdown 手册、Mermaid 图表和大纲"> |
 
-### 可视化工作流
+| 用量统计 | 设置 |
+| --- | --- |
+| <img src="./docs/images/readme/web-statistics.png" width="480" alt="Sophia Web 每日 Token 趋势与模型明细"> | <img src="./docs/images/readme/web-settings.png" width="480" alt="Sophia Web 主题与界面字体设置"> |
 
-![Sophia 可视化 Graph 工作流编辑器](./docs/images/workflow.png)
+### iOS 客户端
 
-### 用量统计
+| 群聊首页 | 任务列表 | 会话 | 模型配置 |
+| --- | --- | --- | --- |
+| <img src="./docs/images/readme/ios-home.png" width="200" alt="Sophia iOS 群聊首页"> | <img src="./docs/images/readme/ios-tasks.png" width="200" alt="Sophia iOS 底部任务列表面板"> | <img src="./docs/images/readme/ios-conversation.png" width="200" alt="Sophia iOS 会话与回复"> | <img src="./docs/images/readme/ios-model-picker.png" width="200" alt="Sophia iOS 模型配置面板"> |
 
-![Sophia 用量统计](./docs/images/usegae.png)
-
-### 设置
-
-![Sophia 设置](./docs/images/setttings.png)
-
-### iOS 客户端（Sophia）
-
-| 最近任务 | 新任务 |
-|---|---|
-| ![Sophia 最近任务列表](./docs/images/ios-recent-tasks.jpg) | ![Sophia 新任务面板](./docs/images/ios-new-task-composer.png) |
-
-| AI 提供商对话 | 定时任务 |
-|---|---|
-| ![Sophia AI 提供商对话与实时工具调用](./docs/images/ios-ai-provider-conversation.png) | ![Sophia 定时任务列表](./docs/images/ios-scheduled-tasks.jpg) |
-
-| 文件浏览 | 设置 |
-|---|---|
-| ![Sophia 项目文件浏览](./docs/images/ios-files.jpg) | ![Sophia 设置](./docs/images/ios-settings.png) |
-
-| 用量统计 | 每日 Token 明细 |
-|---|---|
-| ![Sophia 用量统计](./docs/images/ios-usage-statistics.png) | ![Sophia 每日 Token 明细](./docs/images/ios-usage-daily-token.png) |
+| 工作流运行 | 定时任务 | 用量统计 | 设置 |
+| --- | --- | --- | --- |
+| <img src="./docs/images/readme/ios-graph.png" width="200" alt="Sophia iOS 等待人工确认的工作流"> | <img src="./docs/images/readme/ios-schedules.png" width="200" alt="Sophia iOS 定时任务计划"> | <img src="./docs/images/readme/ios-statistics.png" width="200" alt="Sophia iOS 每日 Token 统计"> | <img src="./docs/images/readme/ios-settings.png" width="200" alt="Sophia iOS 设置"> |
 
 ## Graph Workflow
 
@@ -176,45 +156,34 @@ iOS 的「设置 → 通知与集成 → 推送消息」中阅读。 [iOS 推送
 
 ## iOS 客户端
 
-[`ios/`](./ios) 目录是原生 SwiftUI 客户端 **Sophia**。它通过与 Web 共用的 HTTP 和 SSE 接口访问后端，
-共享同一套 Agent、任务和会话，AI 提供商在选定的执行环境中运行。
+原生 SwiftUI 客户端与 Web 连接同一个 Sophia 服务，AI 提供商在所选执行环境中运行。 [iOS 源码](./ios)
 
-- **连接与登录**：保存多个 Sophia 地址并一次连接一个实例。健康检查、Cookie 会话和可选的两步验证
-  与 Web 共用。明文 `http://` 地址需要显式确认，操作入口按权限显示。
-- **任务和收藏**：任务列表分页加载，支持按 Agent 筛选、隐藏定时运行，以及置顶、重命名、删除和停止。
-  收藏的会话跟随登录账号，与 Web 同步。后端不可达时可查看标为过期的本地缓存。
-- **AI 提供商对话**：新建对话时选择 Agent、AI 提供商、模型和思考等级，也可以继续已有
-  对话。回答、思考过程、工具调用、图片、Markdown、表格和可单独复制的代码块通过 SSE 实时
-  展示。回复显示耗时及可用的 Token 用量，任务页顶部显示工作目录和 Git 分支。AI 提供商忙碌时发送的消息
-  会保留在服务端队列中，App 重启后仍可恢复，并与 Web 端同步。
-- **文件和终端**：发送照片、相机拍摄和系统文件，或从其他应用导入附件。在授权环境打开文件浏览器和终端，
-  支持文件预览、下载及文本编辑。
-- **预置消息与历史**：所有 Agent 共用设置中的「预置消息」列表，对话也可以复用最近发送过的内容。
-- **Graph Workflow**：启动全局库中的工作流前，可以调整全局执行限制、初始变量，
-  以及 Prompt、Shell、澄清和条件节点的逐节点配置。运行页展示进度、执行轨迹、节点会话和
-  Shell 输出，并支持停止、步骤后停止、取消停止、恢复运行和结束澄清讨论。
-- **定时任务**：管理 Prompt 和图工作流定时器，可立即运行、筛选执行记录并打开关联的 Job。
-- **用量统计**：支持 7/30/90 天、全部和自定义范围，展示耗时、轮次、每日 Token 明细、模型
-  提供方上报的缓存命中率，以及按 Agent、模型和工具的排行。
-- **AI 提供商与推送阅读**：按执行环境管理工具、登录和环境变量。查看归档正文时可调整阅读主题和字体。
-- **连接管理**：查看当前服务地址和最后成功同步时间，重启 Web 服务、重新配置连接，或退出并
-  清除连接。
-- **后台行为**：应用离开活跃前台状态后停止事件流，回到前台重新读取服务端快照，不会静默展示
-  过期进度。
+- **连接与登录**。保存并切换多个服务器地址，使用服务端 Cookie 会话和两步验证。连接明文 HTTP
+  地址前需要确认。
+- **首页与任务**。在首页群聊或继续已有会话，从底部面板打开任务、会话收藏、终端和文件。
+  任务列表可按 Agent 筛选、隐藏定时运行，以及置顶、重命名、停止和分享。
+- **对话**。在同一个菜单选提供商、模型和思考等级，为下一条消息选择执行环境和工作目录。
+  实时查看 Markdown、工具调用、图片和错误，复用预置消息与最近发送历史。服务端会保存已排队的消息。
+- **文件与附件**。从相册、相机、系统文件和其他应用添加附件，可在发送前标记或裁剪图片。
+  在授权目录浏览、预览、下载和编辑文件。
+- **工作流与定时器**。启动已保存的工作流时可调整执行参数。查看节点输出，按步骤停止、恢复运行或
+  结束澄清讨论。可管理 Prompt 与 Graph 定时器，并从执行历史打开任务。
+- **用量与推送**。可按时间范围、Agent、模型和工具查看用量。点按 APNs 提醒可打开对应会话或工作流，
+  也能调整阅读外观并查看推送归档。 [iOS 推送配置](ios/README.md#配置任务推送)
 
-接口错误会保留请求方法、URL、HTTP 状态和完整响应正文，并支持在应用内复制。
+应用回到前台时重新读取服务端状态并恢复实时更新。接口错误保留请求方法、URL、HTTP 状态和响应正文，
+可在应用内复制。
 
-构建需要 macOS、Xcode 26 或更新版本、iOS 26 或更新版本，以及 CocoaPods 1.15 或更新版本：
+构建需要 macOS、Xcode 26 或更新版本、iOS 26 或更新版本，以及 CocoaPods 1.15 或更新版本。
 
 ```bash
 make pod-install   # 安装或同步 iOS CocoaPods 依赖与 workspace
 make build-ios     # 构建真机 Debug 版本
 make test-ios      # 无签名构建 iOS Simulator 版本
-make e2e-ios       # 在模拟器运行原生 XCUITest 端到端测试
+make e2e-ios       # 运行 iOS 模拟器端到端测试
 ```
 
-请打开 `ios/Sophia.xcworkspace`，不要直接打开 `ios/Sophia.xcodeproj`；选择签名团队后即可
-运行。更详细的能力范围和验证边界见 [`ios/README.md`](./ios/README.md)。
+在 Xcode 中打开 `ios/Sophia.xcworkspace`，为应用和分享扩展选择签名团队。 [iOS 配置与验证](./ios/README.md)
 
 ## AI 提供商支持
 

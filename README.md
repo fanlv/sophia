@@ -1,107 +1,85 @@
 # Sophia
 
 <p align="center">
-  <strong>A local-first AI Provider workbench for chat, visual workflows, and scheduled automation.</strong>
+  <strong>A self-hosted workbench for AI coding tools, conversations, and automation.</strong>
 </p>
 
 <p align="center">
   English | <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
-Sophia brings AI coding tools on your local and paired machines into one Web and
-iOS workbench. It uses the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/)
-for interactive conversations and repeatable multi-provider workflows, with live
-execution and history stored on your Sophia backend.
+Sophia brings the AI coding tools on your computer and paired machines into one
+Web and iOS workbench. It connects to AI Providers through the
+[Agent Client Protocol (ACP)](https://agentclientprotocol.com/), streams their
+activity, and keeps conversations and workflow history on your Sophia server.
 
-Sophia is designed for a trusted shared instance running on a personal computer
-or another controlled environment. Multiple login accounts share the same Agents
-and data while roles control available capabilities. It is under active
-development, and its APIs and stored data formats may change before a stable
-release.
+Sophia runs on a personal computer or another trusted host. Accounts share the
+instance's Agents and project data, with roles controlling access. The project
+is under active development, and APIs and local data formats may change.
 
 ## Highlights
 
-- **One interface for multiple AI Providers** - maintains a catalog of built-in and
-  custom ACP AI Providers, probes their models and reasoning levels, and lets you
-  switch provider, model, and reasoning level from the conversation.
-- **AI Provider management by environment** - checks availability, versions,
-  and usage from Web or iOS. Manage installation, upgrades, sign-in, environment
-  variables, and proxy settings. Supported providers also offer login file
-  import and synchronization between environments.
-- **Interactive AI Provider sessions** - messages from Home can go to one or
-  more Agents. Stream answers, thoughts, tool calls, and full errors. Pin jobs,
-  favorite sessions, share read-only links, and page through history. Follow-up
-  messages sent while an interactive job is running enter a durable queue shared
-  by Web and iOS.
-- **Quiet completion hooks** - a shared Shell hook can notify external systems
-  after graph completion or an interactive turn. Interactive notifications are
-  skipped by default while a visible Web or iOS page is already watching that
-  Job live.
-- **Agents and execution environments** - set a default environment, working
-  directory, and AI configuration per Agent. Run on the backend host or a paired
-  macOS or Linux machine, browse its files, open its terminal, and view its
-  resources. Interactive conversations can change location on the next send.
-- **Visual graph workflows** - connects Prompt, Clarify, Shell, If/Else, and
-  Loop nodes on a canvas, with variables, concurrency controls, validation,
-  hooks, live progress, and resumable human-in-the-loop steps.
-- **Scheduled automation** - runs Prompts and Graph Workflows once or on a Cron
-  schedule, with enable/disable controls, timeouts, concurrency limits, manual
-  triggering, and execution history.
-- **Reader and push messages** - read Markdown from authorized directories with
-  outlines, Mermaid diagrams, comments, favorites, and sharing. Web and iOS can
-  read archived push messages. iOS supports self-hosted APNs task alerts.
-- **Web appearance** - choose the interface theme and font under **Settings → UI Settings**.
-- **Local persistence and observability** - stores Agents, jobs, sessions,
-  workflows, schedules, and usage statistics as local files; includes usage
-  views by Agent, model, tool, and time range, plus daily token details and
-  provider-reported cache hit rates.
-- **Messaging integrations** - can receive and reply to tasks through
-  Feishu/Lark and personal WeChat after they are configured in Settings.
-- **Native iOS client** - Sophia, the SwiftUI app in `ios/`, connects to the same
-  backend at a reachable service address for conversations, attachments, graph
-  runs, scheduled tasks, and usage statistics.
-- **CLI and project skills** - use `sophia-cli` to manage jobs, workflows, timers,
-  and notifications or connect to paired execution environments with OpenSSH.
+- **Group chat and conversations.** Message the default Agent or use `@` to
+  address one or more Agents. Follow answers and tool calls live, resume a
+  previous session, pin jobs, save favorites across devices, and share read-only
+  links. Follow-up messages can queue on the server while a turn runs.
+- **AI Providers and model choices.** Choose the provider, model, and reasoning
+  level in the composer. Manage supported tools, sign-in, usage, environment
+  variables, and proxies by execution environment. Supported providers can
+  import login files and synchronize credentials across environments.
+- **Agents and execution environments.** Give each Agent a default machine,
+  working directory, and AI configuration. Switch machines or directories for
+  the next message, browse files, check system resources, or connect to a
+  paired macOS or Linux host through the terminal or SSH relay.
+- **Visual workflows.** Build graphs in the Web editor with Prompt, Shell,
+  If/Else, Loop, and Clarify nodes. Pass variables between nodes, control
+  concurrency, inspect live progress and output, and resume after a failure
+  or a human review.
+- **Scheduled automation.** Run Prompts and Graph Workflows once or on a Cron
+  schedule. Trigger them manually, configure timeouts and concurrency limits,
+  and open the resulting jobs from execution history.
+- **Native iOS client.** Use the same Agents and conversations from an iPhone.
+  Open tasks, favorites, files, and terminal in bottom panels. Attach files and
+  photos, mark up images, follow workflow runs, and receive self-hosted APNs
+  task alerts.
+- **Reader and notifications.** Read Markdown from authorized local or paired
+  environments in the Web Reader, with outlines, Mermaid diagrams, comments,
+  and sharing. Read the push archive on Web and iOS. Connect Feishu/Lark or
+  personal WeChat for messaging, or call an external system from a Shell
+  completion hook.
+- **Usage and settings.** Review tokens, turns, elapsed time, tool calls, and
+  cache hit rates by time range. Configure account roles and two-step
+  verification, and choose a Web theme and interface font.
+- **CLI and project skills.** Use `sophia-cli` to manage jobs, workflows,
+  schedules, and notifications, or open an SSH session to a paired host.
 
 ## Screenshots
 
-### Group chat and Agents
+Captured from the Web app and the iPhone simulator with sample data.
 
-![Sophia home with the task list open](./docs/images/home.png)
+### Web
 
-### AI Provider conversation
+| Group chat | Conversation and model choices |
+| --- | --- |
+| <img src="./docs/images/readme/web-home.png" width="480" alt="Sophia Web group chat with two Agents"> | <img src="./docs/images/readme/web-conversation.png" width="480" alt="Sophia Web conversation and model configuration"> |
 
-![Sophia AI Provider conversation with streamed tool activity](./docs/images/chat.png)
+| Visual workflow editor | Markdown Reader |
+| --- | --- |
+| <img src="./docs/images/readme/web-workflow.png" width="480" alt="A release workflow with parallel checks and human review in the Sophia graph editor"> | <img src="./docs/images/readme/web-reader.png" width="480" alt="Sophia Reader displaying a Markdown guide, a Mermaid diagram, and its outline"> |
 
-### Visual workflow editor
+| Usage statistics | Settings |
+| --- | --- |
+| <img src="./docs/images/readme/web-statistics.png" width="480" alt="Sophia Web daily token usage and model breakdown"> | <img src="./docs/images/readme/web-settings.png" width="480" alt="Sophia Web theme and interface font settings"> |
 
-![Sophia visual graph workflow editor](./docs/images/workflow.png)
+### iOS
 
-### Usage statistics
+| Group chat | Task list | Conversation | Model configuration |
+| --- | --- | --- | --- |
+| <img src="./docs/images/readme/ios-home.png" width="200" alt="Sophia iOS group chat"> | <img src="./docs/images/readme/ios-tasks.png" width="200" alt="Sophia iOS task list in a bottom panel"> | <img src="./docs/images/readme/ios-conversation.png" width="200" alt="Sophia iOS conversation and reply"> | <img src="./docs/images/readme/ios-model-picker.png" width="200" alt="Sophia iOS model configuration panel"> |
 
-![Sophia usage statistics](./docs/images/usegae.png)
-
-### Settings
-
-![Sophia settings](./docs/images/setttings.png)
-
-### iOS client (Sophia)
-
-| Recent tasks | New task |
-|---|---|
-| ![Sophia recent tasks list](./docs/images/ios-recent-tasks.jpg) | ![Sophia new task composer](./docs/images/ios-new-task-composer.png) |
-
-| AI Provider conversation | Scheduled tasks |
-|---|---|
-| ![Sophia AI Provider conversation with streamed tool activity](./docs/images/ios-ai-provider-conversation.png) | ![Sophia scheduled tasks list](./docs/images/ios-scheduled-tasks.jpg) |
-
-| Files | Settings |
-|---|---|
-| ![Sophia project file browser](./docs/images/ios-files.jpg) | ![Sophia settings](./docs/images/ios-settings.png) |
-
-| Usage statistics | Daily token details |
-|---|---|
-| ![Sophia usage statistics](./docs/images/ios-usage-statistics.png) | ![Sophia daily token details](./docs/images/ios-usage-daily-token.png) |
+| Workflow run | Scheduled tasks | Usage statistics | Settings |
+| --- | --- | --- | --- |
+| <img src="./docs/images/readme/ios-graph.png" width="200" alt="Sophia iOS workflow run waiting for human review"> | <img src="./docs/images/readme/ios-schedules.png" width="200" alt="Sophia iOS scheduled tasks"> | <img src="./docs/images/readme/ios-statistics.png" width="200" alt="Sophia iOS daily token usage"> | <img src="./docs/images/readme/ios-settings.png" width="200" alt="Sophia iOS settings"> |
 
 ## Graph Workflows
 
@@ -232,55 +210,36 @@ the same archived APNs message body under **Settings → Notifications & Integra
 
 ## iOS Client
 
-[`ios/`](./ios) contains **Sophia**, the native SwiftUI client. It uses the same
-authenticated HTTP and SSE APIs as Web, sharing Agents, jobs, and sessions.
-AI Providers run in the selected execution environment.
+The native SwiftUI app connects to the same Sophia server as Web. AI Providers
+run in the selected execution environment. [iOS source](./ios)
 
-- **Connect and sign in** - save multiple Sophia addresses and connect to one at a
-  time. The app checks health and Cookie sessions and supports two-step verification.
-  Plaintext `http://` endpoints require explicit confirmation. Permissions decide
-  which actions appear.
-- **Tasks and favorites** - page and filter tasks by Agent, toggle scheduled
-  runs, and pin, rename, delete, or stop jobs. Session favorites follow your
-  account across Web and iOS. Cached summaries are marked as stale when the
-  backend is unreachable.
-- **AI Provider conversations** - start a conversation by choosing an Agent, AI Provider,
-  model, and reasoning level, or continue an existing one. Answers,
-  thoughts, tool calls, images, Markdown, tables, and individually copyable code
-  blocks stream in over SSE. Replies show elapsed time and available token
-  usage. The conversation header shows the working directory and Git branch.
-  Messages sent while an AI Provider is busy stay in the server-backed queue
-  across app restarts and synchronize with Web.
-- **Files and terminals** - send photos, camera captures, and files from the
-  system picker or import attachments from another app. Open an authorized
-  environment's terminal and browse, preview, download, or edit text files.
-- **Presets and history** - reuse the configured messages shared by all Agents and recently sent messages.
-- **Graph workflows** - launch a saved workflow after reviewing and overriding
-  global run limits, initial variables, and per-node Prompt,
-  Shell, Clarify, and If/Else settings. The run view shows progress, the
-  execution trace, per-node AI Provider sessions and shell output, and supports stop,
-  stop after the current step, cancel a pending stop, resume, and completing a
-  clarify discussion.
-- **Scheduled tasks** - manage and run Prompt and Graph timers, filter execution
-  records, and open the associated Jobs.
-- **Usage statistics** - 7/30/90-day, all-time, and custom ranges with totals,
-  duration, turns, daily token details, provider-reported cache hit rates, and
-  rankings by Agent, model, and tool.
-- **AI Providers and push reading** - manage tools, sign-in, and environment
-  variables per execution environment. Set the appearance and font for reading
-  archived push messages on your device.
-- **Connection management** - inspect the active endpoint and last successful
-  sync, restart the web service, reconfigure the connection, or sign out and
-  clear it.
-- **Background behavior** - event streams stop whenever the app leaves the active foreground state and
-  the server snapshot is re-read on return, so the UI does not silently display
-  stale progress.
+- **Connect and sign in.** Save multiple server addresses and switch between
+  them. The app uses the server's Cookie sessions and two-step verification.
+  Plaintext HTTP connections require confirmation.
+- **Home and tasks.** Use the group chat or open a previous conversation.
+  Tasks, session favorites, terminal, and files open in expandable bottom
+  panels. Filter tasks by Agent, hide scheduled runs, or pin, rename, stop,
+  and share jobs.
+- **Conversations.** Choose a provider, model, and reasoning level in one
+  menu. Set the execution environment and working directory for the next
+  message. Stream Markdown, tool activity, images, and errors, and reuse
+  presets or recent messages. The server persists queued follow-ups.
+- **Files and attachments.** Attach photos, camera captures, and files, or
+  bring attachments in from another app. Mark up or crop images before
+  sending. Browse, preview, download, and edit authorized files.
+- **Workflows and timers.** Launch a saved workflow with overrides. Follow
+  node output, stop after the current step, resume a run, or resolve a Clarify
+  discussion. Manage Prompt and Graph timers and open jobs from run history.
+- **Usage and push.** Browse usage by time range, Agent, model, and tool.
+  Open a conversation or workflow run from an APNs alert, and read archived
+  messages with adjustable typography. [iOS push setup](ios/README.md#配置任务推送)
 
-API errors keep the request method, URL, HTTP status, and full response body,
-and can be copied out of the app.
+When the app returns to the foreground, it fetches the current state and resumes
+live updates. Errors include the request method, URL, HTTP status, and response
+body so they can be copied from the app.
 
-Building requires macOS with Xcode 26 or newer, an iOS 26 or newer target, and
-CocoaPods 1.15 or newer:
+Building requires macOS with Xcode 26 or newer, iOS 26 or newer, and
+CocoaPods 1.15 or newer.
 
 ```bash
 make pod-install   # install or refresh CocoaPods dependencies and the workspace
@@ -289,9 +248,8 @@ make test-ios      # build the Simulator target without signing
 make e2e-ios       # run the native XCUITest end-to-end suite in Simulator
 ```
 
-Open `ios/Sophia.xcworkspace` rather than `ios/Sophia.xcodeproj`, select a
-signing team, and run. [`ios/README.md`](./ios/README.md) documents the current
-scope and verification boundaries in more detail.
+Open `ios/Sophia.xcworkspace` in Xcode and select a signing team for the app
+and its share extension. [iOS setup and verification](./ios/README.md)
 
 ## AI Provider Support
 
