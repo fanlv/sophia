@@ -1710,6 +1710,8 @@
     "aiProviderSetupHint": "尚未安装可用的 AI 提供商。点击打开“设置 → AI 提供商 → AI 提供商账户”。",
     "buildTime": "编译时间",
     "buildTimeValue": "编译于 {{time}}",
+    "buildCommitTime": "代码提交时间",
+    "buildCommitTimeValue": "代码提交于 {{time}}",
     "filterByAgent": "按Agent筛选",
     "filterByAgentShort": "筛选",
     "allAgents": "全部Agent",

@@ -24,11 +24,13 @@ describe('ConnectionIndicator', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('keeps probing after repeated failures and returns to connected automatically', async () => {
+    const buildTime = new Date(2026, 11, 27, 16, 42, 26).toISOString();
+    const buildCommitTime = new Date(2026, 11, 27, 0, 5, 6).toISOString();
     const health = vi.mocked(fetch)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(new Response('Starting server', { status: 503 }))
       .mockImplementationOnce(() => new Promise(resolve => {
-        setTimeout(() => resolve(new Response('{"buildTime":"2026-01-01T00:00:00Z"}')), 1_000);
+        setTimeout(() => resolve(new Response(JSON.stringify({ buildTime, buildCommitTime }))), 1_000);
       }));
     const { button, dialog } = renderIndicator();
 
@@ -48,8 +50,10 @@ describe('ConnectionIndicator', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     expect(button).toHaveAccessibleDescription('Connected');
     expect(within(dialog).getByRole('status')).toHaveTextContent('Connected');
-    expect(screen.getByText(/^Built /)).toHaveAttribute('title', '2026-01-01T00:00:00Z');
-    expect(within(dialog).getByRole('heading', { name: 'Build time' })).toBeVisible();
+    expect(screen.getByText('Built 12/27 16:42')).toHaveAttribute('title', buildTime);
+    expect(screen.getByText('Code committed 12/27 00:05')).toHaveAttribute('title', buildCommitTime);
+    expect(within(dialog).getByText('12/27 16:42')).toHaveAttribute('title', buildTime);
+    expect(within(dialog).getByText('12/27 00:05')).toHaveAttribute('title', buildCommitTime);
   });
 
   it('opens a dialog with the full error and copy and close actions', async () => {

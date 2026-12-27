@@ -86,9 +86,17 @@ struct SettingsView: View {
             serviceInfoDivider
             serviceInfoRow(
                 title: "服务端编译时间",
-                value: formattedServerBuildTime,
+                value: formattedBuildTimestamp(model.health?.buildTime) ?? "未知".localizedForApp,
                 identifier: "settings-server-build-time"
             )
+            if let commitTime = formattedBuildTimestamp(model.health?.buildCommitTime) {
+                serviceInfoDivider
+                serviceInfoRow(
+                    title: "代码提交时间",
+                    value: commitTime,
+                    identifier: "settings-build-commit-time"
+                )
+            }
             serviceInfoDivider
             serviceInfoRow(
                 title: "最后成功同步",
@@ -438,20 +446,16 @@ struct SettingsView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var formattedServerBuildTime: String {
-        guard let rawValue = model.health?.buildTime?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !rawValue.isEmpty else {
-            return "未知".localizedForApp
-        }
-        guard rawValue.lowercased() != "unknown" else {
-            return "未知".localizedForApp
-        }
+    private func formattedBuildTimestamp(_ value: String?) -> String? {
+        guard let rawValue = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawValue.isEmpty, rawValue.lowercased() != "unknown" else { return nil }
+        guard let date = ISO8601DateFormatter().date(from: rawValue) else { return rawValue }
 
-        let parser = ISO8601DateFormatter()
-        let date = parser.date(from: rawValue)
-        guard let date else { return rawValue }
-
-        return formattedDate(date)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "MM/dd HH:mm"
+        return formatter.string(from: date)
     }
 
     private var formattedLastSuccessfulSyncTime: String {

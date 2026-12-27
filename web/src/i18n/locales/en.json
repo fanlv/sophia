@@ -1734,6 +1734,8 @@
     "aiProviderSetupHint": "No AI Provider is installed yet. Open Settings → AI Providers → AI provider accounts.",
     "buildTime": "Build time",
     "buildTimeValue": "Built {{time}}",
+    "buildCommitTime": "Code commit time",
+    "buildCommitTimeValue": "Code committed {{time}}",
     "filterByAgent": "Filter by agent",
     "filterByAgentShort": "Filter",
     "allAgents": "All agents",

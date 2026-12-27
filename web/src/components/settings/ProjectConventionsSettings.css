@@ -53,7 +53,7 @@
   border-top: 1px solid var(--border);
 }
 
-.project-convention-directory-list svg {
+.project-convention-directory-list > li > svg {
   color: var(--muted);
 }
 

@@ -16977,6 +16977,23 @@
         }
       }
     },
+    "代码提交时间" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code commit time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代码提交时间"
+          }
+        }
+      }
+    },
     "服务端状态：%@" : {
       "extractionState" : "stale",
       "localizations" : {

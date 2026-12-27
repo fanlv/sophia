@@ -65,6 +65,11 @@ var (
 	buildDirty  = "unknown"
 )
 
+var (
+	buildInfo, _    = debug.ReadBuildInfo()
+	buildCommitTime = vcsSetting("vcs.time")
+)
+
 // Changes on every process start so clients can distinguish a completed
 // restart from a health response served by the old process.
 var serverInstanceID = fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
@@ -159,6 +164,17 @@ func corsOrigins() []string {
 	return out
 }
 
+func vcsSetting(key string) string {
+	if buildInfo != nil {
+		for _, setting := range buildInfo.Settings {
+			if setting.Key == key && setting.Value != "" {
+				return setting.Value
+			}
+		}
+	}
+	return "unknown"
+}
+
 func logStartupBuildInfo(ctx context.Context) {
 	exe, exeErr := os.Executable()
 	if exeErr != nil {
@@ -170,32 +186,13 @@ func logStartupBuildInfo(ctx context.Context) {
 	}
 
 	goVersion := "unknown"
-	vcsRevision := "unknown"
-	vcsTime := "unknown"
-	vcsModified := "unknown"
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		goVersion = bi.GoVersion
-		for _, setting := range bi.Settings {
-			switch setting.Key {
-			case "vcs.revision":
-				if setting.Value != "" {
-					vcsRevision = setting.Value
-				}
-			case "vcs.time":
-				if setting.Value != "" {
-					vcsTime = setting.Value
-				}
-			case "vcs.modified":
-				if setting.Value != "" {
-					vcsModified = setting.Value
-				}
-			}
-		}
+	if buildInfo != nil {
+		goVersion = buildInfo.GoVersion
 	}
 
 	logger.Infof(ctx,
 		"[startup] sophia-web binary: pid=%d exe=%s cwd=%s buildTime=%s buildCommit=%s buildDirty=%s go=%s vcsRevision=%s vcsTime=%s vcsModified=%s",
-		os.Getpid(), exe, wd, buildTime, buildCommit, buildDirty, goVersion, vcsRevision, vcsTime, vcsModified)
+		os.Getpid(), exe, wd, buildTime, buildCommit, buildDirty, goVersion, vcsSetting("vcs.revision"), buildCommitTime, vcsSetting("vcs.modified"))
 }
 
 // A listening socket can accept TCP connects before the engine has started.

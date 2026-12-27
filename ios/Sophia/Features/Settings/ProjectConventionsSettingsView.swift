@@ -176,16 +176,16 @@ struct ProjectConventionsSettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.can("config.write") {
                 Button(role: .destructive) { update(directory, remove: true) } label: {
-                    Text("移除")
+                    Image(systemName: "minus.circle")
                         .font(.sophia(.control))
                         .foregroundStyle(SophiaTheme.failed)
-                        .padding(.horizontal, 8)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isSaving)
                 .opacity(isSaving ? 0.45 : 1)
+                .accessibilityLabel(Text("移除"))
                 .accessibilityValue(Text(verbatim: directory.path))
                 .accessibilityIdentifier("project-conventions-remove-\(directory.id)")
             }

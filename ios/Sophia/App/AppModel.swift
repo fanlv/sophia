@@ -2852,6 +2852,7 @@ final class AppModel: ObservableObject {
             status: "ok",
             time: nil,
             buildTime: "UI Test",
+            buildCommitTime: nil,
             instanceId: "ios-e2e",
             authState: "ready",
             authError: nil

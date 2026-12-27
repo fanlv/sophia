@@ -378,12 +378,13 @@ func healthHandler(h *handler.Handler) app.HandlerFunc {
 		// recovery, or ready flow without probing any business service.
 		state, stateError := h.AuthStatus()
 		c.JSON(http.StatusOK, map[string]any{
-			"status":     "ok",
-			"time":       time.Now().Format(time.RFC3339),
-			"buildTime":  buildTime,
-			"instanceId": serverInstanceID,
-			"authState":  state,
-			"authError":  stateError,
+			"status":          "ok",
+			"time":            time.Now().Format(time.RFC3339),
+			"buildTime":       buildTime,
+			"buildCommitTime": buildCommitTime,
+			"instanceId":      serverInstanceID,
+			"authState":       state,
+			"authError":       stateError,
 		})
 	}
 }

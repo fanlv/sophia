@@ -1,4 +1,4 @@
-import { Folder } from 'lucide-react';
+import { CircleMinus, Folder } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -98,10 +98,11 @@ export function ProjectConventionsSettings() {
                   <li key={projectConventionDirectoryKey(directory)}>
                     <Folder size={14} aria-hidden="true" />
                     <code>{directory.path}</code>
-                    {canWrite && <button type="button" className="settings-btn timer-button-danger" disabled={saving}
+                    {canWrite && <button type="button" className="timer-button timer-button-icon timer-button-danger" disabled={saving}
                       aria-label={`${t('settings.projectConventions.remove')} ${directory.path}`}
+                      title={t('settings.projectConventions.remove')}
                       onClick={() => void update(directory, 'DELETE')}>
-                      {t('settings.projectConventions.remove')}
+                      <CircleMinus className="timer-icon" aria-hidden="true" />
                     </button>}
                   </li>
                 ))}

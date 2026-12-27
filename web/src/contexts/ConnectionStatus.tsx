@@ -6,6 +6,7 @@ interface ConnectionStatusContextType {
   connected: boolean;
   status: ConnectionStatus;
   buildTime: string;
+  buildCommitTime: string;
   lastError: string | null;
   /** Call when SSE stream disconnects unexpectedly */
   reportDisconnect: () => void;
@@ -17,6 +18,7 @@ const ConnectionStatusContext = createContext<ConnectionStatusContextType>({
   connected: true,
   status: 'connected',
   buildTime: '',
+  buildCommitTime: '',
   lastError: null,
   reportDisconnect: () => {},
   reportReconnect: () => {},
@@ -40,6 +42,7 @@ export function ConnectionStatusProvider({ children }: { children: ReactNode }) 
   const connected = phase === 'connected' || phase === 'initial';
   const status = phase === 'initial' ? 'connecting' : phase;
   const [buildTime, setBuildTime] = useState('');
+  const [buildCommitTime, setBuildCommitTime] = useState('');
   const [lastError, setLastError] = useState<string | null>(null);
   const requestHealthCheck = useRef<(() => void) | null>(null);
 
@@ -83,14 +86,14 @@ export function ConnectionStatusProvider({ children }: { children: ReactNode }) 
         if (!response.ok) throw new Error(body);
         if (activeProbe !== probe) return;
         setPhase('connected');
+        let health: { buildTime?: unknown; buildCommitTime?: unknown } | null = null;
         try {
-          const health = JSON.parse(body) as { buildTime?: unknown } | null;
-          if (typeof health?.buildTime === 'string' && health.buildTime) {
-            setBuildTime(health.buildTime);
-          }
+          health = JSON.parse(body);
         } catch {
           // Older backends can return a successful non-JSON health response.
         }
+        setBuildTime(typeof health?.buildTime === 'string' ? health.buildTime : '');
+        setBuildCommitTime(typeof health?.buildCommitTime === 'string' ? health.buildCommitTime : '');
       } catch (error) {
         if (activeProbe !== probe) return;
         setPhase('failed');
@@ -127,7 +130,7 @@ export function ConnectionStatusProvider({ children }: { children: ReactNode }) 
   }, []);
 
   return (
-    <ConnectionStatusContext.Provider value={{ connected, status, buildTime, lastError, reportDisconnect, reportReconnect }}>
+    <ConnectionStatusContext.Provider value={{ connected, status, buildTime, buildCommitTime, lastError, reportDisconnect, reportReconnect }}>
       {children}
     </ConnectionStatusContext.Provider>
   );

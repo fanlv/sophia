@@ -256,6 +256,7 @@ struct HealthResponse: Decodable, Equatable, Sendable {
     let status: String
     let time: String?
     let buildTime: String?
+    let buildCommitTime: String?
     let instanceId: String?
     let authState: String
     let authError: String?

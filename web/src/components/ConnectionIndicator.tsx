@@ -1,38 +1,48 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import type { JobListCache } from '../hooks/useJobList';
 import { copyToClipboard } from '../utils/clipboard';
 import './ConnectionIndicator.css';
 
-function useBuildTimeDisplay() {
-  const { i18n } = useTranslation();
-  const { buildTime } = useConnectionStatus();
-  const locale = i18n.resolvedLanguage || i18n.language;
-  const localizedBuildTime = useMemo(() => {
-    if (!buildTime || buildTime === 'unknown') return '';
-    const parsed = new Date(buildTime);
-    if (Number.isNaN(parsed.getTime())) return buildTime;
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(parsed);
-  }, [buildTime, locale]);
-  return { buildTime, localizedBuildTime };
+function formatBuildTimestamp(value: string) {
+  if (!value || value === 'unknown') return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function useBuildTimes() {
+  const { buildTime, buildCommitTime } = useConnectionStatus();
+  return {
+    buildTime,
+    buildCommitTime,
+    formattedBuildTime: formatBuildTimestamp(buildTime),
+    formattedCommitTime: formatBuildTimestamp(buildCommitTime),
+  };
 }
 
 export function SidebarBuildTime() {
   const { t } = useTranslation();
-  const { buildTime, localizedBuildTime } = useBuildTimeDisplay();
-  if (!localizedBuildTime) return null;
+  const { buildTime, buildCommitTime, formattedBuildTime, formattedCommitTime } = useBuildTimes();
+  if (!formattedBuildTime && !formattedCommitTime) return null;
   return (
-    <p className="app-sidebar-build-time" title={buildTime}>
-      {t('home.buildTimeValue', { time: localizedBuildTime })}
-    </p>
+    <div className="app-sidebar-build-time">
+      {formattedBuildTime && (
+        <div title={buildTime}>{t('home.buildTimeValue', { time: formattedBuildTime })}</div>
+      )}
+      {formattedCommitTime && (
+        <div title={buildCommitTime}>{t('home.buildCommitTimeValue', { time: formattedCommitTime })}</div>
+      )}
+    </div>
   );
 }
 
 export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
   const { t } = useTranslation();
   const { status, lastError } = useConnectionStatus();
-  const { buildTime, localizedBuildTime } = useBuildTimeDisplay();
+  const { buildTime, buildCommitTime, formattedBuildTime, formattedCommitTime } = useBuildTimes();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [copiedError, setCopiedError] = useState<string | null>(null);
@@ -125,10 +135,16 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
         <h2 id={titleId}>{title}</h2>
         <div className="connection-dialog-content">
           <p role="status">{statusLabel}</p>
-          {localizedBuildTime && (
+          {formattedBuildTime && (
             <>
               <h3>{t('home.buildTime')}</h3>
-              <p title={buildTime}>{localizedBuildTime}</p>
+              <p title={buildTime}>{formattedBuildTime}</p>
+            </>
+          )}
+          {formattedCommitTime && (
+            <>
+              <h3>{t('home.buildCommitTime')}</h3>
+              <p title={buildCommitTime}>{formattedCommitTime}</p>
             </>
           )}
           {lastError && (
