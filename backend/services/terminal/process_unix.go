@@ -9,6 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -74,6 +77,17 @@ func startProcess(workdir string, size model.TerminalSize, env ...string) (*proc
 	cmd.Dir = workdir
 	cmd.Env = append(cmd.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	cmd.Env = append(cmd.Env, env...)
+	// Services may start without a locale, which makes pagers escape UTF-8 output.
+	if !slices.ContainsFunc(cmd.Environ(), func(entry string) bool {
+		key, value, _ := strings.Cut(entry, "=")
+		return value != "" && (key == "LANG" || key == "LC_ALL" || key == "LC_CTYPE")
+	}) {
+		locale := "C.UTF-8"
+		if runtime.GOOS == "darwin" {
+			locale = "en_US.UTF-8"
+		}
+		cmd.Env = append(cmd.Env, "LANG="+locale)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {
