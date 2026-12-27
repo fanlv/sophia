@@ -183,10 +183,16 @@ func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 		response.ACPThoughtLevel = s.ACPThoughtLevel
 		if !page.HasMore && sessionIndex > 0 {
 			if previous, exists := sessions.Get(sessionIDs[sessionIndex-1]); exists {
-				if handoff := h.providerHandoff(ctx, previous, s); handoff != nil {
+				handoff := h.providerHandoff(ctx, previous, s)
+				var environmentHandoff *model.ExecutionEnvironmentHandoff
+				if _, public := getPublicJob(c); !public {
+					environmentHandoff = model.NewExecutionEnvironmentHandoff(h.sessionEnvironment(previous), h.sessionEnvironment(s))
+				}
+				if handoff != nil || environmentHandoff != nil {
 					for i := range response.Messages {
 						if response.Messages[i].Role == model.MessageRoleUser {
 							response.Messages[i].ProviderHandoff = handoff
+							response.Messages[i].EnvironmentHandoff = environmentHandoff
 							break
 						}
 					}
@@ -316,6 +322,12 @@ func (h *Handler) projectMessageHistory(
 			fallbackPosition = sourceOffsets[i]
 		}
 		messages = appendHistoryMessage(messages, msg, sessionID, fallbackPosition)
+	}
+	if !isPublic && s != nil {
+		id := h.sessionEnvironment(s)
+		for i := range messages {
+			messages[i].EnvironmentID, messages[i].Workdir = id, s.Workdir
+		}
 	}
 	if !isPublic && s != nil && s.CarryConversationContext && h.canViewHandoffPrompts(ctx, c) {
 		index := handoffPromptIndex(ctx, jobID, sessionID)

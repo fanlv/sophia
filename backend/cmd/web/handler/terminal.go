@@ -54,7 +54,7 @@ func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 	if !h.requireEnvironment(c, environmentID, environments.Terminal) {
 		return
 	}
-	dir, scope, err := h.terminalWorkdir(ctx, location, req.Workdir != "")
+	dir, scope, err := h.terminalWorkdir(ctx, location, req.Workdir != "" && req.AgentID != "")
 	if err != nil {
 		if environmentID == model.LocalEnvironmentID {
 			httputil.BadRequest(c, err.Error())
@@ -87,10 +87,11 @@ func (h *Handler) terminalLocation(req model.TerminalPrepareRequest) (terminalLo
 		if !ok || job.Deleted {
 			return terminalLocation{}, fmt.Errorf("job %q not found", req.JobID)
 		}
-		if job.Workdir == "" {
+		target := h.jobTarget(job, "")
+		if target.workdir == "" {
 			return terminalLocation{}, fmt.Errorf("Job %q has no recorded working directory", job.ID)
 		}
-		return terminalLocation{environmentID: model.ExecutionEnvironmentID(job.EnvironmentID), dir: job.Workdir}, nil
+		return terminalLocation{environmentID: target.environmentID, dir: target.workdir}, nil
 	case req.JobID == "" && req.AgentID != "":
 		agent, ok := h.agentService.Find(req.AgentID)
 		if !ok {
@@ -101,8 +102,8 @@ func (h *Handler) terminalLocation(req model.TerminalPrepareRequest) (terminalLo
 			return terminalLocation{}, fmt.Errorf("Agent %q has no working directory", req.AgentID)
 		}
 		return terminalLocation{environmentID: model.ExecutionEnvironmentID(agent.EnvironmentID), dir: dir, agentRoot: agent.Workdir}, nil
-	case req.JobID == "" && req.AgentID == "" && req.EnvironmentID != "" && req.Workdir == "":
-		return terminalLocation{environmentID: req.EnvironmentID}, nil
+	case req.JobID == "" && req.AgentID == "" && req.EnvironmentID != "":
+		return terminalLocation{environmentID: req.EnvironmentID, dir: req.Workdir}, nil
 	default:
 		return terminalLocation{}, fmt.Errorf("specify a jobId, an agentId with an optional workdir, or an environmentId")
 	}

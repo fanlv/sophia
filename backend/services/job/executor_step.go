@@ -68,7 +68,20 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 		},
 		ClientMessageID: clientMessageID,
 	}
-	if opts != nil && opts.FromMessageQueue && opts.AIProviderBinding != nil {
+	environmentID := model.ExecutionEnvironmentID(job.EnvironmentID)
+	if resolver, ok := runner.(SessionLocationResolver); ok {
+		if id, dir := resolver.SessionLocation(sessionID); id != "" {
+			environmentID = id
+			if opts != nil && job.Mode == model.JobModeInteractive {
+				started.EnvironmentID, started.Workdir = id, dir
+				if previousSessionID != "" {
+					from, _ := resolver.SessionLocation(previousSessionID)
+					started.EnvironmentHandoff = model.NewExecutionEnvironmentHandoff(from, id)
+				}
+			}
+		}
+	}
+	if opts != nil && job.Mode == model.JobModeInteractive && opts.AIProviderBinding != nil {
 		started.AIProviderID = opts.AIProviderBinding.AIProviderID
 		started.ModelID = resolveUsageSessionModelID(runner, sessionID)
 		started.ACPThoughtLevel = opts.ACPThoughtLevel
@@ -114,15 +127,16 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 	// the source of truth for the model that actually executed.
 	stepModelID := resolveUsageSessionModelID(runner, sessionID)
 	fin := aiProviderTurnFinalization{
-		ctx:          ctx,
-		job:          job,
-		sessionID:    sessionID,
-		handler:      handler,
-		start:        start,
-		duration:     duration,
-		err:          err,
-		stepModelID:  stepModelID,
-		aiProviderID: usagestats.SessionAIProviderID(runner, sessionID),
+		ctx:           ctx,
+		job:           job,
+		sessionID:     sessionID,
+		handler:       handler,
+		start:         start,
+		duration:      duration,
+		err:           err,
+		stepModelID:   stepModelID,
+		aiProviderID:  usagestats.SessionAIProviderID(runner, sessionID),
+		environmentID: environmentID,
 	}
 	if isInterruptedRun(err) {
 		s.finalizeInterruptedAIProviderTurn(fin)
@@ -133,15 +147,16 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 }
 
 type aiProviderTurnFinalization struct {
-	ctx          context.Context
-	job          *model.Job
-	sessionID    string
-	handler      *aiProviderEventHandler
-	start        time.Time
-	duration     time.Duration
-	err          error
-	stepModelID  string
-	aiProviderID string
+	ctx           context.Context
+	job           *model.Job
+	sessionID     string
+	handler       *aiProviderEventHandler
+	start         time.Time
+	duration      time.Duration
+	err           error
+	stepModelID   string
+	aiProviderID  string
+	environmentID string
 }
 
 func (s *serviceImpl) finalizeInterruptedAIProviderTurn(fin aiProviderTurnFinalization) {
@@ -154,7 +169,7 @@ func (s *serviceImpl) finalizeInterruptedAIProviderTurn(fin aiProviderTurnFinali
 	// the accumulator captured so usage stats reflect reality (spec
 	// 01-data-model: "Completed / Failed / Stopped 都计入").
 	interruptedAt := fin.start.Add(fin.duration).UnixMilli()
-	s.recordUsageSnapshot(fin.job, fin.handler, fin.aiProviderID, fin.stepModelID, interruptedAt, fin.duration.Milliseconds())
+	s.recordUsageSnapshot(fin.job, fin.handler, fin.aiProviderID, fin.stepModelID, fin.environmentID, interruptedAt, fin.duration.Milliseconds())
 	// Close the buffer round even on cancel: RUN_STARTED was already
 	// published, so the buffer's openRoundID points at this round. Without
 	// the closing event, ResumeGC on the next SendMessage cannot reclaim the
@@ -174,7 +189,7 @@ func (s *serviceImpl) finalizeAIProviderTurn(fin aiProviderTurnFinalization) {
 
 	// Record per-turn usage stats; the run-finished timestamp doubles as the
 	// finalize moment.
-	s.recordUsageSnapshot(fin.job, fin.handler, fin.aiProviderID, fin.stepModelID, runFinishedAt, fin.duration.Milliseconds())
+	s.recordUsageSnapshot(fin.job, fin.handler, fin.aiProviderID, fin.stepModelID, fin.environmentID, runFinishedAt, fin.duration.Milliseconds())
 }
 
 func resolveUsageSessionModelID(runner JobRunner, sessionID string) string {

@@ -101,10 +101,11 @@ func TestOpeningChatRefreshesThoughtLevelsForTheRestoredAIProviderAndModel(t *te
 		}
 	}
 	for _, contract := range []string{
-		"func relinkACPThoughtLevels(aiProviderType: String, modelID: String)",
+		"func relinkACPThoughtLevels(aiProviderType: String, modelID: String, environmentID: String? = nil)",
 		"target: .model",
 		"aiProviderType: aiProviderType",
 		"model: modelID",
+		"environmentId: environmentID",
 	} {
 		if !strings.Contains(appModel, contract) {
 			t.Fatalf("thought-level refresh must use the AI Provider/model preview path: missing %q", contract)
@@ -236,7 +237,8 @@ func TestOutboxFreezesTheEntireIdempotentRequestAcrossSameIDRetries(t *testing.T
 		"let modelID: String?",
 		"let aiProviderType: String?",
 		"let thoughtLevelID: String?",
-		"requestContext: currentRequestContext(bypassCommand: isInitialDraft)",
+		"requestContext: currentRequestContext(\n                bypassCommand: isInitialDraft, executionTarget: executionTarget, providerConfiguration: providerConfiguration",
+		"startsNewExecution && item.requestContext.executionTarget == nil",
 		"let startsNewExecution = item.retryRequiresNewMessageID",
 		"? currentRequestContext(bypassCommand: item.isInitialDraft)",
 		": item.requestContext",
@@ -245,6 +247,7 @@ func TestOutboxFreezesTheEntireIdempotentRequestAcrossSameIDRetries(t *testing.T
 		"aiProviderType: item.requestContext.aiProviderType",
 		"sessionId: item.requestContext.targetSessionID",
 		"acpThoughtLevel: item.requestContext.thoughtLevelID",
+		"executionTarget: item.requestContext.executionTarget",
 		"remoteImagePaths: item.remoteImagePaths",
 		"isTurnRunning = status == \"running\"",
 	} {

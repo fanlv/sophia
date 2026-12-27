@@ -30,17 +30,18 @@ export async function previewMessagePresetConfiguration(
   modelId: string,
   thoughtLevel?: string,
   previousThoughtLevel?: string,
+  environmentId?: string,
 ): Promise<Pick<AIProviderInfo, 'models' | 'thoughtLevels'>> {
   const models = provider.models && modelId ? { ...provider.models, currentModelId: modelId } : provider.models;
   if (modelId && thoughtLevel) {
     const state = await setACPConfig({
-      target: 'thoughtLevel', aiProviderType: provider.type, model: modelId, thoughtLevel,
+      target: 'thoughtLevel', aiProviderType: provider.type, model: modelId, thoughtLevel, environmentId,
     });
     return { models: state.models ?? models, thoughtLevels: state.thoughtLevels };
   }
   if (!modelId || !models) return { models, thoughtLevels: provider.thoughtLevels };
 
-  const levels = await relinkACPThoughtLevels(provider.type, modelId);
+  const levels = await relinkACPThoughtLevels(provider.type, modelId, environmentId);
   const previousLevel = levels.availableThoughtLevels.find(level => level.id === previousThoughtLevel);
   return {
     models,

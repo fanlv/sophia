@@ -388,10 +388,12 @@ struct APIClient: @unchecked Sendable {
         let _: StatusResponse = try await request(path: "api/v1/agent/\(id)", method: "DELETE")
     }
 
-    func copyEnvironmentAttachment(path: String, sourceEnvironmentID: String, jobID: String) async throws -> FileAttachment {
-        try await request(
+    func copyEnvironmentAttachment(path: String, sourceEnvironmentID: String, jobID: String, environmentID: String? = nil) async throws -> FileAttachment {
+        var body = ["path": path, "sourceEnvironmentId": sourceEnvironmentID, "jobId": jobID]
+        if let environmentID { body["environmentId"] = environmentID }
+        return try await request(
             path: "api/v1/execution-environments/copy-attachment", method: "POST",
-            body: ["path": path, "sourceEnvironmentId": sourceEnvironmentID, "jobId": jobID]
+            body: body
         )
     }
 

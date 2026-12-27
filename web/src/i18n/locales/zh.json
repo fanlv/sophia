@@ -597,6 +597,10 @@
     }
   },
   "executionEnvironments": {
+    "followAgent": "跟随 Agent",
+    "followConversation": "使用会话环境",
+    "chatWorkdir": "选择工作目录",
+    "chatHandoff": "执行环境从 {{from}} 切换到 {{to}}",
     "add": "添加环境",
     "refresh": "刷新执行环境",
     "empty": "暂无可用的执行环境。",
@@ -625,6 +629,9 @@
     "title": "执行环境",
     "local": "本机",
     "name": "环境名称",
+    "icon": "环境图标",
+    "automaticIcon": "自动匹配",
+    "unknown": "未知环境",
     "peerIp": "对端 IP",
     "createCode": "生成配对码",
     "copyCode": "复制配对码",

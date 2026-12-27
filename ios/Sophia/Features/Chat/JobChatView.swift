@@ -20,6 +20,7 @@ private struct ChatAIProviderModelSelection: Hashable {
     let jobID: String
     let aiProviderType: String
     let modelID: String
+    let environmentID: String
 }
 
 /// 聊天时间线只保留“跟随最新”和“浏览历史”两个互斥状态。
@@ -58,6 +59,10 @@ struct JobChatView<HomeActions: View>: View {
 
     @EnvironmentObject private var appModel: AppModel
     @State private var remoteProviderCatalog: [AIProviderSummary] = []
+    @State private var loadedProviderEnvironmentID: String?
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var draftEnvironment: String?
+    @State private var draftWorkdir: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.taskListChatID) private var taskListChatID
     @StateObject private var chat: ChatViewModel
@@ -188,17 +193,33 @@ struct JobChatView<HomeActions: View>: View {
                 appModel.present(error)
             }
         }
-        .task(id: [connectionRequest.map { String(reflecting: $0) }, jobEnvironmentID]) {
-            guard let connectionRequest, appModel.can("ai-provider.read") else { return }
+        .task(id: connectionRequest) {
+            guard connectionRequest != nil, appModel.can("job.read") else { return }
             do {
-                if let jobEnvironmentID, jobEnvironmentID != "local" {
-                    let response = try await appModel.apiClient().aiProviders(environmentID: jobEnvironmentID)
+                let list = try await appModel.executionEnvironments()
+                try Task.checkCancellation()
+                environments = list
+            } catch is CancellationError {
+                return
+            } catch {
+                appModel.present(error)
+            }
+        }
+        .task(id: [connectionRequest.map { String(reflecting: $0) }, composerEnvironmentID]) {
+            guard let connectionRequest, appModel.can("ai-provider.read") else { return }
+            let requestedEnvironment = composerEnvironmentID
+            do {
+                if requestedEnvironment != "local" {
+                    let response = try await appModel.apiClient().aiProviders(environmentID: requestedEnvironment)
                     try Task.checkCancellation()
+                    guard requestedEnvironment == composerEnvironmentID else { return }
                     remoteProviderCatalog = response.aiProviderList
                 } else {
                     _ = try await appModel.aiProviderCatalog()
                 }
                 try Task.checkCancellation()
+                guard requestedEnvironment == composerEnvironmentID else { return }
+                loadedProviderEnvironmentID = requestedEnvironment
                 loadedAIProviderCatalog = connectionRequest
             } catch is CancellationError {
                 return
@@ -206,6 +227,9 @@ struct JobChatView<HomeActions: View>: View {
                 guard !Task.isCancelled else { return }
                 appModel.present(error)
             }
+        }
+        .onChange(of: composerEnvironmentID) { _, _ in
+            clearComposerConfiguration()
         }
         .task(id: thoughtLevelSelection) {
             await refreshThoughtLevels(for: thoughtLevelSelection)
@@ -655,6 +679,9 @@ struct JobChatView<HomeActions: View>: View {
                                         switch row {
                                         case .message(let message, let showThinking, let showReplyFooter):
                                             VStack(spacing: rowSpacing) {
+                                                if let handoff = message.environmentHandoff {
+                                                    environmentHandoffDivider(handoff)
+                                                }
                                                 if let handoff = message.providerHandoff {
                                                     providerHandoffDivider(handoff)
                                                 }
@@ -665,6 +692,11 @@ struct JobChatView<HomeActions: View>: View {
                                                     contentWidth: timelineContentWidth
                                                 )
                                                 .equatable()
+                                                .environment(\.chatMarkdownWorkdir, message.workdir ?? agentWorkdir)
+                                                .environment(\.chatMarkdownEnvironmentID, message.environmentID ?? jobEnvironmentID)
+                                                .environment(\.openURL, message.environmentID.map {
+                                                    linkOpener.scopedAction(for: ChatExecutionTarget(environmentID: $0, workdir: message.workdir))
+                                                } ?? linkOpener.action)
                                                 .accessibilityIdentifier("chat-message-\(message.id)")
                                             }
                                         case .provider(_, let identity):
@@ -939,16 +971,30 @@ struct JobChatView<HomeActions: View>: View {
                     ChatComposerAttachmentProgress()
                 }
 
-                ChatComposerInput(placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused, workdir: agentWorkdir, environmentID: jobEnvironmentID, jobID: route.summary.id)
+                ChatComposerInput(
+                    placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused,
+                    workdir: composerWorkdir, environmentID: composerEnvironmentID, jobID: changesLocation ? nil : route.summary.id
+                )
 
                 ChatComposerToolbar {
+                    if route.summary.mode != "graph", appModel.can("job.execute") {
+                        ChatExecutionEnvironmentControls(
+                            environments: environments,
+                            selection: Binding(get: { environmentSelection }, set: selectExecutionEnvironment),
+                            defaultEnvironmentID: defaultEnvironmentID, identifier: "chat-execution-environment",
+                            directory: changesEnvironment && !environmentSelection.isEmpty && appModel.can("file.read")
+                                ? ChatExecutionTarget(environmentID: composerEnvironmentID, workdir: composerWorkdir) : nil,
+                            onDirectoryChange: { draftWorkdir = $0 }
+                        )
+                        .disabled(chat.loading || changingACPConfiguration)
+                    }
                     composerContext
 
                     ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
                         .id(route.summary.id)
 
                     if appModel.can("stats.read") {
-                        SystemResourcesCard(environmentID: jobEnvironmentID ?? "local", placement: .composer)
+                        SystemResourcesCard(environmentID: composerEnvironmentID, placement: .composer)
                     }
 
                     composerAIProviderUsage
@@ -1088,7 +1134,7 @@ struct JobChatView<HomeActions: View>: View {
                     displayName: composerAIProviderLabel,
                     refreshKey: Int64(chat.terminalStateVersion),
                     allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
-                    environmentID: jobEnvironmentID
+                    environmentID: composerEnvironmentID
                 )
             }
         }
@@ -1104,13 +1150,15 @@ struct JobChatView<HomeActions: View>: View {
 
     private func replyProvider(_ messageIdentity: ChatReplyIdentity?) -> some View {
         let current = chat.replyIdentity
-        let identity = messageIdentity ?? current
+        var identity = messageIdentity ?? current
+        identity.environmentID = identity.environmentID ?? current.environmentID
         let sameModel = chat.draftAIProvider == nil
             && identity.aiProviderReference == current.aiProviderReference && identity.modelID == current.modelID
         return ChatReplyProvider(
             identity: identity,
             aiProviders: providerCatalog,
             agent: chat.jobAgent,
+            environment: environments.first { $0.id == identity.environmentID },
             thoughtLevels: sameModel ? currentConfiguredThoughtLevels?.availableThoughtLevels ?? [] : []
         )
     }
@@ -1139,6 +1187,26 @@ struct JobChatView<HomeActions: View>: View {
         .accessibilityIdentifier("chat-provider-handoff")
     }
 
+    private func environmentHandoffDivider(_ handoff: ExecutionEnvironmentHandoff) -> some View {
+        let source = environments.first { $0.id == handoff.fromEnvironmentId }
+        let destination = environments.first { $0.id == handoff.toEnvironmentId }
+        let from = ExecutionEnvironmentLabel.name(for: handoff.fromEnvironmentId, environment: source)
+        let to = ExecutionEnvironmentLabel.name(for: handoff.toEnvironmentId, environment: destination)
+        return HStack(spacing: 6) {
+            ExecutionEnvironmentIcon(id: handoff.fromEnvironmentId, environment: source)
+            Text(from).lineLimit(1)
+            Image(systemName: "arrow.right")
+            ExecutionEnvironmentIcon(id: handoff.toEnvironmentId, environment: destination)
+            Text(to).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .font(.chat(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLanguage.localizedFormat("执行环境从 %@ 切换到 %@", from, to))
+        .accessibilityIdentifier("chat-environment-handoff")
+    }
+
     private func handoffProvider(_ reference: String) -> (name: String, icon: String?) {
         let provider = catalogProvider(reference)
         let info = chat.aiProviderDisplayInfo(for: reference)
@@ -1160,7 +1228,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var aiProviderRuntimeType: String? {
-        selectedAIProvider?.type ?? chat.aiProviderRuntimeType
+        selectedAIProvider?.type ?? (changesLocation ? nil : chat.aiProviderRuntimeType)
     }
 
     private func catalogProvider(_ reference: String?) -> AIProviderSummary? {
@@ -1201,7 +1269,8 @@ struct JobChatView<HomeActions: View>: View {
         return ChatAIProviderModelSelection(
             jobID: route.summary.id,
             aiProviderType: aiProvider.type,
-            modelID: modelID
+            modelID: modelID,
+            environmentID: composerEnvironmentID
         )
     }
 
@@ -1249,8 +1318,14 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var selectedAIProvider: AIProviderSummary? {
+        guard aiProviderCatalogLoaded else { return nil }
         if let draftAIProvider = chat.draftAIProvider {
             return catalogProvider(draftAIProvider.id)
+        }
+        if changesLocation {
+            if let activeAIProvider, activeAIProvider.available { return activeAIProvider }
+            if let fallback = catalogProvider(agent?.defaultAIProvider), fallback.available { return fallback }
+            return providerCatalog.first(where: \.available)
         }
         return activeAIProvider
     }
@@ -1262,16 +1337,18 @@ struct JobChatView<HomeActions: View>: View {
 
     private var composerModelID: String? {
         if let draftAIProvider = chat.draftAIProvider { return draftAIProvider.modelID }
-        return chat.modelIDForDisplay
+        return changesLocation ? selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId : chat.modelIDForDisplay
     }
 
     private var composerThoughtLevelID: String? {
         if let draftAIProvider = chat.draftAIProvider { return draftAIProvider.thoughtLevelID }
-        return chat.thoughtLevelIDForDisplay
+        return changesLocation
+            ? currentConfiguredThoughtLevels?.currentThoughtLevelId ?? selectedAIProvider?.thoughtLevels?.currentThoughtLevelId
+            : chat.thoughtLevelIDForDisplay
     }
 
     private var aiProviderCatalogLoaded: Bool {
-        loadedAIProviderCatalog == StreamRequest(
+        loadedProviderEnvironmentID == composerEnvironmentID && loadedAIProviderCatalog == StreamRequest(
             jobID: route.summary.id,
             connectionRevision: appModel.connectionRevision
         )
@@ -1279,6 +1356,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private var aiProviderUnavailable: Bool {
         if let selectedAIProvider { return !selectedAIProvider.available }
+        if changesLocation { return aiProviderCatalogLoaded }
         if chat.draftAIProvider != nil { return aiProviderCatalogLoaded }
         if chat.aiProviderDisplayInfo?.deleted == true { return true }
         return aiProviderCatalogLoaded && (
@@ -1355,8 +1433,39 @@ struct JobChatView<HomeActions: View>: View {
         chat.environmentID ?? initialDetail?.environmentId ?? route.summary.environmentId
     }
 
+    private var agent: AgentSummary? {
+        appModel.agents.first { $0.id == (jobAgent?.id ?? route.summary.agentId) }
+    }
+
+    private var defaultEnvironmentID: String {
+        if let agent { return agent.environmentId ?? "local" }
+        return jobEnvironmentID ?? "local"
+    }
+
+    private var environmentSelection: String {
+        let active = jobEnvironmentID ?? "local"
+        return draftEnvironment ?? (active == defaultEnvironmentID ? "" : active)
+    }
+
+    private var composerEnvironmentID: String {
+        guard let draftEnvironment else { return jobEnvironmentID ?? "local" }
+        return draftEnvironment.isEmpty ? defaultEnvironmentID : draftEnvironment
+    }
+
+    private var composerWorkdir: String? {
+        if let draftWorkdir { return draftWorkdir }
+        if changesEnvironment, composerEnvironmentID == defaultEnvironmentID, let agent, !agent.workdir.isEmpty {
+            return agent.workdir
+        }
+        return agentWorkdir
+    }
+
+    private var changesEnvironment: Bool { composerEnvironmentID != (jobEnvironmentID ?? "local") }
+    private var changesLocation: Bool { changesEnvironment || composerWorkdir != agentWorkdir }
+
     private var providerCatalog: [AIProviderSummary] {
-        (jobEnvironmentID ?? "local") == "local" ? appModel.aiProviderCatalogSnapshot : remoteProviderCatalog
+        if composerEnvironmentID == "local" { return appModel.aiProviderCatalogSnapshot }
+        return loadedProviderEnvironmentID == composerEnvironmentID ? remoteProviderCatalog : []
     }
 
     private var agentWorkdir: String? {
@@ -1382,7 +1491,8 @@ struct JobChatView<HomeActions: View>: View {
             baseURL: try? appModel.apiClient().baseURL,
             workdir: agentWorkdir,
             jobID: route.summary.id,
-            canReadFiles: appModel.can("file.read")
+            canReadFiles: appModel.can("file.read"),
+            environmentID: jobEnvironmentID
         )
     }
 
@@ -1390,10 +1500,25 @@ struct JobChatView<HomeActions: View>: View {
         guard canSelectAIProvider, id != selectedAIProvider?.id,
               let provider = providerCatalog.first(where: { $0.id == id && $0.available }) else { return }
         let defaultModel = provider.models?.currentModelId ?? provider.modelId
-        let useCurrentConfiguration = activeAIProvider?.id == id
+        let useCurrentConfiguration = !changesLocation && activeAIProvider?.id == id
         chat.draftAIProvider = useCurrentConfiguration ? nil : DraftAIProviderConfiguration(
             id: id, modelID: defaultModel.isEmpty ? nil : defaultModel, thoughtLevelID: provider.thoughtLevels?.currentThoughtLevelId
         )
+        configuredModels = nil
+        configuredThoughtLevels = nil
+        configuredThoughtLevelSelection = nil
+        thoughtLevelRequestID = nil
+    }
+
+    private func selectExecutionEnvironment(_ id: String) {
+        composerFocused = false
+        draftEnvironment = id
+        draftWorkdir = nil
+        clearComposerConfiguration()
+    }
+
+    private func clearComposerConfiguration() {
+        chat.draftAIProvider = nil
         configuredModels = nil
         configuredThoughtLevels = nil
         configuredThoughtLevelSelection = nil
@@ -1427,6 +1552,7 @@ struct JobChatView<HomeActions: View>: View {
 
         let previousThoughtLevelID = composerThoughtLevelID
         let connectionRevision = appModel.connectionRevision
+        let targetEnvironment = composerEnvironmentID
         changingACPConfiguration = true
         defer { changingACPConfiguration = false }
         do {
@@ -1438,12 +1564,13 @@ struct JobChatView<HomeActions: View>: View {
                     aiProviderType: provider.type,
                     model: modelID,
                     thoughtLevel: preset.thoughtLevel,
-                    environmentId: jobEnvironmentID
+                    environmentId: targetEnvironment
                 ))
                 models = response.models ?? models
                 levels = response.thoughtLevels
             }
-            guard !Task.isCancelled, appModel.connectionRevision == connectionRevision else { return }
+            guard !Task.isCancelled, appModel.connectionRevision == connectionRevision,
+                  targetEnvironment == composerEnvironmentID else { return }
             let previousLevel = levels?.availableThoughtLevels.first { $0.id == previousThoughtLevelID }
             let thoughtLevelID = preset.thoughtLevel ?? previousLevel?.id ?? levels?.currentThoughtLevelId
             chat.draftAIProvider = DraftAIProviderConfiguration(
@@ -1497,7 +1624,8 @@ struct JobChatView<HomeActions: View>: View {
             // 按当前聊天恢复出的 AI 提供商 + 模型重新关联，避免改动正在使用的 ACP 会话。
             let state = try await appModel.relinkACPThoughtLevels(
                 aiProviderType: selection.aiProviderType,
-                modelID: selection.modelID
+                modelID: selection.modelID,
+                environmentID: selection.environmentID
             )
             try Task.checkCancellation()
             guard thoughtLevelSelection == selection, thoughtLevelRequestID == requestID else { return }
@@ -1515,7 +1643,7 @@ struct JobChatView<HomeActions: View>: View {
             thoughtLevelRequestID = nil
             if chat.draftAIProvider != nil {
                 chat.draftAIProvider?.thoughtLevelID = currentThoughtLevelID.isEmpty ? nil : currentThoughtLevelID
-            } else {
+            } else if !changesLocation {
                 chat.reconcileThoughtLevelID(currentThoughtLevelID)
             }
         } catch is CancellationError {
@@ -1538,8 +1666,11 @@ struct JobChatView<HomeActions: View>: View {
         thoughtLevelID: String?
     ) async {
         guard !aiProviderSendDisabled, !changingACPConfiguration else { return }
-        let draft = chat.draftAIProvider
         let provider = selectedAIProvider
+        let targetEnvironment = composerEnvironmentID
+        let draft = chat.draftAIProvider ?? (changesLocation ? provider.map {
+            DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
+        } : nil)
         let sessionID = draft == nil ? chat.configurationSessionID : nil
         guard sessionID != nil || selectedAIProvider != nil else {
             appModel.present(APIError(
@@ -1558,9 +1689,9 @@ struct JobChatView<HomeActions: View>: View {
                 aiProviderType: sessionID == nil ? provider?.type : nil,
                 model: modelID,
                 thoughtLevel: target == .model ? nil : thoughtLevelID,
-                environmentId: jobEnvironmentID
+                environmentId: targetEnvironment
             ))
-            guard selectedAIProvider?.id == provider?.id else { return }
+            guard targetEnvironment == composerEnvironmentID, selectedAIProvider?.id == provider?.id else { return }
             if let models = response.models { configuredModels = models }
             if var draft {
                 if target == .model {
@@ -1625,6 +1756,10 @@ struct JobChatView<HomeActions: View>: View {
         let submittedImports = appModel.importedChatAttachments
         let attachments = pendingAttachments + submittedImports
         guard !sendDisabled else { return }
+        guard !ChatComposerReferences(text).files.contains(where: { $0.environmentID != composerEnvironmentID }) else {
+            appModel.present(APIError(summary: "请重新引用文件", detail: "文件来自其他执行环境，请重新引用或作为附件发送。".localizedForApp))
+            return
+        }
         do {
             try appModel.recordSentMessage(
                 text,
@@ -1634,7 +1769,11 @@ struct JobChatView<HomeActions: View>: View {
         } catch {
             appModel.present(error)
         }
-        guard chat.enqueueDraft(text: text, attachments: attachments) != nil else { return }
+        let execution = route.summary.mode == "graph" ? nil : ChatExecutionTarget(environmentID: composerEnvironmentID, workdir: composerWorkdir)
+        let configuration = changesLocation ? selectedAIProvider.map {
+            DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
+        } : nil
+        guard chat.enqueueDraft(text: text, attachments: attachments, executionTarget: execution, providerConfiguration: configuration) != nil else { return }
         appModel.consumeImportedChatAttachments(submittedImports)
         appModel.beginOptimisticJobExecution(id: route.summary.id, fallback: route.summary)
         appModel.clearJobConversationDraft(jobID: route.summary.id)
@@ -1647,6 +1786,8 @@ struct JobChatView<HomeActions: View>: View {
     private func restorePersistentDraft() {
         let jobID = route.summary.id
         guard restoredPersistentDraftJobID != jobID else { return }
+        draftEnvironment = nil
+        draftWorkdir = nil
         pendingAttachments = []
         draft = appModel.jobConversationDraft(jobID: jobID)
         restoredPersistentDraftJobID = jobID

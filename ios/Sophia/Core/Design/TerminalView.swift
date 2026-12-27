@@ -4,6 +4,7 @@ import UIKit
 enum TerminalTarget {
     case job(id: String, environmentID: String? = nil)
     case agent(id: String, environmentID: String, workdir: String? = nil)
+    case environment(id: String, workdir: String?)
 
     @MainActor
     func pageURL(baseURL: URL) throws -> URL {
@@ -25,6 +26,9 @@ enum TerminalTarget {
         case let .agent(id, targetEnvironmentID, workdir):
             query.append(URLQueryItem(name: "agentId", value: id))
             environmentID = targetEnvironmentID
+            if let workdir { query.append(URLQueryItem(name: "workdir", value: workdir)) }
+        case let .environment(id, workdir):
+            environmentID = id
             if let workdir { query.append(URLQueryItem(name: "workdir", value: workdir)) }
         }
         if let environmentID, !environmentID.isEmpty {

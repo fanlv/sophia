@@ -1,7 +1,7 @@
 export type TerminalTarget =
   | { jobId: string; environmentId?: string; agentId?: never; workdir?: never }
   | { agentId: string; environmentId?: string; workdir?: string; jobId?: never }
-  | { environmentId: string; jobId?: never; agentId?: never; workdir?: never };
+  | { environmentId: string; jobId?: never; agentId?: never; workdir?: string };
 
 export interface TerminalSize {
   cols: number;

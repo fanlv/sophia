@@ -58,7 +58,7 @@ func (r *jobRunnerImpl) ReleasePreparedExecution() {
 }
 
 func (r *jobRunnerImpl) ResolveInteractiveSession(ctx context.Context, jobID, latestSessionID string, binding *model.AIProviderRuntimeBinding) (string, error) {
-	if latestSessionID == "" || binding == nil {
+	if latestSessionID == "" {
 		return latestSessionID, nil
 	}
 	ss, err := r.h.getOrCreateSessionService(r.wsID, jobID)
@@ -68,6 +68,13 @@ func (r *jobRunnerImpl) ResolveInteractiveSession(ctx context.Context, jobID, la
 	session, found := ss.Get(latestSessionID)
 	if !found {
 		return "", errSessionNotFound(latestSessionID)
+	}
+	environmentID, workdir := r.sessionLocation(session)
+	if environmentID != r.environmentID || workdir != r.workdir {
+		return "", nil
+	}
+	if binding == nil {
+		return latestSessionID, nil
 	}
 	providerID, revision := session.AIProviderID, session.AIProviderRevision
 	if providerID == "" || revision == "" {
@@ -107,7 +114,28 @@ func (r *jobRunnerImpl) InitSession(ctx context.Context, jobID string, overrides
 			return "", err
 		}
 	}
-	s, err := r.h.createSession(ctx, overrides, r.workdir, r.wsID, jobID)
+	var settings model.SessionOverrides
+	if overrides != nil {
+		settings = *overrides
+	}
+	settings.EnvironmentID = r.environmentID
+	if j, ok := r.h.jobService.Get(jobID); ok && j.Mode == model.JobModeInteractive {
+		target := jobExecutionTarget{environmentID: r.environmentID, workdir: r.workdir}
+		current := r.h.jobTarget(j, "")
+		switch {
+		case target.sameLocation(initialJobTarget(j)):
+			// Sessions in the original workspace use the Job's saved convention.
+		case target.sameLocation(current):
+			settings.ProjectConvention = &current.convention
+		default:
+			convention, err := r.h.resolveProjectConvention(ctx, r.environmentID, r.workdir)
+			if err != nil {
+				return "", err
+			}
+			settings.ProjectConvention = &convention
+		}
+	}
+	s, err := r.h.createSession(ctx, &settings, r.workdir, r.wsID, jobID)
 	if err != nil {
 		r.ReleasePreparedExecution()
 		return "", err
@@ -275,6 +303,25 @@ func (r *jobRunnerImpl) ProviderHandoff(ctx context.Context, fromSessionID, toSe
 	from, _ := r.h.lookupSession(fromSessionID)
 	to, _ := r.h.lookupSession(toSessionID)
 	return r.h.providerHandoff(ctx, from, to)
+}
+
+func (r *jobRunnerImpl) SessionLocation(sessionID string) (environmentID, workdir string) {
+	if sessionID != "" {
+		if session, ok := r.h.lookupSession(sessionID); ok {
+			return r.sessionLocation(session)
+		}
+	}
+	return r.environmentID, r.workdir
+}
+
+func (r *jobRunnerImpl) sessionLocation(session *model.Session) (environmentID, workdir string) {
+	workdir = session.Workdir
+	if workdir == "" && r.h.jobService != nil {
+		if j, ok := r.h.jobService.Get(session.JobID); ok {
+			workdir = j.Workdir
+		}
+	}
+	return r.h.sessionEnvironment(session), firstNonEmptyString(workdir, r.workdir)
 }
 
 type sessionNotFoundError struct {

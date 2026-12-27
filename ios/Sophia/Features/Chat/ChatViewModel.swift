@@ -12,6 +12,7 @@ struct OutboxRequestContext: Hashable, Sendable {
     let aiProviderType: String?
     let thoughtLevelID: String?
     let bypassCommand: Bool
+    var executionTarget: ChatExecutionTarget? = nil
 }
 
 struct DraftAIProviderConfiguration {
@@ -45,8 +46,8 @@ struct LocalOutboxItem: Identifiable, Hashable, Sendable {
     var uploadedLocalAttachmentCount: Int
     var state: State
 
-    var displayText: String {
-        let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    @MainActor var displayText: String {
+        let trimmed = ChatComposerReferences(draft.text).prompt().trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             let hasFile = draft.attachments.contains { !$0.isImage } || !remoteFileAttachments.isEmpty
             return hasFile ? "[file]" : "[image]"
@@ -288,7 +289,8 @@ final class ChatViewModel: ObservableObject {
             aiProviderName: aiProviderDisplayLabel,
             iconUrl: aiProviderDisplayIconUrl,
             modelID: modelIDForDisplay,
-            thoughtLevelID: thoughtLevelIDForDisplay
+            thoughtLevelID: thoughtLevelIDForDisplay,
+            environmentID: environmentID ?? "local"
         )
     }
     var showsDuration: Bool {
@@ -600,7 +602,9 @@ final class ChatViewModel: ObservableObject {
         remoteImagePaths: [String] = [],
         remoteFileAttachments: [FileAttachment] = [],
         isInitialDraft: Bool = false,
-        clientMessageID: String? = nil
+        clientMessageID: String? = nil,
+        executionTarget: ChatExecutionTarget? = nil,
+        providerConfiguration: DraftAIProviderConfiguration? = nil
     ) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty || !remoteImagePaths.isEmpty || !remoteFileAttachments.isEmpty else { return nil }
@@ -609,7 +613,9 @@ final class ChatViewModel: ObservableObject {
             draft: ComposerDraft(text: trimmed, attachments: attachments),
             createdAt: Int64(Date().timeIntervalSince1970 * 1_000),
             isInitialDraft: isInitialDraft,
-            requestContext: currentRequestContext(bypassCommand: isInitialDraft),
+            requestContext: currentRequestContext(
+                bypassCommand: isInitialDraft, executionTarget: executionTarget, providerConfiguration: providerConfiguration
+            ),
             remoteImagePaths: remoteImagePaths,
             remoteFileAttachments: remoteFileAttachments,
             uploadedLocalAttachmentCount: 0,
@@ -670,7 +676,7 @@ final class ChatViewModel: ObservableObject {
             draft: item.draft,
             createdAt: startsNewExecution ? Int64(Date().timeIntervalSince1970 * 1_000) : item.createdAt,
             isInitialDraft: item.isInitialDraft,
-            requestContext: startsNewExecution
+            requestContext: startsNewExecution && item.requestContext.executionTarget == nil
                 ? currentRequestContext(bypassCommand: item.isInitialDraft)
                 : item.requestContext,
             remoteImagePaths: item.remoteImagePaths,
@@ -681,14 +687,18 @@ final class ChatViewModel: ObservableObject {
         scheduleOutboxProcessing()
     }
 
-    private func currentRequestContext(bypassCommand: Bool) -> OutboxRequestContext {
-        if !bypassCommand, canSwitchAIProvider, let draftAIProvider {
+    private func currentRequestContext(
+        bypassCommand: Bool, executionTarget: ChatExecutionTarget? = nil,
+        providerConfiguration: DraftAIProviderConfiguration? = nil
+    ) -> OutboxRequestContext {
+        if !bypassCommand, canSwitchAIProvider, let draftAIProvider = providerConfiguration ?? draftAIProvider {
             return OutboxRequestContext(
                 targetSessionID: nil,
                 modelID: displayValue(draftAIProvider.modelID),
                 aiProviderType: draftAIProvider.id,
                 thoughtLevelID: displayValue(draftAIProvider.thoughtLevelID),
-                bypassCommand: false
+                bypassCommand: false,
+                executionTarget: executionTarget
             )
         }
         return OutboxRequestContext(
@@ -696,7 +706,8 @@ final class ChatViewModel: ObservableObject {
             modelID: modelID,
             aiProviderType: aiProviderType,
             thoughtLevelID: thoughtLevelID,
-            bypassCommand: bypassCommand
+            bypassCommand: bypassCommand,
+            executionTarget: executionTarget
         )
     }
 
@@ -1137,7 +1148,8 @@ final class ChatViewModel: ObservableObject {
             aiProviderName: resolvedAIProviderName(aiProviderInfo) ?? displayValue(response.type),
             iconUrl: displayValue(aiProviderInfo?.iconUrl),
             modelID: displayValue(response.modelId),
-            thoughtLevelID: displayValue(response.acpThoughtLevel)
+            thoughtLevelID: displayValue(response.acpThoughtLevel),
+            environmentID: displayValue(history.first?.environmentId) ?? environmentID
         )
         for index in converted.indices where converted[index].kind != .user && converted[index].kind != .system {
             converted[index].replyIdentity = identity
@@ -1312,7 +1324,8 @@ final class ChatViewModel: ObservableObject {
                     sessionId: item.requestContext.targetSessionID,
                     clientMessageId: item.id,
                     acpThoughtLevel: item.requestContext.thoughtLevelID,
-                    bypassCommand: item.requestContext.bypassCommand
+                    bypassCommand: item.requestContext.bypassCommand,
+                    executionTarget: item.requestContext.executionTarget
                 )
             )
             await reconcileSendResponse(response, itemID: itemID)
@@ -1911,6 +1924,13 @@ final class ChatViewModel: ObservableObject {
             runFinishedAt = nil
             currentTurnIncludedInAccumulatedDuration = false
         case "RUN_STARTED":
+            if !isGraph, let target = displayValue(event.environmentId) {
+                environmentID = target
+                if let workdir = displayValue(event.workdir) {
+                    jobWorkdir = workdir
+                    sessionWorkdir = workdir
+                }
+            }
             if !isGraph, let sid = displayValue(event.sessionId), let provider = displayValue(event.aiProviderId) {
                 if !historySessionIDs.contains(sid) {
                     historySessionIDs.append(sid)
@@ -1953,6 +1973,9 @@ final class ChatViewModel: ObservableObject {
                 if let index = messages.lastIndex(where: { $0.id == clientMessageID && $0.kind == .user }) {
                     messages[index].sourceSessionID = event.sessionId
                     messages[index].providerHandoff = event.providerHandoff ?? messages[index].providerHandoff
+                    messages[index].environmentHandoff = event.environmentHandoff ?? messages[index].environmentHandoff
+                    messages[index].environmentID = event.environmentId ?? messages[index].environmentID
+                    messages[index].workdir = event.workdir ?? messages[index].workdir
                 }
                 if let handoff = event.providerHandoff {
                     Task { [weak self] in
@@ -2152,6 +2175,8 @@ final class ChatViewModel: ObservableObject {
             replyIdentity: kind != .user && kind != .system ? replyIdentity : nil,
             sourceSessionID: sessionID
         ))
+        messages[messages.count - 1].environmentID = environmentID
+        messages[messages.count - 1].workdir = sessionWorkdir ?? jobWorkdir
         bumpScrollAnchor()
     }
 
@@ -2175,6 +2200,8 @@ final class ChatViewModel: ObservableObject {
                 replyIdentity: kind != .user && kind != .system ? replyIdentity : nil,
                 sourceSessionID: sessionID
             ))
+            messages[messages.count - 1].environmentID = environmentID
+            messages[messages.count - 1].workdir = sessionWorkdir ?? jobWorkdir
         }
     }
 

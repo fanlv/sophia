@@ -26,12 +26,12 @@ func (h *Handler) createSession(
 	if overrides != nil {
 		settings = *overrides
 	}
-	settings.EnvironmentID = model.LocalEnvironmentID
-	if h.jobService != nil {
-		if job, ok := h.jobService.Get(jobID); ok {
-			settings.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
-			if job.Workdir != "" {
-				workdir = job.Workdir
+	if settings.EnvironmentID == "" {
+		settings.EnvironmentID = model.LocalEnvironmentID
+		if h.jobService != nil {
+			if job, ok := h.jobService.Get(jobID); ok {
+				settings.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
+				workdir = firstNonEmptyString(job.Workdir, workdir)
 			}
 		}
 	}

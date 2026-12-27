@@ -1,6 +1,55 @@
 import SwiftUI
 import UIKit
 
+struct ChatExecutionEnvironmentControls: View {
+    let environments: [ExecutionEnvironmentInfo]
+    @Binding var selection: String
+    let defaultEnvironmentID: String
+    let identifier: String
+    var usesReplyDefault = false
+    var directory: ChatExecutionTarget?
+    var onDirectoryChange: ((String) -> Void)?
+    @State private var showsDirectoryPicker = false
+
+    var body: some View {
+        ExecutionEnvironmentPicker(
+            environments: environments, selection: $selection,
+            defaultChoice: (usesReplyDefault ? "使用会话环境" : "跟随 Agent", defaultEnvironmentID),
+            usesComposerStyle: true,
+            canSelect: { $0.canExecute != false && $0.status == "online" },
+            identifier: identifier
+        )
+        if let directory, let onDirectoryChange {
+            Button {
+                sophiaDismissKeyboard()
+                showsDirectoryPicker = true
+            } label: {
+                ComposerMetadataChip(icon: "folder", text: directory.workdir ?? "选择工作目录".localizedForApp,
+                                     accessibilityLabel: "选择工作目录".localizedForApp)
+                    .frame(maxWidth: 170)
+                    .chatComposerTapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("(identifier)-directory")
+            .sheet(isPresented: $showsDirectoryPicker) {
+                let roots = environments.first { $0.id == directory.environmentID }?.roots ?? []
+                let root = roots.first { root in
+                    guard let workdir = directory.workdir else { return false }
+                    return root == "/" || workdir == root || workdir.hasPrefix(root + "/")
+                } ?? roots.first ?? "/"
+                DirectoryPathPickerView(
+                    variableName: "工作目录", rootDirectory: root, initialPath: directory.workdir ?? root,
+                    allowsFileSelection: false, navigationTitle: "选择工作目录", rootLabel: "浏览根目录",
+                    accessibilityIdentifierPrefix: "(identifier)-directory-picker", environmentID: directory.environmentID,
+                    onSelect: onDirectoryChange
+                )
+                .presentationDetents([.large])
+                .sophiaSheetStyle()
+            }
+        }
+    }
+}
+
 struct ChatComposerCard<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -968,8 +1017,8 @@ final class AIProviderUsageSummaryStore: ObservableObject {
 
     /// 弹窗打开时调用：先把本地缓存补进内存，再刷新过期的命令。
     /// 请求失败不占用节流窗口，所以“重试”就是再调一次本方法。
-    func load(aiProviders: [AIProviderSummary], model: AppModel, force: Bool = false) async {
-        await load(targets: AIProviderUsageProbeTarget.targets(aiProviders), model: model, force: force)
+    func load(aiProviders: [AIProviderSummary], model: AppModel, force: Bool = false, environmentID: String? = nil) async {
+        await load(targets: AIProviderUsageProbeTarget.targets(aiProviders), model: model, force: force, environmentID: environmentID)
     }
 
     func load(targets: [AIProviderUsageProbeTarget], model: AppModel, force: Bool = false, environmentID: String? = nil) async {
@@ -1141,8 +1190,9 @@ final class AIProviderUsageSummaryStore: ObservableObject {
     }
 
     /// 行内摘要：AI 提供商行直接传 `AIProviderSummary`，命令与显示名的取法全局一致。
-    func summary(aiProvider: AIProviderSummary) -> AIProviderUsageSummaryLine? {
-        summary(command: aiProvider.type, displayName: aiProvider.displayName.isEmpty ? aiProvider.type : aiProvider.displayName)
+    func summary(aiProvider: AIProviderSummary, namespace: String? = nil) -> AIProviderUsageSummaryLine? {
+        guard namespace == nil || namespace == self.namespace else { return nil }
+        return summary(command: aiProvider.type, displayName: aiProvider.displayName.isEmpty ? aiProvider.type : aiProvider.displayName)
     }
 
     /// 副标题内容。没有任何可显示内容（既没缓存也没在读）时返回 nil，行内不占位。

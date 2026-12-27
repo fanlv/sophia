@@ -1,6 +1,8 @@
 export interface ExecutionEnvironment {
   id: string;
   name: string;
+  icon?: string;
+  defaultIcon?: string;
   hostname?: string;
   peerIp?: string;
   os?: string;
@@ -11,6 +13,12 @@ export interface ExecutionEnvironment {
   lastSeen?: number;
   roots?: string[];
   capabilities?: string[];
+  canExecute?: boolean;
+}
+
+export interface ChatExecutionTarget {
+  environmentId: string;
+  workdir?: string;
 }
 
 export async function environmentRequest<T>(endpoint: string, init?: RequestInit): Promise<T> {

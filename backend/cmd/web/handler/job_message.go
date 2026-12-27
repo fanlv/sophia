@@ -55,9 +55,7 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 		httputil.NotFound(c, "job not found")
 		return
 	}
-	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
-		return
-	}
+	ctx = h.withEnvironmentPrincipal(ctx, c)
 
 	var req model.JobMessageRequest
 	if err := c.BindJSON(&req); err != nil {
@@ -108,6 +106,9 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 	// non-web clients).
 	if !req.BypassCommand && len(req.Messages) == 1 && len(req.Messages[0].ImageUrls) == 0 && len(req.Messages[0].FileAttachments) == 0 {
 		if command.IsKnown(req.Messages[0].Content) {
+			if !h.requireEnvironment(c, h.jobTarget(j, "").environmentID, environments.Execute) {
+				return
+			}
 			if j.Status == model.JobStatusRunning && !command.IsReadOnly(req.Messages[0].Content) {
 				httputil.Conflict(c, "the command has side effects and cannot run while the job is running; try again after the current message finishes")
 				return
@@ -286,14 +287,26 @@ func (h *Handler) prepareQueuedJobMessage(ctx context.Context, j *model.Job, req
 	if err := validateFileAttachments(req.Messages); err != nil {
 		return model.QueuedJobMessage{}, err
 	}
-	_, binding, err := h.resolveJobMessageTarget(ctx, j, req)
+	current, target, err := h.requestedJobTarget(j, req)
+	if err != nil {
+		return model.QueuedJobMessage{}, err
+	}
+	if err := h.checkEnvironment(ctx, target.environmentID, environments.Execute); err != nil {
+		return model.QueuedJobMessage{}, err
+	}
+	if err := h.validateJobTargetChange(ctx, current, target); err != nil {
+		return model.QueuedJobMessage{}, err
+	}
+	_, binding, err := h.resolveJobMessageTarget(h.withExecutionEnvironment(ctx, target.environmentID), j, req, current.sameLocation(target))
 	if err != nil {
 		return model.QueuedJobMessage{}, err
 	}
 	queued := model.QueuedJobMessage{
 		ID: req.ClientMessageID, Messages: req.Messages, SessionID: req.SessionID,
 		AIProviderType: req.AIProviderType,
-		ModelID:        req.ModelID, ACPMode: req.ACPMode, ACPThoughtLevel: req.ACPThoughtLevel,
+		EnvironmentID:  req.EnvironmentID, Workdir: req.Workdir,
+		TargetEnvironmentID: target.environmentID, TargetWorkdir: target.workdir,
+		ModelID: req.ModelID, ACPMode: req.ACPMode, ACPThoughtLevel: req.ACPThoughtLevel,
 		BypassCommand: req.BypassCommand, Source: "web", CreatedAt: time.Now().UnixMilli(),
 	}
 	if binding != nil {
@@ -323,11 +336,16 @@ func writeJobMessageResult(c *app.RequestContext, result job.SendMessageResult) 
 // mappings (409 / 404) so clients can distinguish "retry later" from a
 // malformed request; validation failures stay 400.
 func mapPrepareJobSendError(c *app.RequestContext, err error) {
-	if errors.Is(err, job.ErrJobRunning) || errors.Is(err, job.ErrJobDeleted) {
+	switch {
+	case errors.Is(err, job.ErrJobRunning), errors.Is(err, job.ErrJobDeleted):
 		httputil.MapError(c, err, jobErrMappings)
-		return
+	case errors.Is(err, errEnvironmentForbidden):
+		c.JSON(http.StatusForbidden, httputil.ErrResponse{Code: -1, Msg: err.Error()})
+	case errors.Is(err, environments.ErrOffline), errors.Is(err, environments.ErrInactive), errors.Is(err, environments.ErrNotFound):
+		httputil.MapError(c, err, environmentErrors)
+	default:
+		httputil.BadRequest(c, err.Error())
 	}
-	httputil.BadRequest(c, err.Error())
 }
 
 // dispatchJobCommand runs a slash command in the context of an existing Job,
@@ -406,25 +424,36 @@ func (h *Handler) prepareJobSend(ctx context.Context, j *model.Job, req *model.J
 	if j.Status == model.JobStatusRunning {
 		return nil, nil, job.ErrJobRunning
 	}
-	if environmentID := model.ExecutionEnvironmentID(j.EnvironmentID); environmentID != model.LocalEnvironmentID {
-		if err := h.environments.Ready(environmentID); err != nil {
+	current, target, err := h.requestedJobTarget(j, req)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := h.checkEnvironment(ctx, target.environmentID, environments.Execute); err != nil {
+		return nil, nil, err
+	}
+	if target.environmentID != model.LocalEnvironmentID {
+		if err := h.environments.Ready(target.environmentID); err != nil {
 			return nil, nil, err
 		}
 	}
+	if err := h.validateJobTargetChange(ctx, current, target); err != nil {
+		return nil, nil, err
+	}
 
-	ctx = h.withExecutionEnvironment(ctx, j.EnvironmentID)
+	ctx = h.withExecutionEnvironment(ctx, target.environmentID)
 	opts, err := h.prepareJobMessage(req)
 	if err != nil {
 		return nil, nil, err
 	}
-	opts.SessionID, opts.AIProviderBinding, err = h.resolveJobMessageTarget(ctx, j, req)
+	opts.SessionID, opts.AIProviderBinding, err = h.resolveJobMessageTarget(ctx, j, req, current.sameLocation(target))
 	if err != nil {
 		return nil, nil, err
 	}
 
 	runner := newJobRunner(h, j)
+	runner.environmentID, runner.workdir = target.environmentID, target.workdir
 	if binding := opts.AIProviderBinding; binding != nil {
-		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(j.EnvironmentID, binding.AIProviderID))
+		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(target.environmentID, binding.AIProviderID))
 		if !acquired {
 			return nil, nil, fmt.Errorf(
 				"AIProviderID %q revision %q cannot start an interactive run: AI Provider deletion is in progress",
@@ -443,6 +472,7 @@ func (h *Handler) resolveJobMessageTarget(
 	ctx context.Context,
 	j *model.Job,
 	req *model.JobMessageRequest,
+	sameLocation bool,
 ) (string, *model.AIProviderRuntimeBinding, error) {
 	sessionID, err := h.resolveSessionID(j, req.SessionID)
 	if err != nil {
@@ -471,7 +501,7 @@ func (h *Handler) resolveJobMessageTarget(
 		if !ok {
 			return "", nil, fmt.Errorf("session %s was not found", sessionID)
 		}
-		if provider == "" || h.sameAIProviderReference(ctx, session, provider) {
+		if sameLocation && (provider == "" || h.sameAIProviderReference(ctx, session, provider)) {
 			binding, err := h.resolveMessageSessionBinding(ctx, session)
 			if err != nil {
 				return "", nil, err
@@ -484,6 +514,12 @@ func (h *Handler) resolveJobMessageTarget(
 		if j.Mode != model.JobModeInteractive && req.SessionID != "" {
 			return "", nil, fmt.Errorf("session %s aiProviderType=%s does not match request aiProviderType=%s", sessionID, session.Type, provider)
 		}
+		if provider == "" {
+			provider = firstNonEmptyString(session.AIProviderID, session.Type)
+		}
+	}
+	if provider == "" && j.Mode == model.JobModeInteractive {
+		provider = j.InitialAIProviderID
 	}
 	if provider == "" {
 		return "", nil, nil
@@ -648,6 +684,8 @@ func (h *Handler) prepareIdempotencyOptions(req *model.JobMessageRequest) *job.S
 		IdempotencySessionID: req.SessionID,
 		ClientMessageID:      req.ClientMessageID,
 		Messages:             msgs,
+		EnvironmentID:        req.EnvironmentID,
+		Workdir:              req.Workdir,
 		AIProviderType:       req.AIProviderType,
 		ModelID:              req.ModelID,
 		ACPMode:              req.ACPMode,

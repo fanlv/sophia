@@ -494,6 +494,7 @@ struct ChatReplyProvider: View {
     let identity: ChatReplyIdentity
     let aiProviders: [AIProviderSummary]
     var agent: JobAgentIdentity?
+    var environment: ExecutionEnvironmentInfo?
     var thoughtLevels: [AIProviderOption] = []
     var labelWeight: UIFont.Weight = .semibold
     @Environment(\.colorScheme) private var colorScheme
@@ -523,9 +524,14 @@ struct ChatReplyProvider: View {
                     preferredOptions: thoughtLevels
                 )
             ]
-            Text(fields.compactMap { $0 }.joined(separator: " · "))
+            let configuration = fields.compactMap { $0 }.joined(separator: " · ")
+            let environmentID = identity.environmentID ?? "local"
+            let name = environment?.displayName ?? (environmentID == "local" ? "本机" : "未知环境").localizedForApp
+            let icon = Image(systemName: ExecutionEnvironmentIcon.symbol(for: environmentID, environment: environment))
+            Text("\(configuration) · \(icon) \(name)")
                 .font(.chat(.detail, weight: labelWeight))
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text(verbatim: "\(configuration) · \(name)"))
         }
         .foregroundStyle(SophiaTheme.secondaryText)
         .frame(maxWidth: .infinity, alignment: .leading)

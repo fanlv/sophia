@@ -4,14 +4,14 @@
   color: var(--muted);
 }
 
-.ai-provider-usage-inline > .refresh-button {
+:is(.ai-provider-usage-inline, .ai-provider-usage-inline .chat-input-actions) > .refresh-button {
   min-width: var(--inline-control-height);
   min-height: var(--inline-control-height);
   border-radius: var(--radius-control);
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .ai-provider-usage-inline > .refresh-button::before {
+  :is(.ai-provider-usage-inline, .ai-provider-usage-inline .chat-input-actions) > .refresh-button::before {
     inset: calc(var(--chat-action-inset) - 1px) -1px;
   }
 }

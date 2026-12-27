@@ -7,6 +7,7 @@ import { useDiscardConfirmation } from '../contexts/Confirmation';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
+import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
 import { useComposerMention } from '../hooks/useComposerMention';
 import { groupChatRowID, useGroupChatTimeline, type GroupChatPage } from '../hooks/useGroupChatTimeline';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -27,7 +28,9 @@ import { AgentAvatar } from './AgentAvatar';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from './AIProviderModelPicker';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
 import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
+import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { ConfigurationIcon } from './ComposerIcons';
+import { ReplyExecutionEnvironment } from './ExecutionEnvironmentPicker';
 import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
 import { GroupChatReply, type GroupMessage } from './GroupChatReply';
@@ -118,11 +121,16 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const taskList = useTaskList(canRead && active, { refreshKey });
   const [agentList, setAgentList] = useState<{ agents: AgentSummary[]; refreshKey?: number }>();
   const [localProviderCatalog, setProviderCatalog] = useState<AIProviderInfo[]>([]);
-  const [remoteProviderCatalogs, setRemoteProviderCatalogs] = useState<Record<string, AIProviderInfo[]>>({});
+  const [remoteProviders, setRemoteProviders] = useState<Record<string, Awaited<ReturnType<typeof fetchAIProviderList>>>>({});
   const [jobEnabled, setJobEnabled] = useState(false);
   const [draft, setDraft] = useState('');
   const [restoredAttachments, setRestoredAttachments] = useState<Pick<SentMessageHistoryItem, 'imageUrls' | 'fileAttachments'>>({});
   const [reply, setReply] = useState<GroupMessage>();
+  const [homeEnvironment, setHomeEnvironment] = useState('');
+  const [homeWorkdirs, setHomeWorkdirs] = useState<Record<string, string>>({});
+  const [replyEnvironment, setReplyEnvironment] = useState('');
+  const [replyWorkdir, setReplyWorkdir] = useState('');
+  const { environments, error: environmentError } = useChatExecutionEnvironments(active && (canRead || canExecute), refreshKey);
   const [choicesByAgent, setChoicesByAgent] = useState<Record<string, ConfigurationChoices>>({});
   const [toolAgentId, setToolAgentId] = useState('');
   function setConfigurationChoices(choices: ConfigurationChoices) {
@@ -166,17 +174,22 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const needsToolAgent = mentionedIds.length > 1;
   const primaryId = (needsToolAgent ? mentionedIds.find(id => id === toolAgentId) : mentionedIds[0]) ?? '';
   const target = primaryId ? agents.find(agent => agent.id === primaryId) : needsToolAgent ? undefined : mainAgent;
-  const targetEnvironmentId = reply ? reply.environmentId || 'local' : target?.environmentId || 'local';
+  const defaultEnvironmentId = (reply ? reply.environmentId : target?.environmentId) || 'local';
+  const environmentSelection = reply ? replyEnvironment : homeEnvironment;
+  const targetEnvironmentId = environmentSelection || defaultEnvironmentId;
+  const newLocation = targetEnvironmentId !== defaultEnvironmentId;
   const statsAgent = mentionedIds.length ? agents.find(agent => agent.id === mentionedIds[0]) : mainAgent;
-  const statsEnvironmentId = reply ? targetEnvironmentId : statsAgent ? statsAgent.environmentId || 'local' : null;
-  const providerCatalog = targetEnvironmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[targetEnvironmentId] ?? emptyProviders;
+  const statsEnvironmentId = reply || environmentSelection ? targetEnvironmentId : statsAgent ? statsAgent.environmentId || 'local' : null;
+  const providerCatalog = targetEnvironmentId === 'local' ? localProviderCatalog : remoteProviders[targetEnvironmentId]?.aiProviders ?? emptyProviders;
   const providers = providerCatalog.filter(item => item.available !== false);
   const withoutAgents = removeAgentMentions(draft, projection);
   const fileReferences = projectFileMentions(withoutAgents).mentions.filter(mention => mention.kind === 'file');
   const messageContent = fileMentionPrompt(withoutAgents, fileReferences).trim();
-  const workdir = reply?.workdir ?? target?.workdir ?? '';
+  const defaultWorkdir = reply?.workdir ?? target?.workdir ?? '';
+  const workdir = (newLocation ? (reply ? replyWorkdir : homeWorkdirs[target?.id ?? '']) : '') || defaultWorkdir;
   const instructionsWorkdir = reply || agentList?.refreshKey === refreshKey ? workdir : '';
-  const terminalTarget = reply ? { jobId: reply.jobId } : target && { agentId: target.id };
+  const terminalTarget = newLocation || reply ? { environmentId: targetEnvironmentId, workdir: workdir || undefined }
+    : target && { agentId: target.id };
   const restoredImages = restoredAttachments.imageUrls ?? [];
   const restoredFiles = restoredAttachments.fileAttachments ?? [];
   const hasAttachments = attachments.pendingAttachments.length > 0 || restoredImages.length > 0 || restoredFiles.length > 0;
@@ -203,7 +216,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const originalReplyProvider = reply && providerCatalog.find(item =>
     providerID(item) === reply.aiProviderId || item.type === reply.aiProviderId);
   const originalReplyProviderId = originalReplyProvider ? providerID(originalReplyProvider) : reply?.aiProviderId;
-  const replyProviderOverride = activeReplyChoices?.aiProviderId === originalReplyProviderId ? undefined : activeReplyChoices?.aiProviderId;
+  const targetReplyProvider = originalReplyProvider && originalReplyProvider.available !== false ? originalReplyProvider : providers[0];
+  const requestedReplyProvider = activeReplyChoices?.aiProviderId ||
+    (newLocation && reply && targetReplyProvider ? providerID(targetReplyProvider) : undefined);
+  const replyProviderOverride = !newLocation && requestedReplyProvider === originalReplyProviderId ? undefined : requestedReplyProvider;
   const replyProviderId = replyProviderOverride ?? originalReplyProviderId;
   const quotaProvider = replyProviderOverride
     ? providerCatalog.find(item => providerID(item) === replyProviderOverride)
@@ -211,7 +227,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const quotaProviderType = quotaProvider?.type ?? replyProviderId;
   const replyModels = quotaProvider?.models?.availableModels ?? [];
   const replyLevels = quotaProvider?.thoughtLevels?.availableThoughtLevels ?? [];
-  const replyModelId = activeReplyChoices?.modelId ?? ((!replyProviderOverride && reply?.modelId) ||
+  const replyModelId = activeReplyChoices?.modelId ?? ((!newLocation && !replyProviderOverride && reply?.modelId) ||
     quotaProvider?.models?.currentModelId || quotaProvider?.model_id || '');
   const replyThoughtLevel = activeReplyChoices?.thoughtLevel ?? ((!replyProviderOverride && reply?.thoughtLevel) ||
     quotaProvider?.thoughtLevels?.currentThoughtLevelId || '');
@@ -247,10 +263,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     let cancelled = false;
     for (const id of ids) {
       void fetchAIProviderList(id)
-        .then(value => { if (!cancelled) setRemoteProviderCatalogs(previous => ({ ...previous, [id]: value.aiProviders })); })
+        .then(value => { if (!cancelled) setRemoteProviders(previous => ({ ...previous, [id]: value })); })
         .catch(reason => {
           if (!cancelled) {
-            setRemoteProviderCatalogs(previous => ({ ...previous, [id]: [] }));
+            setRemoteProviders(previous => ({ ...previous, [id]: { aiProviders: [], workdir: '', jobEnable: false } }));
             if (targetEnvironmentId === id) setError(String(reason));
           }
         });
@@ -272,10 +288,26 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
 
   const resetTarget = useCallback(() => {
     setReply(undefined);
+    setReplyEnvironment('');
+    setReplyWorkdir('');
     setReplyConfigurationChoices(undefined);
     setChoicesByAgent({});
     setToolAgentId('');
   }, []);
+
+  function selectEnvironment(id: string) {
+    composer.close();
+    setError('');
+    if (reply) {
+      setReplyEnvironment(id);
+      setReplyWorkdir('');
+      setReplyConfigurationChoices(undefined);
+    } else {
+      setHomeEnvironment(id);
+      setHomeWorkdirs({});
+      setChoicesByAgent({});
+    }
+  }
 
   const startReply = useCallback((row: GroupMessage) => {
     resetTarget();
@@ -312,9 +344,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const hasConfiguration = hasMessagePresetConfiguration(preset);
     if (!hasConfiguration && nextPrimaryId === primaryId) return;
     const nextAgent = nextPrimaryId ? agents.find(agent => agent.id === nextPrimaryId) : mainAgent;
-    const nextEnvironmentId = nextAgent?.environmentId || 'local';
+    const nextEnvironmentId = homeEnvironment || nextAgent?.environmentId || 'local';
     const nextCatalog = reply ? providers
-      : (nextEnvironmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[nextEnvironmentId] ?? [])
+      : (nextEnvironmentId === 'local' ? localProviderCatalog : remoteProviders[nextEnvironmentId]?.aiProviders ?? [])
         .filter(item => item.available !== false);
     const next = agentConfiguration(nextAgent, nextCatalog, choicesByAgent[nextPrimaryId]);
     const currentProvider = reply ? quotaProvider : next.provider;
@@ -363,6 +395,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       setError(quotaProvider?.error || t('chat.aiProviderUnavailableName', { name: replyProviderOverride }));
       return;
     }
+    if (reply && newLocation && (!replyProviderOverride || !workdir)) {
+      setError(t('groupChat.unavailableAgent'));
+      return;
+    }
     if (!reply && !target && !mentionedIds.length) {
       setError(t('groupChat.selectMainAgent'));
       return;
@@ -370,21 +406,26 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const destinations = reply
       ? [{
         id: reply.agentId, agent: reply.agent, workdir, environmentId: targetEnvironmentId, jobId: reply.jobId,
-        sessionId: replyProviderOverride ? undefined : reply.sessionId,
+        sessionId: replyProviderOverride || newLocation ? undefined : reply.sessionId,
       }]
       : (mentionedIds.length ? mentionedIds : [target?.id ?? '']).map(id => {
         const agent = agents.find(item => item.id === id);
-        const environmentId = agent?.environmentId || 'local';
-        const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviderCatalogs[environmentId] ?? [];
+        const agentEnvironment = agent?.environmentId || 'local';
+        const environmentId = homeEnvironment || agentEnvironment;
+        const directory = (environmentId !== agentEnvironment ? homeWorkdirs[id] : undefined) || agent?.workdir || '';
+        const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviders[environmentId]?.aiProviders ?? [];
+        const enabled = environmentId === 'local' ? jobEnabled : remoteProviders[environmentId]?.jobEnable;
         const config = agentConfiguration(agent, catalog.filter(item => item.available !== false),
           choicesByAgent[mentionedIds.length ? id : '']);
-        const create = agent?.workdir && config.provider && jobEnabled ? {
+        const create = agent && directory && config.provider && enabled ? {
           groupChat: true, agentId: id, mode: 'interactive', bindingVersion: agent.bindingVersion, aiProviderType: providerID(config.provider),
           modelId: config.modelId, acpThoughtLevel: config.thoughtLevel,
+          environmentId: homeEnvironment || undefined,
+          workdir: environmentId !== agentEnvironment ? directory : undefined,
         } : undefined;
         return {
           id, agent: { id, name: agent?.title || id, avatarUrl: agent?.avatarUrl, color: agent?.color },
-          workdir: agent?.workdir ?? '', environmentId, create,
+          workdir: directory, environmentId, create,
         };
       });
     const unavailable = destinations.filter(destination => !('jobId' in destination) && !destination.create);
@@ -410,7 +451,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const quote = reply ? [...projectFileMentions(reply.content).text].slice(0, 500).join('') : undefined;
     const message = {
       content: messageContent, imageUrls, fileAttachments, replyTo: reply?.id,
-      replyToSessionId: replyProviderOverride ? reply?.sessionId : undefined, quote, type: 'text', role: 'user',
+      replyToSessionId: replyProviderOverride || newLocation ? reply?.sessionId : undefined, quote, type: 'text', role: 'user',
     };
 
     submitting.current = true;
@@ -431,6 +472,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           aiProviderType: create?.aiProviderType ?? replyProviderOverride,
           modelId: create?.modelId ?? (reply ? replyModelId || undefined : undefined),
           acpThoughtLevel: create?.acpThoughtLevel ?? (reply ? replyThoughtLevel || undefined : undefined),
+          environmentId: reply ? destination.environmentId : undefined,
+          workdir: reply ? destination.workdir || undefined : undefined,
         };
         const address = JSON.stringify([destination.id, existingJob, sessionId]);
         const copied = fileReferences.filter(file => requiresCopy(file, destination));
@@ -471,7 +514,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               let file = snapshots.get(key);
               if (!file) {
                 file = await sendPost<FileAttachment>('/api/v1/execution-environments/copy-attachment', {
-                  sourceEnvironmentId, path: reference.path, jobId,
+                  sourceEnvironmentId, path: reference.path, jobId, environmentId: execution.environmentId,
                 });
                 snapshots.set(key, file);
               }
@@ -540,6 +583,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
     const providerName = replyProvider?.display_name || row.aiProviderId;
     const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
+    const replyEnvironmentId = row.environmentId || 'local';
     const reference = row.replyTo;
     const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
     const favoriteLabel = t(isFavorite ? 'sessionFavorites.remove' : 'sessionFavorites.add');
@@ -584,6 +628,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           {assistant ? (
             <span className="group-chat-reply-label">
               {[row.agent.name, providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ')}
+              <ReplyExecutionEnvironment id={replyEnvironmentId}
+                environment={environments.find(environment => environment.id === replyEnvironmentId)} />
             </span>
           ) : <strong>@{row.agent.name}</strong>}
           {row.agent.deleted && <span>{t('settings.agent.deletedBadge')}</span>}
@@ -606,13 +652,13 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         </details>}
       </article>
     );
-  }), [beginBrowsing, canExecute, canRead, favoriteKeys, favorites, providerCatalog, refresh, reveal, sending, setFavorite,
+  }), [beginBrowsing, canExecute, canRead, environments, favoriteKeys, favorites, providerCatalog, refresh, reveal, sending, setFavorite,
     startReply, t, timelineRows, updatingFavorite]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
     !mentionedIds.includes(agent.id) && agent.title.toLocaleLowerCase().includes(mentionKeyword));
-  const sendDisabled = sending || (!messageContent && !hasAttachments) ||
+  const sendDisabled = sending || (!messageContent && !hasAttachments) || (newLocation && !provider && !replyProviderOverride) ||
     attachments.pendingAttachments.some(item => item.uploading || item.error);
   if (!active) return null;
   return (
@@ -771,8 +817,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
                 }
               }}
             />
+            {environmentError && <pre className="group-chat-error-detail" role="alert">{environmentError}</pre>}
             <ChatComposerToolbar
-              configuration={reply ? <>
+              configuration={<>
+                {reply ? <>
                 <AIProviderPicker label={t('groupChat.provider')} aiProviders={providers} value={replyProviderId ?? ''}
                   valueLabel={quotaProvider?.display_name || replyProviderId} disabled={sending}
                   onChange={id => {
@@ -797,6 +845,13 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
                   onChange={id => setConfigurationChoices({ primaryId, aiProviderId: choices?.aiProviderId, modelId: id })} />}
                 {(!!levels.length || !!choices?.thoughtLevel) && <ThoughtLevelPicker label={t('groupChat.thoughtLevel')} levels={levels} value={thoughtLevel}
                   disabled={sending} onChange={id => setConfigurationChoices({ ...choices, primaryId, thoughtLevel: id || undefined })} />}
+              </>}
+              <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
+                defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment}
+                folder={newLocation && canReadFiles && (reply || target) ? {
+                  environmentId: targetEnvironmentId, workdir,
+                  onChange: path => { if (reply) setReplyWorkdir(path); else if (target) setHomeWorkdirs(current => ({ ...current, [target.id]: path })); },
+                } : undefined} />
               </>}
               history={{
                 disabled: sending,

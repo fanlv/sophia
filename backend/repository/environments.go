@@ -20,6 +20,7 @@ type EnvironmentRecord struct {
 
 type EnvironmentState struct {
 	Installation string                       `json:"installation"`
+	LocalIcon    string                       `json:"localIcon,omitempty"`
 	Records      map[string]EnvironmentRecord `json:"records"`
 }
 

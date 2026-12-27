@@ -239,24 +239,37 @@ final class ChatLinkOpener {
 
     private var baseURL: URL?
     private var workdir: String?
+    private var environmentID: String?
     private var jobID = ""
     private var canReadFiles = false
+    private var scopedActions: [ChatExecutionTarget: OpenURLAction] = [:]
 
     private(set) lazy var action = OpenURLAction { [weak self] url in
         self?.open(url)
         return .handled
     }
 
-    func configure(baseURL: URL?, workdir: String?, jobID: String, canReadFiles: Bool) {
+    func configure(baseURL: URL?, workdir: String?, jobID: String, canReadFiles: Bool, environmentID: String? = nil) {
         self.baseURL = baseURL
         self.workdir = workdir
         self.jobID = jobID
         self.canReadFiles = canReadFiles
+        self.environmentID = environmentID
     }
 
-    private func open(_ url: URL) {
-        if let target = ChatLinkTarget.fileTarget(from: url) {
-            openFile(target)
+    func scopedAction(for target: ChatExecutionTarget) -> OpenURLAction {
+        if let action = scopedActions[target] { return action }
+        let action = OpenURLAction { [weak self] url in
+            self?.open(url, target: target)
+            return .handled
+        }
+        scopedActions[target] = action
+        return action
+    }
+
+    private func open(_ url: URL, target: ChatExecutionTarget? = nil) {
+        if let file = ChatLinkTarget.fileTarget(from: url) {
+            openFile(file, workdir: target?.workdir ?? workdir, environmentID: target?.environmentID ?? environmentID)
             return
         }
 
@@ -286,7 +299,7 @@ final class ChatLinkOpener {
         ))
     }
 
-    private func openFile(_ target: String) {
+    private func openFile(_ target: String, workdir: String?, environmentID: String?) {
         guard canReadFiles else {
             presentError?(APIError(
                 summary: "无法预览文件",
@@ -303,7 +316,8 @@ final class ChatLinkOpener {
         }
         guard let baseURL,
               let previewURL = ChatLinkTarget.filePreviewURL(
-                baseURL: baseURL, path: path, jobID: jobID, lineRange: ChatLinkTarget.fileLineRange(for: target)
+                baseURL: baseURL, path: path, jobID: jobID,
+                lineRange: ChatLinkTarget.fileLineRange(for: target), environmentID: environmentID
               ) else {
             presentError?(APIError(
                 summary: "无法生成文件 URL",

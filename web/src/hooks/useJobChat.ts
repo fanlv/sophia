@@ -21,6 +21,7 @@ import {
   type HandoffPromptReference,
   type RoundUsage,
 } from '../types';
+import type { ChatExecutionTarget } from '../api/executionEnvironments';
 import { SSEClient } from '../utils/sse-client';
 import { GraphSSEClient } from '../utils/graph-sse-client';
 import { mergeLatestHistoryPage, mergeMessages } from '../utils/mergeMessages';
@@ -236,6 +237,7 @@ export interface QueuedMessage {
   modelId?: string | null;
   acpThoughtLevel?: string;
   aiProviderType?: string;
+  executionTarget?: ChatExecutionTarget;
   state?: 'queued' | 'blocked' | 'processing';
   error?: string;
 }
@@ -621,7 +623,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const [sessionLoadErrors, setSessionLoadErrors] = useState<Map<string, string>>(new Map());
 
   // Per-session AI Provider metadata for the historical replies.
-  const sessionMetaMapRef = useRef<Map<string, { modelId: string | null; type: string | null; acpThoughtLevel: string | null }>>(new Map());
+  const sessionMetaMapRef = useRef<Map<string, { modelId: string | null; type: string | null; acpThoughtLevel: string | null; environmentId?: string; workdir?: string }>>(new Map());
   // Stable identity on purpose: consumers put this in effect dependency lists
   // (JobChat resolves historical AI Provider references from it). A fresh closure per
   // render re-fires those effects on every render, and one of them fetches —
@@ -1082,13 +1084,15 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       case EventTypeEnum.RUN_STARTED:
         setIsLoading(true);
         setError(null);
-        if (!isGraph && event.sessionId && event.aiProviderId) {
+        if (!isGraph && event.sessionId && (event.aiProviderId || event.environmentId)) {
           const sid = event.sessionId;
           const previous = sessionMetaMapRef.current.get(sid);
           const meta = {
-            type: event.aiProviderId,
+            type: event.aiProviderId ?? previous?.type ?? null,
             modelId: event.modelId ?? previous?.modelId ?? null,
             acpThoughtLevel: event.acpThoughtLevel ?? previous?.acpThoughtLevel ?? null,
+            environmentId: event.environmentId ?? previous?.environmentId,
+            workdir: event.workdir ?? previous?.workdir,
           };
           sessionMetaMapRef.current.set(sid, meta);
           const sessionIds = historySessionIdsRef.current;
@@ -1099,6 +1103,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             setSessionType(meta.type);
             setSessionModelId(meta.modelId);
             setSessionACPThoughtLevel(meta.acpThoughtLevel);
+            if (event.environmentId) setJobEnvironmentId(event.environmentId);
+            if (event.workdir) setSessionWorkdir(event.workdir);
           }
         }
         if (event.clientMessageId) {
@@ -1130,6 +1136,9 @@ export function useJobChat(options: UseJobChatOptions = {}) {
                     deliveryStatus: 'sent',
                     sendError: undefined,
                     providerHandoff: event.providerHandoff ?? message.providerHandoff,
+                    environmentHandoff: event.environmentHandoff ?? message.environmentHandoff,
+                    environmentId: event.environmentId ?? message.environmentId,
+                    workdir: event.workdir ?? message.workdir,
                   }
                 : message
             )
@@ -1550,6 +1559,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           modelId: data.modelId || null,
           type: data.type || null,
           acpThoughtLevel: data.acpThoughtLevel || null,
+          environmentId: data.messages?.[0]?.environmentId,
+          workdir: data.workdir,
         });
       }
 
@@ -1599,6 +1610,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             imageUrls: msg.imageUrls, fileAttachments: msg.fileAttachments,
             isShellOutput: !!msg.isShellOutput, handoffPrompt: msg.handoffPrompt,
             providerHandoff: msg.providerHandoff,
+            environmentHandoff: msg.environmentHandoff, environmentId: msg.environmentId, workdir: msg.workdir,
           });
         } else if (msg.role === 'assistant') {
           converted.push({
@@ -1611,6 +1623,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             isThinking: false,
             isShellOutput: !msg.isThinking && !!msg.isShellOutput,
             sessionId: sid,
+            environmentId: msg.environmentId,
+            workdir: msg.workdir,
             startedAt: msg.startedAt || msg.thoughtStartedAt || undefined,
             finishedAt: msg.finishedAt || undefined,
             thinkingFinishedAt: msg.thoughtFinishedAt || undefined,
@@ -1881,6 +1895,10 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       }
       if (job.title) {
         setJobTitle(job.title);
+      }
+      if (!isPublic && (job.sessionIds?.length ?? 0) >= historySessionIdsRef.current.length) {
+        if (job.environmentId) setJobEnvironmentId(job.environmentId);
+        if (job.workdir) setSessionWorkdir(job.workdir);
       }
       if (!isPublic) setJobAgent(job.agent);
       if (isPublic) {
@@ -2568,7 +2586,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   // server to skip its command-dispatch branch. Used by the home-page path
   // where the user typed `/help` as the very first message so the text becomes
   // the Job's first message, not a command.
-  const sendMessage = useCallback(async (content: string, modelId?: string | null, targetSessionId?: string | null, imageUrls?: string[], fileAttachments?: FileAttachment[], aiProviderType?: string, acpThoughtLevel?: string, options?: { bypassCommand?: boolean; optimisticMessageId?: string; presentAsQueued?: boolean; onAccepted?: (clientMessageId: string) => void }) => {
+  const sendMessage = useCallback(async (content: string, modelId?: string | null, targetSessionId?: string | null, imageUrls?: string[], fileAttachments?: FileAttachment[], aiProviderType?: string, acpThoughtLevel?: string, options?: { bypassCommand?: boolean; optimisticMessageId?: string; presentAsQueued?: boolean; onAccepted?: (clientMessageId: string) => void; executionTarget?: ChatExecutionTarget }) => {
     if (!jobId || isPublic) return;
     // We're about to flip the buffering flag so handleEvent will route
     // incoming SSE events straight to state. Any events that were buffered
@@ -2672,6 +2690,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       deliveryStatus: 'sending',
       imageUrls: imageUrls && imageUrls.length > 0 ? imageUrls : undefined,
       fileAttachments: fileAttachments && fileAttachments.length > 0 ? fileAttachments : undefined,
+      ...options?.executionTarget,
     } as Message;
 
     setMessages((prev) => {
@@ -2707,6 +2726,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       payload.clientMessageId = clientMessageId;
       if (acpThoughtLevel) payload.acpThoughtLevel = acpThoughtLevel;
       if (aiProviderType) payload.aiProviderType = aiProviderType;
+      if (options?.executionTarget) Object.assign(payload, options.executionTarget);
       if (effectiveBypassCommand) payload.bypassCommand = true;
 
       const response = await fetch(`/api/v1/job/${jobId}/message`, {
@@ -2838,7 +2858,9 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
   const queueMessage = useCallback((msg: Omit<QueuedMessage, 'id'>) => {
     if (isGraph) return;
-    void sendMessage(msg.content, msg.modelId ?? null, null, msg.imageUrls, msg.fileAttachments, msg.aiProviderType, msg.acpThoughtLevel, { presentAsQueued: true });
+    void sendMessage(msg.content, msg.modelId ?? null, null, msg.imageUrls, msg.fileAttachments, msg.aiProviderType, msg.acpThoughtLevel, {
+      presentAsQueued: true, executionTarget: msg.executionTarget,
+    });
   }, [isGraph, sendMessage]);
 
   const cancelQueuedMessage = useCallback(async (id: string) => {

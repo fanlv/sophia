@@ -35,6 +35,8 @@ interface AIProviderUsageCardProps {
   refreshKey?: number;
   showPercentages?: boolean;
   canSwitchCodexAccount?: boolean;
+  actions?: ReactNode;
+  send?: ReactNode;
 }
 
 function pctClass(pct: number): string {
@@ -191,13 +193,13 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount, environme
 
 /** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
-  aiProviderType, displayName, environmentId, refreshKey, showPercentages = false, canSwitchCodexAccount = false,
+  aiProviderType, displayName, environmentId, refreshKey, showPercentages = false, canSwitchCodexAccount = false, actions, send,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
-  if (!provider) return null;
+  if (!provider) return actions || send ? <div className="chat-input-actions">{actions}{send}</div> : null;
   const scope = environmentId || 'local';
   return <AIProviderQuotaCard key={scope} provider={provider} environmentId={scope}
-    refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} />;
+    refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} actions={actions} send={send} />;
 }
 
 /** Full quota view for supported AI Providers with rate-limit rings and plan details.
@@ -207,12 +209,14 @@ export function AIProviderUsageCard({
  *  asynchronously — the new data swaps in only once its request returns, so
  *  there is no loading flash. A failed refresh keeps the last cached data and
  *  exposes the full error through a compact warning control. */
-function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount }: {
+function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount, actions, send }: {
   provider: AIProviderUsageProvider;
   environmentId: string;
   refreshKey?: number;
   showPercentages: boolean;
   canSwitchCodexAccount: boolean;
+  actions?: ReactNode;
+  send?: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -313,6 +317,7 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
               : provider === 'codebuddy'
                 ? codebuddy
                 : cursor;
+  const refresh = <UsageRefreshButton loading={loading} onClick={() => load(provider)} />;
   return (
     <div className="ai-provider-usage-inline" data-testid="ai-provider-usage-card" data-provider={provider}>
       {provider === 'codex' && (
@@ -540,7 +545,7 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
       ) : null}
 
       {error && <UsageErrorIndicator message={error} />}
-      <UsageRefreshButton loading={loading} onClick={() => load(provider)} />
+      {actions || send ? <div className="chat-input-actions">{actions}{refresh}{send}</div> : refresh}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { HardDrive, LaptopMinimal, LayoutGrid, Monitor, Server, SquareTerminal } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
@@ -5,25 +6,23 @@ import { environmentDeviceSummary } from '../utils/executionEnvironments';
 import { ChoicePicker, type ChoicePickerProps } from './ChoicePicker';
 import './ExecutionEnvironmentPicker.css';
 
-export function ExecutionEnvironmentIcon({ id }: { id: string }) {
-  return (
-    <svg className="execution-environment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {id === 'local' ? <>
-        <rect x="3" y="4" width="18" height="12" rx="2" />
-        <path d="M12 16v4m-4 0h8" />
-      </> : id ? <>
-        <rect x="3" y="4" width="18" height="7" rx="2" />
-        <rect x="3" y="13" width="18" height="7" rx="2" />
-        <path d="M7 7.5h.01M7 16.5h.01M11 7.5h6m-6 9h6" />
-      </> : <>
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
-        <rect x="14" y="14" width="7" height="7" rx="1.5" />
-      </>}
-    </svg>
-  );
+export function ExecutionEnvironmentIcon({ id, environment, choice }: {
+  id: string;
+  environment?: ExecutionEnvironment;
+  choice?: string;
+}) {
+  const icon = (choice ?? environment?.icon) || environment?.defaultIcon;
+  const Icon = icon === 'mac-mini' ? HardDrive : icon === 'macbook-pro' ? LaptopMinimal
+    : icon === 'linux' ? SquareTerminal : id === 'local' ? Monitor : id ? Server : LayoutGrid;
+  return <Icon className="execution-environment-icon" strokeWidth={1.7} aria-hidden="true" />;
+}
+
+export function ReplyExecutionEnvironment({ id, environment }: { id: string; environment?: ExecutionEnvironment }) {
+  const { t } = useTranslation();
+  const name = id === 'local' ? t('executionEnvironments.local') : environment?.name || t('executionEnvironments.unknown');
+  return <>{' · '}<span className="assistant-reply-environment">
+    <ExecutionEnvironmentIcon id={id} environment={environment} />{name}
+  </span></>;
 }
 
 export function ExecutionEnvironmentStatus({ status, language }: { status: ExecutionEnvironment['status']; language?: string }) {
@@ -40,7 +39,7 @@ export function ExecutionEnvironmentLabel({ id, environment, language }: {
   const title = id === 'local' ? t('executionEnvironments.local') : environment?.name || id;
   return (
     <span className="execution-environment-label">
-      <ExecutionEnvironmentIcon id={id} />
+      <ExecutionEnvironmentIcon id={id} environment={environment} />
       <span className="execution-environment-label-name" title={title}>{title}</span>
       {environment && <ExecutionEnvironmentStatus status={environment.status} language={language} />}
     </span>
@@ -49,7 +48,7 @@ export function ExecutionEnvironmentLabel({ id, environment, language }: {
 
 export function ExecutionEnvironmentPicker({
   id, label, environments, value, onChange, disabled, allowAll, canSelect, compact, className, language,
-  placeholder, includeUnlistedLocal = true,
+  placeholder, includeUnlistedLocal = true, defaultChoice, composer,
 }: Omit<ChoicePickerProps, 'label' | 'emptyLabel' | 'valueLabel'> & {
   label?: string;
   environments: ExecutionEnvironment[];
@@ -60,10 +59,14 @@ export function ExecutionEnvironmentPicker({
   language?: string;
   placeholder?: string;
   includeUnlistedLocal?: boolean;
+  defaultChoice?: { label: string; environmentId: string };
+  composer?: boolean;
 }) {
   const { t } = useTranslation(undefined, { lng: language });
   const selected = environments.find(environment => environment.id === value);
   const local = environments.find(environment => environment.id === 'local');
+  const defaultEnvironment = environments.find(environment => environment.id === defaultChoice?.environmentId);
+  const defaultName = defaultChoice && (defaultChoice.environmentId === 'local' ? t('executionEnvironments.local') : defaultEnvironment?.name || defaultChoice.environmentId);
   const options = [
     ...(allowAll ? [{ id: '', name: t('executionEnvironments.all'), environment: undefined }] : []),
     ...(local || includeUnlistedLocal ? [{ id: 'local', name: t('executionEnvironments.local'), environment: local }] : []),
@@ -75,21 +78,30 @@ export function ExecutionEnvironmentPicker({
     value: id,
     label: name || id,
     description: environment && environmentDeviceSummary(environment),
-    leading: <span className="execution-environment-option-icon"><ExecutionEnvironmentIcon id={id} /></span>,
+    leading: <span className="execution-environment-option-icon"><ExecutionEnvironmentIcon id={id} environment={environment} /></span>,
     trailing: environment && <ExecutionEnvironmentStatus status={environment.status} language={language} />,
     disabled: !!environment && id !== value && canSelect?.(environment) === false,
   }));
+  if (defaultChoice) options.unshift({
+    value: '', label: defaultChoice.label, description: defaultName,
+    leading: <span className="execution-environment-option-icon">
+      <ExecutionEnvironmentIcon id={defaultChoice.environmentId} environment={defaultEnvironment} />
+    </span>,
+    trailing: defaultEnvironment && <ExecutionEnvironmentStatus status={defaultEnvironment.status} language={language} />,
+    disabled: false,
+  });
 
   const title = label ?? t('executionEnvironments.title');
   const isPlaceholder = !value && placeholder !== undefined;
   return (
     <ChoicePicker id={id} label={title} mobileTitle={title} value={value} options={options}
       className={['execution-environment-picker', compact && 'execution-environment-picker-compact',
-        isPlaceholder && 'execution-environment-picker-placeholder', className].filter(Boolean).join(' ')}
-      valueLabel={isPlaceholder ? placeholder : undefined}
-      leading={!isPlaceholder && <ExecutionEnvironmentIcon id={value} />}
-      trailing={selected && <ExecutionEnvironmentStatus status={selected.status} language={language} />}
-      disabled={disabled} preferBelow
+        isPlaceholder && 'execution-environment-picker-placeholder', composer && 'execution-environment-picker-composer', className].filter(Boolean).join(' ')}
+      valueLabel={isPlaceholder ? placeholder : !value ? defaultName : undefined}
+      leading={!isPlaceholder && <ExecutionEnvironmentIcon id={value || defaultChoice?.environmentId || ''}
+        environment={value ? selected : defaultEnvironment} />}
+      trailing={!composer && selected ? <ExecutionEnvironmentStatus status={selected.status} language={language} /> : undefined}
+      disabled={disabled} preferBelow={!composer}
       onChange={next => { if (next !== value) onChange(next); }} />
   );
 }

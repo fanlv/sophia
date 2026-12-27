@@ -763,6 +763,13 @@
     --chat-action-inset: calc((var(--inline-control-height) - 28px) / 2);
   }
 
+  .chat-input-actions {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--composer-button-gap);
+  }
+
   /* Match the selector pills' painted height inside the full touch target. */
   .chat-input-footer .chat-btn {
     flex: none;

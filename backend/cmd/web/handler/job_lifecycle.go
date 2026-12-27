@@ -90,7 +90,8 @@ func (h *Handler) JobStop(ctx context.Context, c *app.RequestContext) {
 		httputil.NotFound(c, "job not found")
 		return
 	}
-	if !h.requireEnvironment(c, j.EnvironmentID, environments.Execute) {
+	targetEnvironment := h.activeJobEnvironment(j)
+	if !h.requireEnvironment(c, targetEnvironment, environments.Execute) {
 		return
 	}
 	if j.Mode == model.JobModeInteractive {
@@ -150,7 +151,7 @@ func (h *Handler) JobStop(ctx context.Context, c *app.RequestContext) {
 
 	if err := h.stopAndWait(ctx, j); err != nil {
 		logger.Errorf(ctx, "[job] stop failed: jobId=%s err=%v", jobID, err)
-		if model.ExecutionEnvironmentID(j.EnvironmentID) != model.LocalEnvironmentID {
+		if targetEnvironment != model.LocalEnvironmentID {
 			httputil.Conflict(c, fmt.Sprintf("%v: %v", model.ErrExecutionUnconfirmed, err))
 			return
 		}
@@ -234,14 +235,22 @@ func (h *Handler) deleteMarkedJob(ctx context.Context, job *model.Job) error {
 			return fmt.Errorf("preserve timer execution before deleting job: %w", err)
 		}
 	}
-	if err := h.cleanupSessions(job.AgentID, job.ID, jobAllSessionIDs(job)); err != nil {
-		return err
-	}
-
-	if h.environments != nil && model.ExecutionEnvironmentID(job.EnvironmentID) != model.LocalEnvironmentID {
-		if err := h.environments.QueueCleanup(job.EnvironmentID, job.ID); err != nil {
-			return fmt.Errorf("queue cleanup in execution environment: %w", err)
+	sessions := jobAllSessionIDs(job)
+	if h.environments != nil {
+		targets := map[string]bool{model.ExecutionEnvironmentID(job.EnvironmentID): true}
+		for _, sessionID := range sessions {
+			targets[h.jobTarget(job, sessionID).environmentID] = true
 		}
+		for id := range targets {
+			if id != model.LocalEnvironmentID {
+				if err := h.environments.QueueCleanup(id, job.ID); err != nil {
+					return fmt.Errorf("queue cleanup in execution environment %q: %w", id, err)
+				}
+			}
+		}
+	}
+	if err := h.cleanupSessions(job.AgentID, job.ID, sessions); err != nil {
+		return err
 	}
 	if err := h.jobService.Delete(job.ID); err != nil {
 		return fmt.Errorf("delete job storage: %w", err)
@@ -565,6 +574,10 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 				switch event := entry.Event.(type) {
 				case *model.CommandSystemMessageEvent:
 					continue
+				case *model.RunStartedEvent:
+					projected := *event
+					projected.EnvironmentID, projected.Workdir, projected.EnvironmentHandoff = "", "", nil
+					entry.Event = &projected
 				case *model.CustomEvent:
 					if event.Name == model.CustomNameRoundUsage || event.Name == model.CustomNameTokenUsage {
 						if entry.Seq > 0 {

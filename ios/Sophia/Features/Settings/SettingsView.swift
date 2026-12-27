@@ -727,7 +727,7 @@ private struct ExecutionEnvironmentSettingsView: View {
 
     private func environmentRow(_ environment: ExecutionEnvironmentInfo) -> some View {
         HStack(spacing: 10) {
-            ExecutionEnvironmentIcon(id: environment.id, boxed: true)
+            ExecutionEnvironmentIcon(id: environment.id, environment: environment, boxed: true)
             VStack(alignment: .leading, spacing: 3) {
                 WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
                     Text(ExecutionEnvironmentLabel.name(for: environment.id, environment: environment))
@@ -932,10 +932,18 @@ private struct ExecutionEnvironmentDetailView: View {
     @State private var name = ""
     @State private var roots = ""
     @State private var grants = ""
+    @State private var showsIconPicker = false
     @State private var confirmsRevoke = false
     @State private var confirmsDelete = false
     @State private var loadRevision = 0
     @State private var busy = false
+
+    private static let iconChoices = [
+        (id: "", title: "自动匹配"),
+        (id: "mac-mini", title: "Mac mini"),
+        (id: "macbook-pro", title: "MacBook Pro"),
+        (id: "linux", title: "Linux")
+    ]
 
     var body: some View {
         Form {
@@ -946,6 +954,7 @@ private struct ExecutionEnvironmentDetailView: View {
                     if let hostname = device.hostname { LabeledContent("主机名".localizedForApp, value: hostname) }
                     if let ip = device.peerIp { LabeledContent("对端 IP".localizedForApp, value: ip) }
                     if let user = device.user { LabeledContent("执行用户".localizedForApp, value: user) }
+                    if model.can("system.manage"), device.status != "revoked" { iconPicker(for: device) }
                     if device.id != "local", let version = device.version {
                         LabeledContent("Daemon 版本".localizedForApp, value: version)
                     }
@@ -1037,6 +1046,35 @@ private struct ExecutionEnvironmentDetailView: View {
         }
     }
 
+    private func iconPicker(for device: ExecutionEnvironmentInfo) -> some View {
+        let selection = device.icon ?? ""
+        let title = Self.iconChoices.first { $0.id == selection }?.title ?? "自动匹配"
+        return Button {
+            showsIconPicker = true
+        } label: {
+            LabeledContent("环境图标".localizedForApp) {
+                Label(title.localizedForApp, systemImage: ExecutionEnvironmentIcon.symbol(for: device.id, environment: device))
+            }
+        }
+        .accessibilityIdentifier("execution-environment-icon")
+        .sheet(isPresented: $showsIconPicker) {
+            SophiaChoiceSheet(
+                title: "环境图标",
+                choices: Self.iconChoices.map { choice in
+                    SophiaChoice(id: choice.id, title: choice.title,
+                                 systemImage: ExecutionEnvironmentIcon.symbol(for: device.id, environment: device, choice: choice.id))
+                },
+                selection: Binding(get: { selection }, set: { icon in
+                    guard icon != selection else { return }
+                    Task { await update(.init(icon: icon)) }
+                }),
+                accessibilityPrefix: "execution-environment-icon-choice"
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
+        }
+    }
+
     private func hardwareSection(_ device: ExecutionEnvironmentInfo) -> some View {
         let system = [metrics?.platform ?? device.operatingSystemName, metrics?.platformVersion, device.arch]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
@@ -1101,7 +1139,7 @@ private struct ExecutionEnvironmentDetailView: View {
         (usage / 100).formatted(.percent.precision(.fractionLength(0...1)).locale(locale))
     }
 
-    private func load() async {
+    private func load(preservingForm: Bool = false) async {
         loadRevision += 1
         let revision = loadRevision
         let connection = model.currentConnectionGeneration
@@ -1113,6 +1151,7 @@ private struct ExecutionEnvironmentDetailView: View {
             let result = try await client.executionEnvironmentDetail(id: environment.id)
             guard isCurrent() else { return }
             detail = result
+            if preservingForm { return }
             metrics = nil
             metricsError = nil
             name = result.environment.name
@@ -1159,14 +1198,17 @@ private struct ExecutionEnvironmentDetailView: View {
     }
 
     private func update(_ changes: ExecutionEnvironmentUpdate) async {
+        guard !busy else { return }
+        let connection = model.currentConnectionGeneration
         busy = true
         defer { busy = false }
         do {
             try await model.apiClient().updateExecutionEnvironment(id: environment.id, update: changes)
-            await load()
+            guard connection == model.currentConnectionGeneration else { return }
+            await load(preservingForm: changes.icon != nil)
             await onChanged()
         } catch is CancellationError { return }
-        catch { model.present(error) }
+        catch { if connection == model.currentConnectionGeneration { model.present(error) } }
     }
 
     private func remove(deleteRegistration: Bool) async {

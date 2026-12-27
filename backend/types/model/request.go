@@ -122,6 +122,7 @@ type CreateJobRequest struct {
 	AgentID         string  `json:"agentId"`
 	BindingVersion  *uint64 `json:"bindingVersion,omitempty"`
 	GroupChat       bool    `json:"groupChat,omitempty"`
+	EnvironmentID   string  `json:"environmentId,omitempty"`
 }
 
 type JobMessageRequest struct {
@@ -132,6 +133,8 @@ type JobMessageRequest struct {
 	ClientMessageID string           `json:"clientMessageId,omitempty"`
 	ACPMode         string           `json:"acpMode,omitempty"`
 	ACPThoughtLevel string           `json:"acpThoughtLevel,omitempty"`
+	EnvironmentID   string           `json:"environmentId,omitempty"`
+	Workdir         string           `json:"workdir,omitempty"`
 	// BypassCommand forces the message to go through the regular Job message
 	// flow even when the text starts with a known slash command. Set by the
 	// Web home page when it builds a new Job from the user's first input:

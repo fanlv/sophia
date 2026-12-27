@@ -91,6 +91,7 @@ func (h *Handler) ExecutionEnvironmentList(_ context.Context, c *app.RequestCont
 	c.Header("Cache-Control", "no-store")
 	result := h.environments.List(p.id, p.admin, detail)
 	for i, environment := range result {
+		result[i].CanExecute = h.environments.Can(environment.ID, p.id, environments.Execute, p.admin)
 		if !h.environments.Can(environment.ID, p.id, environments.FileRead, p.admin) {
 			result[i].Roots, result[i].User = nil, ""
 		}
@@ -125,11 +126,16 @@ func (h *Handler) ExecutionEnvironmentDetail(ctx context.Context, c *app.Request
 	if p.admin || h.authService.HasPermission(principal, auth.PermissionJobRead) {
 		running, queued := 0, 0
 		for _, current := range h.jobService.List() {
-			if !current.Deleted && model.ExecutionEnvironmentID(current.EnvironmentID) == id {
-				if current.Status == model.JobStatusRunning {
-					running++
+			if current.Deleted {
+				continue
+			}
+			if current.Status == model.JobStatusRunning && h.activeJobEnvironment(current) == id {
+				running++
+			}
+			for _, message := range current.MessageQueue {
+				if model.QueuedMessageEnvironment(current, message) == id {
+					queued++
 				}
-				queued += len(current.MessageQueue)
 			}
 		}
 		result["runningJobs"], result["queuedMessages"] = running, queued
@@ -213,11 +219,11 @@ func (h *Handler) ExecutionEnvironmentDelete(_ context.Context, c *app.RequestCo
 func (h *Handler) cancelEnvironmentQueue(id string) {
 	if queue, ok := h.jobService.(job.MessageQueueService); ok {
 		for _, current := range h.jobService.List() {
-			if current.EnvironmentID != id || current.Deleted {
+			if current.Deleted {
 				continue
 			}
 			for _, message := range current.MessageQueue {
-				if message.State != model.QueuedMessageStateProcessing {
+				if message.State != model.QueuedMessageStateProcessing && model.QueuedMessageEnvironment(current, message) == id {
 					if _, err := queue.DeleteQueuedMessage(h.rootCtx, current.ID, message.ID); err != nil {
 						logger.Warnf(h.rootCtx, "[execution-environments] cancel queued message for %s: %v", current.ID, err)
 					}

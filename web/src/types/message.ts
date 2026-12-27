@@ -7,6 +7,8 @@ export interface BaseMessage {
   status: MessageStatusEnum;
   content: string;
   sessionId?: string;
+  environmentId?: string;
+  workdir?: string;
   clientMessageId?: string;
   pending?: boolean;
   failed?: boolean;
@@ -50,12 +52,18 @@ export interface AIProviderHandoff {
   toAIProviderId: string;
 }
 
+export interface ExecutionEnvironmentHandoff {
+  fromEnvironmentId: string;
+  toEnvironmentId: string;
+}
+
 export interface UserMessage extends BaseMessage {
   role: MessageRoleEnum.USER;
   imageUrls?: string[];
   fileAttachments?: FileAttachment[];
   handoffPrompt?: HandoffPromptReference;
   providerHandoff?: AIProviderHandoff;
+  environmentHandoff?: ExecutionEnvironmentHandoff;
   // True for the script of a Graph Shell node's display session. Rendered as
   // preformatted text (not markdown) so newlines and shell syntax survive.
   isShellOutput?: boolean;

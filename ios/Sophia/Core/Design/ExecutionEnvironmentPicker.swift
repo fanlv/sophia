@@ -28,18 +28,26 @@ extension ExecutionEnvironmentInfo {
 
 struct ExecutionEnvironmentIcon: View {
     let id: String
+    var environment: ExecutionEnvironmentInfo?
     var boxed = false
 
-    static func symbol(for id: String) -> String {
-        switch id {
-        case "": "square.grid.2x2"
-        case "local": "desktopcomputer"
-        default: "server.rack"
+    static func symbol(for id: String, environment: ExecutionEnvironmentInfo? = nil, choice: String? = nil) -> String {
+        let icon = choice ?? environment?.icon ?? ""
+        switch icon.isEmpty ? environment?.defaultIcon : icon {
+        case "mac-mini": return "macmini"
+        case "macbook-pro": return "laptopcomputer"
+        case "linux": return "terminal"
+        default:
+            switch id {
+            case "": return "square.grid.2x2"
+            case "local": return "desktopcomputer"
+            default: return "server.rack"
+            }
         }
     }
 
     var body: some View {
-        Image(systemName: Self.symbol(for: id))
+        Image(systemName: Self.symbol(for: id, environment: environment))
             .font(.sophia(boxed ? .regular : .detail, weight: .semibold))
             .foregroundStyle(SophiaTheme.accentDeep)
             .frame(minWidth: boxed ? 36 : nil, minHeight: boxed ? 36 : nil)
@@ -69,7 +77,7 @@ struct ExecutionEnvironmentLabel: View {
     var body: some View {
         let name = Self.name(for: id, environment: environment)
         HStack(spacing: 6) {
-            ExecutionEnvironmentIcon(id: id)
+            ExecutionEnvironmentIcon(id: id, environment: environment)
             Text(name)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             if let environment {
@@ -91,6 +99,8 @@ struct ExecutionEnvironmentPicker: View {
     var showsTitle = false
     var title = "执行环境"
     var placeholder: String?
+    var defaultChoice: (title: String, environmentID: String)?
+    var usesComposerStyle = false
     var includesUnlistedLocal = true
     var canSelect: (ExecutionEnvironmentInfo) -> Bool = { _ in true }
     let identifier: String
@@ -98,15 +108,28 @@ struct ExecutionEnvironmentPicker: View {
     var onOpen: (() -> Void)?
 
     private var selected: ExecutionEnvironmentInfo? { environments.first { $0.id == selection } }
+    private var defaultEnvironment: ExecutionEnvironmentInfo? { environments.first { $0.id == defaultChoice?.environmentID } }
+    private var displayedID: String { selection.isEmpty ? defaultChoice?.environmentID ?? "" : selection }
+    private var displayedEnvironment: ExecutionEnvironmentInfo? { selection.isEmpty ? defaultEnvironment : selected }
     private var isPlaceholder: Bool { selection.isEmpty && placeholder != nil }
     private var selectionName: String {
+        if selection.isEmpty, let defaultChoice {
+            return ExecutionEnvironmentLabel.name(for: defaultChoice.environmentID, environment: defaultEnvironment)
+        }
         if selection.isEmpty, let placeholder { return placeholder.localizedForApp }
         return ExecutionEnvironmentLabel.name(for: selection, environment: selected)
     }
 
     private var choices: [SophiaChoice] {
         var rows: [SophiaChoice] = []
-        if allowsAll { rows.append(choice(id: "", environment: nil)) }
+        if let defaultChoice {
+            let id = defaultChoice.environmentID
+            rows.append(SophiaChoice(id: "", title: defaultChoice.title,
+                                     detail: ExecutionEnvironmentLabel.name(for: id, environment: defaultEnvironment),
+                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: defaultEnvironment)))
+        } else if allowsAll {
+            rows.append(choice(id: "", environment: nil))
+        }
         let local = environments.first { $0.id == "local" }
         if includesUnlistedLocal || local != nil {
             rows.append(choice(id: "local", environment: local))
@@ -123,7 +146,7 @@ struct ExecutionEnvironmentPicker: View {
             id: id, title: ExecutionEnvironmentLabel.name(for: id, environment: environment),
             detail: environment?.deviceSummary, status: environment?.statusIndicator,
             disabled: id != selection && environment.map { !canSelect($0) } == true,
-            systemImage: ExecutionEnvironmentIcon.symbol(for: id)
+            systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment)
         )
     }
 
@@ -140,7 +163,13 @@ struct ExecutionEnvironmentPicker: View {
                 onOpen?()
                 isPresented = true
             } label: {
-                triggerLabel
+                if usesComposerStyle {
+                    ComposerMetadataChip(icon: ExecutionEnvironmentIcon.symbol(for: displayedID, environment: displayedEnvironment),
+                                         text: selectionName, accessibilityLabel: title.localizedForApp)
+                        .chatComposerTapTarget()
+                } else {
+                    triggerLabel
+                }
             }
             .buttonStyle(.plain)
             .opacity(isEnabled ? 1 : 0.55)
@@ -160,7 +189,7 @@ struct ExecutionEnvironmentPicker: View {
 
     private var triggerLabel: some View {
         HStack(spacing: 8) {
-            if !isPlaceholder { ExecutionEnvironmentIcon(id: selection) }
+            if !isPlaceholder { ExecutionEnvironmentIcon(id: displayedID, environment: displayedEnvironment) }
             if showsTitle {
                 WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
                     selectionText

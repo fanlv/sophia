@@ -1382,10 +1382,10 @@ func (h *Handler) blockingJobsForAIProvider(ctx context.Context, aiProviderID st
 func (h *Handler) blockingJobsForAIProviderInEnvironment(ctx context.Context, aiProviderID, environment string) ([]string, error) {
 	var blocking []string
 	for _, job := range h.jobService.List() {
-		if environment != "" && model.ExecutionEnvironmentID(job.EnvironmentID) != environment {
+		if job.Status != model.JobStatusPending && job.Status != model.JobStatusRunning {
 			continue
 		}
-		if job.Status != model.JobStatusPending && job.Status != model.JobStatusRunning {
+		if environment != "" && h.activeJobEnvironment(job) != environment {
 			continue
 		}
 		used, _, err := h.jobReferencesAIProvider(ctx, job, aiProviderID)

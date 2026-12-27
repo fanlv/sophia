@@ -128,8 +128,9 @@ func (h *Handler) ProjectConventionTarget(ctx context.Context, c *app.RequestCon
 			httputil.NotFound(c, "job not found")
 			return
 		}
-		dir = j.Workdir
-		adopted = j.ProjectConvention
+		target := h.jobTarget(j, "")
+		dir = target.workdir
+		adopted = target.convention
 	}
 	current, err := h.resolveProjectConvention(ctx, id, dir)
 	if err != nil {

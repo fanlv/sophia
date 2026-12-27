@@ -1629,7 +1629,7 @@ final class AppModel: ObservableObject {
         _ = try await makeClient().updateGeneralSettings(config.changes(from: previous))
     }
 
-    func relinkACPThoughtLevels(aiProviderType: String, modelID: String) async throws -> AIProviderThoughtLevelState {
+    func relinkACPThoughtLevels(aiProviderType: String, modelID: String, environmentID: String? = nil) async throws -> AIProviderThoughtLevelState {
         if isRunningUITests {
             return AIProviderThoughtLevelState(
                 availableThoughtLevels: [AIProviderOption(id: "medium", name: "标准", description: nil)],
@@ -1639,7 +1639,8 @@ final class AppModel: ObservableObject {
         let response = try await makeClient().setACPConfig(SetACPConfigRequest(
             target: .model,
             aiProviderType: aiProviderType,
-            model: modelID
+            model: modelID,
+            environmentId: environmentID
         ))
         guard response.code == 0 else {
             throw APIError(

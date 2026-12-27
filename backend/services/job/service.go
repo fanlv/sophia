@@ -209,6 +209,8 @@ type SendMessageOptions struct {
 	ClientMessageID      string
 	ActorID              string
 	Messages             []*chatmessage.Message
+	EnvironmentID        string
+	Workdir              string
 
 	// AI Provider/model configuration for this message run.
 	AIProviderType    string

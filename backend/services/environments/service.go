@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"path"
 	"slices"
 	"strings"
@@ -45,10 +46,20 @@ const (
 	ProviderManage = "provider.manage"
 )
 
-var grants = []string{View, Execute, FileRead, FileWrite, Share, Terminal, ProviderManage}
+const (
+	iconMacMini    = "mac-mini"
+	iconMacBookPro = "macbook-pro"
+	iconLinux      = "linux"
+)
+
+var (
+	grants               = []string{View, Execute, FileRead, FileWrite, Share, Terminal, ProviderManage}
+	deviceNameSeparators = strings.NewReplacer("-", "", "_", "", " ", "")
+)
 
 type Options struct {
 	Name     *string              `json:"name,omitempty"`
+	Icon     *string              `json:"icon,omitempty"`
 	Disabled *bool                `json:"disabled,omitempty"`
 	Roots    *[]string            `json:"roots,omitempty"`
 	Grants   *map[string][]string `json:"grants,omitempty"`
@@ -105,6 +116,7 @@ func New(version string) (*Service, error) {
 	}
 	local := environmentInfo(daemon.HostInfo(version))
 	local.ID, local.Name, local.Status = model.LocalEnvironmentID, "Local", "online"
+	local.DefaultIcon = localEnvironmentIcon(local)
 	return &Service{repo: repo, state: state, local: local, limit: rate.NewLimiter(rate.Every(time.Second), 12),
 		codes: make(map[[32]byte]pairingCode), peers: make(map[string]*peer),
 		pending: make(map[string]pendingCall), active: make(map[*websocket.Conn]pendingCall), resumable: make(map[string]resumableCall)}, nil
@@ -115,6 +127,44 @@ func environmentInfo(host daemon.Hello) model.ExecutionEnvironment {
 		Hostname: host.Hostname, OS: host.OS, Arch: host.Arch, User: host.User, Version: host.Version,
 		Capabilities: []string{"files", "acp", "terminal", "providers", "shell", "skills", "metrics", "project-conventions"},
 	}
+}
+
+func defaultEnvironmentIcon(environment model.ExecutionEnvironment) string {
+	if environment.OS == "linux" {
+		return iconLinux
+	}
+	host, _, _ := strings.Cut(environment.Hostname, ".")
+	for _, label := range []string{environment.Name, host} {
+		name := deviceNameSeparators.Replace(strings.ToLower(label))
+		switch {
+		case strings.Contains(name, "macmini"), name == "mini":
+			return iconMacMini
+		case strings.Contains(name, "macbookpro"), strings.HasPrefix(name, "mbp"):
+			return iconMacBookPro
+		}
+	}
+	return ""
+}
+
+func localEnvironmentIcon(environment model.ExecutionEnvironment) string {
+	if icon := defaultEnvironmentIcon(environment); icon != "" || environment.OS != "darwin" {
+		return icon
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/usr/sbin/system_profiler", "SPHardwareDataType", "-json").Output()
+	if err != nil {
+		return ""
+	}
+	var profile struct {
+		Hardware []struct {
+			Name string `json:"machine_name"`
+		} `json:"SPHardwareDataType"`
+	}
+	if err := json.Unmarshal(output, &profile); err != nil || len(profile.Hardware) == 0 {
+		return ""
+	}
+	return defaultEnvironmentIcon(model.ExecutionEnvironment{Name: profile.Hardware[0].Name})
 }
 
 func validateHello(host daemon.Hello) bool {
@@ -134,7 +184,7 @@ func (s *Service) Installation() string {
 func (s *Service) List(user string, administrator, detail bool) []model.ExecutionEnvironment {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	result := []model.ExecutionEnvironment{s.local}
+	result := []model.ExecutionEnvironment{s.localEnvironment()}
 	for id, saved := range s.state.Records {
 		if administrator || slices.Contains(saved.Grants[user], View) {
 			value := s.status(id, saved.ExecutionEnvironment)
@@ -155,7 +205,14 @@ func (s *Service) List(user string, administrator, detail bool) []model.Executio
 	return result
 }
 
+func (s *Service) localEnvironment() model.ExecutionEnvironment {
+	value := s.local
+	value.Icon = s.state.LocalIcon
+	return value
+}
+
 func (s *Service) status(id string, value model.ExecutionEnvironment) model.ExecutionEnvironment {
+	value.DefaultIcon = defaultEnvironmentIcon(value)
 	p := s.peers[id]
 	if p != nil {
 		value.LastSeen = p.lastSeen.Load()
@@ -183,7 +240,7 @@ func (s *Service) Details(id string) (repository.EnvironmentRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if id == model.LocalEnvironmentID {
-		return repository.EnvironmentRecord{ExecutionEnvironment: s.local}, nil
+		return repository.EnvironmentRecord{ExecutionEnvironment: s.localEnvironment()}, nil
 	}
 	record, found := s.state.Records[id]
 	if !found {
@@ -343,6 +400,23 @@ func (s *Service) Unpair(id, token string) (model.ExecutionEnvironment, error) {
 }
 
 func (s *Service) updateLocked(id string, options Options, revoke bool) (model.ExecutionEnvironment, error) {
+	if options.Icon != nil && !slices.Contains([]string{"", iconMacMini, iconMacBookPro, iconLinux}, *options.Icon) {
+		return model.ExecutionEnvironment{}, fmt.Errorf("%w: unknown environment icon %q", ErrInvalid, *options.Icon)
+	}
+	if id == model.LocalEnvironmentID {
+		if revoke || options.Name != nil || options.Roots != nil || options.Grants != nil || options.Disabled != nil {
+			return model.ExecutionEnvironment{}, fmt.Errorf("%w: only the local environment icon can be edited", ErrInvalid)
+		}
+		if options.Icon != nil && *options.Icon != s.state.LocalIcon {
+			next := *s.state
+			next.LocalIcon = *options.Icon
+			if err := s.repo.Save(&next); err != nil {
+				return model.ExecutionEnvironment{}, err
+			}
+			s.state = &next
+		}
+		return s.localEnvironment(), nil
+	}
 	record, found := s.state.Records[id]
 	if !found {
 		return model.ExecutionEnvironment{}, ErrNotFound
@@ -356,6 +430,9 @@ func (s *Service) updateLocked(id string, options Options, revoke bool) (model.E
 			return model.ExecutionEnvironment{}, fmt.Errorf("%w: select a nonempty environment name", ErrInvalid)
 		}
 		record.Name = name
+	}
+	if options.Icon != nil {
+		record.Icon = *options.Icon
 	}
 	previousRoots, previousState := record.Roots, record.Status
 	if options.Roots != nil {

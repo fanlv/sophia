@@ -48,3 +48,7 @@ type InteractiveSessionResolver interface {
 type AcceptedMessagePreparer interface {
 	PrepareAcceptedMessage(ctx context.Context, jobID, sessionID string) error
 }
+
+type SessionLocationResolver interface {
+	SessionLocation(sessionID string) (environmentID, workdir string)
+}

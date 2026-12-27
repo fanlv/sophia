@@ -146,15 +146,16 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 		}
 	}
 
-	environmentID := model.ExecutionEnvironmentID(ws.EnvironmentID)
-	if req.BindingVersion == nil && (environmentID != model.LocalEnvironmentID || entry.Directory.RequiresConfirmation) ||
+	agentEnvironmentID := model.ExecutionEnvironmentID(ws.EnvironmentID)
+	environmentID := firstNonEmptyString(req.EnvironmentID, agentEnvironmentID)
+	if req.BindingVersion == nil && (agentEnvironmentID != model.LocalEnvironmentID || environmentID != agentEnvironmentID || entry.Directory.RequiresConfirmation) ||
 		req.BindingVersion != nil && *req.BindingVersion != ws.BindingVersion {
 		return nil, fmt.Errorf("%w: Agent %q execution target changed; reload and confirm the current binding", agent.ErrConflict, ws.Title)
 	}
-	if req.Workdir != "" && req.Workdir != ws.Workdir {
+	if environmentID == agentEnvironmentID && req.Workdir != "" && req.Workdir != ws.Workdir {
 		return nil, fmt.Errorf("%w: Agent %q uses working directory %q; select the directory in Agent settings", agent.ErrConflict, ws.Title, ws.Workdir)
 	}
-	req.Workdir = ws.Workdir
+	req.Workdir = firstNonEmptyString(req.Workdir, ws.Workdir)
 	if req.Workdir == "" {
 		return nil, fmt.Errorf("Agent %q has no working directory on environment %q", ws.Title, environmentID)
 	}
@@ -386,7 +387,8 @@ func (h *Handler) JobGet(ctx context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusOK, resp)
 		return
 	}
-	job.EnvironmentID = model.ExecutionEnvironmentID(job.EnvironmentID)
+	target := h.jobTarget(job, "")
+	job.EnvironmentID, job.Workdir, job.ProjectConvention = target.environmentID, target.workdir, target.convention
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionJobShare) {
 		job.ShareToken = ""

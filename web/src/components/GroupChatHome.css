@@ -181,7 +181,7 @@
   font-weight: 400;
 }
 
-.group-chat-message-meta span:not(.agent-avatar, .group-chat-reply-label) {
+.group-chat-message-meta span:not(.agent-avatar, .group-chat-reply-label, .assistant-reply-environment) {
   font-size: var(--text-caption);
 }
 

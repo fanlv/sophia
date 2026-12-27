@@ -149,6 +149,7 @@ func (h *Handler) CopyEnvironmentAttachment(ctx context.Context, c *app.RequestC
 		SourceEnvironmentID string  `json:"sourceEnvironmentId"`
 		Path                string  `json:"path"`
 		JobID               string  `json:"jobId,omitempty"`
+		EnvironmentID       string  `json:"environmentId,omitempty"`
 		AgentID             string  `json:"agentId,omitempty"`
 		BindingVersion      *uint64 `json:"bindingVersion,omitempty"`
 	}
@@ -168,7 +169,7 @@ func (h *Handler) CopyEnvironmentAttachment(ctx context.Context, c *app.RequestC
 			httputil.NotFound(c, "destination Job not found")
 			return
 		}
-		target = j.EnvironmentID
+		target = firstNonEmptyString(req.EnvironmentID, h.jobTarget(j, "").environmentID)
 	} else {
 		agent, ok := h.agentService.Find(req.AgentID)
 		if !ok {

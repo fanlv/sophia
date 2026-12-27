@@ -213,6 +213,7 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 		var promptIndex repository.HandoffPromptIndex
 		if session, ok := h.lookupSession(sessionID); ok {
 			sessionBase.Workdir = firstNonEmptyString(session.Workdir, base.Workdir)
+			sessionBase.EnvironmentID = firstNonEmptyString(session.EnvironmentID, base.EnvironmentID)
 			sessionBase.AIProviderID = firstNonEmptyString(session.AIProviderID, session.Type)
 			sessionBase.ModelID = session.ModelID
 			sessionBase.ThoughtLevel = session.ACPThoughtLevel
@@ -277,13 +278,16 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 
 	activeQuestion := ""
 	for _, item := range job.MessageQueue {
+		targetEnvironment := model.QueuedMessageEnvironment(job, item)
+		targetWorkdir := firstNonEmptyString(item.TargetWorkdir, base.Workdir)
 		sessionID := job.ClientMessageReceipts[item.ID].SessionID
 		if run != nil && item.ID == run.questionID {
 			sessionID = run.sessionID
 		}
 		if sessionID == "" && len(sessionIDs) > 0 {
 			latest := bases[sessionIDs[len(sessionIDs)-1]]
-			if item.AIProviderID == "" || latest.AIProviderID == item.AIProviderID {
+			if latest.EnvironmentID == targetEnvironment && latest.Workdir == targetWorkdir &&
+				(item.AIProviderID == "" || latest.AIProviderID == item.AIProviderID) {
 				sessionID = latest.SessionID
 			}
 		}
@@ -309,6 +313,7 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 				row = base
 				row.SessionID = sessionID
 			}
+			row.EnvironmentID, row.Workdir = targetEnvironment, targetWorkdir
 			row.ID, row.Role, row.Content = id, model.MessageRoleUser, input.Content
 			row.Timestamp, row.StartedAt = item.CreatedAt, item.CreatedAt
 			row.ReplyTo, row.Quote = input.ReplyTo, input.Quote

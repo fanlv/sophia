@@ -512,7 +512,9 @@ func (s *serviceImpl) ResumeEnvironmentQueues(ctx context.Context, ready func(st
 	targets := make(map[string]string)
 	for _, current := range s.jobs {
 		if !current.Deleted && current.MessageQueuePauseReason == model.MessageQueuePauseEnvironment {
-			targets[current.ID] = current.EnvironmentID
+			if index := firstWaitingQueueIndex(current.MessageQueue); index >= 0 {
+				targets[current.ID] = model.QueuedMessageEnvironment(current, current.MessageQueue[index])
+			}
 		}
 	}
 	s.mu.RUnlock()
@@ -627,6 +629,7 @@ func queuedMessageOptions(message model.QueuedJobMessage) *SendMessageOptions {
 	return &SendMessageOptions{
 		SessionID: message.SessionID, IdempotencySessionID: message.SessionID, ClientMessageID: message.ID,
 		Messages: messages, AIProviderType: message.AIProviderType, AIProviderBinding: binding, ModelID: message.ModelID,
+		EnvironmentID: message.EnvironmentID, Workdir: message.Workdir,
 		ACPMode: message.ACPMode, ACPThoughtLevel: message.ACPThoughtLevel, FromMessageQueue: true,
 	}
 }

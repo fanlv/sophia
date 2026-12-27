@@ -206,6 +206,21 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Environment name" } }
       }
     },
+    "环境图标" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Environment icon" } }
+      }
+    },
+    "自动匹配" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
+      }
+    },
+    "未知环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unknown environment" } }
+      }
+    },
     "对端 IP" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Peer IP" } }
@@ -23329,6 +23344,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择工作流模板"
+          }
+        }
+      }
+    },
+    "文件来自其他执行环境，请重新引用或作为附件发送。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file belongs to a different execution environment. Reference a file in the selected environment or send it as an attachment."
+          }
+        }
+      }
+    },
+    "使用会话环境" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use conversation environment"
+          }
+        }
+      }
+    },
+    "跟随 Agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Agent default"
+          }
+        }
+      }
+    },
+    "执行环境从 %@ 切换到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Execution environment changed from %1$@ to %2$@"
           }
         }
       }

@@ -31,7 +31,15 @@ func (h *Handler) fileEnvironment(c *app.RequestContext, target fileExecutionTar
 	case jobID != "":
 		if h.jobService != nil {
 			if job, ok := h.jobService.Get(jobID); ok && !job.Deleted {
-				bound = model.ExecutionEnvironmentID(job.EnvironmentID)
+				bound = h.jobTarget(job, "").environmentID
+				if id != "" && id != bound && job.Mode == model.JobModeInteractive {
+					for _, sessionID := range job.SessionIDs {
+						if h.jobTarget(job, sessionID).environmentID == id {
+							bound = id
+							break
+						}
+					}
+				}
 			}
 		}
 		// Existing local preview and download URLs may carry only a historical

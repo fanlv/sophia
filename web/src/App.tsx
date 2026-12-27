@@ -12,6 +12,7 @@ import { markBootStage, reportBootFailure } from './utils/boot';
 import { prefetchSkills } from './utils/skills';
 import { useAuthPrincipal } from './auth';
 import { fetchLatestConversationJobId } from './api/jobs';
+import type { ChatExecutionTarget } from './api/executionEnvironments';
 import type { JobSnapshotIdentity } from './hooks/useJobChat';
 import { useSessionFavorites } from './hooks/useSessionFavorites';
 import { claimJobCreateIntent, clearJobCreateIntent, clearJobCreateIntentScope } from './utils/jobCreateIntent';
@@ -345,7 +346,7 @@ function AgentApp() {
 
 
   // Normal chat: create job then navigate
-  const handleStartChat = useCallback(async (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string) => {
+  const handleStartChat = useCallback(async (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string, target?: ChatExecutionTarget) => {
     setMissingJobNotice(null);
     setIsInitializing(true);
     try {
@@ -356,11 +357,12 @@ function AgentApp() {
       // agent prefs only fill in when the UI hasn't made a choice.
       const prefs = loadAgentPrefs(currentAgent.id);
       const effectiveType = type || prefs.defaultAIProvider || '';
-      const effectiveModel = modelId || prefs.defaultModel || '';
+      const effectiveModel = modelId || (!target ? prefs.defaultModel : '') || '';
       const body: Record<string, unknown> = {
         modelId: effectiveModel,
         aiProviderType: effectiveType,
         mode: 'interactive',
+        ...target,
       };
       body.agentId = currentAgent.id;
       body.bindingVersion = currentAgent.bindingVersion;
@@ -1072,6 +1074,7 @@ function AgentApp() {
               initialModelId={initialModelId}
               initialAIProviderType={initialAIProviderType}
               initialAcpThoughtLevel={initialAcpThoughtLevel}
+              environmentRefreshKey={homeRefreshKey}
               agentId={currentAgent?.id}
               agentTitle={currentAgent?.title}
               shareToken={shareToken}

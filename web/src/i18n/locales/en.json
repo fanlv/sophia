@@ -614,6 +614,10 @@
     }
   },
   "executionEnvironments": {
+    "followAgent": "Use Agent default",
+    "followConversation": "Use conversation environment",
+    "chatWorkdir": "Choose working directory",
+    "chatHandoff": "Execution environment changed from {{from}} to {{to}}",
     "add": "Add environment",
     "refresh": "Refresh environments",
     "empty": "No execution environments available.",
@@ -642,6 +646,9 @@
     "title": "Execution environments",
     "local": "Local",
     "name": "Environment name",
+    "icon": "Environment icon",
+    "automaticIcon": "Automatic",
+    "unknown": "Unknown environment",
     "peerIp": "Peer IP",
     "createCode": "Generate pairing code",
     "copyCode": "Copy code",

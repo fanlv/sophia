@@ -61,6 +61,8 @@ func (s *serviceImpl) SetEndHookPolicyProvider(fn func() EndHookPolicy) {
 // fires the hook with whatever is known.
 type interactiveRound struct {
 	sessionID     string
+	environmentID string
+	workdir       string
 	assistantText string
 	terminal      terminalSnapshot
 }
@@ -107,6 +109,9 @@ func (s *serviceImpl) fireEndHook(ctx context.Context, job *model.Job, round int
 	workdir := job.Workdir
 	environmentID := model.ExecutionEnvironmentID(job.EnvironmentID)
 	s.mu.RUnlock()
+	if round.environmentID != "" {
+		environmentID, workdir = round.environmentID, round.workdir
+	}
 	if queuedMessages > 0 {
 		logger.Infof(ctx, "[hook] skipped (job has queued messages): source=%s jobId=%s sessionId=%s queued=%d",
 			hookSourceInteractive, job.ID, round.sessionID, queuedMessages)

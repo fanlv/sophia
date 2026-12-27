@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, KeyboardEvent } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AIProviderInfo, FileAttachment } from '../types';
 import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
@@ -68,6 +68,7 @@ interface ChatInputProps {
   totalDurationRunningStartedAts?: number[];
   workdir?: string;
   environmentId?: string;
+  environmentPicker?: ReactNode;
   jobId?: string;
   agentId?: string;
   canReadFiles?: boolean;
@@ -111,6 +112,7 @@ export function ChatInput({
   totalDurationRunningStartedAts,
   workdir,
   environmentId,
+  environmentPicker,
   jobId,
   agentId,
   canReadFiles = true,
@@ -197,6 +199,7 @@ export function ChatInput({
     setSource: setInput,
     textareaRef,
     workdir: canReadFiles && !composerLocked ? workdir : undefined,
+    environmentId,
   });
   const queuedCount = queuedMessages?.length ?? 0;
   const hasQueued = queuedCount > 0 || messageQueuePaused;
@@ -263,6 +266,10 @@ export function ChatInput({
     const hasContent = input.trim() || pickedImageUrls.length > 0 || pendingAttachments.length > 0 || pickedFileAttachments.length > 0;
     const allUploaded = pendingAttachments.every((attachment) => attachment.uploaded && !attachment.uploading);
     if (!hasContent || interactionDisabled || sendDisabled) return;
+    if (fileMention.mentions.some(mention => mention.kind === 'file' && (mention.environmentId || 'local') !== (environmentId || 'local'))) {
+      showToast(t('executionEnvironments.foreignReference'));
+      return;
+    }
     if (isLoading && !canQueue) return;
     if (isLoading && isKnownCommand(input) && !isReadOnlyCommand(input)) {
       showToast(t('chat.commandUnavailableWhileRunning'));
@@ -557,6 +564,7 @@ export function ChatInput({
                 onChange={onSelectThoughtLevel}
               />
             )}
+            {environmentPicker}
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (
               <DurationBadge startedAt={totalDurationRunningStartedAts} baseMs={totalDurationBaseMs ?? 0} variant="total" showIcon showZero />
             )}

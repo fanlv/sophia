@@ -25,6 +25,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var jobEnabled = false
     @State private var draft = ""
     @State private var reply: GroupChatMessage?
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var homeEnvironment = ""
+    @State private var homeWorkdirs: [String: String] = [:]
+    @State private var replyEnvironment = ""
+    @State private var replyWorkdir: String?
     @State private var choicesByAgent: [String: ConfigurationChoices] = [:]
     @State private var toolAgentID = ""
     @State private var pendingAttachments: [PendingUpload] = []
@@ -198,10 +203,17 @@ struct GroupChatHomeView<HomeActions: View>: View {
         guard let primaryID else { return needsToolAgent ? nil : model.mainAgent }
         return agents.first { $0.id == primaryID }
     }
-    private var workdir: String? { reply?.workdir ?? target?.workdir }
-    private var environmentID: String { reply.map { $0.environmentId ?? "local" } ?? target?.environmentId ?? "local" }
+    private var defaultEnvironmentID: String { reply.map { $0.environmentId ?? "local" } ?? target?.environmentId ?? "local" }
+    private var environmentSelection: String { reply == nil ? homeEnvironment : replyEnvironment }
+    private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
+    private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
+    private var workdir: String? {
+        if let reply { return (changesEnvironment ? replyWorkdir : nil) ?? reply.workdir }
+        if let target { return (changesEnvironment ? homeWorkdirs[target.id] : nil) ?? target.workdir }
+        return nil
+    }
     private var statsEnvironmentID: String? {
-        if let reply { return reply.environmentId ?? "local" }
+        if reply != nil || !environmentSelection.isEmpty { return environmentID }
         if let firstID = mentionedIDs.first {
             return agents.first { $0.id == firstID }.map { $0.environmentId ?? "local" }
         }
@@ -225,6 +237,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var sendDisabled: Bool {
         let text = ChatComposerReferences(draft, includeAgents: reply == nil).withoutAgents
         return isSending || isImportingAttachments
+            || (reply != nil && changesEnvironment && (replyProviderOverride == nil || workdir?.isEmpty != false))
             || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
     private var providers: [AIProviderSummary] { providerCatalog.filter(\.available) }
@@ -249,7 +262,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func launchConfiguration(for agent: AgentSummary?, choices: ConfigurationChoices? = nil) -> LaunchConfiguration {
         guard let agent else { return LaunchConfiguration(provider: nil, model: "", thought: "") }
-        let available = providers(in: agent.environmentId ?? "local").filter(\.available)
+        let targetEnvironmentID = homeEnvironment.isEmpty ? agent.environmentId ?? "local" : homeEnvironment
+        let available = providers(in: targetEnvironmentID).filter(\.available)
         let defaultProvider = available.first { $0.id == agent.defaultAIProvider || $0.type == agent.defaultAIProvider }
         let chosenProvider = available.first { $0.id == choices?.aiProviderID }
         let provider = chosenProvider ?? defaultProvider ?? available.first
@@ -273,7 +287,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var replyProviderOverride: String? {
-        guard let reply, let selected = choices?.aiProviderID,
+        guard let reply else { return nil }
+        if changesEnvironment {
+            return choices?.aiProviderID
+                ?? originalReplyProvider.flatMap { $0.available ? $0.id : nil }
+                ?? providers.first?.id
+        }
+        guard let selected = choices?.aiProviderID,
               selected != (originalReplyProvider?.id ?? reply.aiProviderId) else { return nil }
         return selected
     }
@@ -286,9 +306,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         } else {
             originalReplyProvider
         }
-        let model = choices?.modelID ?? (overrideID == nil ? reply.modelId : nil)
+        let model = choices?.modelID ?? (!changesEnvironment && overrideID == nil ? reply.modelId : nil)
             ?? provider?.models?.currentModelId ?? provider?.modelId ?? ""
-        let thought = choices?.thoughtLevelID ?? (overrideID == nil ? reply.thoughtLevel : nil)
+        let thought = choices?.thoughtLevelID ?? (!changesEnvironment && overrideID == nil ? reply.thoughtLevel : nil)
             ?? provider?.thoughtLevels?.currentThoughtLevelId ?? ""
         return LaunchConfiguration(provider: provider, model: model, thought: thought)
     }
@@ -391,7 +411,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 identifier: "chat-agent-files",
                 width: 44,
                 directoryAccessibilityLabel: "查看目录".localizedForApp,
-                remembersHomeDirectory: reply == nil, environmentID: environmentID, jobID: reply?.jobId
+                remembersHomeDirectory: reply == nil, environmentID: environmentID, jobID: changesEnvironment ? nil : reply?.jobId
             )
         }
         let jobID = reply?.jobId ?? target.flatMap { agent in
@@ -410,7 +430,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var terminalTarget: TerminalTarget? {
-        if let reply { return .job(id: reply.jobId, environmentID: environmentID) }
+        if changesEnvironment || reply != nil { return .environment(id: environmentID, workdir: workdir) }
         return target.map { .agent(id: $0.id, environmentID: environmentID) }
     }
 
@@ -506,6 +526,18 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .fullScreenCover(item: $webDestination) { destination in
             ChatWebPreview(destination: destination, onError: { model.present($0) })
         }
+        .task(id: loadContext) {
+            guard isVisible, model.connectionState.isConnected, canSend || canRead else { return }
+            do {
+                let list = try await model.executionEnvironments()
+                guard !Task.isCancelled else { return }
+                environments = list
+            } catch is CancellationError {
+                return
+            } catch {
+                model.present(error)
+            }
+        }
         .task(id: providerCatalogRequest) {
             guard let request = providerCatalogRequest, !Task.isCancelled else { return }
             do {
@@ -573,6 +605,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             localProviders = []
             remoteProviders = [:]
             jobEnabled = false
+            environments = []
+            homeEnvironment = ""
+            homeWorkdirs = [:]
+            resetTarget()
             loadError = nil
             serverClock.reset()
             showsRunningSessions = false
@@ -876,7 +912,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .environment(\.chatMarkdownWorkdir, payload.workdir)
-        .environment(\.openURL, messageLinks(workdir: payload.workdir, jobID: payload.jobID ?? ""))
+        .environment(\.chatMarkdownEnvironmentID, payload.executionTarget?.environmentID)
+        .environment(\.openURL, messageLinks(workdir: payload.workdir, jobID: payload.jobID ?? "", environmentID: payload.executionTarget?.environmentID))
     }
 
     private func userRecipient(_ agent: JobAgentIdentity, state: String? = nil) -> some View {
@@ -908,10 +945,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private func messageLinks(workdir: String, jobID: String) -> OpenURLAction {
+    private func messageLinks(workdir: String, jobID: String, environmentID: String?) -> OpenURLAction {
         OpenURLAction { url in
             let opener = ChatLinkOpener()
-            opener.configure(baseURL: try? model.apiClient().baseURL, workdir: workdir, jobID: jobID, canReadFiles: model.can("file.read"))
+            opener.configure(baseURL: try? model.apiClient().baseURL, workdir: workdir, jobID: jobID,
+                             canReadFiles: model.can("file.read"), environmentID: environmentID)
             opener.presentError = { model.present($0) }
             opener.presentDestination = { webDestination = $0 }
             opener.action(url)
@@ -922,6 +960,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func messageRow(_ row: GroupChatMessage, width: CGFloat, onReference: @escaping (String) -> Void) -> some View {
         let isUser = row.role == "user"
         let provider = providerCatalog.first { $0.id == row.aiProviderId || $0.type == row.aiProviderId }
+        let environmentID = row.environmentId ?? "local"
         return VStack(alignment: isUser ? .trailing : .leading, spacing: 5) {
             if isUser {
                 userRecipient(row.agent, state: row.state)
@@ -929,9 +968,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 ChatReplyProvider(
                     identity: ChatReplyIdentity(aiProviderReference: row.aiProviderId,
                                                 aiProviderName: provider?.displayName ?? row.aiProviderId,
-                                                iconUrl: provider?.iconUrl, modelID: row.modelId, thoughtLevelID: row.thoughtLevel),
+                                                iconUrl: provider?.iconUrl, modelID: row.modelId, thoughtLevelID: row.thoughtLevel,
+                                                environmentID: environmentID),
                     aiProviders: providerCatalog,
                     agent: row.agent,
+                    environment: environments.first { $0.id == environmentID },
                     labelWeight: .regular
                 )
             }
@@ -963,7 +1004,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .environment(\.chatMarkdownWorkdir, row.workdir)
             .environment(\.chatMarkdownEnvironmentID, row.environmentId)
             .environment(\.chatMarkdownJobID, row.jobId)
-            .environment(\.openURL, messageLinks(workdir: row.workdir, jobID: row.jobId))
+            .environment(\.openURL, messageLinks(workdir: row.workdir, jobID: row.jobId, environmentID: row.environmentId))
             if let error = row.error, !error.isEmpty {
                 Button("查看完整错误") { model.present(APIError(summary: "执行失败", detail: error)) }
                     .accessibilityIdentifier("group-chat-error-\(row.id)")
@@ -1061,7 +1102,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 placeholder: reply != nil ? "输入消息，用 # 引用文件"
                     : primaryID == nil ? "发给主 Agent，或用 @ 提及 Agent" : "用 @ 提及 Agent，用 # 引用文件",
                 text: $draft, focus: $composerFocused, identifier: "group-chat-composer", workdir: workdir,
-                environmentID: environmentID, jobID: reply?.jobId,
+                environmentID: environmentID, jobID: changesEnvironment ? nil : reply?.jobId,
                 agents: reply == nil ? agents : nil
             )
             .disabled(isSending)
@@ -1105,6 +1146,18 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .compactMap(\.finishedAt).max()
         return ChatComposerToolbar {
             Group {
+                ChatExecutionEnvironmentControls(
+                    environments: environments,
+                    selection: Binding(get: { environmentSelection }, set: selectEnvironment),
+                    defaultEnvironmentID: defaultEnvironmentID, identifier: "group-chat-execution-environment",
+                    usesReplyDefault: reply != nil,
+                    directory: changesEnvironment && model.can("file.read") && (target != nil || reply != nil)
+                        ? ChatExecutionTarget(environmentID: environmentID, workdir: workdir) : nil,
+                    onDirectoryChange: { path in
+                        if reply != nil { replyWorkdir = path }
+                        else if let target { homeWorkdirs[target.id] = path }
+                    }
+                )
                 composerConfiguration
                 ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
             }
@@ -1234,7 +1287,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         guard preset.hasConfiguration || nextPrimaryID != primaryID else { return }
         let presetAgent = nextPrimaryID.flatMap { id in agents.first { $0.id == id } } ?? model.mainAgent
         let current = reply != nil ? configuration : launchConfiguration(for: presetAgent, choices: choicesByAgent[nextPrimaryID ?? ""])
-        let options = reply != nil ? providerCatalog : providers(in: presetAgent?.environmentId ?? "local")
+        let options = reply != nil ? providerCatalog : providers(in: homeEnvironment.isEmpty ? presetAgent?.environmentId ?? "local" : homeEnvironment)
         let selected = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: options, matching: $0) }
             ?? (preset.aiProviderId == nil ? current.provider : nil)
         guard let selected, selected.available else {
@@ -1314,8 +1367,22 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func resetTarget() {
         reply = nil
+        replyEnvironment = ""
+        replyWorkdir = nil
         choicesByAgent = [:]
         toolAgentID = ""
+    }
+
+    private func selectEnvironment(_ id: String) {
+        composerFocused = false
+        choicesByAgent = [:]
+        if reply != nil {
+            replyEnvironment = id
+            replyWorkdir = nil
+        } else {
+            homeEnvironment = id
+            homeWorkdirs = [:]
+        }
     }
 
     private func runningSessionsBar(_ sessions: [RunningChatSession]) -> some View {
@@ -1762,6 +1829,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func send(confirmedCopy: Bool = false) async {
         guard canSend, !sendDisabled else { return }
         let currentReply = reply
+        let replyTarget = ChatExecutionTarget(environmentID: environmentID, workdir: workdir)
         let replyProviderID = replyProviderOverride
         let replyConfiguration = configuration
         if let replyProviderID, replyConfiguration.provider?.available != true {
@@ -1775,13 +1843,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let content = references.prompt().trimmingCharacters(in: .whitespacesAndNewlines)
         let mentioned = references.agentIDs
         let ids = mentioned.isEmpty ? [target?.id ?? ""] : mentioned
-        let recipients: [(agent: JobAgentIdentity, directory: String, environmentID: String, version: UInt64?, configuration: LaunchConfiguration)]
+        let recipients: [(agent: JobAgentIdentity, directory: String, environmentID: String, overrideDirectory: Bool, version: UInt64?, configuration: LaunchConfiguration)]
         recipients = currentReply == nil ? ids.map { id in
             let agent = agents.first { $0.id == id }
             let identity = JobAgentIdentity(id: id, name: agent?.displayName ?? id, avatarUrl: agent?.avatarUrl,
                                             color: agent?.color, deleted: nil)
-            return (agent: identity, directory: agent?.workdir ?? "",
-                    environmentID: agent?.environmentId ?? "local", version: agent?.bindingVersion,
+            let agentEnvironment = agent?.environmentId ?? "local"
+            let targetEnvironment = homeEnvironment.isEmpty ? agentEnvironment : homeEnvironment
+            let override = targetEnvironment != agentEnvironment
+            return (agent: identity, directory: (override ? homeWorkdirs[id] : nil) ?? agent?.workdir ?? "",
+                    environmentID: targetEnvironment, overrideDirectory: override, version: agent?.bindingVersion,
                     configuration: launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id]))
         } : []
         if currentReply == nil, ids.first?.isEmpty == true {
@@ -1803,7 +1874,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         let copyingTo: [String]
         if let currentReply {
-            copyingTo = filesToCopy(currentReply.workdir, environment: currentReply.environmentId ?? "local").isEmpty ? [] : [currentReply.agent.name]
+            copyingTo = filesToCopy(replyTarget.workdir ?? "", environment: replyTarget.environmentID).isEmpty ? [] : [currentReply.agent.name]
         } else {
             copyingTo = recipients.filter { !filesToCopy($0.directory, environment: $0.environmentID).isEmpty }.map { $0.agent.name }
         }
@@ -1846,16 +1917,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let quote = currentReply.map { String(ChatComposerReferences($0.content).display.unicodeScalars.prefix(500)) }
             let deliveries: [(address: String, agent: JobAgentIdentity, payload: GroupChatSendPayload)]
             if let currentReply {
-                let copies = filesToCopy(currentReply.workdir, environment: currentReply.environmentId ?? "local")
+                let copies = filesToCopy(replyTarget.workdir ?? "", environment: replyTarget.environmentID)
                 deliveries = [("job:\(currentReply.jobId)", currentReply.agent, GroupChatSendPayload(
-                    agentID: currentReply.agentId, workdir: currentReply.workdir, jobID: currentReply.jobId,
+                    agentID: currentReply.agentId, workdir: replyTarget.workdir ?? "", jobID: currentReply.jobId,
                     sessionID: replyProviderID == nil ? currentReply.sessionId : nil,
                     provider: replyProviderID, model: replyConfiguration.model.isEmpty ? nil : replyConfiguration.model,
                     thought: replyConfiguration.thought.isEmpty ? nil : replyConfiguration.thought,
                     content: references.prompt(asAttachments: Set(copies)).trimmingCharacters(in: .whitespacesAndNewlines),
                     imagePaths: images, files: files, replyTo: currentReply.referenceID,
                     replyToSessionID: replyProviderID == nil ? nil : currentReply.sessionId, quote: quote,
-                    fileCopies: copies
+                    executionTarget: replyTarget, fileCopies: copies
                 ))]
             } else {
                 deliveries = recipients.map { recipient in
@@ -1866,7 +1937,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         provider: config.provider?.id, model: config.model, thought: config.thought,
                         content: references.prompt(asAttachments: Set(copies)).trimmingCharacters(in: .whitespacesAndNewlines),
                         imagePaths: images, files: files, replyTo: nil, replyToSessionID: nil, quote: nil,
-                        bindingVersion: recipient.version, fileCopies: copies
+                        bindingVersion: recipient.version,
+                        executionTarget: homeEnvironment.isEmpty ? nil : ChatExecutionTarget(
+                            environmentID: recipient.environmentID, workdir: recipient.overrideDirectory ? recipient.directory : nil
+                        ),
+                        fileCopies: copies
                     ))
                 }
             }
@@ -2006,6 +2081,7 @@ private struct GroupChatSendPayload: Equatable, Sendable {
     let replyToSessionID: String?
     let quote: String?
     var bindingVersion: UInt64? = nil
+    var executionTarget: ChatExecutionTarget? = nil
     var fileCopies: [ChatComposerReferences.ScopedFile] = []
 }
 
@@ -2033,7 +2109,8 @@ private struct GroupChatSendIntent: Sendable {
         } else if let provider = payload.provider {
             jobID = try await model.createJob(request: CreateJobRequest(
                 modelId: payload.model ?? "", aiProviderType: provider, acpThoughtLevel: payload.thought,
-                workdir: nil, agentId: payload.agentID, clientMessageId: id, groupChat: true, bindingVersion: payload.bindingVersion
+                workdir: payload.executionTarget?.workdir, agentId: payload.agentID, clientMessageId: id, groupChat: true,
+                bindingVersion: payload.bindingVersion, environmentId: payload.executionTarget?.environmentID
             ))
         } else {
             throw APIError(summary: "Agent 不可用", detail: payload.agentID)
@@ -2046,7 +2123,8 @@ private struct GroupChatSendIntent: Sendable {
             if let previous = copies.values[key] {
                 file = previous
             } else {
-                file = try await client.copyEnvironmentAttachment(path: reference.path, sourceEnvironmentID: reference.environmentID, jobID: jobID)
+                file = try await client.copyEnvironmentAttachment(path: reference.path, sourceEnvironmentID: reference.environmentID,
+                                                                  jobID: jobID, environmentID: payload.executionTarget?.environmentID)
                 guard generation == model.currentConnectionGeneration else { throw CancellationError() }
                 copies.values[key] = file
             }
@@ -2057,7 +2135,8 @@ private struct GroupChatSendIntent: Sendable {
                              imageUrls: payload.imagePaths, fileAttachments: files,
                              replyTo: payload.replyTo, replyToSessionId: payload.replyToSessionID, quote: payload.quote)],
             modelId: payload.model, aiProviderType: payload.provider, sessionId: payload.sessionID,
-            clientMessageId: id, acpThoughtLevel: payload.thought, bypassCommand: true
+            clientMessageId: id, acpThoughtLevel: payload.thought, bypassCommand: true,
+            executionTarget: payload.jobID == nil ? nil : payload.executionTarget
         ))
         guard response.clientMessageId == id, response.messageState != "deleted" else {
             throw APIError(summary: "发送失败", detail: "POST /api/v1/job/\(jobID)/message\n\(String(reflecting: response))")

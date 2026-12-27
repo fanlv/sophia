@@ -16,7 +16,7 @@ export default function TerminalPage() {
   const { t } = useTranslation(undefined, { lng: language });
   const target: TerminalTarget = jobId ? { jobId, environmentId }
     : agentId ? { agentId, workdir, environmentId }
-      : { environmentId: environmentId ?? 'local' };
+      : { environmentId: environmentId ?? 'local', workdir };
 
   return (
     <main className="terminal-page">

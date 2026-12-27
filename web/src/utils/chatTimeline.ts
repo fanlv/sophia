@@ -14,7 +14,7 @@ export interface ReplyProcess {
 
 export type ChatTimelineRow =
   | { message: Message; showThinking: boolean; showReplyFooter?: boolean; roundElapsed?: ReplyProcess['elapsed'] }
-  | { replyProvider: { id: string; sessionId?: string } }
+  | { replyProvider: { id: string; sessionId?: string; environmentId?: string } }
   | { tools: ToolMessage[] }
   | { process: ReplyProcess; expanded: boolean };
 
@@ -108,7 +108,9 @@ function appendProcessRows(
     : process.elapsed;
   for (const message of turn) {
     if (message === summary) continue;
-    if (message === firstReply) rows.push({ replyProvider: { id: message.id, sessionId: message.sessionId } });
+    if (message === firstReply) rows.push({ replyProvider: {
+      id: message.id, sessionId: message.sessionId, environmentId: message.environmentId,
+    } });
     if (message.id === firstActivity) rows.push({ process, expanded });
     if (message.role === MessageRoleEnum.TOOL) {
       if (!expanded) continue;

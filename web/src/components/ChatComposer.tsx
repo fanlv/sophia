@@ -46,7 +46,7 @@ interface ChatComposerToolbarProps {
   actions?: ReactNode;
   canReadStats: boolean;
   statsEnvironmentId: string | null;
-  usage: ComponentProps<typeof AIProviderUsageCard>;
+  usage: Omit<ComponentProps<typeof AIProviderUsageCard>, 'actions' | 'send'>;
   send?: { label: string; disabled: boolean; onClick?: () => void; testId?: string };
 }
 
@@ -59,8 +59,7 @@ export function ChatComposerToolbar({ configuration, history, attachmentsDisable
     <div className="chat-input-footer chat-composer-toolbar" data-testid="chat-input-footer">
       <div className="chat-input-options">{configuration}</div>
       {canReadStats && <SystemStatsRings environmentId={statsEnvironmentId} />}
-      <AIProviderUsageCard {...usage} />
-      <div className="chat-input-actions">
+      <AIProviderUsageCard {...usage} actions={<>
         <MessagePresetHistoryMenu {...history} />
         <input
           ref={input}
@@ -84,7 +83,7 @@ export function ChatComposerToolbar({ configuration, history, attachmentsDisable
           <AttachmentIcon />
         </button>
         {actions}
-        {send && (
+      </>} send={send && (
           <button
             className="chat-btn send-btn"
             type={send.onClick ? 'button' : 'submit'}
@@ -96,8 +95,7 @@ export function ChatComposerToolbar({ configuration, history, attachmentsDisable
           >
             <SendIcon />
           </button>
-        )}
-      </div>
+      )} />
     </div>
   );
 }

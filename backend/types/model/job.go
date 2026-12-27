@@ -74,22 +74,26 @@ const (
 // QueuedJobMessage is a durable, not-yet-started interactive message. It is
 // hidden from ordinary Job JSON and exposed only through the queue API.
 type QueuedJobMessage struct {
-	ID                 string             `json:"id"`
-	Messages           []RequestMessage   `json:"messages"`
-	SessionID          string             `json:"sessionId,omitempty"`
-	AIProviderType     string             `json:"aiProviderType,omitempty"`
-	AIProviderID       string             `json:"aiProviderId,omitempty"`
-	AIProviderRevision string             `json:"aiProviderRevision,omitempty"`
-	ModelID            string             `json:"modelId,omitempty"`
-	ACPMode            string             `json:"acpMode,omitempty"`
-	ACPThoughtLevel    string             `json:"acpThoughtLevel,omitempty"`
-	BypassCommand      bool               `json:"bypassCommand,omitempty"`
-	Source             string             `json:"source,omitempty"`
-	ActorID            string             `json:"actorId,omitempty"`
-	State              QueuedMessageState `json:"state"`
-	Error              string             `json:"error,omitempty"`
-	CreatedAt          int64              `json:"createdAt"`
-	UpdatedAt          int64              `json:"updatedAt"`
+	ID                  string             `json:"id"`
+	Messages            []RequestMessage   `json:"messages"`
+	SessionID           string             `json:"sessionId,omitempty"`
+	AIProviderType      string             `json:"aiProviderType,omitempty"`
+	AIProviderID        string             `json:"aiProviderId,omitempty"`
+	AIProviderRevision  string             `json:"aiProviderRevision,omitempty"`
+	ModelID             string             `json:"modelId,omitempty"`
+	ACPMode             string             `json:"acpMode,omitempty"`
+	ACPThoughtLevel     string             `json:"acpThoughtLevel,omitempty"`
+	EnvironmentID       string             `json:"environmentId,omitempty"`
+	Workdir             string             `json:"workdir,omitempty"`
+	TargetEnvironmentID string             `json:"targetEnvironmentId,omitempty"`
+	TargetWorkdir       string             `json:"targetWorkdir,omitempty"`
+	BypassCommand       bool               `json:"bypassCommand,omitempty"`
+	Source              string             `json:"source,omitempty"`
+	ActorID             string             `json:"actorId,omitempty"`
+	State               QueuedMessageState `json:"state"`
+	Error               string             `json:"error,omitempty"`
+	CreatedAt           int64              `json:"createdAt"`
+	UpdatedAt           int64              `json:"updatedAt"`
 }
 
 type MessageQueueSnapshot struct {
@@ -100,6 +104,13 @@ type MessageQueueSnapshot struct {
 	WillContinue bool               `json:"willContinue"`
 	Active       *QueuedJobMessage  `json:"active,omitempty"`
 	Items        []QueuedJobMessage `json:"items"`
+}
+
+func QueuedMessageEnvironment(j *Job, message QueuedJobMessage) string {
+	if message.TargetEnvironmentID != "" {
+		return message.TargetEnvironmentID
+	}
+	return ExecutionEnvironmentID(j.EnvironmentID)
 }
 
 // CommandReceipt records a completed slash-command dispatch. Commands use a
@@ -236,6 +247,7 @@ func (j *Job) HasSession(id string) bool {
 // Zero/empty values mean "use job-level defaults".
 type SessionOverrides struct {
 	EnvironmentID              string
+	ProjectConvention          *ProjectConventionSnapshot
 	NodeAgentID                string
 	NodeAgentInstructionsAsset string
 	AIProviderType             string

@@ -9,6 +9,7 @@ import { formatBytes } from '../../utils/bytes';
 import { copyToClipboard } from '../../utils/clipboard';
 import { showToast } from '../../utils/toast';
 import { environmentDeviceSummary, environmentPlatformName } from '../../utils/executionEnvironments';
+import { ChoicePicker } from '../ChoicePicker';
 import { ExecutionEnvironmentIcon, ExecutionEnvironmentStatus } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
 import { RefreshButton } from '../RefreshButton';
@@ -119,7 +120,7 @@ export function ExecutionEnvironmentSettings() {
                 <button className="execution-environment-row" type="button" id={rowId}
                   aria-expanded={expanded} aria-controls={expanded ? `${rowId}-details` : undefined}
                   onClick={() => setExpandedId(expanded ? '' : environment.id)}>
-                  <span className="execution-environment-row-icon"><ExecutionEnvironmentIcon id={environment.id} /></span>
+                  <span className="execution-environment-row-icon"><ExecutionEnvironmentIcon id={environment.id} environment={environment} /></span>
                   <span className="execution-environment-row-info">
                     <span className="execution-environment-row-title">
                       <strong>{name}</strong>
@@ -267,6 +268,7 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const iconFieldId = useId();
   const path = `/${encodeURIComponent(id)}`;
 
   useEffect(() => {
@@ -292,22 +294,24 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
     finally { setBusy(false); }
   }
 
-  async function update(disabled?: boolean) {
-    if (!details) return;
+  async function patch(values: object) {
+    if (busy || !details) return;
     await operation(async () => {
-      const access = Object.fromEntries(grants.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
-        const [user, ...permissions] = line.split(/\s+/);
-        return [user, permissions];
-      }));
       const environment = await environmentRequest<ExecutionEnvironment>(path, {
         method: 'PATCH',
-        body: JSON.stringify(disabled === undefined
-          ? { name, roots: roots.split('\n').map(line => line.trim()).filter(Boolean), grants: access }
-          : { disabled }),
+        body: JSON.stringify(values),
       });
       setDetails({ ...details, environment });
       await onChanged();
     });
+  }
+
+  async function save() {
+    const access = Object.fromEntries(grants.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+      const [user, ...permissions] = line.split(/\s+/);
+      return [user, permissions];
+    }));
+    await patch({ name, roots: roots.split('\n').map(line => line.trim()).filter(Boolean), grants: access });
   }
 
   async function remove(deleteRegistration: boolean) {
@@ -347,8 +351,16 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
 
   const { environment } = details;
   const canDelete = canManage && id !== 'local';
-  const editable = canDelete && status !== 'revoked' && environment.status !== 'revoked';
+  const canEditIcon = canManage && status !== 'revoked' && environment.status !== 'revoked';
+  const editable = canDelete && canEditIcon;
   const disabled = status === 'disabled';
+  const icon = environment.icon || '';
+  const iconOptions = [
+    { value: '', label: t('executionEnvironments.automaticIcon') },
+    { value: 'mac-mini', label: 'Mac mini' },
+    { value: 'macbook-pro', label: 'MacBook Pro' },
+    { value: 'linux', label: 'Linux' },
+  ].map(option => ({ ...option, leading: <ExecutionEnvironmentIcon id={id} environment={environment} choice={option.value} /> }));
 
   return (
     <>
@@ -377,6 +389,15 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
         </li>)}</ul>
       </details>}
       {!editable && !!environment.roots?.length && <pre>{environment.roots.join('\n')}</pre>}
+      {canEditIcon && <div className="execution-environment-detail-form">
+        <div className="form-field form-picker-field">
+          <label htmlFor={iconFieldId}>{t('executionEnvironments.icon')}</label>
+          <ChoicePicker id={iconFieldId} label={t('executionEnvironments.icon')} value={icon} options={iconOptions}
+            className="execution-environment-picker" disabled={busy} preferBelow
+            leading={<ExecutionEnvironmentIcon id={id} environment={environment} />}
+            onChange={value => { if (value !== icon) void patch({ icon: value }); }} />
+        </div>
+      </div>}
       {editable && <div className="execution-environment-detail-form">
         <label className="form-field" htmlFor="environment-name">
           {t('executionEnvironments.name')}
@@ -394,8 +415,8 @@ function EnvironmentDetails({ environment: { id, status, peerIp }, metricsRevisi
         </div>
         <p>{t('executionEnvironments.grantsHint')}</p>
         <div className="execution-environment-actions">
-          <button type="button" className="timer-button timer-button-primary" disabled={busy} onClick={() => void update()}>{t('common.save')}</button>
-          <button type="button" className="timer-button" disabled={busy} onClick={() => void update(!disabled)}>
+          <button type="button" className="timer-button timer-button-primary" disabled={busy} onClick={() => void save()}>{t('common.save')}</button>
+          <button type="button" className="timer-button" disabled={busy} onClick={() => void patch({ disabled: !disabled })}>
             {t(disabled ? 'executionEnvironments.enable' : 'executionEnvironments.disable')}
           </button>
         </div>

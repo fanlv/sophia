@@ -212,12 +212,16 @@ func clientMessagePayloadHash(opts *SendMessageOptions) (string, error) {
 		ModelID         string                     `json:"modelId,omitempty"`
 		ACPMode         string                     `json:"acpMode,omitempty"`
 		ACPThoughtLevel string                     `json:"acpThoughtLevel,omitempty"`
+		EnvironmentID   string                     `json:"environmentId,omitempty"`
+		Workdir         string                     `json:"workdir,omitempty"`
 	}{
 		SessionID:       opts.IdempotencySessionID,
 		AIProviderType:  opts.AIProviderType,
 		ModelID:         opts.ModelID,
 		ACPMode:         opts.ACPMode,
 		ACPThoughtLevel: opts.ACPThoughtLevel,
+		EnvironmentID:   opts.EnvironmentID,
+		Workdir:         opts.Workdir,
 	}
 	for _, message := range opts.Messages {
 		if message == nil {
@@ -278,6 +282,9 @@ func (s *serviceImpl) runInteractive(ctx context.Context, job *model.Job, runner
 	defer s.clearCancel(job.ID, cancelEntry)
 	var round interactiveRound
 	defer func() {
+		if resolver, ok := runner.(SessionLocationResolver); ok {
+			round.environmentID, round.workdir = resolver.SessionLocation(round.sessionID)
+		}
 		s.fireEndHook(ctx, job, round)
 	}()
 	defer s.recoverRunPanic(ctx, job, jobRunSourceInteractive, &round.terminal)

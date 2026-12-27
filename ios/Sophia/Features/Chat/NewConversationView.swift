@@ -59,6 +59,7 @@ private struct NewConversationAIProviderModelSelection: Hashable {
     let aiProviderID: String
     let aiProviderType: String
     let modelID: String
+    let environmentID: String
 }
 
 struct NewConversationView: View {
@@ -93,11 +94,22 @@ struct NewConversationView: View {
     @State private var validationTimedOut = false
     @State private var localError: PresentedError?
     @State private var composerFocused = false
+    @State private var environments: [ExecutionEnvironmentInfo] = []
+    @State private var environmentSelection = ""
+    @State private var selectedDirectory: String?
+    @State private var providerEnvironmentID: String?
 
     private var agent: AgentSummary? { model.agents.first { $0.id == agentID } }
+    private var defaultEnvironmentID: String { agent?.environmentId ?? "local" }
+    private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
+    private var providerUsageNamespace: String { environmentID == "local" ? model.serverAddress : model.serverAddress + "#" + environmentID }
+    private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
+    private var workdir: String { (changesEnvironment ? selectedDirectory : nil) ?? agent?.workdir ?? "" }
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: model) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
-    private var aiProvider: AIProviderSummary? { aiProviders.first { $0.id == aiProviderID } }
+    private var aiProvider: AIProviderSummary? {
+        providerEnvironmentID == environmentID ? aiProviders.first { $0.id == aiProviderID } : nil
+    }
     private var availableModels: [AIProviderModel] { aiProvider?.models?.availableModels ?? [] }
     private var aiProviderName: String {
         guard let aiProvider else { return "选择 AI 提供商" }
@@ -114,7 +126,9 @@ struct NewConversationView: View {
     }
     private var thoughtLevelSelection: NewConversationAIProviderModelSelection? {
         guard let aiProvider, aiProvider.available, !modelID.isEmpty, aiProvider.models != nil else { return nil }
-        return NewConversationAIProviderModelSelection(aiProviderID: aiProvider.aiProviderId, aiProviderType: aiProvider.type, modelID: modelID)
+        return NewConversationAIProviderModelSelection(
+            aiProviderID: aiProvider.aiProviderId, aiProviderType: aiProvider.type, modelID: modelID, environmentID: environmentID
+        )
     }
     private var isLinkingThoughtLevels: Bool {
         guard let selection = thoughtLevelSelection else { return false }
@@ -126,7 +140,7 @@ struct NewConversationView: View {
             || isLinkingThoughtLevels
             || isImportingAttachments
             || agentID.isEmpty
-            || agent?.workdir.isEmpty == true
+            || workdir.isEmpty
             || aiProvider?.available != true
             || (message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
@@ -137,8 +151,8 @@ struct NewConversationView: View {
             aiProviderType: aiProvider.type,
             modelID: modelID,
             thoughtLevelID: thoughtLevelID.isEmpty ? nil : thoughtLevelID,
-            workdir: agent.workdir,
-            bindingVersion: agent.bindingVersion, environmentID: agent.environmentId
+            workdir: workdir,
+            bindingVersion: agent.bindingVersion, environmentID: environmentSelection.isEmpty ? nil : environmentID
         )
     }
 
@@ -154,7 +168,17 @@ struct NewConversationView: View {
         .task(id: model.connectionRevision) {
             model.refreshMessagePresets()
             guard model.connectionState.isConnected else { return }
-            await load(preserveSelection: true)
+            do {
+                environments = try await model.executionEnvironments()
+            } catch is CancellationError {
+                return
+            } catch {
+                present(error)
+            }
+        }
+        .task(id: [String(model.connectionRevision), environmentID]) {
+            guard model.connectionState.isConnected else { return }
+            await load(preserveSelection: providerEnvironmentID == environmentID)
         }
         .task(id: thoughtLevelSelection) {
             await refreshThoughtLevels(for: thoughtLevelSelection)
@@ -215,20 +239,33 @@ struct NewConversationView: View {
                 text: $message,
                 focus: $composerFocused,
                 identifier: "new-conversation-message",
-                workdir: agent?.workdir, environmentID: agent?.environmentId
+                workdir: workdir, environmentID: environmentID
             )
 
             ChatComposerToolbar {
+                ChatExecutionEnvironmentControls(
+                    environments: environments,
+                    selection: Binding(get: { environmentSelection }, set: { id in
+                        environmentSelection = id
+                        selectedDirectory = nil
+                        hasExplicitConfigurationSelection = false
+                        pendingPresetThoughtLevel = nil
+                    }),
+                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment",
+                    directory: changesEnvironment && model.can("file.read")
+                        ? ChatExecutionTarget(environmentID: environmentID, workdir: workdir.isEmpty ? nil : workdir) : nil,
+                    onDirectoryChange: { selectedDirectory = $0 }
+                )
                 configurationControls
                 ChatComposerDurationChip(label: "0ms")
                 ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
                 ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
 
                 if model.can("stats.read") {
-                    SystemResourcesCard(environmentID: agent.map { $0.environmentId ?? "local" }, placement: .composer)
+                    SystemResourcesCard(environmentID: environmentID, placement: .composer)
                 }
                 if let aiProvider {
-                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: agent?.environmentId)
+                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: environmentID)
                         .id(aiProvider.type)
                 }
 
@@ -275,7 +312,7 @@ struct NewConversationView: View {
                 ChatComposerAgentFooter(
                     agentID: agent.id,
                     name: agent.displayName,
-                    workdir: agent.workdir,
+                    workdir: workdir,
                     avatarUrl: agent.avatarUrl,
                     dismissKeyboard: { composerFocused = false }
                 )
@@ -368,28 +405,31 @@ struct NewConversationView: View {
     private var rowDivider: some View { Divider().overlay(SophiaTheme.divider) }
 
     private func load(preserveSelection: Bool = false) async {
+        let requestedEnvironment = environmentID
         loading = true
         waitingForValidation = false
         validationTimedOut = false
-        defer { loading = false }
+        defer { if requestedEnvironment == environmentID { loading = false } }
         do {
             var didInitializeSelection = preserveSelection && !aiProviderID.isEmpty
             var receivedSnapshot = false
             for attempt in 1...15 {
                 try Task.checkCancellation()
                 let snapshot: [AIProviderSummary]
-                if let environmentID = agent?.environmentId, environmentID != "local" {
-                    snapshot = try await model.apiClient().aiProviders(environmentID: environmentID).aiProviderList
+                if requestedEnvironment != "local" {
+                    snapshot = try await model.apiClient().aiProviders(environmentID: requestedEnvironment).aiProviderList
                 } else {
                     snapshot = try await model.aiProviderCatalog()
                 }
                 try Task.checkCancellation()
+                guard requestedEnvironment == environmentID else { return }
                 receivedSnapshot = true
                 guard !snapshot.isEmpty else {
                     throw APIError(summary: "没有可用的 AI 提供商", detail: "GET /api/v1/ai-provider/list 返回空列表。")
                 }
                 let selectedWasAvailable = aiProvider?.available == true
                 aiProviders = snapshot
+                providerEnvironmentID = requestedEnvironment
                 if !didInitializeSelection || !snapshot.contains(where: { $0.id == aiProviderID }) {
                     applyAgentDefaults()
                     didInitializeSelection = true
@@ -569,7 +609,8 @@ struct NewConversationView: View {
         do {
             let state = try await model.relinkACPThoughtLevels(
                 aiProviderType: selection.aiProviderType,
-                modelID: selection.modelID
+                modelID: selection.modelID,
+                environmentID: selection.environmentID
             )
             try Task.checkCancellation()
             guard thoughtLevelSelection == selection, thoughtLevelRequestID == requestID else { return }
@@ -622,7 +663,7 @@ struct NewConversationView: View {
                     command: item.type,
                     note: item.available ? nil : item.availabilityLabel,
                     disabled: !item.available && item.id != aiProviderID,
-                    usage: aiProviderUsageSummaries.summary(aiProvider: item),
+                    usage: aiProviderUsageSummaries.summary(aiProvider: item, namespace: providerUsageNamespace),
                     retry: { Task { await loadAIProviderUsageSummaries() } }
                 )
             }
@@ -637,7 +678,7 @@ struct NewConversationView: View {
     /// 打开“选择 AI 提供商”弹窗时读取每个 AI 提供商的版本号与用量：先出缓存，再后台刷新。
     /// 失败不占用节流窗口，所以行内“重试”按钮直接再调一次。
     private func loadAIProviderUsageSummaries() async {
-        await aiProviderUsageSummaries.load(aiProviders: aiProviders, model: model)
+        await aiProviderUsageSummaries.load(aiProviders: aiProviders, model: model, environmentID: environmentID == "local" ? nil : environmentID)
     }
 
     private func selectionBinding(for picker: ChatLaunchConfigurationPicker) -> Binding<String> {
@@ -658,6 +699,10 @@ struct NewConversationView: View {
 
     private func create() async {
         guard !cannotCreate, let aiProvider, let payload = currentCreatePayload else { return }
+        guard !ChatComposerReferences(message).files.contains(where: { $0.environmentID != environmentID }) else {
+            present(APIError(summary: "请重新引用文件", detail: "文件来自其他执行环境，请重新引用或作为附件发送。".localizedForApp))
+            return
+        }
         let generation = model.currentConnectionGeneration
         let submittedMessage = message
         let submittedImports = model.importedChatAttachments
@@ -676,10 +721,11 @@ struct NewConversationView: View {
                 modelId: payload.modelID,
                 aiProviderType: payload.aiProviderType,
                 acpThoughtLevel: payload.thoughtLevelID,
-                workdir: nil,
+                workdir: changesEnvironment ? payload.workdir : nil,
                 agentId: payload.agentID,
                 clientMessageId: createIntent.id,
-                bindingVersion: payload.bindingVersion
+                bindingVersion: payload.bindingVersion,
+                environmentId: payload.environmentID
             )
             let jobID = try await model.createJob(request: request)
             guard generation == model.currentConnectionGeneration else { return }
@@ -717,7 +763,7 @@ struct NewConversationView: View {
                 shareToken: nil,
                 aiProviderId: payload.aiProviderType,
                 acpThoughtLevel: payload.thoughtLevelID,
-                environmentId: payload.environmentID, agentBindingVersion: payload.bindingVersion
+                environmentId: payload.environmentID ?? defaultEnvironmentID, agentBindingVersion: payload.bindingVersion
             )
             model.beginOptimisticJobExecution(id: jobID, fallback: summary)
             onCreated(ChatRoute(

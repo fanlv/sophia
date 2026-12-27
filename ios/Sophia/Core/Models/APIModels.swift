@@ -774,6 +774,9 @@ struct ExecutionEnvironmentInfo: Decodable, Identifiable, Hashable, Sendable {
     let lastSeen: Int64?
     let roots: [String]?
     let capabilities: [String]?
+    var canExecute: Bool? = nil
+    var icon: String? = nil
+    var defaultIcon: String? = nil
 
     var displayName: String { id == "local" ? "本机".localizedForApp : name }
 
@@ -801,6 +804,7 @@ struct ExecutionEnvironmentPairingCode: Decodable, Sendable {
 
 struct ExecutionEnvironmentUpdate: Encodable, Sendable {
     var name: String? = nil
+    var icon: String? = nil
     var roots: [String]? = nil
     var disabled: Bool? = nil
     var grants: [String: [String]]? = nil
@@ -2118,6 +2122,14 @@ struct HistoryMessage: Decodable, Identifiable, Hashable, Sendable {
     let roundUsage: RoundUsage?
     let handoffPrompt: HandoffPromptReference?
     let providerHandoff: AIProviderHandoff?
+    let environmentHandoff: ExecutionEnvironmentHandoff?
+    let environmentId: String?
+    let workdir: String?
+}
+
+struct ExecutionEnvironmentHandoff: Decodable, Hashable, Sendable {
+    let fromEnvironmentId: String
+    let toEnvironmentId: String
 }
 
 struct AIProviderHandoff: Decodable, Hashable, Sendable {
@@ -2146,6 +2158,7 @@ struct ChatReplyIdentity: Hashable, Sendable {
     let iconUrl: String?
     let modelID: String?
     let thoughtLevelID: String?
+    var environmentID: String? = nil
 }
 
 struct ChatMessage: Identifiable, Hashable, Sendable {
@@ -2206,6 +2219,9 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
     var roundFinishedAt: Int64?
     var handoffPrompt: HandoffPromptReference?
     var providerHandoff: AIProviderHandoff?
+    var environmentHandoff: ExecutionEnvironmentHandoff?
+    var environmentID: String?
+    var workdir: String?
 
     init(
         id: String,
@@ -2310,6 +2326,9 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         roundUsage = history.roundUsage
         handoffPrompt = history.handoffPrompt
         providerHandoff = history.providerHandoff
+        environmentHandoff = history.environmentHandoff
+        environmentID = history.environmentId
+        workdir = history.workdir
     }
 }
 
@@ -2322,6 +2341,9 @@ struct ServerEvent: Decodable, Sendable {
     let modelId: String?
     let acpThoughtLevel: String?
     let providerHandoff: AIProviderHandoff?
+    let environmentHandoff: ExecutionEnvironmentHandoff?
+    let environmentId: String?
+    let workdir: String?
     let name: String?
     let value: ServerEventValue?
     let timestamp: Int64?
@@ -2341,7 +2363,7 @@ struct ServerEvent: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, sessionId, clientMessageId, name, value, timestamp, messageId, role, delta, message, text
-        case runId, aiProviderId, modelId, acpThoughtLevel, providerHandoff
+        case runId, aiProviderId, modelId, acpThoughtLevel, providerHandoff, environmentHandoff, environmentId, workdir
         case code, toolCallId, toolCallName, toolCallStatus, replace, external, runOutcome, totalTurnDurationMs
     }
 
@@ -2355,6 +2377,9 @@ struct ServerEvent: Decodable, Sendable {
         modelId = try values.decodeIfPresent(String.self, forKey: .modelId)
         acpThoughtLevel = try values.decodeIfPresent(String.self, forKey: .acpThoughtLevel)
         providerHandoff = try values.decodeIfPresent(AIProviderHandoff.self, forKey: .providerHandoff)
+        environmentHandoff = try values.decodeIfPresent(ExecutionEnvironmentHandoff.self, forKey: .environmentHandoff)
+        environmentId = try values.decodeIfPresent(String.self, forKey: .environmentId)
+        workdir = try values.decodeIfPresent(String.self, forKey: .workdir)
         name = try values.decodeIfPresent(String.self, forKey: .name)
         value = try values.decodeIfPresent(ServerEventValue.self, forKey: .value)
         timestamp = try values.decodeIfPresent(Int64.self, forKey: .timestamp)
@@ -2408,6 +2433,7 @@ struct CreateJobRequest: Encodable, Sendable {
     let clientMessageId: String?
     let groupChat: Bool?
     let bindingVersion: UInt64?
+    let environmentId: String?
 
     init(
         modelId: String,
@@ -2417,9 +2443,11 @@ struct CreateJobRequest: Encodable, Sendable {
         agentId: String,
         clientMessageId: String? = nil,
         groupChat: Bool? = nil,
-        bindingVersion: UInt64? = nil
+        bindingVersion: UInt64? = nil,
+        environmentId: String? = nil
     ) {
         self.bindingVersion = bindingVersion
+        self.environmentId = environmentId
         self.modelId = modelId
         self.aiProviderType = aiProviderType
         self.acpThoughtLevel = acpThoughtLevel
@@ -2428,6 +2456,11 @@ struct CreateJobRequest: Encodable, Sendable {
         self.clientMessageId = clientMessageId
         self.groupChat = groupChat
     }
+}
+
+struct ChatExecutionTarget: Hashable, Sendable {
+    let environmentID: String
+    let workdir: String?
 }
 
 struct SendMessageRequest: Encodable, Sendable {
@@ -2466,6 +2499,8 @@ struct SendMessageRequest: Encodable, Sendable {
     let clientMessageId: String
     let acpThoughtLevel: String?
     let bypassCommand: Bool
+    let environmentId: String?
+    let workdir: String?
 
     init(
         messages: [Message],
@@ -2474,7 +2509,8 @@ struct SendMessageRequest: Encodable, Sendable {
         sessionId: String?,
         clientMessageId: String,
         acpThoughtLevel: String?,
-        bypassCommand: Bool = false
+        bypassCommand: Bool = false,
+        executionTarget: ChatExecutionTarget? = nil
     ) {
         self.messages = messages
         self.modelId = modelId
@@ -2483,6 +2519,8 @@ struct SendMessageRequest: Encodable, Sendable {
         self.clientMessageId = clientMessageId
         self.acpThoughtLevel = acpThoughtLevel
         self.bypassCommand = bypassCommand
+        self.environmentId = executionTarget?.environmentID
+        self.workdir = executionTarget?.workdir
     }
 }
 

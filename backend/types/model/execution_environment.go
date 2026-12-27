@@ -22,6 +22,8 @@ type ExecutionEnvironmentEvent struct {
 type ExecutionEnvironment struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
+	Icon         string   `json:"icon,omitempty"`
+	DefaultIcon  string   `json:"defaultIcon,omitempty"`
 	Hostname     string   `json:"hostname,omitempty"`
 	PeerIP       string   `json:"peerIp,omitempty"`
 	OS           string   `json:"os,omitempty"`
@@ -32,4 +34,5 @@ type ExecutionEnvironment struct {
 	LastSeen     int64    `json:"lastSeen,omitempty"`
 	Roots        []string `json:"roots,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
+	CanExecute   bool     `json:"canExecute"`
 }

@@ -3,18 +3,21 @@ package model
 import "github.com/fanlv/sophia/backend/types/chatmessage"
 
 type HistoryMessage struct {
-	ID               string                  `json:"id"`
-	Role             MessageRole             `json:"role"`
-	Content          string                  `json:"content"`
-	ReasoningContent string                  `json:"reasoningContent,omitempty"`
-	ToolCallID       string                  `json:"toolCallId,omitempty"`
-	ToolCalls        []ToolCallInfo          `json:"toolCalls,omitempty"`
-	ImageUrls        []string                `json:"imageUrls,omitempty"`
-	FileAttachments  []FileAttachment        `json:"fileAttachments,omitempty"`
-	IsShellOutput    bool                    `json:"isShellOutput,omitempty"`
-	IsThinking       bool                    `json:"isThinking,omitempty"`
-	HandoffPrompt    *HandoffPromptReference `json:"handoffPrompt,omitempty"`
-	ProviderHandoff  *AIProviderHandoff      `json:"providerHandoff,omitempty"`
+	ID                 string                       `json:"id"`
+	Role               MessageRole                  `json:"role"`
+	Content            string                       `json:"content"`
+	ReasoningContent   string                       `json:"reasoningContent,omitempty"`
+	ToolCallID         string                       `json:"toolCallId,omitempty"`
+	ToolCalls          []ToolCallInfo               `json:"toolCalls,omitempty"`
+	ImageUrls          []string                     `json:"imageUrls,omitempty"`
+	FileAttachments    []FileAttachment             `json:"fileAttachments,omitempty"`
+	IsShellOutput      bool                         `json:"isShellOutput,omitempty"`
+	IsThinking         bool                         `json:"isThinking,omitempty"`
+	HandoffPrompt      *HandoffPromptReference      `json:"handoffPrompt,omitempty"`
+	ProviderHandoff    *AIProviderHandoff           `json:"providerHandoff,omitempty"`
+	EnvironmentHandoff *ExecutionEnvironmentHandoff `json:"environmentHandoff,omitempty"`
+	EnvironmentID      string                       `json:"environmentId,omitempty"`
+	Workdir            string                       `json:"workdir,omitempty"`
 	// Failed is true for role=tool messages whose stored content carries
 	// the "[failed] " prefix. The server detects the prefix once and
 	// surfaces this flag so the frontend can paint the tool bubble with
@@ -52,6 +55,18 @@ type HandoffPromptReference struct {
 type AIProviderHandoff struct {
 	FromAIProviderID string `json:"fromAIProviderId"`
 	ToAIProviderID   string `json:"toAIProviderId"`
+}
+
+type ExecutionEnvironmentHandoff struct {
+	FromEnvironmentID string `json:"fromEnvironmentId"`
+	ToEnvironmentID   string `json:"toEnvironmentId"`
+}
+
+func NewExecutionEnvironmentHandoff(from, to string) *ExecutionEnvironmentHandoff {
+	if from == "" || to == "" || from == to {
+		return nil
+	}
+	return &ExecutionEnvironmentHandoff{FromEnvironmentID: from, ToEnvironmentID: to}
 }
 
 type ToolCallInfo struct {
