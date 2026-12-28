@@ -300,7 +300,8 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 				id = fmt.Sprintf("%s:%d", id, i)
 			}
 			state := string(item.State)
-			if item.State != model.QueuedMessageStateProcessing && job.MessageQueuePaused && item.Error == "" {
+			if item.State == model.QueuedMessageStateQueued && job.MessageQueuePaused &&
+				(item.Error == "" || job.MessageQueuePauseReason == model.MessageQueuePauseRunFailed) {
 				state = "paused"
 			}
 			key := groupChatQuestionKey{sessionID, id}

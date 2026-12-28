@@ -210,6 +210,9 @@ export function ChatInput({
   const queuedCount = queuedMessages?.length ?? 0;
   const hasQueued = queuedCount > 0 || messageQueuePaused;
   const queueBlocked = messageQueuePauseReason === 'blocked';
+  const queuePauseLabel = messageQueuePauseReason === 'run_failed'
+    ? 'chat.queueRunFailed'
+    : queueBlocked ? 'chat.queueBlocked' : 'chat.queuePaused';
   const { isDraggingAttachment, attachmentDropHandlers } = useAttachmentDrop(addAttachments, composerLocked);
 
   useEffect(() => {
@@ -404,7 +407,7 @@ export function ChatInput({
             <div className="chat-queued-status">
               <ClockIcon className="chat-queued-clock" />
               <span>{messageQueuePaused
-                ? t(queueBlocked ? 'chat.queueBlocked' : 'chat.queuePaused')
+                ? t(queuePauseLabel)
                 : t('chat.queuedCount', { count: queuedCount })}</span>
             </div>
             {messageQueuePaused && !queueBlocked && onContinueMessageQueue && (

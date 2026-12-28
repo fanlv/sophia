@@ -342,6 +342,7 @@
     "cancelQueue": "取消排队",
     "queuedCount": "{{count}} 条消息待发送",
     "queuePaused": "队列已暂停",
+    "queueRunFailed": "上一条消息执行失败，队列已暂停",
     "queueBlocked": "队列已阻塞，请删除失败消息",
     "continueQueue": "继续队列",
     "commandUnavailableWhileRunning": "当前消息执行中，此命令不能排队；请稍后重试。",
@@ -833,6 +834,8 @@
     "projectConventions": {
       "path": "目录路径",
       "addDirectory": "添加目录",
+      "moveUp": "上移 {{name}}",
+      "moveDown": "下移 {{name}}",
       "remove": "移除",
       "empty": "暂无已配置的项目目录。"
     },

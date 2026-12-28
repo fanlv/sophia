@@ -1,6 +1,6 @@
 .ws-settings {
-  max-width: 54rem;
-  margin-inline: auto;
+  container: agent-settings / inline-size;
+  inline-size: 100%;
 }
 
 .ws-settings-header {
@@ -142,6 +142,18 @@
   font-size: var(--text-caption);
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+@container agent-settings (min-width: 44rem) {
+  .ws-settings-row-metadata {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 20px;
+  }
+
+  .ws-settings-row-meta {
+    max-inline-size: 100%;
+  }
 }
 
 .ws-settings-row-meta svg {

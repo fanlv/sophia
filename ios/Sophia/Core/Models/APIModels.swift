@@ -799,8 +799,35 @@ struct ProjectConventionDirectory: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct ProjectConventionDirectoriesResponse: Decodable, Sendable {
+    struct Group: Identifiable {
+        let id: String
+        let environment: ExecutionEnvironmentInfo?
+        let directories: [ProjectConventionDirectory]
+    }
+
     let directories: [ProjectConventionDirectory]
     let environments: [ExecutionEnvironmentInfo]
+
+    var directoryGroups: [Group] {
+        let groups = Dictionary(grouping: directories, by: \.environmentId)
+        var seen = Set<String>()
+        return directories.compactMap { directory in
+            let id = directory.environmentId
+            guard seen.insert(id).inserted, let group = groups[id] else { return nil }
+            return Group(id: id, environment: environments.first { $0.id == id }, directories: group)
+        }
+    }
+}
+
+struct ProjectConventionOrderChange: Encodable {
+    struct Entry: Encodable {
+        let environmentId: String
+        var path: String? = nil
+    }
+
+    let entry: Entry
+    let anchor: Entry
+    let after: Bool
 }
 
 struct ExecutionEnvironmentPairingCode: Decodable, Sendable {

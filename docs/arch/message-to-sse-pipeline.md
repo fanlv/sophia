@@ -16,7 +16,8 @@ Web 和 iOS 用 HTTP 创建任务、发送消息和读取历史，用 SSE 接收
 
 - `POST /api/v1/job/create` 建立普通任务。发送到 `POST /api/v1/job/:jobId/message`，通过
   `clientMessageId` 关联乐观气泡、后端回执和历史条目。结果未知时可用相同 ID 和相同请求重试。
-- `JobMessage` 解析请求和执行目标。普通 Job 忙碌时将消息及目标保存到服务端队列，等当前轮次结束后再调度。
+- `JobMessage` 解析请求和执行目标。普通 Job 忙碌时将消息及目标保存到服务端队列。当前轮成功后按顺序发送下一条。
+  当前轮执行失败时，待发消息保留在队列中，用户点击「继续队列」后恢复发送。
   `GET /api/v1/job/:jobId/message/:messageId` 可查询本次提交的回执。
 - `jobService.SendMessage` 启动异步轮次。`JobRunner.RunIteration` 按 Session 的环境、工作目录和 AI 提供商版本执行。
   已识别的对话命令可直接返回结果和临时事件。 [路由](../../backend/cmd/web/api.go) · [受理入口](../../backend/cmd/web/handler/job_message.go) · [队列](../../backend/services/job/message_queue.go)

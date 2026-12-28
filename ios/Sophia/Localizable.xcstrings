@@ -24085,6 +24085,22 @@
         }
       }
     },
+    "上一条消息执行失败，队列已暂停" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queue paused after the last message failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一条消息执行失败，队列已暂停"
+          }
+        }
+      }
+    },
     "阻塞删除的 Job：%@" : {
       "extractionState" : "stale",
       "localizations" : {

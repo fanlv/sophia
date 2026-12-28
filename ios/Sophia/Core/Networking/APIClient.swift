@@ -448,6 +448,10 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
+    func moveProjectConventionDirectory(_ change: ProjectConventionOrderChange) async throws -> ProjectConventionDirectoriesResponse {
+        try await request(path: "api/v1/project-conventions/directories", method: "PATCH", body: change)
+    }
+
     func executionEnvironmentDetail(id: String) async throws -> ExecutionEnvironmentDetail {
         try await request(path: "api/v1/execution-environments/\(id)")
     }

@@ -67,6 +67,7 @@ const (
 
 const (
 	MessageQueuePauseUserStopped = "user_stopped"
+	MessageQueuePauseRunFailed   = "run_failed"
 	MessageQueuePauseBlocked     = "blocked"
 	MessageQueuePauseEnvironment = "environment_waiting"
 )

@@ -252,7 +252,7 @@ func (s *serviceImpl) DeleteQueuedMessage(ctx context.Context, jobID, clientMess
 	receipt.State = model.ClientMessageStateDeleted
 	receipt.FinishedAt = s.nowMillis()
 	job.ClientMessageReceipts[clientMessageID] = receipt
-	if len(job.MessageQueue) == 0 && job.Status != model.JobStatusRunning {
+	if job.Status != model.JobStatusRunning && firstWaitingQueueIndex(job.MessageQueue) < 0 {
 		job.MessageQueuePaused = false
 		job.MessageQueuePauseReason = ""
 	} else if index == 0 && item.State == model.QueuedMessageStateBlocked && job.MessageQueuePauseReason == model.MessageQueuePauseBlocked {
@@ -378,6 +378,20 @@ func (s *serviceImpl) PauseMessageQueueForStop(ctx context.Context, jobID string
 	lock.Unlock()
 	s.publishMessageQueueChanged(jobID)
 	return true, nil
+}
+
+func pauseMessageQueueAfterFailureLocked(job *model.Job) bool {
+	if job.Mode != model.JobModeInteractive || firstWaitingQueueIndex(job.MessageQueue) < 0 {
+		return false
+	}
+	// An environment wait can resume automatically. A failed run needs confirmation.
+	if job.MessageQueuePaused && job.MessageQueuePauseReason != model.MessageQueuePauseEnvironment {
+		return false
+	}
+	job.MessageQueuePaused = true
+	job.MessageQueuePauseReason = model.MessageQueuePauseRunFailed
+	job.MessageQueueVersion++
+	return true
 }
 
 func (s *serviceImpl) clearEmptyMessageQueuePause(ctx context.Context, jobID string) {
@@ -541,7 +555,7 @@ func (s *serviceImpl) blockMessageQueueHead(jobID, clientMessageID string, cause
 	if job != nil {
 		firstWaiting = firstWaitingQueueIndex(job.MessageQueue)
 	}
-	if job == nil || firstWaiting < 0 || job.MessageQueue[firstWaiting].ID != clientMessageID {
+	if job == nil || job.MessageQueuePaused || firstWaiting < 0 || job.MessageQueue[firstWaiting].ID != clientMessageID {
 		s.mu.Unlock()
 		return
 	}

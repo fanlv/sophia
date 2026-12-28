@@ -74,6 +74,8 @@ func (s *serviceImpl) stopJob(ctx context.Context, job *model.Job) terminalSnaps
 	s.mu.Lock()
 	resolution := s.applyTerminalStatusLocked(job, model.JobStatusStopped)
 	snap := captureTerminalSnapshotLocked(job, model.RunOutcomeStopped, "", s.nowMillis)
+	// A run deadline is recorded as stopped, but still requires confirmation before dispatch.
+	snap.queuePauseChanged = ctx.Err() == context.DeadlineExceeded && pauseMessageQueueAfterFailureLocked(job)
 	s.mu.Unlock()
 	s.persistAndPublishTerminalUnderPersistLock(ctx, job, snap, jobRunActionStop)
 	logLifecycleTerminal(ctx, job.ID, jobRunActionStop, snap.finalStatus, snap.runOutcome, resolution, snap.failMessage)
@@ -100,6 +102,7 @@ func (s *serviceImpl) failJob(ctx context.Context, job *model.Job, message strin
 		job.Progress.LastError = message
 	}
 	snap := captureTerminalSnapshotLocked(job, model.RunOutcomeFailed, message, s.nowMillis)
+	snap.queuePauseChanged = pauseMessageQueueAfterFailureLocked(job)
 	s.mu.Unlock()
 	s.persistAndPublishTerminalUnderPersistLock(ctx, job, snap, jobRunActionFail)
 	logLifecycleTerminal(ctx, job.ID, jobRunActionFail, snap.finalStatus, snap.runOutcome, resolution, snap.failMessage)
@@ -197,6 +200,7 @@ type terminalSnapshot struct {
 	runOutcome          model.RunOutcome
 	failMessage         string
 	totalTurnDurationMs int64
+	queuePauseChanged   bool
 }
 
 // captureTerminalSnapshotLocked snapshots the terminal-event-relevant fields
@@ -309,6 +313,9 @@ func (s *serviceImpl) persistAndPublishTerminalUnderPersistLock(ctx context.Cont
 	// already recorded the same fingerprint and are de-duplicated here.
 	s.recordCurrentJobObservation(job.ID)
 	s.publishTerminalEvent(job.ID, snap.finalStatus, snap.failMessage, snap.runOutcome, snap.terminalAt, snap.totalTurnDurationMs)
+	if snap.queuePauseChanged {
+		s.publishMessageQueueChanged(job.ID)
+	}
 }
 
 // recordTerminalPersistError annotates the in-memory job progress with a

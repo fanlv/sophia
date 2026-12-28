@@ -550,13 +550,11 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
   const refreshMessageQueue = useCallback(async (targetJobId?: string) => {
     const id = targetJobId || jobId;
-    if (!id || isPublic) return null;
+    if (!id || isPublic) return;
     const response = await fetch(`/api/v1/job/${encodeURIComponent(id)}/message-queue`);
     if (!response.ok) throw new Error(await readHTTPError(response));
     const body = await response.json();
-    const snapshot = body?.queue as MessageQueueSnapshot | undefined;
-    applyMessageQueueSnapshot(snapshot);
-    return snapshot || null;
+    applyMessageQueueSnapshot(body?.queue as MessageQueueSnapshot | undefined);
   }, [applyMessageQueueSnapshot, isPublic, jobId]);
 
   // The terminal event and the persisted snapshot share a finish timestamp.
@@ -1032,9 +1030,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         // the live SSE stream; reloading from disk would race with the
         // in-memory state and produce duplicates (history IDs can differ
         // from streaming IDs for thinking/tool messages).
-        if (event.jobId) void refreshMessageQueue(event.jobId).then((queue) => {
-          if (queue?.willContinue) { setIsLoading(true); return; }
-        }).catch((err) => console.warn('[useJobChat] JOB_COMPLETED queue sync failed:', err));
+        if (event.jobId) void refreshMessageQueue(event.jobId)
+          .catch((err) => console.warn('[useJobChat] JOB_COMPLETED queue sync failed:', err));
         if (event.jobId) syncJobStateRef.current(event.jobId, undefined, true).catch((err) => console.warn('[useJobChat] JOB_COMPLETED syncJobState failed:', err));
         break;
       }
@@ -1052,9 +1049,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           placeholderReason:
             runOutcome === 'failed' ? 'job_failed' : 'interrupted',
         });
-        if (event.jobId) void refreshMessageQueue(event.jobId).then((queue) => {
-          if (queue?.willContinue) { setIsLoading(true); return; }
-        }).catch((err) => console.warn('[useJobChat] JOB_STOPPED queue sync failed:', err));
+        if (event.jobId) void refreshMessageQueue(event.jobId)
+          .catch((err) => console.warn('[useJobChat] JOB_STOPPED queue sync failed:', err));
         if (event.jobId) syncJobStateRef.current(event.jobId, undefined, true).catch((err) => console.warn('[useJobChat] JOB_STOPPED syncJobState failed:', err));
         break;
       }
@@ -1073,9 +1069,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           placeholderReason:
             runOutcome === 'stopped' ? 'interrupted' : 'job_failed',
         });
-        if (event.jobId) void refreshMessageQueue(event.jobId).then((queue) => {
-          if (queue?.willContinue) { setIsLoading(true); return; }
-        }).catch((err) => console.warn('[useJobChat] JOB_FAILED queue sync failed:', err));
+        if (event.jobId) void refreshMessageQueue(event.jobId)
+          .catch((err) => console.warn('[useJobChat] JOB_FAILED queue sync failed:', err));
         if (event.jobId) syncJobStateRef.current(event.jobId, undefined, true).catch((err) => console.warn('[useJobChat] JOB_FAILED syncJobState failed:', err));
         break;
       }
@@ -1925,14 +1920,15 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
       if (isTerminal) {
         if (job.finishedAt) recordJobFinishedAt(job.finishedAt);
-        let queueWillContinue = false;
         if (job.mode !== 'graph') {
           try {
-            queueWillContinue = !!(await refreshMessageQueue(id))?.willContinue;
+            await refreshMessageQueue(id);
           } catch (queueError) {
             console.warn('[useJobChat] terminal queue sync failed:', queueError);
           }
         }
+        if (gen !== syncGenerationRef.current) return;
+        const queueWillContinue = job.mode !== 'graph' && messageQueueWillContinueRef.current;
         const hasPendingRunStart = eventStreamReadyWaitersRef.current.size > 0;
         // For graph jobs "running" is owned by the graph run status snapshot
         // (applyGraphRunStatusSnapshot / GraphRunProgress), NOT job.status — the
@@ -2883,7 +2879,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     }
     const body = await response.json();
     applyMessageQueueSnapshot(body?.queue as MessageQueueSnapshot);
-    setIsLoading(!!body?.queue?.willContinue);
   }, [applyMessageQueueSnapshot, isPublic, jobId]);
 
   const clearQueuedMessages = useCallback(() => {

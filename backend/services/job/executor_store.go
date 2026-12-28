@@ -387,6 +387,7 @@ func (s *serviceImpl) reconcileLoadedJob(ctx context.Context, repo repository.Jo
 		// interval as turn execution time when repairing the stale run.
 		j.TurnDurationPending = false
 		j.Progress.LastError = "interrupted: process restarted while running"
+		pauseMessageQueueAfterFailureLocked(j)
 		if clientMessageID := j.ActiveClientMessageID; clientMessageID != "" {
 			if receipt, ok := j.ClientMessageReceipts[clientMessageID]; ok {
 				receipt.State = model.ClientMessageStateInterrupted

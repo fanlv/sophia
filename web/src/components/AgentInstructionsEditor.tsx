@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  listProjectConventionDirectories, projectConventionDirectoryKey,
+  groupProjectConventionDirectories, listProjectConventionDirectories, projectConventionDirectoryKey,
   type ProjectConventionDirectories,
 } from '../api/projectConventions';
 import { useAuthPrincipal } from '../auth';
@@ -32,16 +32,16 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
   const [directoryKey, setDirectoryKey] = useState('');
   const [selectedFile, setSelectedFile] = useState<InstructionsFile>();
   const target = file ?? selectedFile ?? 'AGENTS.md';
-  const directoryOptions = catalog?.directories.map(item => {
-    const id = item.environmentId;
-    const environment = id === 'local' ? t('executionEnvironments.local')
-      : catalog?.environments.find(entry => entry.id === id)?.name || id;
-    return { key: projectConventionDirectoryKey(item), label: `${environment} · ${item.path}`, directory: item };
-  }) ?? [];
-  const selectedDirectory = directoryOptions.find(option => option.key === directoryKey) ?? directoryOptions[0];
-  const directory = selectedDirectory?.directory.path.replace(/\/+$/, '') ?? '';
+  const directoryGroups = catalog ? groupProjectConventionDirectories(catalog).map(group => ({
+    ...group,
+    label: group.environmentId === 'local' ? t('executionEnvironments.local') : group.environment?.name || group.environmentId,
+  })) : [];
+  const selectedDirectory = catalog?.directories.find(item => projectConventionDirectoryKey(item) === directoryKey) ?? catalog?.directories[0];
+  const selectedKey = selectedDirectory ? projectConventionDirectoryKey(selectedDirectory) : '';
+  const directory = selectedDirectory?.path.replace(/\/+$/, '') ?? '';
   const filePath = selectedDirectory ? `${directory}/${target}` : '';
-  const environmentId = selectedDirectory?.directory.environmentId;
+  const environmentId = selectedDirectory?.environmentId;
+  const selectedEnvironmentName = directoryGroups.find(group => group.environmentId === environmentId)?.label;
   const [content, setContent] = useState('');
   const [version, setVersion] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -156,7 +156,7 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
   };
 
   const handleDirectoryChange = (key: string) => {
-    if (key === selectedDirectory?.key) return;
+    if (key === selectedKey) return;
     if (dirty) setDiscardIntent({ kind: 'directory', key });
     else changeDirectory(key);
   };
@@ -173,10 +173,15 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
           <div className="instructions-editor-header">
             <label className="form-field instructions-editor-directory">
               <span>{t('chat.projectInstructions.directory')}</span>
-              <select className="form-control" value={selectedDirectory.key} disabled={saving}
-                title={selectedDirectory.label} onChange={event => handleDirectoryChange(event.target.value)}>
-                {directoryOptions.map(option => (
-                  <option key={option.key} value={option.key}>{option.label}</option>
+              <select className="form-control" value={selectedKey} disabled={saving}
+                title={`${selectedEnvironmentName} · ${selectedDirectory.path}`} onChange={event => handleDirectoryChange(event.target.value)}>
+                {directoryGroups.map(group => (
+                  <optgroup key={group.environmentId} label={group.label}>
+                    {group.directories.map(item => {
+                      const key = projectConventionDirectoryKey(item);
+                      return <option key={key} value={key}>{item.path}</option>;
+                    })}
+                  </optgroup>
                 ))}
               </select>
             </label>
@@ -213,7 +218,7 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
                 <FileTypeIcon name={target} boxed />
                 <div className="instructions-editor-file-label">
                   <span className="instructions-editor-filename">{target}</span>
-                  <span className="instructions-editor-filepath">{directory || '/'}</span>
+                  <span className="instructions-editor-filepath">{selectedEnvironmentName} · {directory || '/'}</span>
                 </div>
               </div>
               {loading ? (

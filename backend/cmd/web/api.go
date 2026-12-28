@@ -89,6 +89,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	conventionDirectories.GET("", h.ProjectConventionDirectories)
 	conventionDirectories.POST("", permit(auth.PermissionConfigWrite), h.ProjectConventionDirectories)
 	conventionDirectories.DELETE("", permit(auth.PermissionConfigWrite), h.ProjectConventionDirectories)
+	conventionDirectories.PATCH("", permit(auth.PermissionConfigWrite), h.MoveProjectConventionDirectory)
 	roles := api.Group("/roles")
 	roles.GET("", permit(auth.PermissionRolesRead), h.RoleList)
 	roles.POST("", permit(auth.PermissionRolesManage), h.RoleCreate)

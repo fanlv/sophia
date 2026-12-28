@@ -347,6 +347,7 @@
     "queuedCount_one": "{{count}} message queued",
     "queuedCount_other": "{{count}} messages queued",
     "queuePaused": "Queue paused",
+    "queueRunFailed": "Queue paused after the last message failed",
     "queueBlocked": "Queue blocked; remove the failed message",
     "continueQueue": "Continue queue",
     "commandUnavailableWhileRunning": "This command cannot be queued while a message is running. Try again when it finishes.",
@@ -846,6 +847,8 @@
     "projectConventions": {
       "path": "Directory path",
       "addDirectory": "Add directory",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
       "remove": "Remove",
       "empty": "No project directories configured."
     },

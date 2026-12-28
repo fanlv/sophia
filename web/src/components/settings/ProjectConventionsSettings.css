@@ -25,9 +25,23 @@
 }
 
 .project-convention-environment {
-  margin: 0 0 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 8px 6px 4px;
+}
+
+.project-convention-environment > h3 {
+  margin: 0;
+  min-width: 0;
   font-size: var(--text-control);
   font-weight: 600;
+}
+
+.project-convention-actions {
+  display: flex;
+  gap: 2px;
 }
 
 .project-convention-directory-list {

@@ -316,23 +316,23 @@ private struct ProjectConventionDirectorySheet: View {
 
     let onSelect: (ProjectConventionDirectory) -> Void
 
-    private var choices: [SophiaChoice] {
-        var choices = (catalog?.directories ?? []).map { directory in
-            let id = directory.environmentId
-            let environment = catalog?.environments.first { $0.id == id }
-            return SophiaChoice(
-                id: directory.id, title: ExecutionEnvironmentLabel.name(for: id, environment: environment),
-                detail: directory.path, detailTruncationMode: .middle,
-                systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment)
+    private var sections: [SophiaChoiceSheet.Section] {
+        (catalog?.directoryGroups ?? []).map { group in
+            SophiaChoiceSheet.Section(
+                title: ExecutionEnvironmentLabel.name(for: group.id, environment: group.environment),
+                choices: group.directories.map { directory in
+                    SophiaChoice(id: directory.id, title: directory.path, systemImage: "folder")
+                }
             )
         }
-        if let error = loadError {
-            choices.append(SophiaChoice(id: "error", title: error.title, footnoteDetail: error.detail, footnoteRetry: {
-                loadError = nil
-                retry += 1
-            }, disabled: true))
-        }
-        return choices
+    }
+
+    private var errorChoices: [SophiaChoice] {
+        guard let error = loadError else { return [] }
+        return [SophiaChoice(id: "error", title: error.title, footnoteDetail: error.detail, footnoteRetry: {
+            loadError = nil
+            retry += 1
+        }, disabled: true)]
     }
 
     private var statusMessage: String? {
@@ -343,7 +343,7 @@ private struct ProjectConventionDirectorySheet: View {
 
     var body: some View {
         SophiaChoiceSheet(
-            title: "工作目录", choices: choices, selection: Binding(get: { "" }, set: select),
+            title: "工作目录", choices: errorChoices, sections: sections, selection: Binding(get: { "" }, set: select),
             accessibilityPrefix: "project-conventions-directory", statusMessage: statusMessage
         )
         .task(id: retry) {

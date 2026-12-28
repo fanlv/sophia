@@ -124,40 +124,47 @@ struct ProjectConventionsSettingsView: View {
 
     @ViewBuilder
     private func directoryList(_ catalog: ProjectConventionDirectoriesResponse) -> some View {
-        if catalog.directories.isEmpty {
+        let groups = catalog.directoryGroups
+        if groups.isEmpty {
             AIProviderSettingsCard {
                 aiProviderSettingsHint("暂无已配置的项目目录。")
             }
         } else {
-            let groups = Dictionary(grouping: catalog.directories, by: \.environmentId)
-            var seen = Set<String>()
-            let environmentIDs = catalog.directories.map(\.environmentId).filter { seen.insert($0).inserted }
-
-            ForEach(environmentIDs, id: \.self) { id in
-                if let directories = groups[id] {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ExecutionEnvironmentLabel(id: id, environment: catalog.environments.first { $0.id == id })
+            let environmentOrder = groups.map { ProjectConventionOrderChange.Entry(environmentId: $0.id) }
+            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                let directoryOrder = group.directories.map {
+                    ProjectConventionOrderChange.Entry(environmentId: $0.environmentId, path: $0.path)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 4) {
+                        ExecutionEnvironmentLabel(id: group.id, environment: group.environment)
                             .font(.sophia(.control, weight: .semibold))
                             .foregroundStyle(SophiaTheme.primaryText)
-                            .padding(.horizontal, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityAddTraits(.isHeader)
-
-                        VStack(spacing: 0) {
-                            ForEach(directories) { directory in
-                                if directory.id != directories.first?.id {
-                                    aiProviderSettingsDivider().padding(.leading, 40)
-                                }
-                                directoryRow(directory)
-                            }
+                        if model.can("config.write"), environmentOrder.count > 1 {
+                            orderButtons(environmentOrder, index: index,
+                                         name: ExecutionEnvironmentLabel.name(for: group.id, environment: group.environment),
+                                         identifier: "environment-\(group.id)")
                         }
-                        .sophiaRecordListStyle()
                     }
+                    .padding(.leading, 4)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.directories.enumerated()), id: \.element.id) { directoryIndex, directory in
+                            if directoryIndex > 0 {
+                                aiProviderSettingsDivider().padding(.leading, 40)
+                            }
+                            directoryRow(directory, order: directoryOrder, index: directoryIndex)
+                        }
+                    }
+                    .sophiaRecordListStyle()
                 }
             }
         }
     }
 
-    private func directoryRow(_ directory: ProjectConventionDirectory) -> some View {
+    private func directoryRow(_ directory: ProjectConventionDirectory, order: [ProjectConventionOrderChange.Entry], index: Int) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
@@ -175,19 +182,24 @@ struct ProjectConventionsSettingsView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.can("config.write") {
-                Button(role: .destructive) { update(directory, remove: true) } label: {
-                    Image(systemName: "minus.circle")
-                        .font(.sophia(.control))
-                        .foregroundStyle(SophiaTheme.failed)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                HStack(spacing: 0) {
+                    if order.count > 1 {
+                        orderButtons(order, index: index, name: directory.path, identifier: directory.id)
+                    }
+                    Button(role: .destructive) { update(directory, remove: true) } label: {
+                        Image(systemName: "minus.circle")
+                            .font(.sophia(.control))
+                            .foregroundStyle(SophiaTheme.failed)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSaving)
+                    .opacity(isSaving ? 0.45 : 1)
+                    .accessibilityLabel(Text("移除"))
+                    .accessibilityValue(Text(verbatim: directory.path))
+                    .accessibilityIdentifier("project-conventions-remove-\(directory.id)")
                 }
-                .buttonStyle(.plain)
-                .disabled(isSaving)
-                .opacity(isSaving ? 0.45 : 1)
-                .accessibilityLabel(Text("移除"))
-                .accessibilityValue(Text(verbatim: directory.path))
-                .accessibilityIdentifier("project-conventions-remove-\(directory.id)")
             }
         }
         .padding(.leading, 16)
@@ -195,15 +207,51 @@ struct ProjectConventionsSettingsView: View {
         .frame(minHeight: 48)
     }
 
+    private func orderButtons(_ order: [ProjectConventionOrderChange.Entry], index: Int, name: String, identifier: String) -> some View {
+        HStack(spacing: 0) {
+            orderButton(order, index: index, offset: -1, name: name, identifier: identifier)
+            orderButton(order, index: index, offset: 1, name: name, identifier: identifier)
+        }
+    }
+
+    private func orderButton(
+        _ order: [ProjectConventionOrderChange.Entry], index: Int, offset: Int, name: String, identifier: String
+    ) -> some View {
+        let after = offset > 0
+        let destination = index + offset
+        let disabled = isSaving || !order.indices.contains(destination)
+        return Button {
+            guard !disabled else { return }
+            let change = ProjectConventionOrderChange(entry: order[index], anchor: order[destination], after: after)
+            save { try await model.moveProjectConventionDirectory(change) }
+        } label: {
+            Image(systemName: after ? "arrow.down" : "arrow.up")
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.accentDeep)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .accessibilityLabel((after ? "下移" : "上移").localizedForApp)
+        .accessibilityValue(Text(verbatim: name))
+        .accessibilityIdentifier("project-conventions-move-\(after ? "down" : "up")-\(identifier)")
+    }
+
     private func update(_ directory: ProjectConventionDirectory, remove: Bool) {
+        save(clearPath: !remove) { try await model.updateProjectConventionDirectory(directory, remove: remove) }
+    }
+
+    private func save(clearPath: Bool = false, change: @escaping () async throws -> ProjectConventionDirectoriesResponse) {
         guard !isSaving else { return }
         isSaving = true
         saveError = ""
         Task {
             defer { isSaving = false }
             do {
-                catalog = try await model.updateProjectConventionDirectory(directory, remove: remove)
-                if !remove { path = "" }
+                catalog = try await change()
+                if clearPath { path = "" }
             } catch is CancellationError {
                 return
             } catch {

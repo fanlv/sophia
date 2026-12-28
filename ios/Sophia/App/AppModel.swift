@@ -2071,6 +2071,28 @@ final class AppModel: ObservableObject {
         return catalog
     }
 
+    func moveProjectConventionDirectory(_ change: ProjectConventionOrderChange) async throws -> ProjectConventionDirectoriesResponse {
+#if DEBUG
+        if isRunningUITests {
+            if let from = uiTestProjectConventionDirectories.firstIndex(where: {
+                $0.environmentId == change.entry.environmentId && $0.path == change.entry.path
+            }), let anchor = uiTestProjectConventionDirectories.firstIndex(where: {
+                $0.environmentId == change.anchor.environmentId && $0.path == change.anchor.path
+            }) {
+                var to = anchor + (change.after ? 1 : 0)
+                if from < to { to -= 1 }
+                let directory = uiTestProjectConventionDirectories.remove(at: from)
+                uiTestProjectConventionDirectories.insert(directory, at: to)
+            }
+            return try await projectConventionDirectories()
+        }
+#endif
+        let generation = currentConnectionGeneration
+        let catalog = try await makeClient().moveProjectConventionDirectory(change)
+        guard !Task.isCancelled, generation == currentConnectionGeneration else { throw CancellationError() }
+        return catalog
+    }
+
     var mainAgentLogoRequest: ChatImageLoader.IconRequest? {
         guard !isRunningUITests, let address = StorageKey.connectionIdentity(for: serverAddress) else { return nil }
         return .init(path: APIClient.mainAgentLogoPath, namespace: address, maxPixelSize: 48, kind: .branding)

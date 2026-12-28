@@ -844,6 +844,14 @@ struct JobChatView<HomeActions: View>: View {
         }
     }
 
+    private var queuePauseTitle: LocalizedStringKey {
+        switch chat.serverQueue.pauseReason {
+        case "blocked": "队列已阻塞，请删除失败消息"
+        case "run_failed": "上一条消息执行失败，队列已暂停"
+        default: "队列已暂停"
+        }
+    }
+
     private var composer: some View {
         let uploads = draftAttachments.all
         let hasPendingAttachment = !uploads.isEmpty
@@ -884,7 +892,7 @@ struct JobChatView<HomeActions: View>: View {
                 VStack(spacing: 0) {
                     if chat.serverQueue.paused {
                         HStack {
-                            Text(chat.serverQueue.pauseReason == "blocked" ? "队列已阻塞，请删除失败消息" : "队列已暂停")
+                            Text(queuePauseTitle)
                                 .font(.chat(.detail, weight: .semibold))
                                 .foregroundStyle(SophiaTheme.secondaryText)
                             Spacer()
