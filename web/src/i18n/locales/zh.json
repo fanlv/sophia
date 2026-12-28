@@ -353,7 +353,7 @@
     "tokenUsageLocalHint": "本地估算：由本地分词器估算的当前会话 Token 上下文占用，非 API 计费口径。",
     "tokenUsageVendorLabel": "厂商上报，Token 数量 {{count}}",
     "tokenUsageLocalLabel": "本地估算，Token 数量 {{count}}",
-    "roundTokens": "Tokens: {{amount}}",
+    "roundTokens": "toks: {{amount}}",
     "roundTokensReportedHint": "AI 提供商上报的本轮用量（{{amount}} Token）",
     "roundTokensEstimatedHint": "Sophia 估算的本轮用量（{{amount}} Token）",
     "generationSpeed": "模型生成速度",

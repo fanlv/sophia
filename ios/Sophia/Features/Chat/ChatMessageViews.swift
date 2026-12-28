@@ -656,7 +656,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
                 let compactCount = AIProviderUsageFormat.compactTokenCount(usage.totalTokens)
                 let count = usage.totalTokens.formatted(.number.locale(locale))
                 let label = usage.finishedAt == nil ? "当前会话 %@ Token" : "本轮 %@ Token"
-                Text(AppLanguage.localizedFormat("Tokens: %@", compactCount))
+                Text(AppLanguage.localizedFormat("toks: %@", compactCount))
                     .font(.chat(.compact))
                     .monospacedDigit()
                     .lineLimit(1)
