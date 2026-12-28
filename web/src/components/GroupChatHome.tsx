@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -642,6 +642,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const reference = row.replyTo;
     const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
     const favoriteLabel = t(isFavorite ? 'sessionFavorites.remove' : 'sessionFavorites.add');
+    const continueLabel = t('groupChat.continue');
     const footerActions = <>
       {!local && row.sessionId && canExecute && <button type="button" className="message-action-btn" disabled={sending}
         title={t('groupChat.reply')} aria-label={t('groupChat.reply')} onClick={() => startReply(row)}>
@@ -670,10 +671,11 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           <rect x="4" y="4" width="16" height="16" rx="2" />
         </svg>
       </button>}
-      {canExecute && (row.state === 'paused' || row.state === 'blocked') && <button type="button" className="group-chat-button" onClick={() => {
+      {canExecute && (row.state === 'paused' || row.state === 'blocked') && <button type="button"
+        className={assistant ? 'message-action-btn' : 'group-chat-button'} title={continueLabel} aria-label={continueLabel} onClick={() => {
         void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/message-queue/continue`, post({}))
           .then(() => refresh()).catch(err => setError(String(err)));
-      }}>{t('groupChat.continue')}</button>}
+      }}>{assistant ? <Play size={14} fill="currentColor" aria-hidden="true" /> : continueLabel}</button>}
       {!local && row.jobId && canManageJobs && <button type="button" className="message-action-btn group-chat-delete"
         disabled={deletingJob} title={t('sidebar.deleteJob')} aria-label={t('sidebar.deleteJob')} onClick={() => setJobToDelete(row)}>
         <Trash2 size={14} aria-hidden="true" />

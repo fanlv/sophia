@@ -409,12 +409,16 @@ final class SophiaUITests: XCTestCase {
 
         let timeline = app.scrollViews["group-chat-timeline"]
         let tokens = timeline.staticTexts["chat-message-round-tokens"]
+        let select = timeline.buttons["assistant-select-text"]
         let delete = timeline.buttons["group-chat-delete-job-30:session-30:reply-30"]
         XCTAssertTrue(tokens.waitForExistence(timeout: 5))
+        XCTAssertTrue(select.isHittable)
         XCTAssertTrue(delete.isHittable)
-        XCTAssertGreaterThanOrEqual(delete.frame.minX, timeline.frame.minX)
+        XCTAssertEqual(select.frame.midY, tokens.frame.midY, accuracy: 1)
+        XCTAssertEqual(delete.frame.midY, tokens.frame.midY, accuracy: 1)
+        XCTAssertEqual(select.frame.minX - tokens.frame.maxX, 4, accuracy: 1)
         XCTAssertLessThanOrEqual(delete.frame.maxX, timeline.frame.maxX)
-        XCTAssertGreaterThanOrEqual(delete.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(delete.frame.width, 24)
         XCTAssertGreaterThanOrEqual(delete.frame.height, 44)
 
         delete.tap()

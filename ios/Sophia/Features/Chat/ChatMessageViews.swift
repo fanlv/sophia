@@ -495,6 +495,7 @@ private struct ChatMessageDuration: View {
     let startedAt: Int64?
     let endedAt: Int64?
     let live: Bool
+    var keepsFullWidth = true
 
     var body: some View {
         if let startedAt, startedAt > 0 {
@@ -514,7 +515,8 @@ private struct ChatMessageDuration: View {
             .font(.chat(chatMessageTimeFontSize))
             .monospacedDigit()
             .foregroundStyle(SophiaTheme.secondaryText)
-            .fixedSize()
+            .lineLimit(1)
+            .fixedSize(horizontal: keepsFullWidth, vertical: true)
     }
 }
 
@@ -632,19 +634,23 @@ struct AssistantMessageCard<FooterActions: View>: View {
     }
 
     private var replyFooter: some View {
-        WrappingHStack(spacing: 4, rowAlignment: .center) {
+        HStack(spacing: 4) {
             if !message.isFinished {
                 StreamingDot(color: SophiaTheme.accent)
             }
             ChatMessageDuration(
                 startedAt: message.roundUsage?.startedAt ?? message.roundStartedAt ?? (hasBody ? bodyStartedAt : nil),
                 endedAt: message.roundUsage?.finishedAt ?? (message.roundStartedAt == nil ? message.finishedAt : message.roundFinishedAt),
-                live: !message.isFinished || (message.roundStartedAt != nil && message.roundFinishedAt == nil)
+                live: !message.isFinished || (message.roundStartedAt != nil && message.roundFinishedAt == nil),
+                keepsFullWidth: false
             )
+            .layoutPriority(1)
             if let timestamp = message.timestamp {
                 Text(chatTimeLabel(timestamp))
                     .font(.chat(chatMessageTimeFontSize))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             if let usage = message.roundUsage {
                 let compactCount = AIProviderUsageFormat.compactTokenCount(usage.totalTokens)
@@ -653,11 +659,13 @@ struct AssistantMessageCard<FooterActions: View>: View {
                 Text(AppLanguage.localizedFormat("Tokens: %@", compactCount))
                     .font(.chat(.compact))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(2)
                     .accessibilityLabel(AppLanguage.localizedFormat(label, count))
                     .accessibilityValue((usage.estimated ? "本地估算" : "厂商上报").localizedForApp)
                     .accessibilityIdentifier("chat-message-round-tokens")
             }
-            WrappingHStack(spacing: 1, rowAlignment: .center) {
+            HStack(spacing: 0) {
                 if message.isFinished, !message.content.isEmpty {
                     Button {
                         showsTextSelection = true
@@ -668,8 +676,11 @@ struct AssistantMessageCard<FooterActions: View>: View {
                     .accessibilityLabel("选择回复文本")
                     .accessibilityIdentifier("assistant-select-text")
 
-                    CopyIconButton(text: message.content, appearance: .plain, hitTarget: 44)
-                        .accessibilityIdentifier("chat-message-copy")
+                    CopyIconButton(
+                        text: message.content, appearance: .plain,
+                        hitTarget: SophiaChatMetrics.footerActionSize, minimumWidth: SophiaChatMetrics.footerActionMinimumWidth
+                    )
+                    .accessibilityIdentifier("chat-message-copy")
                 }
                 footerActions()
             }
@@ -710,7 +721,11 @@ struct ChatFooterIcon: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.chat(.detail, weight: .semibold))
-            .frame(width: 44, height: 44)
+            .frame(
+                minWidth: SophiaChatMetrics.footerActionMinimumWidth,
+                idealWidth: SophiaChatMetrics.footerActionSize, maxWidth: SophiaChatMetrics.footerActionSize
+            )
+            .frame(height: SophiaChatMetrics.footerActionSize)
             .contentShape(Rectangle())
     }
 }
@@ -1576,6 +1591,7 @@ struct CopyIconButton: View {
     let text: String
     var appearance: Appearance = .filled
     var hitTarget: CGFloat = 26
+    var minimumWidth: CGFloat? = nil
     @State private var copied = false
 
     var body: some View {
@@ -1590,7 +1606,8 @@ struct CopyIconButton: View {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.chat(.detail, weight: .semibold))
                 .foregroundStyle(copied ? SophiaTheme.accent : SophiaTheme.secondaryText)
-                .frame(width: hitTarget, height: hitTarget)
+                .frame(minWidth: minimumWidth ?? hitTarget, idealWidth: hitTarget, maxWidth: hitTarget)
+                .frame(height: hitTarget)
                 .contentShape(Rectangle())
                 .background {
                     if appearance == .filled {

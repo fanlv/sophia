@@ -262,6 +262,8 @@ struct SophiaRefreshButton: View {
 /// 阅读长度，不让宽屏上的一行长到读起来要来回扫视。想整体调气泡宽窄只改这里的三个数字。
 enum SophiaChatMetrics {
     static let timelineHorizontalPadding: CGFloat = 14
+    static let footerActionSize: CGFloat = 44
+    static let footerActionMinimumWidth: CGFloat = 24
 
     /// 气泡占内容宽度的比例。余下的空间留给同一行的复制按钮、时间戳和左侧留白。
     private static let bubbleWidthRatio: CGFloat = 0.72

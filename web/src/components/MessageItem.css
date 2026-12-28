@@ -393,8 +393,25 @@
   background: transparent;
 }
 
+.assistant-reply-meta,
+.assistant-reply-meta .message-footer-actions {
+  flex-wrap: nowrap;
+}
+
 .assistant-reply-meta :is(.message-timestamp, .duration-badge) {
   font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assistant-reply-meta .duration-badge {
+  display: inline-block;
+}
+
+.assistant-reply-meta .duration-badge-icon {
+  margin-inline-end: 4px;
+  vertical-align: text-bottom;
 }
 
 .message-round-tokens {
@@ -426,6 +443,20 @@
   .message-footer .message-action-btn {
     min-width: var(--touch-target-size);
     min-height: var(--touch-target-size);
+  }
+
+  .assistant-reply-meta .message-footer-actions {
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(min-content, var(--touch-target-size));
+    flex: 1 0 0;
+    max-width: max-content;
+    gap: 0;
+    white-space: nowrap;
+  }
+
+  .assistant-reply-meta .message-action-btn {
+    min-width: 24px;
   }
 }
 

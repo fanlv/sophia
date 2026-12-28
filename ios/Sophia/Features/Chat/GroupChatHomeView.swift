@@ -1166,8 +1166,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         if canSend, row.state == "paused" || row.state == "blocked" {
             Button { Task { await continueQueue(row) } } label: {
-                Text("继续").font(.chat(.detail)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                if row.role == "assistant" {
+                    ChatFooterIcon(systemName: "play.fill")
+                } else {
+                    Text("继续").font(.chat(.detail)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
             }
+            .accessibilityLabel("继续")
             .accessibilityIdentifier("group-chat-continue-\(row.id)")
         }
         if canManageJobs, !row.jobId.isEmpty {
