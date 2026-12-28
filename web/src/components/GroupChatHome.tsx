@@ -1,7 +1,9 @@
+import { Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
+import { deleteJob } from '../api/jobs';
 import { requestJSON } from '../api/requestJSON';
 import { useConfirmation } from '../contexts/Confirmation';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
@@ -31,6 +33,7 @@ import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
 import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
+import { DeleteJobDialog } from './DeleteJobDialog';
 import { ReplyExecutionEnvironment } from './ExecutionEnvironmentPicker';
 import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
@@ -115,6 +118,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const isMobile = useIsMobile();
   const canRead = principal?.permissions.includes('job.read') ?? false;
   const canExecute = principal?.permissions.includes('job.execute') ?? false;
+  const canManageJobs = principal?.permissions.includes('job.manage') ?? false;
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const canReadAgents = principal?.permissions.includes('agent.read') ?? false;
   const canReadStats = principal?.permissions.includes('stats.read') ?? false;
@@ -142,6 +146,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   }>();
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState('');
+  const [jobToDelete, setJobToDelete] = useState<GroupMessage>();
+  const [deletingJob, setDeletingJob] = useState(false);
   const [sendError, setSendError] = useState('');
   const [sending, setSending] = useState(false);
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
@@ -151,7 +157,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow,
-    jumpToRunningReply, loadEarlier,
+    jumpToRunningReply, loadEarlier, removeJob: removeTimelineJob,
   } = useGroupChatTimeline(active, canRead, groupPage);
   const confirmedIds = useMemo(() => new Set(rows.flatMap(row =>
     row.role === MessageRoleEnum.USER ? [row.id] : [])), [rows]);
@@ -595,6 +601,35 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     }
   }
 
+  const handleJobDeleted = (jobId: string) => {
+    const messageIds = new Set(rows.filter(row => row.jobId === jobId && row.role === MessageRoleEnum.USER).map(row => row.id));
+    removeTimelineJob(jobId);
+    setLocalMessages(current => current.filter(row => row.jobId !== jobId && !messageIds.has(row.id)));
+    setReply(current => current?.jobId === jobId ? undefined : current);
+    void refreshFavorites();
+  };
+
+  async function confirmJobDeletion() {
+    if (!jobToDelete || deletingJob) return;
+    const { jobId } = jobToDelete;
+    setJobToDelete(undefined);
+    setDeletingJob(true);
+    setError('');
+    try {
+      await deleteJob(jobId);
+      taskList.removeJob(jobId);
+      handleJobDeleted(jobId);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setDeletingJob(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!active || !canManageJobs) setJobToDelete(undefined);
+  }, [active, canManageJobs]);
+
   const messageRows = useMemo(() => timelineRows.map(row => {
     const assistant = row.role === MessageRoleEnum.ASSISTANT;
     const local = 'deliveryStatus' in row;
@@ -639,10 +674,15 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/message-queue/continue`, post({}))
           .then(() => refresh()).catch(err => setError(String(err)));
       }}>{t('groupChat.continue')}</button>}
+      {!local && row.jobId && canManageJobs && <button type="button" className="message-action-btn group-chat-delete"
+        disabled={deletingJob} title={t('sidebar.deleteJob')} aria-label={t('sidebar.deleteJob')} onClick={() => setJobToDelete(row)}>
+        <Trash2 size={14} aria-hidden="true" />
+      </button>}
     </>;
     return (
       <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={groupChatRowID(row)}
-        id={groupChatRowID(row)} data-user-message-id={assistant || local ? undefined : groupChatRowID(row)} tabIndex={-1}>
+        id={groupChatRowID(row)} data-job-id={local ? undefined : row.jobId}
+        data-user-message-id={assistant || local ? undefined : groupChatRowID(row)} tabIndex={-1}>
         <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
           <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
           {assistant ? (
@@ -673,8 +713,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         </details>}
       </article>
     );
-  }), [beginBrowsing, canExecute, canRead, environments, favoriteKeys, favorites, providerCatalog, refresh, reveal, sending, setFavorite,
-    startReply, t, timelineRows, updatingFavorite]);
+  }), [beginBrowsing, canExecute, canManageJobs, canRead, deletingJob, environments, favoriteKeys, favorites, providerCatalog,
+    refresh, reveal, sending, setFavorite, startReply, t, timelineRows, updatingFavorite]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
@@ -898,7 +938,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         </div>
       </div>
       {taskList.isOpen && <TaskListDialog taskList={taskList} agents={agents} aiProviders={providers}
-        onSelectJob={onOpenConversation} onDeleteJob={refreshFavorites} />}
+        onSelectJob={onOpenConversation} onDeleteJob={handleJobDeleted} />}
+      {active && canManageJobs && jobToDelete && <DeleteJobDialog jobTitle={jobToDelete.title}
+        onClose={() => setJobToDelete(undefined)} onConfirm={confirmJobDeletion} />}
     </section>
   );
 }

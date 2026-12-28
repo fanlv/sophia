@@ -157,6 +157,7 @@ final class AppModel: ObservableObject {
     @Published private var isWaitingForReconnect = false
     @Published private(set) var graphJobStates: [String: GraphJobState] = [:]
     @Published private(set) var isRestartingWeb = false
+    private let jobDeletionEvents = PassthroughSubject<String, Never>()
     @Published var presentedError: PresentedError?
     @Published private(set) var permissions: Set<String> = []
     /// 每次全局连接完成后推进，供仍停留在前台的页面重建其短期持有的客户端与流。
@@ -2501,8 +2502,15 @@ final class AppModel: ObservableObject {
         await reloadJobs()
     }
 
+    var jobDeletions: AnyPublisher<String, Never> { jobDeletionEvents.eraseToAnyPublisher() }
+
     func deleteJob(id: String) async throws {
+        let generation = currentConnectionGeneration
         try await makeClient().deleteJob(id: id)
+        guard generation == currentConnectionGeneration else { throw CancellationError() }
+        jobs.removeAll { $0.id == id }
+        sessionFavorites.items?.removeAll { $0.jobId == id }
+        jobDeletionEvents.send(id)
         hasPendingSync = true
         await reloadJobs()
     }

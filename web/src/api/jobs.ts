@@ -1,4 +1,9 @@
 import type { JobSummary, ListJobsResponse } from '../hooks/useJobList';
+import { requestJSON } from './requestJSON';
+
+export async function deleteJob(jobId: string): Promise<void> {
+  await requestJSON(`/api/v1/job/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+}
 
 export async function fetchLatestConversationJobId(
   agentId: string,

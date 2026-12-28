@@ -1798,6 +1798,7 @@
     "newTask": "New Task",
     "jobHistory": "Task list",
     "confirmDeleteJob": "Delete “{{title}}”?",
+    "deleteJobDescription": "If the job is running, it will stop before all its sessions and messages are deleted. This action cannot be undone.",
     "jobCount_one": "{{count}} job",
     "jobCount_other": "{{count}} jobs",
     "untitledJob": "Untitled job",

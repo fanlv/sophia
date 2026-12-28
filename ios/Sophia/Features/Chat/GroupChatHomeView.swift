@@ -21,6 +21,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var remoteProviders: [String: AIProviderListResponse] = [:]
     @State private var confirmsCopy = false
     @State private var copyRecipients = ""
+    @State private var jobToDelete: GroupChatMessage?
+    @State private var isDeletingJob = false
     @State private var attachmentCopies = GroupChatAttachmentCopies()
     @State private var jobEnabled = false
     @State private var draft = ""
@@ -155,7 +157,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private struct RowPresentation: Equatable {
         let providers: [AIProviderSummary]
         let canSend: Bool
+        let canManageJobs: Bool
         let isSending: Bool
+        let isDeletingJob: Bool
         let locale: Locale
         let dynamicTypeSize: DynamicTypeSize
         let loadContext: LoadContext
@@ -268,6 +272,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var agentID: String? { reply?.agentId ?? target?.id }
     private var canSend: Bool { model.can("job.execute") }
     private var canRead: Bool { model.can("job.read") }
+    private var canManageJobs: Bool { model.can("job.manage") }
     private var canFetchTimeline: Bool { canRead && (!model.isRunningUITests || model.seedsGroupChatUITestTimeline) }
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: model) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
@@ -535,7 +540,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         })
         let previews = localMessages.filter { !confirmedIDs.contains($0.id) }
         let rowPresentation = RowPresentation(
-            providers: providerCatalog, canSend: canSend, isSending: isSending,
+            providers: providerCatalog, canSend: canSend, canManageJobs: canManageJobs,
+            isSending: isSending, isDeletingJob: isDeletingJob,
             locale: locale, dynamicTypeSize: dynamicTypeSize, loadContext: loadContext
         )
         return GeometryReader { geometry in
@@ -661,6 +667,21 @@ struct GroupChatHomeView<HomeActions: View>: View {
         } message: {
             Text(copyRecipients)
         }
+        .sheet(item: $jobToDelete) { row in
+            let generation = loadContext.generation
+            let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            JobDeleteConfirmationPanel(
+                jobTitle: title.isEmpty ? "未命名 Job".localizedForApp : title,
+                onCancel: { jobToDelete = nil },
+                onConfirm: {
+                    jobToDelete = nil
+                    Task { await deleteJob(row, generation: generation) }
+                }
+            )
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(290), .large])
+            .sophiaSheetStyle()
+        }
+        .onReceive(model.jobDeletions, perform: removeDeletedJob)
         .task(id: loadContext) {
             let context = loadContext
             guard context.active, context.connected, canFetchTimeline else { return }
@@ -683,6 +704,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .onChange(of: loadContext.generation) { _, _ in
             cancelEarlierPage()
+            jobToDelete = nil
             history = History()
             livePages = []
             isFollowing = true
@@ -1147,6 +1169,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 Text("继续").font(.chat(.detail)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityIdentifier("group-chat-continue-\(row.id)")
+        }
+        if canManageJobs, !row.jobId.isEmpty {
+            Button {
+                composerFocused = false
+                jobToDelete = row
+            } label: {
+                ChatFooterIcon(systemName: "trash")
+                    .foregroundStyle(SophiaTheme.failed)
+            }
+            .buttonStyle(.plain)
+            .disabled(isDeletingJob || !loadContext.connected)
+            .accessibilityLabel("删除任务")
+            .accessibilityIdentifier("group-chat-delete-\(row.id)")
         }
     }
 
@@ -1868,6 +1903,50 @@ struct GroupChatHomeView<HomeActions: View>: View {
         } catch {
             if loadContext == context { model.present(error) }
         }
+    }
+
+    private func deleteJob(_ row: GroupChatMessage, generation: UInt64) async {
+        guard generation == model.currentConnectionGeneration, model.connectionState.isConnected,
+              canManageJobs, !isDeletingJob else { return }
+        isDeletingJob = true
+        defer { isDeletingJob = false }
+        do {
+            try await model.deleteJob(id: row.jobId)
+            guard generation == model.currentConnectionGeneration else { return }
+            model.forgetConversationHomeJob(row.jobId, in: row.agentId)
+        } catch {
+            if generation == model.currentConnectionGeneration { model.present(error) }
+        }
+    }
+
+    private func removeDeletedJob(_ jobID: String) {
+        if jobToDelete?.jobId == jobID { jobToDelete = nil }
+        timelineTracking.refreshGeneration &+= 1
+        timelineTracking.locateGeneration &+= 1
+        cancelEarlierPage()
+        let removedIDs = Set(history.rows.lazy.filter { $0.jobId == jobID && $0.role == "user" }.map(\.referenceID))
+        localMessages.removeAll { $0.intent.payload.jobID == jobID || removedIDs.contains($0.id) }
+        intents.removeValue(forKey: "job:\(jobID)")
+        if reply?.jobId == jobID { resetTarget() }
+
+        if !isFollowing {
+            let remainingRows = history.rows.dropFirst(hiddenRows).filter { $0.jobId != jobID }
+            let visibleIDs = Set(timelineTracking.visibleIDs)
+            windowStart = remainingRows.first.map { WindowStart(id: $0.id, earlierRows: 0) }
+            if let anchor = remainingRows.first(where: { visibleIDs.contains($0.id) }) {
+                requestTimelineScroll(.row(anchor.id, .top))
+            }
+        }
+        func withoutJob(_ page: GroupChatPage) -> GroupChatPage {
+            GroupChatPage(messages: page.messages.filter { $0.jobId != jobID }, nextCursor: page.nextCursor,
+                          revision: page.revision, unchanged: page.unchanged,
+                          runningSessions: page.runningSessions?.filter { $0.jobId != jobID }, serverTime: page.serverTime)
+        }
+        livePages = livePages.map(withoutJob)
+        let locatedReply = history.locatedReply?.jobId == jobID ? nil : history.locatedReply
+        history = History(pages: isFollowing ? livePages : history.pages.map(withoutJob), locatedReply: locatedReply)
+        let context = loadContext
+        Task { await refresh(context) }
     }
 
     private func send(confirmedCopy: Bool = false) async {

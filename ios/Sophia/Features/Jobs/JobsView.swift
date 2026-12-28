@@ -788,13 +788,15 @@ struct TaskListSheet: View {
                 },
                 onDelete: {
                     actionPresentation = nil
-                    let revision = model.connectionRevision
+                    let generation = model.currentConnectionGeneration
                     Task {
                         do {
                             try await model.deleteJob(id: job.id)
-                            guard revision == model.connectionRevision else { return }
+                            guard generation == model.currentConnectionGeneration else { return }
                             onJobDeleted(job)
-                        } catch { model.present(error) }
+                        } catch {
+                            if generation == model.currentConnectionGeneration { model.present(error) }
+                        }
                     }
                 }
             )
@@ -1340,13 +1342,9 @@ private struct JobActionsSheet: View {
     }
 
     private var deleteConfirmation: some View {
-        SophiaConfirmationPanel(
-            title: Text("确定删除这个任务？"), confirmTitle: Text("确认删除"), cancelTitle: Text("保留任务"),
-            tone: .destructive, confirmIdentifier: "job-delete-confirm", cancelIdentifier: "job-delete-cancel",
+        JobDeleteConfirmationPanel(
             onCancel: { content = .actions }, onConfirm: onDelete
-        ) {
-            Text("运行中的任务会先停止，随后删除相关会话。此操作无法撤销。")
-        }
+        )
         .clipShape(.rect(cornerRadius: 18))
     }
 
@@ -1414,6 +1412,26 @@ private struct JobActionsSheet: View {
 
     private var isPinned: Bool {
         (job.pinnedAt ?? 0) > 0
+    }
+}
+
+struct JobDeleteConfirmationPanel: View {
+    var jobTitle: String? = nil
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        SophiaConfirmationPanel(
+            title: Text("确定删除这个任务？"), confirmTitle: Text("确认删除"), cancelTitle: Text("保留任务"),
+            tone: .destructive, confirmIdentifier: "job-delete-confirm", cancelIdentifier: "job-delete-cancel",
+            onCancel: onCancel, onConfirm: onConfirm
+        ) {
+            if let jobTitle {
+                Text(verbatim: jobTitle)
+                    .font(.sophia(.detail, weight: .semibold))
+            }
+            Text("运行中的任务会先停止，随后删除相关会话。此操作无法撤销。")
+        }
     }
 }
 

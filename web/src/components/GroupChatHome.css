@@ -269,6 +269,10 @@
   color: var(--danger);
 }
 
+.group-chat-message .group-chat-delete:hover:not(:disabled) {
+  color: var(--danger);
+}
+
 .group-chat-message .group-chat-favorite[aria-pressed='true'] {
   color: var(--accent-deep);
 }

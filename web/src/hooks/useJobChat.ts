@@ -2757,7 +2757,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           ));
         }
         applyMessageQueueSnapshot(snapshot);
-        setIsLoading(!!snapshot?.willContinue);
       };
       if (body?.status === 'command_dispatched' || body?.status === 'command_duplicate') {
         foregroundMessageIdsRef.current.delete(userMessageId);
@@ -2805,7 +2804,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         foregroundMessageIdsRef.current.delete(userMessageId);
         setMessages((prev) => prev.filter((message) => message.id !== userMessageId));
         applyMessageQueueSnapshot(body?.queue as MessageQueueSnapshot);
-        setIsLoading(!!body?.queue?.willContinue);
       } else {
         // The HTTP response is the delivery acknowledgement: the backend has
         // accepted the message and started the run. Keep `pending` untouched

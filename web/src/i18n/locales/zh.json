@@ -1772,6 +1772,7 @@
     "newTask": "新建任务",
     "jobHistory": "任务列表",
     "confirmDeleteJob": "确认删除「{{title}}」？",
+    "deleteJobDescription": "运行中的任务会先停止，随后删除该任务的所有会话和消息。此操作无法撤销。",
     "jobCount_other": "{{count}} 条",
     "untitledJob": "未命名任务",
     "chatJob": "对话",

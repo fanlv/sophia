@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { deleteJob } from '../api/jobs';
 import { useAuthPrincipal } from '../auth';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type { JobSummary } from '../hooks/useJobList';
@@ -9,8 +10,8 @@ import { jobListEntryUrl } from '../utils/appRoute';
 import { formatStatsDuration } from '../utils/statsFormat';
 import { agentColor } from '../utils/agent';
 import { ClockIcon } from './ComposerIcons';
+import { DeleteJobDialog } from './DeleteJobDialog';
 import { PanelDialog } from './PanelDialog';
-import { FormDialog } from './FormDialog';
 import './TaskListDialog.css';
 
 function getJobTitle(job: JobSummary): string {
@@ -314,8 +315,8 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
 
   const handleJobDeleteClick = useCallback((e: React.MouseEvent, job: JobSummary) => {
     e.stopPropagation();
-    setDeleteConfirm({ jobId: job.id, title: getJobTitle(job) || t('home.untitledJob') });
-  }, [t]);
+    setDeleteConfirm({ jobId: job.id, title: getJobTitle(job) });
+  }, []);
 
   const handleJobPinClick = useCallback(async (e: React.MouseEvent, job: JobSummary) => {
     e.stopPropagation();
@@ -345,14 +346,12 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
     const { jobId } = deleteConfirm;
     setDeleteConfirm(null);
     setActionError(null);
-    const url = `/api/v1/job/${jobId}`;
     try {
-      const res = await fetch(url, { method: 'DELETE' });
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}\n\n${await res.text()}`);
+      await deleteJob(jobId);
       removeJobFromList(jobId);
       onDeleteJob?.(jobId);
     } catch (err) {
-      setActionError(`DELETE ${url}\n${err instanceof Error ? err.message : String(err)}`);
+      setActionError(String(err));
     }
   };
 
@@ -443,21 +442,11 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
         </div>
       </PanelDialog>
       {deleteConfirm && (
-        <FormDialog
-          title={t('sidebar.deleteJob')}
-          confirmation="danger"
+        <DeleteJobDialog
+          jobTitle={deleteConfirm.title}
           onClose={() => setDeleteConfirm(null)}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleJobDeleteConfirm();
-          }}
-          actions={<>
-            <button type="button" className="timer-button" onClick={() => setDeleteConfirm(null)}>{t('common.cancel')}</button>
-            <button type="submit" className="timer-button timer-button-destructive">{t('common.delete')}</button>
-          </>}
-        >
-          <p className="form-dialog-message">{t('home.confirmDeleteJob', { title: deleteConfirm.title })}</p>
-        </FormDialog>
+          onConfirm={handleJobDeleteConfirm}
+        />
       )}
     </>
   );

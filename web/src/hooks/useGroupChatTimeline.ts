@@ -105,9 +105,10 @@ function scrollEdges(node: HTMLElement) {
   };
 }
 
-function viewportAnchor(node: HTMLElement, content: HTMLElement | null) {
+function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excludedJobId?: string) {
   const viewportTop = node.getBoundingClientRect().top;
   for (const child of content?.children ?? []) {
+    if (child.getAttribute('data-job-id') === excludedJobId) continue;
     const bounds = child.getBoundingClientRect();
     if (bounds.bottom > viewportTop) return { element: child, top: bounds.top - viewportTop };
   }
@@ -216,6 +217,32 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       if (!signal.aborted && generation === refreshGeneration.current) setLoadError(String(error));
     }
   }, [readPage]);
+
+  const removeJob = useCallback((jobId: string) => {
+    cancelEarlier();
+    locateGeneration.current++;
+    const node = timeline.current;
+    const rowsNode = content.current;
+    if (reading.current && node && rowsNode) {
+      const firstRemainingRow = Array.from(rowsNode.children).find(row => {
+        const rowJobId = row.getAttribute('data-job-id');
+        return rowJobId && rowJobId !== jobId;
+      });
+      setWindowStart(firstRemainingRow ? { id: firstRemainingRow.id, earlierRows: 0 } : undefined);
+      pendingAnchor.current = viewportAnchor(node, rowsNode, jobId);
+    }
+    const withoutJob = (page: GroupChatPage): GroupChatPage => ({
+      ...page,
+      messages: page.messages.filter(row => row.jobId !== jobId),
+      runningSessions: page.runningSessions?.filter(session => session.jobId !== jobId),
+    });
+    setHistory(previous => ({
+      live: previous.live.map(withoutJob),
+      browsing: previous.browsing?.map(withoutJob),
+      locatedReply: previous.locatedReply?.jobId === jobId ? undefined : previous.locatedReply,
+    }));
+    void refresh();
+  }, [cancelEarlier, refresh]);
 
   useEffect(() => {
     if (!active || !canRead) return;
@@ -451,6 +478,6 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   return {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage: !!nextCursor, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedReply), hasPendingUpdates,
-    getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow, jumpToRunningReply, loadEarlier,
+    getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, jumpToRow, jumpToRunningReply, loadEarlier,
   };
 }
