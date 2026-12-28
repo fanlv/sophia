@@ -591,7 +591,7 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
           title={t(usage.tokensPerSecondEstimated ? 'chat.generationSpeedEstimated' : 'chat.generationSpeed')}
           data-testid="message-tokens-per-second"
         >
-          {usage.tokensPerSecondEstimated ? '≈' : ''}{usage.tokensPerSecond.toLocaleString(i18n.resolvedLanguage)} tok/s
+          {usage.tokensPerSecond.toLocaleString(i18n.resolvedLanguage)} tok/s
         </span>
       )}
       {(hasCopyActions || footerActions) && (

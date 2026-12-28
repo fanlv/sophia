@@ -668,7 +668,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
             if let usage = message.roundUsage, let speed = usage.tokensPerSecond {
                 let estimated = usage.tokensPerSecondEstimated == true
                 let amount = speed.formatted(.number.locale(locale))
-                Text(verbatim: "\(estimated ? "≈" : "")\(amount) tok/s")
+                Text(verbatim: "\(amount) tok/s")
                     .font(.chat(.compact))
                     .monospacedDigit()
                     .lineLimit(1)
