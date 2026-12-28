@@ -632,48 +632,51 @@ struct AssistantMessageCard<FooterActions: View>: View {
     }
 
     private var replyFooter: some View {
-        WrappingHStack(spacing: 4, rowAlignment: .center) {
-            if !message.isFinished {
-                StreamingDot(color: SophiaTheme.accent)
-            }
-            ChatMessageDuration(
-                startedAt: message.roundUsage?.startedAt ?? message.roundStartedAt ?? (hasBody ? bodyStartedAt : nil),
-                endedAt: message.roundUsage?.finishedAt ?? (message.roundStartedAt == nil ? message.finishedAt : message.roundFinishedAt),
-                live: !message.isFinished || (message.roundStartedAt != nil && message.roundFinishedAt == nil)
-            )
-            if let timestamp = message.timestamp {
-                Text(chatTimeLabel(timestamp))
-                    .font(.chat(chatMessageTimeFontSize))
-                    .monospacedDigit()
-            }
-            if let usage = message.roundUsage {
-                let compactCount = AIProviderUsageFormat.compactTokenCount(usage.totalTokens)
-                let count = usage.totalTokens.formatted(.number.locale(locale))
-                let label = usage.finishedAt == nil ? "当前会话 %@ Token" : "本轮 %@ Token"
-                Text(AppLanguage.localizedFormat("Tokens: %@", compactCount))
-                    .font(.chat(.compact))
-                    .monospacedDigit()
-                    .accessibilityLabel(AppLanguage.localizedFormat(label, count))
-                    .accessibilityValue((usage.estimated ? "本地估算" : "厂商上报").localizedForApp)
-                    .accessibilityIdentifier("chat-message-round-tokens")
-            }
-            WrappingHStack(spacing: 1, rowAlignment: .center) {
-                if message.isFinished, !message.content.isEmpty {
-                    Button {
-                        showsTextSelection = true
-                    } label: {
-                        ChatFooterIcon(systemName: "text.cursor")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("选择回复文本")
-                    .accessibilityIdentifier("assistant-select-text")
-
-                    CopyIconButton(text: message.content, appearance: .plain, hitTarget: 44)
-                        .accessibilityIdentifier("chat-message-copy")
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                if !message.isFinished {
+                    StreamingDot(color: SophiaTheme.accent)
                 }
-                footerActions()
+                ChatMessageDuration(
+                    startedAt: message.roundUsage?.startedAt ?? message.roundStartedAt ?? (hasBody ? bodyStartedAt : nil),
+                    endedAt: message.roundUsage?.finishedAt ?? (message.roundStartedAt == nil ? message.finishedAt : message.roundFinishedAt),
+                    live: !message.isFinished || (message.roundStartedAt != nil && message.roundFinishedAt == nil)
+                )
+                if let timestamp = message.timestamp {
+                    Text(chatTimeLabel(timestamp))
+                        .font(.chat(chatMessageTimeFontSize))
+                        .monospacedDigit()
+                }
+                if let usage = message.roundUsage {
+                    let compactCount = AIProviderUsageFormat.compactTokenCount(usage.totalTokens)
+                    let count = usage.totalTokens.formatted(.number.locale(locale))
+                    let label = usage.finishedAt == nil ? "当前会话 %@ Token" : "本轮 %@ Token"
+                    Text(AppLanguage.localizedFormat("Tokens: %@", compactCount))
+                        .font(.chat(.compact))
+                        .monospacedDigit()
+                        .accessibilityLabel(AppLanguage.localizedFormat(label, count))
+                        .accessibilityValue((usage.estimated ? "本地估算" : "厂商上报").localizedForApp)
+                        .accessibilityIdentifier("chat-message-round-tokens")
+                }
+                HStack(spacing: 1) {
+                    if message.isFinished, !message.content.isEmpty {
+                        Button {
+                            showsTextSelection = true
+                        } label: {
+                            ChatFooterIcon(systemName: "text.cursor")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("选择回复文本")
+                        .accessibilityIdentifier("assistant-select-text")
+
+                        CopyIconButton(text: message.content, appearance: .plain, hitTarget: 44)
+                            .accessibilityIdentifier("chat-message-copy")
+                    }
+                    footerActions()
+                }
             }
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .foregroundStyle(SophiaTheme.secondaryText)
     }
 
