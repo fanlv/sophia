@@ -22,6 +22,7 @@ import {
   type RoundUsage,
 } from '../types';
 import type { ChatExecutionTarget } from '../api/executionEnvironments';
+import type { SessionMessageTarget } from '../types/message';
 import { SSEClient } from '../utils/sse-client';
 import { GraphSSEClient } from '../utils/graph-sse-client';
 import { mergeLatestHistoryPage, mergeMessages } from '../utils/mergeMessages';
@@ -88,6 +89,7 @@ async function readHTTPError(response: Response, prefix?: string): Promise<strin
 
 const INITIAL_HISTORY_PAGE_SIZE = 80;
 const EARLIER_HISTORY_PAGE_SIZE = 80;
+const SEARCH_HISTORY_PAGE_SIZE = 200;
 const MAX_EARLIER_HISTORY_PAGES = 8;
 
 function timelineToolId(toolCallId: string, sessionId?: string) {
@@ -772,11 +774,9 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     setActiveSessionIdState(sessionId);
   }, []);
 
-  const setActiveSessionId = useCallback((sessionId: string | null) => {
-    applyActiveSessionSelection(
-      sessionId,
-      sessionId !== null && sessionId === getLastGraphSessionId(graphSessionsRef.current)
-    );
+  const setActiveSessionId = useCallback((sessionId: string | null, followLatest?: boolean) => {
+    applyActiveSessionSelection(sessionId,
+      followLatest ?? (sessionId !== null && sessionId === getLastGraphSessionId(graphSessionsRef.current)));
   }, [applyActiveSessionSelection]);
 
   // Mirror isLoading -> ref so the SSE idle-watchdog interval can read the
@@ -1698,13 +1698,14 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
   const fetchEarlierHistoryPage = useCallback(async (
     state?: HistoryPageInfo,
+    limit = EARLIER_HISTORY_PAGE_SIZE,
   ): Promise<EarlierHistoryPage | null> => {
     const beforeCursor = state?.beforeCursor;
     const jobId = jobIdRef.current;
     if (!beforeCursor || !jobId) return null;
     const sessionId = activeSessionIdRef.current;
     const target = sessionId ? { sessionId } : { jobId };
-    const page = await loadHistoryPage(target, { beforeCursor, limit: EARLIER_HISTORY_PAGE_SIZE });
+    const page = await loadHistoryPage(target, { beforeCursor, limit });
     if (!page.sessionId) return null;
     return {
       sessionId: page.sessionId,
@@ -1759,6 +1760,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     minimumTurns: number,
     pageLimit = MAX_EARLIER_HISTORY_PAGES,
     signal?: AbortSignal,
+    messageTarget?: SessionMessageTarget,
   ): Promise<number> => {
     const position = captureHistoryPosition();
     const isCurrent = () => !signal?.aborted && position.isCurrent();
@@ -1768,6 +1770,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     let turns = 0;
     let addedCount = 0;
     let failed = false;
+    let failure: unknown;
     try {
       let next = await prefetchEarlierMessages();
       while (next && isCurrent()) {
@@ -1778,14 +1781,18 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           knownIds.add(message.id);
           addedCount++;
         }
-        if (turns >= minimumTurns || !next.state.hasMoreBefore || pages.length >= pageLimit) break;
-        next = await fetchEarlierHistoryPage(next.state);
+        const reachedTarget = messageTarget
+          ? next.sessionId === messageTarget.sessionId && next.messages.some(message => message.id === messageTarget.messageId)
+          : turns >= minimumTurns;
+        if (reachedTarget || !next.state.hasMoreBefore || pages.length >= pageLimit) break;
+        next = await fetchEarlierHistoryPage(next.state, messageTarget ? SEARCH_HISTORY_PAGE_SIZE : undefined);
       }
     } catch (err) {
       if (!isCurrent()) return 0;
-      setError(err instanceof Error ? err.message : String(err));
+      if (!messageTarget) setError(err instanceof Error ? err.message : String(err));
       if (pages.length === 0) throw err;
       failed = true;
+      failure = err;
     }
 
     // Publish the pages with their cursor, including any pages already read
@@ -1821,6 +1828,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       });
     }
     if (oldest.state.hasMoreBefore && !failed) void prefetchEarlierMessages().catch(() => {});
+    if (failed && messageTarget) throw failure;
     return addedCount;
   }, [captureHistoryPosition, fetchEarlierHistoryPage, messages, prefetchEarlierMessages]);
 
@@ -3034,10 +3042,12 @@ export function useJobChat(options: UseJobChatOptions = {}) {
                 if (job.status !== 'running') {
                   setEndedSessionIds(new Set(entries.map((e) => e.sessionId)));
                 }
-                const activeSid = initialSessionId && entries.some((e) => e.sessionId === initialSessionId)
-                  ? initialSessionId
-                  : entries[entries.length - 1].sessionId;
-                applyActiveSessionSelection(activeSid, activeSid === getLastGraphSessionId(entries));
+              }
+              const latestSid = getLastGraphSessionId(entries);
+              const activeSid = initialSessionId && (entries.some(e => e.sessionId === initialSessionId)
+                || (!isPublic && job.graphSessionIds?.includes(initialSessionId))) ? initialSessionId : latestSid;
+              if (activeSid) {
+                applyActiveSessionSelection(activeSid, activeSid === latestSid);
 
                 const activePage = await loadHistoryPage({ sessionId: activeSid });
                 const activeMessages = activePage.messages;

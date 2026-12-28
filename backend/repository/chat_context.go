@@ -194,16 +194,23 @@ type chatContextRepo struct {
 // because acp / shell-persist / web-reload each construct their
 // own instance for the same session.
 func NewChatContextRepo(wsID, jobID, sessionID string) (PagedChatContextRepo, error) {
-	sessionDir := path.LocalSessionDir(jobID, sessionID)
-	sb := fileserver.NewLocal()
-	err := sb.MkDir(&model.MkDirRequest{
-		Path: sessionDir,
+	repo := transcriptRepo(jobID, sessionID)
+	err := repo.sandbox.MkDir(&model.MkDirRequest{
+		Path: repo.sessionDir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mk dir failed: %w", err)
 	}
+	return repo, nil
+}
 
-	return &chatContextRepo{sandbox: sb, sessionDir: sessionDir}, nil
+func transcriptRepo(jobID, sessionID string) *chatContextRepo {
+	return &chatContextRepo{sandbox: fileserver.NewLocal(), sessionDir: path.LocalSessionDir(jobID, sessionID)}
+}
+
+// ReadMessagePage reads an existing transcript without creating its directory.
+func ReadMessagePage(ctx context.Context, jobID, sessionID string, beforeOffset, boundaryEndOffset int64, boundaryHash string, limit int) (*MessagePage, error) {
+	return transcriptRepo(jobID, sessionID).LoadMessagePage(ctx, beforeOffset, boundaryEndOffset, boundaryHash, limit)
 }
 
 // WithLock acquires the per-session write lock for the duration of fn

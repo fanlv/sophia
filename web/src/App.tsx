@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AppSidebar } from './components/AppSidebar';
 import { AgentViewHeader } from './components/AgentViewHeader';
 import { ChatLoadingSkeleton } from './components/LoadingSkeleton';
+import { SessionSearch } from './components/SessionSearch';
 import { MAIN_AGENT_LOGO_URL } from './components/SophiaLogo';
 import type { CommandAction, FileAttachment, AgentSummary } from './types';
 import { Settings, type SettingsTab } from './components/settings/Settings';
@@ -12,6 +13,7 @@ import { markBootStage, reportBootFailure } from './utils/boot';
 import { prefetchSkills } from './utils/skills';
 import { useAuthPrincipal } from './auth';
 import { fetchLatestConversationJobId } from './api/jobs';
+import type { SessionMessageMatch } from './api/sessionSearch';
 import type { ChatExecutionTarget } from './api/executionEnvironments';
 import type { JobSnapshotIdentity } from './hooks/useJobChat';
 import { useSessionFavorites } from './hooks/useSessionFavorites';
@@ -29,6 +31,7 @@ import {
 import {
   getJobIdFromUrl,
   getSessionIdFromUrl,
+  getMessageTargetFromUrl,
   getShareTokenFromUrl,
   getAgentIdFromUrl,
   getAgentViewFromUrl,
@@ -104,6 +107,7 @@ function AgentApp() {
   const [initialFileAttachments, setInitialFileAttachments] = useState<FileAttachment[] | undefined>();
   const [currentJobId, setCurrentJobId] = useState<string | undefined>(() => getJobIdFromUrl());
   const [initialSessionId, setInitialSessionId] = useState<string | undefined>(() => getSessionIdFromUrl());
+  const [messageTarget, setMessageTarget] = useState(getMessageTargetFromUrl);
   const [shareToken] = useState<string | undefined>(() => getShareTokenFromUrl());
   const isReadonly = !!shareToken;
   const sessionFavorites = useSessionFavorites(!isReadonly && canReadJobs ? userId : undefined);
@@ -116,6 +120,8 @@ function AgentApp() {
   const [initialAIProviderType, setInitialAIProviderType] = useState<string | undefined>();
   const [initialAcpThoughtLevel, setInitialAcpThoughtLevel] = useState<string | undefined>();
   const [showSettings, setShowSettings] = useState(false);
+  const [showSessionSearch, setShowSessionSearch] = useState(false);
+  const canSearchSessions = canReadJobs && !isReadonly;
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('general');
   const [agentView, setAgentView] = useState(getAgentViewFromUrl);
   const graphPageUrl = agentView === 'graph' ? window.location.href : undefined;
@@ -164,7 +170,21 @@ function AgentApp() {
     setInitialAIProviderType(undefined);
     setInitialAcpThoughtLevel(undefined);
     setInitialSessionId(undefined);
+    setMessageTarget(undefined);
   }, []);
+
+  useEffect(() => {
+    if (!canSearchSessions || showSettings) return;
+    const openSearch = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey ||
+          !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' ||
+          document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      setShowSessionSearch(true);
+    };
+    window.addEventListener('keydown', openSearch);
+    return () => window.removeEventListener('keydown', openSearch);
+  }, [canSearchSessions, showSettings]);
 
   const cancelHomeJobLookup = useCallback(() => {
     homeJobLookupRef.current?.abort();
@@ -243,6 +263,7 @@ function AgentApp() {
       setAgentView(nextView);
       setCurrentJobId(jobId);
       setInitialSessionId(sid);
+      setMessageTarget(getMessageTargetFromUrl());
       setShowChat(nextView !== 'graph' && !!jobId);
       if (!jobId || jobId !== currentJobId) {
         setCurrentAgent(ws => ws?.id === wsId ? ws : agentFromCache(wsId));
@@ -449,6 +470,7 @@ function AgentApp() {
     }
     url.searchParams.delete('jobId');
     url.searchParams.delete('sessionId');
+    url.searchParams.delete('messageId');
     url.searchParams.set('view', 'timers');
     window.history.pushState({}, '', url.toString());
     setMissingJobNotice(null);
@@ -458,26 +480,32 @@ function AgentApp() {
     setShowChat(false);
   }, [showGroupChatHome, resetInitialChat]);
 
-  const handleSelectJob = useCallback(async (jobId: string, jobAgentId?: string, sessionId?: string) => {
+  const handleSelectJob = useCallback(async (jobId: string, jobAgentId?: string, sessionId?: string, messageId?: string) => {
     if (!(await canLeaveAgentView())) return;
     cancelHomeJobLookup();
     setMissingJobNotice(null);
     if (jobAgentId !== currentAgent?.id) {
       setCurrentAgent(agentFromCache(jobAgentId));
     }
-    const url = jobListEntryUrl(jobId, sessionId);
-    window.history.pushState({}, '', url.href);
+    const url = jobListEntryUrl(jobId, sessionId, messageId);
+    if (!messageId || url.href !== window.location.href) window.history.pushState({}, '', url.href);
     setAgentView(undefined);
     resetInitialChat();
     setInitialSessionId(sessionId);
+    if (sessionId && messageId) setMessageTarget({ jobId, sessionId, messageId });
     setCurrentJobId(jobId);
     setShowChat(true);
   }, [canLeaveAgentView, cancelHomeJobLookup, currentAgent, resetInitialChat]);
+
+  const handleSelectSearchResult = (result: SessionMessageMatch) => {
+    void handleSelectJob(result.jobId, result.agentId, result.sessionId, result.messageId);
+  };
 
   const clearUnavailableJob = useCallback((homeAgentId?: string) => {
     const url = new URL(window.location.href);
     url.searchParams.delete('jobId');
     url.searchParams.delete('sessionId');
+    url.searchParams.delete('messageId');
     if (homeAgentId) {
       url.searchParams.set('agentId', homeAgentId);
       setCurrentAgent(agentFromCache(homeAgentId));
@@ -628,11 +656,13 @@ function AgentApp() {
         setInitialModelId(undefined);
         setInitialAIProviderType(undefined);
         setInitialSessionId(undefined);
+        setMessageTarget(undefined);
       } else {
         // Fallback: land on the agent home (no Job).
         const url = new URL(window.location.href);
         url.searchParams.delete('jobId');
         url.searchParams.delete('sessionId');
+        url.searchParams.delete('messageId');
         // Avoid pushing a duplicate entry: handleSelectAgent already
         // pushed the agent URL.
         window.history.replaceState({}, '', url.toString());
@@ -725,6 +755,7 @@ function AgentApp() {
           setInitialModelId(undefined);
           setInitialAIProviderType(undefined);
           setInitialSessionId(undefined);
+          setMessageTarget(undefined);
         } else if (action.type === 'new_job') {
           const targetWsId = action.agentId || currentAgent?.id;
           if (!targetWsId) {
@@ -779,6 +810,7 @@ function AgentApp() {
             setInitialModelId(undefined);
             setInitialAIProviderType(undefined);
             setInitialSessionId(undefined);
+            setMessageTarget(undefined);
           } catch (err) {
             notifyError('创建新对话失败：网络错误。', err);
           }
@@ -820,6 +852,7 @@ function AgentApp() {
         url.searchParams.set('agentId', ws.id);
         url.searchParams.delete('jobId');
         url.searchParams.delete('sessionId');
+        url.searchParams.delete('messageId');
         if (!getAgentViewFromUrl()) url.searchParams.delete('view');
         window.history.replaceState({}, '', url.toString());
         if (getAgentViewFromUrl()) {
@@ -895,6 +928,7 @@ function AgentApp() {
       setShowChat(false);
       setCurrentJobId(undefined);
       setInitialSessionId(undefined);
+      setMessageTarget(undefined);
     }
   }, [cancelHomeJobLookup, canLeaveAgentView, currentJobId, currentAgent?.id, showChat, showAgentHome, agentView]);
   const handleOpenGroupChat = async () => {
@@ -914,6 +948,7 @@ function AgentApp() {
     setInitialImageUrls(undefined);
     setInitialFileAttachments(undefined);
     setInitialSessionId(undefined);
+    setMessageTarget(undefined);
     updateUrlWithJobId(jobId);
     setCurrentAgent(undefined);
     setCurrentJobId(jobId);
@@ -984,6 +1019,7 @@ function AgentApp() {
       activeView={visibleView}
       isGroupChat={groupChatVisible}
       onOpenGroupChat={principal?.permissions.includes('agent.read') ? handleOpenGroupChat : undefined}
+      onOpenSessionSearch={canSearchSessions ? () => setShowSessionSearch(true) : undefined}
       availableViews={availableViews}
       onOpenView={handleChangeAgentView}
       onReturnToConversation={visibleView === 'stats' && showChat && currentJobId && canReadJobs
@@ -1066,6 +1102,7 @@ function AgentApp() {
               initialWorkdir={initialWorkdir}
               initialEnvironmentId={initialEnvironmentId}
               initialSessionId={initialSessionId}
+              messageTarget={messageTarget?.jobId === currentJobId ? messageTarget : undefined}
               initialModelId={initialModelId}
               initialAIProviderType={initialAIProviderType}
               initialAcpThoughtLevel={initialAcpThoughtLevel}
@@ -1109,6 +1146,9 @@ function AgentApp() {
           onClose={handleCloseSettings}
           onSettingsChanged={handleSettingsChanged}
         />
+      )}
+      {showSessionSearch && canSearchSessions && (
+        <SessionSearch onClose={() => setShowSessionSearch(false)} onSelect={handleSelectSearchResult} />
       )}
     </AppSidebar>
     </ConnectionStatusProvider>

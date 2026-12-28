@@ -393,18 +393,6 @@
   background: transparent;
 }
 
-.assistant-reply-meta {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-
-.assistant-reply-meta .message-footer-actions {
-  flex: none;
-  flex-wrap: nowrap;
-  max-width: none;
-}
-
 .assistant-reply-meta :is(.message-timestamp, .duration-badge) {
   font-size: 11px;
 }

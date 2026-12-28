@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useCallback, useState, type UIEvent } from 'react';
+import { Fragment, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useCallback, useState, type UIEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
+import type { SessionMessageTarget } from '../types/message';
 import { projectChatTimeline, timelineTurnStart } from '../utils/chatTimeline';
 import { focusTimelineRow } from '../utils/chatTimelineScroll';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
@@ -36,7 +37,8 @@ interface MessageListProps {
   activeRoundStartedAt?: number;
   scrollContextKey?: string;
   hasMoreEarlier?: boolean;
-  onNeedEarlier?: (minimumTurns: number, pageLimit?: number, signal?: AbortSignal) => Promise<number>;
+  onNeedEarlier?: (minimumTurns: number, pageLimit?: number, signal?: AbortSignal, target?: SessionMessageTarget) => Promise<number>;
+  messageTarget?: SessionMessageTarget;
   controlsRef?: React.RefObject<MessageListHandle | null>;
   onTimelineViewChange?: (state: TimelineViewState) => void;
 }
@@ -113,7 +115,8 @@ function findMessageElement(container: HTMLElement, messageId: string): HTMLElem
 interface MessageJump {
   messageId: string;
   thinking: boolean;
-  userMessage: boolean;
+  browse: boolean;
+  highlight: boolean;
 }
 
 function findJumpTarget(container: HTMLElement, { messageId, thinking }: MessageJump) {
@@ -143,6 +146,7 @@ export function MessageList({
   scrollContextKey,
   hasMoreEarlier = false,
   onNeedEarlier,
+  messageTarget,
   controlsRef,
   onTimelineViewChange,
 }: MessageListProps) {
@@ -176,6 +180,11 @@ export function MessageList({
   const [openToolCalls, setOpenToolCalls] = useState(() => new Set<string>());
   const [openProcesses, setOpenProcesses] = useState(() => new Set<string>());
   const pendingJumpRef = useRef<MessageJump | null>(null);
+  const revealedTargetRef = useRef<SessionMessageTarget | undefined>(undefined);
+  const [seekResult, setSeekResult] = useState<{ target: SessionMessageTarget; error?: string }>();
+  const hasTarget = !!messageTarget && messages.some(message => message.id === messageTarget.messageId
+    && message.sessionId === messageTarget.sessionId && !message.roundHeadPinned);
+  const locatingTarget = !!messageTarget && !hasTarget && hasMoreEarlier && !!onNeedEarlier && seekResult?.target !== messageTarget;
 
   useMessageListScrollbarGutter(containerRef);
 
@@ -291,23 +300,26 @@ export function MessageList({
     scrollToBottom();
   }, [markFollowing, scrollToBottom]);
 
-  const revealJump = useCallback((container: HTMLElement, element: HTMLElement, userMessage: boolean) => {
-    if (userMessage) {
+  const revealJump = useCallback((container: HTMLElement, element: HTMLElement, jump: MessageJump) => {
+    if (jump.browse) {
+      if (jump.highlight && !element.hasAttribute('tabindex')) element.tabIndex = -1;
       focusTimelineRow(container, element);
       lastScrollTopRef.current = container.scrollTop;
-      return;
+    } else {
+      element.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
-    element.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    element.classList.add('step-jump-flash');
-    window.setTimeout(() => element.classList.remove('step-jump-flash'), 1200);
+    if (jump.highlight) {
+      element.classList.add('step-jump-flash');
+      window.setTimeout(() => element.classList.remove('step-jump-flash'), 1200);
+    }
   }, []);
 
-  const jumpToMessage = useCallback((messageId: string, thinking = false, userMessage = false) => {
+  const jumpToMessage = useCallback((messageId: string, thinking = false, browse = false, highlight = !browse) => {
     const el = containerRef.current;
     if (!el) return;
-    const jump = { messageId, thinking, userMessage };
+    const jump = { messageId, thinking, browse, highlight };
     const visible = findJumpTarget(el, jump);
-    if (userMessage) {
+    if (browse) {
       earlierPageRequestRef.current?.controller.abort();
       earlierPageRequestRef.current = null;
       pendingPrependAnchorRef.current = null;
@@ -315,7 +327,7 @@ export function MessageList({
       if (!visible || el.scrollHeight - el.clientHeight > 1) beginBrowsing();
     }
     if (visible) {
-      revealJump(el, visible, userMessage);
+      revealJump(el, visible, jump);
       return;
     }
 
@@ -338,7 +350,7 @@ export function MessageList({
     if (!jump || !container) return;
     const target = findJumpTarget(container, jump);
     pendingJumpRef.current = null;
-    if (target) revealJump(container, target, jump.userMessage);
+    if (target) revealJump(container, target, jump);
   });
 
   // Synchronous command API for the send gesture and the floating button.
@@ -376,7 +388,7 @@ export function MessageList({
     const el = containerRef.current;
     const fromNavigator = mode === 'navigator';
     if (!el || !(fromNavigator ? hasMoreEarlier && onNeedEarlier : hasEarlierHistory)
-      || pendingPrependAnchorRef.current || earlierPageRequestRef.current) return;
+      || locatingTarget || pendingPrependAnchorRef.current || earlierPageRequestRef.current) return;
     const automatically = mode === 'automatic';
     if (automatically) setAutomaticHistoryPages((count) => count + 1);
 
@@ -430,7 +442,7 @@ export function MessageList({
       }
       finish(0);
     });
-  }, [firstVisibleMessageIndex, hasEarlierHistory, hasMoreEarlier, hiddenMessageCount, messages, onNeedEarlier, pinnedHeadCount, scrollContextKey]);
+  }, [firstVisibleMessageIndex, hasEarlierHistory, hasMoreEarlier, hiddenMessageCount, locatingTarget, messages, onNeedEarlier, pinnedHeadCount, scrollContextKey]);
 
   // Restore the viewport after prepending a page. Prefer the first existing
   // message as a real DOM anchor because message heights are variable; fall
@@ -508,15 +520,44 @@ export function MessageList({
     scrollToBottom();
   }, [scrollContextKey, scrollToBottom]);
 
+  const seekEarlier = useEffectEvent((target: SessionMessageTarget, signal: AbortSignal) => (
+    onNeedEarlier?.(Infinity, Infinity, signal, target)
+  ));
+
+  useEffect(() => {
+    if (!messageTarget || !locatingTarget) return;
+    const controller = new AbortController();
+    earlierPageRequestRef.current?.controller.abort();
+    earlierPageRequestRef.current = null;
+    pendingPrependAnchorRef.current = null;
+    setLoadingEarlier(false);
+    void seekEarlier(messageTarget, controller.signal)?.then(
+      () => {
+        if (!controller.signal.aborted) setSeekResult({ target: messageTarget });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) setSeekResult({ target: messageTarget, error: String(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [locatingTarget, messageTarget]);
+
+  useLayoutEffect(() => {
+    if (!messageTarget || !hasTarget || revealedTargetRef.current === messageTarget) return;
+    revealedTargetRef.current = messageTarget;
+    jumpToMessage(messageTarget.messageId, false, true, true);
+  }, [hasTarget, jumpToMessage, messageTarget]);
+
   // Scroll to bottom when streaming starts (isLoading becomes true),
   // so users entering a page with an active SSE stream see the latest output.
   // This also resets the scrolled-up flag because a new stream is starting.
   useEffect(() => {
-    if (followBottom && !prevIsLoadingRef.current && isLoading) {
+    if (followBottom && !prevIsLoadingRef.current && isLoading && !locatingTarget &&
+        !(messageTarget && userScrolledUpRef.current)) {
       forceFollowAndScrollToBottom();
     }
     prevIsLoadingRef.current = isLoading;
-  }, [followBottom, isLoading, forceFollowAndScrollToBottom]);
+  }, [followBottom, isLoading, forceFollowAndScrollToBottom, locatingTarget, messageTarget]);
 
   // Auto-scroll on message updates, but only if the user hasn't scrolled up.
   useEffect(() => {
@@ -547,9 +588,15 @@ export function MessageList({
       data-loading={isLoading ? 'true' : 'false'}
       onScroll={handleScroll}
     >
+      {messageTarget && !hasTarget && (
+        <div className="message-target-status" role={locatingTarget ? 'status' : 'alert'}>
+          {t(locatingTarget ? 'sessionSearch.locating' : 'sessionSearch.messageMissing')}
+          {!locatingTarget && seekResult?.target === messageTarget && seekResult.error && <div>{seekResult.error}</div>}
+        </div>
+      )}
       {showEarlierControl && (
         <div className="message-history-loader" ref={historyControlRef} data-testid="message-history-loader">
-          <button type="button" disabled={loadingEarlier} onClick={() => { beginBrowsing(); loadEarlierMessages(); }}>
+          <button type="button" disabled={loadingEarlier || locatingTarget} onClick={() => { beginBrowsing(); loadEarlierMessages(); }}>
             {loadingEarlier ? t('chat.loadingEarlierMessages') : t('chat.loadEarlierMessages')}
           </button>
         </div>

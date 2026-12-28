@@ -1,4 +1,4 @@
-package handler
+package session
 
 import (
 	"reflect"
@@ -92,11 +92,7 @@ func TestHistoryImageExtractionIsLimitedToUserMessages(t *testing.T) {
 	for _, role := range roles {
 		t.Run(string(role), func(t *testing.T) {
 			content := "![image](/tmp/output.png)\nbody"
-			cleaned := content
-			var imageURLs []string
-			if role == chatmessage.User {
-				cleaned, imageURLs = extractHistoryLocalImageURLs(content)
-			}
+			cleaned, imageURLs, _ := HistoryMessageContent(&chatmessage.Message{Role: role, Content: content})
 
 			if role == chatmessage.User {
 				if cleaned != "body" || !reflect.DeepEqual(imageURLs, []string{"/tmp/output.png"}) {

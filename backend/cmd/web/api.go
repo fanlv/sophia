@@ -175,6 +175,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 
 	sessions := api.Group("/sessions")
 	sessions.GET("/favorites", permit(auth.PermissionJobRead), h.ListSessionFavorites)
+	sessions.GET("/search", permit(auth.PermissionJobRead), h.SearchSessionMessages)
 	sessions.GET("/:sessionId/messages", permit(auth.PermissionJobRead), h.GetSessionMessages)
 	sessions.GET("/:sessionId/handoff-prompt", permit(auth.PermissionJobRead), permit(auth.PermissionConfigRead), h.GetHandoffPrompt)
 	sessions.GET("/:sessionId/token-usage", permit(auth.PermissionJobRead), h.GetSessionTokenUsage)

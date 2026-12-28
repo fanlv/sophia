@@ -115,6 +115,11 @@ export interface SystemMessage extends BaseMessage {
 
 export type Message = UserMessage | AssistantMessage | ToolMessage | SystemMessage;
 
+export interface SessionMessageTarget {
+  sessionId: string;
+  messageId: string;
+}
+
 export interface TimerJobReference {
   jobId: string;
   executionId: string;

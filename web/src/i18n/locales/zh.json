@@ -1754,6 +1754,18 @@
     "readFileFailed": "读取文件失败",
     "networkReadFailed": "网络错误，无法读取文件"
   },
+  "sessionSearch": {
+    "title": "搜索会话",
+    "placeholder": "搜索所有会话消息",
+    "results": "搜索结果",
+    "searching": "正在搜索…",
+    "empty": "没有找到匹配的消息",
+    "more": "加载更多结果",
+    "untitled": "未命名会话",
+    "user": "用户",
+    "locating": "正在定位消息…",
+    "messageMissing": "未找到这条消息"
+  },
   "home": {
     "loading": "加载中...",
     "loadingAIProviders": "正在加载 AI 提供商…",

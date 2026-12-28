@@ -11,6 +11,18 @@
   position: relative;
 }
 
+.message-target-status {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-control);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /*
  * NOTE: .message-list 的左右 padding 必须与 ChatInput 的对应断点成套匹配，公式：
  *   message-list 右 padding = chat-input-container 右 padding − 实测滚动条槽位宽度

@@ -1780,6 +1780,18 @@
     "readFileFailed": "Failed to read file",
     "networkReadFailed": "Network error, cannot read file"
   },
+  "sessionSearch": {
+    "title": "Search conversations",
+    "placeholder": "Search messages across all conversations",
+    "results": "Search results",
+    "searching": "Searching…",
+    "empty": "No matching messages",
+    "more": "Load more results",
+    "untitled": "Untitled conversation",
+    "user": "User",
+    "locating": "Locating message…",
+    "messageMissing": "Message could not be located"
+  },
   "home": {
     "loading": "Loading...",
     "loadingAIProviders": "Loading AI Providers…",

@@ -403,6 +403,25 @@ final class SophiaUITests: XCTestCase {
         add(screenshot)
     }
 
+    func testGroupChatReplyDeleteIsReachableWithTokenUsage() {
+        app.launchArguments = ["--ui-testing-group-chat-keyboard"]
+        app.launch()
+
+        let timeline = app.scrollViews["group-chat-timeline"]
+        let tokens = timeline.staticTexts["chat-message-round-tokens"]
+        let delete = timeline.buttons["group-chat-delete-job-30:session-30:reply-30"]
+        XCTAssertTrue(tokens.waitForExistence(timeout: 5))
+        XCTAssertTrue(delete.isHittable)
+        XCTAssertGreaterThanOrEqual(delete.frame.minX, timeline.frame.minX)
+        XCTAssertLessThanOrEqual(delete.frame.maxX, timeline.frame.maxX)
+        XCTAssertGreaterThanOrEqual(delete.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(delete.frame.height, 44)
+
+        delete.tap()
+        XCTAssertTrue(app.buttons["job-delete-confirm"].waitForExistence(timeout: 3))
+        app.buttons["job-delete-cancel"].tap()
+    }
+
     func testGroupChatNavigatorLoadsEarlierMessagesOnScroll() {
         app.launchArguments = ["--ui-testing-group-chat-history"]
         app.launch()

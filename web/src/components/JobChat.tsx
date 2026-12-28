@@ -32,6 +32,7 @@ import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMess
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
 import type { TerminalTarget } from '../types/terminal';
+import type { SessionMessageTarget } from '../types/message';
 import './JobChat.css';
 
 const GraphRunProgress = lazy(() =>
@@ -74,6 +75,7 @@ interface JobChatProps {
   initialWorkdir?: string;
   initialEnvironmentId?: string;
   initialSessionId?: string;
+  messageTarget?: SessionMessageTarget;
   initialModelId?: string;
   initialAIProviderType?: string;
   initialAcpThoughtLevel?: string;
@@ -98,6 +100,7 @@ interface JobChatProps {
 
 export function JobChat(props: JobChatProps) {
   const { existingJobId, initialMessage, initialMessageClientId, initialImageUrls, initialFileAttachments, initialWorkdir, initialEnvironmentId, initialSessionId, initialModelId, initialAIProviderType, initialAcpThoughtLevel, agentId, agentTitle, shareToken, isReadonly, onBack, onJobLoaded, onInitialMessageAccepted, onSelectJob, onDeleteJob, onStartNewChat, onSwitchAgentChat, onJobNotFound } = props;
+  const { messageTarget } = props;
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
   const canOpenTaskList = !isReadonly && !!onSelectJob && (principal?.permissions.includes('job.read') ?? false);
@@ -806,6 +809,12 @@ export function JobChat(props: JobChatProps) {
     ? `graph:${existingJobId}:${activeSessionId ?? 'none'}`
     : `chat:${existingJobId}`;
 
+  useEffect(() => {
+    if (isGraph && !isLoadingHistory && messageTarget) {
+      setActiveSessionId(messageTarget.sessionId, false);
+    }
+  }, [isGraph, isLoadingHistory, messageTarget, setActiveSessionId]);
+
   // Match the Sessions sidebar by summing finished Graph sessions and live deltas.
   const graphAggregateDuration = useMemo(() => {
     if (!isGraph) return null;
@@ -935,6 +944,7 @@ export function JobChat(props: JobChatProps) {
       const url = new URL(window.location.href);
       url.searchParams.set('shareToken', token);
       url.searchParams.delete('sessionId');
+      url.searchParams.delete('messageId');
       url.searchParams.delete('agentId');
       await navigator.clipboard.writeText(url.toString());
       setShareSettingsOpen(false);
@@ -953,6 +963,7 @@ export function JobChat(props: JobChatProps) {
     const url = new URL(window.location.href);
     url.searchParams.set('shareToken', jobShareToken);
     url.searchParams.delete('sessionId');
+    url.searchParams.delete('messageId');
     url.searchParams.delete('agentId');
     await navigator.clipboard.writeText(url.toString());
     setShareCopied(true);
@@ -1411,6 +1422,7 @@ export function JobChat(props: JobChatProps) {
             scrollContextKey={messageListScrollContextKey}
             hasMoreEarlier={hasMoreEarlierMessages}
             onNeedEarlier={loadEarlierMessages}
+            messageTarget={!isGraph || activeSessionId === messageTarget?.sessionId ? messageTarget : undefined}
             controlsRef={messageListControlsRef}
             onTimelineViewChange={handleTimelineViewChange}
           />

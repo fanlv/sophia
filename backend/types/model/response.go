@@ -52,6 +52,25 @@ type HandoffPromptReference struct {
 	MessageID string `json:"messageId"`
 }
 
+type SessionMessageMatch struct {
+	JobID     string      `json:"jobId"`
+	JobTitle  string      `json:"jobTitle"`
+	AgentID   string      `json:"agentId"`
+	AgentName string      `json:"agentName,omitempty"`
+	SessionID string      `json:"sessionId"`
+	MessageID string      `json:"messageId"`
+	Role      MessageRole `json:"role"`
+	StartedAt int64       `json:"startedAt,omitempty"`
+	Before    string      `json:"before"`
+	Match     string      `json:"match"`
+	After     string      `json:"after"`
+}
+
+type SessionMessageSearchResponse struct {
+	Results    []SessionMessageMatch `json:"results"`
+	NextCursor string                `json:"nextCursor,omitempty"`
+}
+
 type AIProviderHandoff struct {
 	FromAIProviderID string `json:"fromAIProviderId"`
 	ToAIProviderID   string `json:"toAIProviderId"`

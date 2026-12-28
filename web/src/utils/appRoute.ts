@@ -1,4 +1,5 @@
 import { migratedAgentID } from './agentMigration';
+import type { SessionMessageTarget } from '../types/message';
 
 export type AgentView = 'stats' | 'timers' | 'graph';
 
@@ -17,10 +18,18 @@ export function getSessionIdFromUrl(): string | undefined {
   return query().get('sessionId') || undefined;
 }
 
+export function getMessageTargetFromUrl(): (SessionMessageTarget & { jobId: string }) | undefined {
+  const params = query();
+  const jobId = params.get('jobId');
+  const sessionId = params.get('sessionId');
+  const messageId = params.get('messageId');
+  if (jobId && sessionId && messageId) return { jobId, sessionId, messageId };
+}
+
 export function normalizeJobSessionUrl(jobId: string, mode?: string): void {
   if (mode === 'graph') return;
   const url = new URL(window.location.href);
-  if (url.searchParams.get('jobId') !== jobId || !url.searchParams.has('sessionId')) return;
+  if (url.searchParams.get('jobId') !== jobId || !url.searchParams.has('sessionId') || url.searchParams.get('messageId')) return;
   url.searchParams.delete('sessionId');
   window.history.replaceState(window.history.state, '', url);
 }
@@ -63,19 +72,21 @@ export function normalizeAgentUrl(): void {
   if (url.href !== window.location.href || homeWorkspaceId) window.history.replaceState(state, '', url);
 }
 
-export function jobListEntryUrl(jobId: string, sessionId?: string): URL {
+export function jobListEntryUrl(jobId: string, sessionId?: string, messageId?: string): URL {
   const url = new URL(window.location.href);
-  for (const key of ['view', 'sessionId', 'timerTab', 'timerScheduleId', 'timerExecutionId', 'agentId']) {
+  for (const key of ['view', 'sessionId', 'messageId', 'timerTab', 'timerScheduleId', 'timerExecutionId', 'agentId']) {
     url.searchParams.delete(key);
   }
   url.searchParams.set('jobId', jobId);
   if (sessionId) url.searchParams.set('sessionId', sessionId);
+  if (sessionId && messageId) url.searchParams.set('messageId', messageId);
   return url;
 }
 
 export function updateUrlWithJobId(jobId: string, { homeAgentId }: { homeAgentId?: string } = {}): void {
   const url = new URL(window.location.href);
   url.searchParams.delete('sessionId');
+  url.searchParams.delete('messageId');
   url.searchParams.delete('view');
   url.searchParams.delete('agentId');
   url.searchParams.set('jobId', jobId);
@@ -90,6 +101,7 @@ export function updateUrlWithAgentId(agentId: string): void {
   const url = new URL(window.location.href);
   url.searchParams.delete('jobId');
   url.searchParams.delete('sessionId');
+  url.searchParams.delete('messageId');
   url.searchParams.delete('view');
   url.searchParams.set('agentId', agentId);
   window.history.pushState({}, '', url.toString());
@@ -106,7 +118,7 @@ export function updateUrlWithAgentView(
   if (selectedAgentId) url.searchParams.set('agentId', selectedAgentId);
   else url.searchParams.delete('agentId');
   if (!keepJob) {
-    for (const key of ['jobId', 'sessionId', 'timerTab', 'timerScheduleId', 'timerExecutionId']) {
+    for (const key of ['jobId', 'sessionId', 'messageId', 'timerTab', 'timerScheduleId', 'timerExecutionId']) {
       url.searchParams.delete(key);
     }
   }

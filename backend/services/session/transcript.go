@@ -33,14 +33,10 @@ func (transcriptStore) Load(
 }
 
 func (transcriptStore) LoadPage(
-	ctx context.Context, agentID, jobID, sessionID string,
+	ctx context.Context, _, jobID, sessionID string,
 	beforeOffset, boundaryEndOffset int64, boundaryHash string, limit int,
 ) (*repository.MessagePage, error) {
-	repo, err := repository.NewChatContextRepo(agentID, jobID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	return repo.LoadMessagePage(ctx, beforeOffset, boundaryEndOffset, boundaryHash, limit)
+	return repository.ReadMessagePage(ctx, jobID, sessionID, beforeOffset, boundaryEndOffset, boundaryHash, limit)
 }
 
 func (transcriptStore) Append(
