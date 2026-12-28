@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -6,6 +6,7 @@ import {
   type ProjectConventionDirectories,
 } from '../api/projectConventions';
 import { useAuthPrincipal } from '../auth';
+import { useSystemReaderAppearance } from '../hooks/useReaderPreferences';
 import { readFile, writeFile } from '../utils/file';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FileTypeIcon } from './FileTypeIcon';
@@ -23,10 +24,12 @@ type DiscardIntent = { kind: 'file'; file: InstructionsFile }
   | { kind: 'directory'; key: string } | { kind: 'close' };
 
 const INSTRUCTIONS_FILES: InstructionsFile[] = ['AGENTS.local.md', 'AGENTS.md'];
+const FileMarkdown = lazy(() => import('./FileMarkdown').then(({ FileMarkdown }) => ({ default: FileMarkdown })));
 
 export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEditorProps) {
   const { t } = useTranslation();
   const canWrite = useAuthPrincipal()?.permissions.includes('file.write') ?? false;
+  const appearance = useSystemReaderAppearance();
   const [catalog, setCatalog] = useState<ProjectConventionDirectories>();
   const [directoryLoadError, setDirectoryLoadError] = useState('');
   const [directoryKey, setDirectoryKey] = useState('');
@@ -43,6 +46,7 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
   const environmentId = selectedDirectory?.environmentId;
   const selectedEnvironmentName = directoryGroups.find(group => group.environmentId === environmentId)?.label;
   const [content, setContent] = useState('');
+  const [showSource, setShowSource] = useState(false);
   const [version, setVersion] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -75,6 +79,7 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
     const { signal } = controller;
     const load = async () => {
       setLoading(true);
+      setShowSource(false);
       setLoadError('');
       setDirty(false);
       setSaveError('');
@@ -186,12 +191,12 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
               </select>
             </label>
             {!file && (
-              <div className="instructions-editor-target-tabs">
+              <div className="instructions-editor-tabs">
                 {INSTRUCTIONS_FILES.map((opt) => (
                   <button
                     key={opt}
                     type="button"
-                    className="instructions-editor-target-tab"
+                    className="instructions-editor-tab"
                     aria-pressed={target === opt}
                     onClick={() => handleTargetChange(opt)}
                     disabled={saving || loading}
@@ -220,6 +225,16 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
                   <span className="instructions-editor-filename">{target}</span>
                   <span className="instructions-editor-filepath">{selectedEnvironmentName} · {directory || '/'}</span>
                 </div>
+                {!loading && !loadError && (
+                  <div className="instructions-editor-tabs instructions-editor-view-modes" role="group" aria-label={t('filePreview.viewMode')}>
+                    <button type="button" className="instructions-editor-tab" aria-pressed={!showSource} onClick={() => setShowSource(false)}>
+                      {t('filePreview.preview')}
+                    </button>
+                    <button type="button" className="instructions-editor-tab" aria-pressed={showSource} onClick={() => setShowSource(true)}>
+                      {t('chat.projectInstructions.source')}
+                    </button>
+                  </div>
+                )}
               </div>
               {loading ? (
                 <div className="instructions-editor-loading" role="status">{t('common.loading')}</div>
@@ -227,7 +242,7 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
                 <div className="instructions-editor-load-error" role="alert">
                   {t('common.loadFailed')}{'\n'}{loadError}
                 </div>
-              ) : (
+              ) : showSource ? (
                 <textarea
                   className="instructions-editor-textarea"
                   aria-label={target}
@@ -237,6 +252,15 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
                   onChange={handleChange}
                   spellCheck={false}
                 />
+              ) : (
+                <article className="instructions-editor-preview markdown-reader-theme reader-markdown"
+                  data-appearance={appearance} aria-label={target} tabIndex={0}>
+                  {content.trim() ? (
+                    <Suspense fallback={<div className="instructions-editor-loading" role="status">{t('common.loading')}</div>}>
+                      <FileMarkdown path={filePath} appearance={appearance} environmentId={environmentId}>{content}</FileMarkdown>
+                    </Suspense>
+                  ) : <p className="instructions-editor-loading">{t('chat.projectInstructions.emptyFile')}</p>}
+                </article>
               )}
             </div>
             {saveError && (

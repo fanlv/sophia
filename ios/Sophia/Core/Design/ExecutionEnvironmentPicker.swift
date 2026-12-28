@@ -133,7 +133,7 @@ struct ExecutionEnvironmentPicker: View {
     var showsTitle = false
     var title = "执行环境"
     var placeholder: String?
-    var defaultChoice: (title: String, environmentID: String)?
+    var defaultChoice: (title: String?, environmentID: String)?
     var usesComposerStyle = false
     var includesUnlistedLocal = true
     var canSelect: (ExecutionEnvironmentInfo) -> Bool = { _ in true }
@@ -141,26 +141,23 @@ struct ExecutionEnvironmentPicker: View {
     var choiceIdentifier: String?
     var onOpen: (() -> Void)?
 
-    private var selected: ExecutionEnvironmentInfo? { environments.first { $0.id == selection } }
-    private var defaultEnvironment: ExecutionEnvironmentInfo? { environments.first { $0.id == defaultChoice?.environmentID } }
     private var displayedID: String { selection.isEmpty ? defaultChoice?.environmentID ?? "" : selection }
-    private var displayedEnvironment: ExecutionEnvironmentInfo? { selection.isEmpty ? defaultEnvironment : selected }
-    private var isPlaceholder: Bool { selection.isEmpty && placeholder != nil }
+    private var selected: ExecutionEnvironmentInfo? { environments.first { $0.id == displayedID } }
+    private var choiceSelection: String { defaultChoice?.title == nil ? displayedID : selection }
+    private var isPlaceholder: Bool { displayedID.isEmpty && placeholder != nil }
     private var selectionName: String {
-        if selection.isEmpty, let defaultChoice {
-            return ExecutionEnvironmentLabel.name(for: defaultChoice.environmentID, environment: defaultEnvironment)
-        }
-        if selection.isEmpty, let placeholder { return placeholder.localizedForApp }
-        return ExecutionEnvironmentLabel.name(for: selection, environment: selected)
+        if isPlaceholder, let placeholder { return placeholder.localizedForApp }
+        return ExecutionEnvironmentLabel.name(for: displayedID, environment: selected)
     }
 
     private var choices: [SophiaChoice] {
         var rows: [SophiaChoice] = []
-        if let defaultChoice {
+        if let defaultChoice, let title = defaultChoice.title {
             let id = defaultChoice.environmentID
-            rows.append(SophiaChoice(id: "", title: defaultChoice.title,
-                                     detail: ExecutionEnvironmentLabel.name(for: id, environment: defaultEnvironment),
-                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: defaultEnvironment)))
+            let environment = environments.first { $0.id == id }
+            rows.append(SophiaChoice(id: "", title: title,
+                                     detail: ExecutionEnvironmentLabel.name(for: id, environment: environment),
+                                     systemImage: ExecutionEnvironmentIcon.symbol(for: id, environment: environment)))
         } else if allowsAll {
             rows.append(choice(id: "", environment: nil))
         }
@@ -169,8 +166,8 @@ struct ExecutionEnvironmentPicker: View {
             rows.append(choice(id: "local", environment: local))
         }
         rows.append(contentsOf: environments.filter { $0.id != "local" }.map { choice(id: $0.id, environment: $0) })
-        if !selection.isEmpty, selection != "local", selected == nil {
-            rows.append(choice(id: selection, environment: nil))
+        if !choiceSelection.isEmpty, choiceSelection != "local", selected == nil {
+            rows.append(choice(id: choiceSelection, environment: nil))
         }
         return rows
     }
@@ -198,7 +195,7 @@ struct ExecutionEnvironmentPicker: View {
                 isPresented = true
             } label: {
                 if usesComposerStyle {
-                    ComposerMetadataChip(icon: ExecutionEnvironmentIcon.symbol(for: displayedID, environment: displayedEnvironment),
+                    ComposerMetadataChip(icon: ExecutionEnvironmentIcon.symbol(for: displayedID, environment: selected),
                                          text: selectionName, accessibilityLabel: title.localizedForApp)
                         .chatComposerTapTarget()
                 } else {
@@ -223,7 +220,7 @@ struct ExecutionEnvironmentPicker: View {
 
     private var triggerLabel: some View {
         HStack(spacing: 8) {
-            if !isPlaceholder { ExecutionEnvironmentIcon(id: displayedID, environment: displayedEnvironment) }
+            if !isPlaceholder { ExecutionEnvironmentIcon(id: displayedID, environment: selected) }
             if showsTitle {
                 WrappingHStack(spacing: 8, rowSpacing: 3, rowAlignment: .center) {
                     selectionText
@@ -253,7 +250,7 @@ struct ExecutionEnvironmentPicker: View {
     }
 
     private var selectionBinding: Binding<String> {
-        Binding(get: { selection }, set: { value in
+        Binding(get: { choiceSelection }, set: { value in
             if value != selection { selection = value }
         })
     }

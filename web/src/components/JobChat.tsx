@@ -204,8 +204,7 @@ export function JobChat(props: JobChatProps) {
   const [allAgents, setAllAgents] = useState<AgentSummary[]>([]);
   const agent = allAgents.find(item => item.id === (jobAgent?.id || agentId));
   const defaultEnvironmentId = agent ? agent.environmentId || 'local' : jobEnvironmentId || 'local';
-  const environmentSelection = draftEnvironment ?? (jobEnvironmentId !== defaultEnvironmentId ? jobEnvironmentId : '') ?? '';
-  const composerEnvironmentId = draftEnvironment === '' ? defaultEnvironmentId : draftEnvironment || jobEnvironmentId;
+  const composerEnvironmentId = draftEnvironment ?? jobEnvironmentId;
   const changingEnvironment = composerEnvironmentId !== jobEnvironmentId;
   const dynamicOverride = changingEnvironment && !!agent?.workdirTemplate;
   const resolvedWorkdirs = useAgentWorkdirs(dynamicOverride && canExecuteJobs ? composerEnvironmentId : undefined, [agent], props.environmentRefreshKey);
@@ -1510,8 +1509,8 @@ export function JobChat(props: JobChatProps) {
             environmentId={composerEnvironmentId}
             jobId={changingEnvironment ? undefined : jobId || existingJobId}
             environmentPicker={canChooseAIProvider ? <>
-              <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
-                defaultEnvironmentId={defaultEnvironmentId} disabled={initialDispatchPending || changingACPConfiguration}
+              <ChatExecutionEnvironmentPicker environments={environments} value={providerEnvironment}
+                disabled={initialDispatchPending || changingACPConfiguration}
                 onChange={id => {
                   setDraftEnvironment(id);
                   setDraftAIProviderId(null);

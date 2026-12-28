@@ -78,6 +78,7 @@
 .instructions-editor-filename {
   font-weight: 600;
   font-size: var(--text-control);
+  overflow-wrap: anywhere;
 }
 
 .instructions-editor-filepath {
@@ -96,7 +97,7 @@
   font-size: 16px;
 }
 
-.instructions-editor-target-tabs {
+.instructions-editor-tabs {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 2px;
@@ -106,7 +107,13 @@
   background: var(--field-bg);
 }
 
-.instructions-editor-target-tab,
+.instructions-editor-view-modes {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+}
+
+.instructions-editor-tab,
 .instructions-editor-save-btn {
   padding: 4px 10px;
   border: 1px solid transparent;
@@ -117,28 +124,46 @@
   cursor: pointer;
 }
 
-.instructions-editor-target-tab {
+.instructions-editor-tab {
   min-height: var(--inline-control-height);
   color: var(--muted);
   background: transparent;
 }
 
-.instructions-editor-target-tab:hover:not([aria-pressed='true'], :disabled) {
+.instructions-editor-tab:hover:not([aria-pressed='true'], :disabled) {
   color: var(--fg);
   background: var(--surface-hover);
 }
 
-.instructions-editor-target-tab[aria-pressed='true'] {
+.instructions-editor-tab[aria-pressed='true'] {
   border-color: var(--accent-border);
   color: var(--accent-deep);
   background: var(--accent-soft);
 }
 
-.instructions-editor-textarea {
+.instructions-editor-textarea,
+.instructions-editor-preview {
   flex: 1;
   width: 100%;
   min-height: 0;
   padding: 14px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+.instructions-editor-preview {
+  --reader-size: var(--text-reading);
+  --reader-leading: 1.65;
+  overflow: auto;
+}
+
+.instructions-editor-preview:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.instructions-editor-textarea {
   resize: none;
   border: 0;
   color: var(--fg);
@@ -147,9 +172,6 @@
   font-size: var(--text-compact-input);
   line-height: 1.6;
   tab-size: 4;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-  overscroll-behavior: contain;
 }
 
 .instructions-editor-textarea:focus {
@@ -238,7 +260,7 @@
   cursor: default;
 }
 
-.instructions-editor-target-tab:disabled {
+.instructions-editor-tab:disabled {
   cursor: default;
 }
 
@@ -257,7 +279,8 @@
     gap: 0;
   }
 
-  .instructions-editor-textarea {
+  .instructions-editor-textarea,
+  .instructions-editor-preview {
     padding-inline: 12px;
   }
 }

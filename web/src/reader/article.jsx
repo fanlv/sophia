@@ -1,8 +1,8 @@
 import { Component, memo, useState } from 'react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { AlignLeft, CalendarDays, Check, Clock3, Copy, ImageOff, X } from 'lucide-react';
+import { ReaderMarkdown } from '../components/ReaderMarkdown';
 import { Dialog, IconButton } from './controls.jsx';
 import { directKey, localTarget, query, useReaderScope } from './data.js';
 import { computeMarkdownLayout } from './comments-core.js';
@@ -178,7 +178,7 @@ export const Article = memo(function Article({ file, documentTitle, data, source
       {large && !source && <p className="notice">这份文档超过 1 MB，已用纯文本打开。</p>}
       <div className="prose">
         {literal ? <LiteralView text={text} source={source}/>
-          : <Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>{content}</Markdown>}
+          : <ReaderMarkdown components={components}>{content}</ReaderMarkdown>}
       </div>
     </ParseBoundary>
     {zoomed && <Dialog label="图片预览" className="lightbox" close={() => setZoomed(null)}>

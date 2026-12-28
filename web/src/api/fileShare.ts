@@ -18,6 +18,12 @@ export function buildFileShareUrl(fileShareToken: string, url = new URL(window.l
   return url;
 }
 
+export function buildSharedFileServeUrl(fileShareToken: string, asset?: string): string {
+  const params = new URLSearchParams({ fileShareToken });
+  if (asset) params.set('asset', asset);
+  return `/api/v1/public/file-preview/serve-file?${params}`;
+}
+
 interface FileShareTarget {
   path: string;
   environmentId?: string;

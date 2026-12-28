@@ -23491,16 +23491,6 @@
         }
       }
     },
-    "跟随 Agent" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use Agent default"
-          }
-        }
-      }
-    },
     "执行环境从 %@ 切换到 %@" : {
       "localizations" : {
         "en" : {

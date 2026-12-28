@@ -402,3 +402,23 @@
   border-radius: 0 var(--radius-control) var(--radius-control) 0;
   background: var(--accent-soft-surface);
 }
+
+.file-preview-image-loading,
+.file-preview-image-error {
+  display: block;
+  margin: 24px 0;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--canvas);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  font-size: var(--text-control);
+  text-align: center;
+}
+
+.file-preview-image-error {
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
+  color: var(--danger);
+  background: var(--danger-soft);
+}

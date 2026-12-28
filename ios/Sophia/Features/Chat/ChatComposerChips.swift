@@ -42,14 +42,14 @@ struct ChatWorkdirErrorButton: View {
 struct ChatExecutionEnvironmentControls: View {
     let environments: [ExecutionEnvironmentInfo]
     @Binding var selection: String
-    let defaultEnvironmentID: String
+    var defaultEnvironmentID: String?
     let identifier: String
     var usesReplyDefault = false
 
     var body: some View {
         ExecutionEnvironmentPicker(
             environments: environments, selection: $selection,
-            defaultChoice: (usesReplyDefault ? "使用会话环境" : "跟随 Agent", defaultEnvironmentID),
+            defaultChoice: defaultEnvironmentID.map { (usesReplyDefault ? "使用会话环境" : nil, $0) },
             usesComposerStyle: true,
             canSelect: { $0.canExecute != false && $0.status == "online" },
             identifier: identifier

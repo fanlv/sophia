@@ -498,6 +498,7 @@
     },
     "projectInstructions": {
       "directory": "工作目录",
+      "source": "源码",
       "emptyFile": "文件为空或尚未创建。"
     },
     "unknownAIProvider": "未知 AI 提供商",
@@ -569,7 +570,6 @@
     "proxyUnset": "未配置专用代理"
   },
   "executionEnvironments": {
-    "followAgent": "跟随 Agent",
     "followConversation": "使用会话环境",
     "chatHandoff": "执行环境从 {{from}} 切换到 {{to}}",
     "add": "添加环境",

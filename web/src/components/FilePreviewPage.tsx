@@ -1,29 +1,24 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import ReactMarkdown from 'react-markdown';
-import type { Components } from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
-import remarkGfm from 'remark-gfm';
 import { useTranslation } from 'react-i18next';
-import { buildConfiguredFileLink, buildFileShareUrl, createFileShare, filePreviewLines, getFileShare, requestPreviewJSON, revokeFileShare } from '../api/fileShare';
+import { buildConfiguredFileLink, buildFileShareUrl, buildSharedFileServeUrl, createFileShare, filePreviewLines, getFileShare, requestPreviewJSON, revokeFileShare } from '../api/fileShare';
 import type { FileComment } from '../api/fileComments';
 import { copyToClipboard } from '../utils/clipboard';
-import { buildFilePreviewUrl, buildServeFileUrl, decodePathTarget, fileNameFromPath, formatFileSize, isImageFile, isPdfFile, maxEditableFileSize, maxEmbeddedFileSize, readFile, writeFile, type FileContent } from '../utils/file';
+import { buildFilePreviewUrl, buildServeFileUrl, fileNameFromPath, formatFileSize, isImageFile, isPdfFile, maxEditableFileSize, maxEmbeddedFileSize, readFile, writeFile, type FileContent } from '../utils/file';
 import { detectLanguage, getLanguageLabel } from '../utils/syntaxHighlight';
 import { useAuthPrincipal } from '../auth';
 import { useDiscardConfirmation } from '../contexts/Confirmation';
 import type { AgentSummary } from '../types';
 import { findMainAgent, getLastUsedAgentId } from '../utils/agent';
 import { FileBrowser } from './FileBrowser';
+import { FileMarkdown } from './FileMarkdown';
 import { FilePreviewComments } from './FilePreviewComments';
 import { ArticleLoadingSkeleton } from './LoadingSkeleton';
-import { ReaderCodeBlock } from './ReaderCodeBlock';
 import { ReaderIcon, ReaderOutline, ReaderSettings } from './ReaderControls';
 import { SourceCode } from './FileViewer/SourceCode';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { defaultReaderPreferences, useReaderPreferences, type ReaderPreferences } from '../hooks/useReaderPreferences';
 import { assignMarkdownHeadingIds, observeMarkdownReadingPosition, type MarkdownOutlineItem } from '../utils/markdownOutline';
-import { findCommentBlock, rehypeFileCommentLines } from '../utils/fileCommentAnchor';
+import { findCommentBlock } from '../utils/fileCommentAnchor';
 import './FilePreviewPage.css';
 
 type NativeFilePreviewHandler = {
@@ -38,17 +33,8 @@ type FilePreviewWindow = Window & {
 
 const markdownExtensions = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mkdn', '.mdx']);
 const htmlExtensions = new Set(['.html', '.htm']);
-const externalUrlPattern = /^(?:https?:|mailto:|tel:|data:)/i;
-const externalResourceUrlPattern = /^(?:https?:|data:|blob:)/i;
 const fileReaderDefaults: ReaderPreferences = { ...defaultReaderPreferences, font: 'serif' };
 const narrowFileReaderDefaults = { ...fileReaderDefaults, size: 16 };
-const markdownSanitizeSchema = {
-  ...defaultSchema,
-  attributes: {
-    ...defaultSchema.attributes,
-    p: [...(defaultSchema.attributes?.p || []), ['align', 'center', 'left', 'right']],
-  },
-};
 function extensionFromPath(path: string): string {
   const name = fileNameFromPath(path);
   const dot = name.lastIndexOf('.');
@@ -66,26 +52,6 @@ function isHtmlPath(path: string): boolean {
 function defaultSourceView(path: string, line?: number): boolean {
   if (isImageFile(path)) return line !== undefined && extensionFromPath(path) === '.svg';
   return line !== undefined || (!isMarkdownPath(path) && !isHtmlPath(path));
-}
-
-function decodeLocalTarget(target: string): string {
-  return decodePathTarget(target.split(/[?#]/, 1)[0]);
-}
-
-function normalizeLocalPath(baseFilePath: string, target: string): string {
-  const decodedTarget = decodeLocalTarget(target);
-  if (decodedTarget.startsWith('/')) return decodedTarget;
-
-  const baseParts = baseFilePath.split('/').slice(0, -1);
-  for (const part of decodedTarget.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') {
-      if (baseParts.length > 1) baseParts.pop();
-      continue;
-    }
-    baseParts.push(part);
-  }
-  return baseParts.join('/') || '/';
 }
 
 function normalizeAbsoluteFilePath(path: string): string {
@@ -107,12 +73,6 @@ function buildReturnUrl(): string {
   url.searchParams.delete('line');
   url.searchParams.delete('endLine');
   return url.toString();
-}
-
-function buildSharedFileServeUrl(fileShareToken: string, asset?: string): string {
-  const params = new URLSearchParams({ fileShareToken });
-  if (asset) params.set('asset', asset);
-  return `/api/v1/public/file-preview/serve-file?${params}`;
 }
 
 function filePreviewTarget() {
@@ -301,60 +261,6 @@ function HtmlPreviewDocument({ content, title }: { content: string; title: strin
       srcDoc={content}
       sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
       referrerPolicy="no-referrer"
-    />
-  );
-}
-
-function MarkdownPreviewImage({ basePath, src, alt, fileShareToken, environmentId, jobId }: { basePath: string; src: string; alt: string; fileShareToken: string; environmentId?: string; jobId?: string }) {
-  const external = externalResourceUrlPattern.test(src);
-  const [blobUrl, setBlobUrl] = useState('');
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setBlobUrl('');
-    setFailed(false);
-    if (!src || external) return;
-
-    const controller = new AbortController();
-    let objectUrl = '';
-    const serveUrl = fileShareToken
-      ? buildSharedFileServeUrl(fileShareToken, decodeLocalTarget(src))
-      : buildServeFileUrl(normalizeLocalPath(basePath, src), environmentId, jobId);
-    void fetch(serveUrl, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          const detail = await response.text();
-          throw new Error(`GET ${serveUrl} returned HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}${detail ? `\n${detail}` : ''}`);
-        }
-        return response.blob();
-      })
-      .then((blob) => {
-        if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(blob);
-        setBlobUrl(objectUrl);
-      })
-      .catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === 'AbortError') return;
-        console.error('[FilePreview] failed to load image', reason);
-        setFailed(true);
-      });
-
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [basePath, external, fileShareToken, src, environmentId, jobId]);
-
-  if (!src) return null;
-  if (failed) return <span className="file-preview-image-error">图片加载失败：{alt || (fileShareToken && !external ? fileNameFromPath(src) : src)}</span>;
-  if (!external && !blobUrl) return <span className="file-preview-image-loading">正在加载图片…</span>;
-
-  return (
-    <img
-      src={external ? src : blobUrl}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
     />
   );
 }
@@ -1038,39 +944,6 @@ export function FilePreviewPage() {
     }
   };
 
-  const markdownComponents = useMemo<Components>(() => ({
-    a: ({ href, children }) => {
-      const target = href || '';
-      if (!target || target.startsWith('#')) return <a href={target}>{children}</a>;
-      if (externalUrlPattern.test(target)) {
-        return <a href={target} target="_blank" rel="noopener noreferrer">{children}</a>;
-      }
-      if (isPublic) return <>{children}</>;
-      const localPath = normalizeLocalPath(path, target);
-      return <a href={buildFilePreviewUrl(localPath, jobId, undefined, environmentId)} target="_blank" rel="noopener noreferrer">{children}</a>;
-    },
-    img: ({ src, alt }) => {
-      const target = typeof src === 'string' ? src : '';
-      return <MarkdownPreviewImage basePath={path} src={target} alt={alt || ''} fileShareToken={isPublic ? fileShareToken : ''} environmentId={environmentId} jobId={jobId} />;
-    },
-    table: ({ children }) => <div className="reader-table"><table>{children}</table></div>,
-  }), [path, fileShareToken, isPublic, environmentId, jobId]);
-  const markdownBody = useMemo(() => {
-    const components: Components = {
-      ...markdownComponents,
-      pre: ({ node: _node, ...props }) => <ReaderCodeBlock {...props} appearance={appearance} filePreview />,
-    };
-    return (
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeFileCommentLines]}
-        components={components}
-      >
-        {previewContent}
-      </ReactMarkdown>
-    );
-  }, [markdownComponents, appearance, previewContent]);
-
   const serveUrl = isPublic ? buildSharedFileServeUrl(fileShareToken) : buildServeFileUrl(path, environmentId, jobId);
 
   const sourceLabel = t(showSource ? 'pushMessages.returnToReading' : 'pushMessages.viewSource');
@@ -1412,7 +1285,10 @@ export function FilePreviewPage() {
 
           {markdownReady && !showSource && (
             <article ref={markdownArticleRef} className="file-preview-document reader-markdown">
-              {markdownBody}
+              <FileMarkdown path={path} appearance={appearance} environmentId={environmentId} jobId={jobId}
+                fileShareToken={isPublic ? fileShareToken : undefined}>
+                {previewContent}
+              </FileMarkdown>
             </article>
           )}
 

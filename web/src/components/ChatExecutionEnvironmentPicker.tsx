@@ -7,7 +7,7 @@ export function ChatExecutionEnvironmentPicker({
 }: {
   environments: ExecutionEnvironment[];
   value: string;
-  defaultEnvironmentId: string;
+  defaultEnvironmentId?: string;
   reply?: boolean;
   disabled?: boolean;
   onChange: (environmentId: string) => void;
@@ -15,7 +15,10 @@ export function ChatExecutionEnvironmentPicker({
   const { t } = useTranslation();
   return (
     <ExecutionEnvironmentPicker composer environments={environments} value={value} disabled={disabled}
-      defaultChoice={{ label: t(reply ? 'executionEnvironments.followConversation' : 'executionEnvironments.followAgent'), environmentId: defaultEnvironmentId }}
+      defaultChoice={defaultEnvironmentId ? {
+        environmentId: defaultEnvironmentId,
+        label: reply ? t('executionEnvironments.followConversation') : undefined,
+      } : undefined}
       canSelect={environment => environment.canExecute !== false && environment.status === 'online'}
       onChange={onChange} />
   );

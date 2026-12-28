@@ -43,6 +43,10 @@ function watchSystemAppearance(onChange: () => void) {
   };
 }
 
+export function useSystemReaderAppearance() {
+  return useSyncExternalStore(watchSystemAppearance, systemAppearance);
+}
+
 function loadReaderPreferences(storageKey: string, defaults: ReaderPreferences): ReaderPreferences | undefined {
   try {
     const saved: Partial<ReaderPreferences> | null = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
@@ -64,7 +68,7 @@ function loadReaderPreferences(storageKey: string, defaults: ReaderPreferences):
 export function useReaderPreferences(storageKey: string, defaults = defaultReaderPreferences) {
   const [saved, setSaved] = useState(() => loadReaderPreferences(storageKey, defaults));
   const preferences = saved ?? defaults;
-  const systemTheme = useSyncExternalStore(watchSystemAppearance, systemAppearance);
+  const systemTheme = useSystemReaderAppearance();
   const appearance = preferences.appearance === 'system' ? systemTheme : preferences.appearance;
   const style = {
     '--reader-size': `${preferences.size / 16}rem`,

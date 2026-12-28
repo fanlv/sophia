@@ -18,9 +18,9 @@
 | 操作 | 环境来源 |
 | --- | --- |
 | 首页新建、群聊直接发送或 `@Agent`、`/new`、CLI 新建 | 群聊直接发送默认跟随主 Agent，`@Agent` 和其他新建入口默认跟随本次所选 Agent。Web 和 iOS 聊天框可改选执行环境，工作目录按 Agent 的配置在目标环境中确定。Provider、模型和思考级别从目标环境选择。 |
-| Job 内续聊或切换环境 | 默认使用当前会话的执行记录。选择其他环境后，下一条消息在同一 Job 中新建 Session 并交接对话上下文。同一 Provider 跨环境也走交接，聊天记录显示来源和目标。选择「跟随 Agent」使用 Agent 当前绑定。 |
+| Job 内续聊或切换环境 | 默认勾选当前会话的执行环境。选择其他环境后，下一条消息在同一 Job 中新建 Session 并交接对话上下文。同一 Provider 跨环境也走交接，聊天记录显示来源和目标。 |
 | 回复群聊消息、队列继续、停止和重试 | 群聊回复默认使用被引会话的环境，可改选目标。队列按受理时保存的环境和目录依次执行。历史文件链接使用原会话的环境，Job 终端使用当前会话的环境。 |
-| 编辑 Agent 的环境或目录 | 跟随 Agent 的新 Job 采用新绑定。已有 Job 可通过输入框切换并接续，历史 Session 保留原环境和目录。 |
+| 编辑 Agent 的环境或目录 | 采用默认环境的新 Job 使用新绑定。已有 Job 可通过输入框切换并接续，历史 Session 保留原环境和目录。 |
 
 - 服务端在首次受理 Job 时核对用户看到的绑定版本，并保存 Agent 身份、实际执行绑定及采用的 Agent 专属指令版本。草稿期间绑定被改动时，发送前提示核对并保留草稿。对已受理请求的重试先返回原 Job 和执行绑定。 [创建 Job 和目录校验](../../backend/cmd/web/handler/job.go) · [创建 Session](../../backend/cmd/web/handler/ai_provider_init.go)
 - 群聊文件浏览、终端、项目约定、`#` 引用及输入区的模型、额度和切号入口沿用上表的目标。回复时一律定位到原 Job。选中多个 Agent 时，打开只作用于一个目标的工具前先选定其中一个。 [Web 群聊工具](../../web/src/components/GroupChatHome.tsx) · [iOS 群聊工具](../../ios/Sophia/Features/Chat/GroupChatHomeView.swift)

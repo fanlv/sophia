@@ -112,21 +112,22 @@ export function ExecutionEnvironmentPicker({
   language?: string;
   placeholder?: string;
   includeUnlistedLocal?: boolean;
-  defaultChoice?: { label: string; environmentId: string };
+  defaultChoice?: { label?: string; environmentId: string };
   composer?: boolean;
 }) {
   const { t } = useTranslation(undefined, { lng: language });
-  const selected = environments.find(environment => environment.id === value);
+  const displayedId = value || defaultChoice?.environmentId || '';
+  const selectedValue = defaultChoice?.label === undefined ? displayedId : value;
+  const selected = environments.find(environment => environment.id === displayedId);
   const local = environments.find(environment => environment.id === 'local');
-  const defaultEnvironment = environments.find(environment => environment.id === defaultChoice?.environmentId);
-  const defaultName = defaultChoice && (defaultChoice.environmentId === 'local' ? t('executionEnvironments.local') : defaultEnvironment?.name || defaultChoice.environmentId);
   const options = [
     ...(allowAll ? [{ id: '', name: t('executionEnvironments.all'), environment: undefined }] : []),
     ...(local || includeUnlistedLocal ? [{ id: 'local', name: t('executionEnvironments.local'), environment: local }] : []),
     ...environments.filter(environment => environment.id !== 'local').map(environment => ({
       id: environment.id, name: environment.name, environment,
     })),
-    ...(value && value !== 'local' && !selected ? [{ id: value, name: value, environment: undefined }] : []),
+    ...(selectedValue && selectedValue !== 'local' && !selected
+      ? [{ id: selectedValue, name: selectedValue, environment: undefined }] : []),
   ].map(({ id, name, environment }) => ({
     value: id,
     label: name || id,
@@ -135,24 +136,29 @@ export function ExecutionEnvironmentPicker({
     trailing: environment && <ExecutionEnvironmentStatus status={environment.status} language={language} />,
     disabled: !!environment && id !== value && canSelect?.(environment) === false,
   }));
-  if (defaultChoice) options.unshift({
-    value: '', label: defaultChoice.label, description: defaultName,
-    leading: <span className="execution-environment-option-icon">
-      <ExecutionEnvironmentIcon id={defaultChoice.environmentId} environment={defaultEnvironment} />
-    </span>,
-    trailing: defaultEnvironment && <ExecutionEnvironmentStatus status={defaultEnvironment.status} language={language} />,
-    disabled: false,
-  });
+  let defaultName: string | undefined;
+  if (defaultChoice?.label !== undefined) {
+    const { environmentId, label: defaultLabel } = defaultChoice;
+    const environment = environments.find(item => item.id === environmentId);
+    defaultName = environmentId === 'local' ? t('executionEnvironments.local') : environment?.name || environmentId;
+    options.unshift({
+      value: '', label: defaultLabel, description: defaultName,
+      leading: <span className="execution-environment-option-icon">
+        <ExecutionEnvironmentIcon id={environmentId} environment={environment} />
+      </span>,
+      trailing: environment && <ExecutionEnvironmentStatus status={environment.status} language={language} />,
+      disabled: false,
+    });
+  }
 
   const title = label ?? t('executionEnvironments.title');
   const isPlaceholder = !value && placeholder !== undefined;
   return (
-    <ChoicePicker id={id} label={title} mobileTitle={title} value={value} options={options}
+    <ChoicePicker id={id} label={title} mobileTitle={title} value={selectedValue} options={options}
       className={['execution-environment-picker', compact && 'execution-environment-picker-compact',
         isPlaceholder && 'execution-environment-picker-placeholder', composer && 'execution-environment-picker-composer', className].filter(Boolean).join(' ')}
       valueLabel={isPlaceholder ? placeholder : !value ? defaultName : undefined}
-      leading={!isPlaceholder && <ExecutionEnvironmentIcon id={value || defaultChoice?.environmentId || ''}
-        environment={value ? selected : defaultEnvironment} />}
+      leading={!isPlaceholder && <ExecutionEnvironmentIcon id={displayedId} environment={selected} />}
       trailing={!composer && selected ? <ExecutionEnvironmentStatus status={selected.status} language={language} /> : undefined}
       disabled={disabled} preferBelow={!composer}
       onChange={next => { if (next !== value) onChange(next); }} />

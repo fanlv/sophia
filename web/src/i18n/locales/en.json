@@ -515,6 +515,7 @@
     },
     "projectInstructions": {
       "directory": "Working directory",
+      "source": "Source",
       "emptyFile": "This file is empty or has not been created."
     },
     "unknownAIProvider": "Unknown AI Provider",
@@ -586,7 +587,6 @@
     "proxyUnset": "No dedicated proxy"
   },
   "executionEnvironments": {
-    "followAgent": "Use Agent default",
     "followConversation": "Use conversation environment",
     "chatHandoff": "Execution environment changed from {{from}} to {{to}}",
     "add": "Add environment",

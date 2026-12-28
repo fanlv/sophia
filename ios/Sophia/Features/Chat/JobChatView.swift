@@ -953,8 +953,8 @@ struct JobChatView<HomeActions: View>: View {
                     if route.summary.mode != "graph", appModel.can("job.execute") {
                         ChatExecutionEnvironmentControls(
                             environments: environments,
-                            selection: Binding(get: { environmentSelection }, set: selectExecutionEnvironment),
-                            defaultEnvironmentID: defaultEnvironmentID, identifier: "chat-execution-environment"
+                            selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
+                            identifier: "chat-execution-environment"
                         )
                         .disabled(chat.loading || changingACPConfiguration)
                     }
@@ -1349,14 +1349,8 @@ struct JobChatView<HomeActions: View>: View {
         return jobEnvironmentID ?? "local"
     }
 
-    private var environmentSelection: String {
-        let active = jobEnvironmentID ?? "local"
-        return draftEnvironment ?? (active == defaultEnvironmentID ? "" : active)
-    }
-
     private var composerEnvironmentID: String {
-        guard let draftEnvironment else { return jobEnvironmentID ?? "local" }
-        return draftEnvironment.isEmpty ? defaultEnvironmentID : draftEnvironment
+        draftEnvironment ?? jobEnvironmentID ?? "local"
     }
 
     private var composerWorkdir: String? {
