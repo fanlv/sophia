@@ -60,8 +60,9 @@ type CodexAccountStore struct {
 }
 
 type CodexAccountRepo struct {
-	file string
-	mu   sync.Mutex
+	file        string
+	loginTmpDir string
+	mu          sync.Mutex
 }
 
 func NewCodexAccountRepo() (*CodexAccountRepo, error) {
@@ -69,11 +70,15 @@ func NewCodexAccountRepo() (*CodexAccountRepo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewCodexAccountRepoAt(file), nil
+	loginTmpDir, err := typepath.CodexLoginTmpDir()
+	if err != nil {
+		return nil, err
+	}
+	return &CodexAccountRepo{file: file, loginTmpDir: loginTmpDir}, nil
 }
 
 func NewCodexAccountRepoAt(file string) *CodexAccountRepo {
-	return &CodexAccountRepo{file: file}
+	return &CodexAccountRepo{file: file, loginTmpDir: filepath.Join(filepath.Dir(file), "codex-login")}
 }
 
 func (r *CodexAccountRepo) Load() (*CodexAccountStore, error) {
@@ -206,11 +211,7 @@ func (r *CodexAccountRepo) PrepareLoginHome(id string) (string, error) {
 	if err := validateID(id); err != nil {
 		return "", err
 	}
-	dir, err := typepath.CodexLoginTmpDir()
-	if err != nil {
-		return "", err
-	}
-	home := filepath.Join(dir, id)
+	home := filepath.Join(r.loginTmpDir, id)
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return "", fmt.Errorf("create isolated Codex login home: %w", err)
 	}
@@ -224,9 +225,5 @@ func (r *CodexAccountRepo) RemoveLoginHome(id string) error {
 	if err := validateID(id); err != nil {
 		return err
 	}
-	dir, err := typepath.CodexLoginTmpDir()
-	if err != nil {
-		return err
-	}
-	return os.RemoveAll(filepath.Join(dir, id))
+	return os.RemoveAll(filepath.Join(r.loginTmpDir, id))
 }

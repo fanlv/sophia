@@ -355,7 +355,7 @@ func waitForLock(ctx context.Context, lock func() (*os.File, error)) (*os.File, 
 }
 
 func removeDaemonState(state string) error {
-	for _, name := range []string{"accounts", "proxy", "attachments", "provider-probe", "shell"} {
+	for _, name := range []string{"accounts", "proxy", "attachments", "provider-probe", "shell", "codex-login"} {
 		if err := os.RemoveAll(filepath.Join(state, name)); err != nil {
 			return err
 		}
