@@ -271,6 +271,19 @@ func (a *Accumulator) RoundTokens(inputEstimate int) (total int, estimated bool)
 	return saturatingTokenSum(inputEstimate, saturatingTokenSum(text, a.tokens.ToolCall)), true
 }
 
+// GenerationTokens returns complete reported output, including reasoning, or
+// estimates the visible segments when only partial or context usage is available.
+func (a *Accumulator) GenerationTokens() (output, reasoning int) {
+	if len(a.modelUsage) > 0 {
+		return a.tokens.Output, a.tokens.Reasoning
+	}
+	if a.breakdown.Output > 0 {
+		return a.breakdown.Output, a.tokens.Reasoning
+	}
+	text := saturatingTokenSum(a.tokens.Assistant, a.tokens.Thought)
+	return saturatingTokenSum(text, a.tokens.ToolCall), 0
+}
+
 // SetImageEstimate stores the locally estimated image-token subset. It does
 // not change Total because those tokens are already included in the provider
 // input or local whole-context estimate.

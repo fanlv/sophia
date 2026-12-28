@@ -2119,6 +2119,8 @@ struct RoundUsage: Decodable, Hashable, Sendable {
     let finishedAt: Int64?
     let totalTokens: Int
     let estimated: Bool
+    var tokensPerSecond: Int? = nil
+    var tokensPerSecondEstimated: Bool? = nil
 }
 
 struct AIProviderDisplayInfo: Decodable, Hashable, Sendable {

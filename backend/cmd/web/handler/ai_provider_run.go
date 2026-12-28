@@ -12,6 +12,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/strutil"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/aiprovider/acp"
+	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
 	"github.com/fanlv/sophia/backend/services/aiprovider/handoff"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
@@ -44,13 +45,11 @@ func (h *Handler) tryUpdateSessionTitleFromUserContent(ctx context.Context, s *m
 func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler, releasePreparedExecution func()) (runErr error) {
 	environmentID := h.sessionEnvironment(s)
 	ctx = h.withExecutionEnvironment(ctx, environmentID)
-	var codexState *model.CodexAccountResponse
-	var remoteCodex daemon.TurnAccount
+	var codexAccount daemon.TurnAccount
 	defer func() {
 		// The Job may hold a separate lease from session preparation.
 		releasePreparedExecution()
-		if codexState != nil && h.checkCodexAutomaticSwitch(ctx, codexState, runErr) ||
-			remoteCodex.AutoSwitch && h.checkRemoteCodexAutomaticSwitch(ctx, environmentID, remoteCodex, runErr) {
+		if h.checkCodexAutomaticSwitch(ctx, environmentID, codexAccount, runErr) {
 			runErr = fmt.Errorf("%w\nSophia switched to another saved Codex account for subsequent messages.", runErr)
 		}
 	}()
@@ -121,12 +120,13 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	if environmentID == model.LocalEnvironmentID {
 		if binding.AIProviderID == "codex" {
 			if current := h.saveCodexCredentials(ctx); current != nil {
+				codexAccount.LoginKey = codexaccounts.LoginKey(current.Current)
 				conversationHandoff.ProviderAccountID = current.Current.ManagedID
 				if conversationHandoff.ProviderAccountID == "" && current.Current.Account != nil {
 					conversationHandoff.ProviderAccountID = current.Current.Account.AccountID
 				}
 			}
-			defer func() { codexState = h.saveCodexCredentials(ctx) }()
+			defer h.saveCodexCredentials(ctx)
 		} else if h.aiProviderAccounts != nil {
 			conversationHandoff.ProviderAccountID = h.aiProviderAccounts.ActiveProfileID(binding.AIProviderID)
 		}
@@ -137,7 +137,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		cancel()
 		conversationHandoff.ProviderAccountID = account.ID
 		if binding.AIProviderID == "codex" {
-			remoteCodex = account
+			codexAccount = account
 		}
 	}
 
@@ -187,7 +187,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 
 	runErr = lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationHandoff, report)
 	if runErr != nil && environmentID != model.LocalEnvironmentID && ctx.Err() == nil && !lease.Value.ConnectionAlive() {
-		return fmt.Errorf("%w on environment %q; review the previous run before retrying: %v", model.ErrExecutionUnconfirmed, environmentID, runErr)
+		return fmt.Errorf("%w on environment %q; review the previous run before retrying: %w", model.ErrExecutionUnconfirmed, environmentID, runErr)
 	}
 	return runErr
 }

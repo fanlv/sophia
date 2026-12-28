@@ -665,6 +665,17 @@ struct AssistantMessageCard<FooterActions: View>: View {
                     .accessibilityValue((usage.estimated ? "本地估算" : "厂商上报").localizedForApp)
                     .accessibilityIdentifier("chat-message-round-tokens")
             }
+            if let usage = message.roundUsage, let speed = usage.tokensPerSecond {
+                let estimated = usage.tokensPerSecondEstimated == true
+                let amount = speed.formatted(.number.locale(locale))
+                Text(verbatim: "\(estimated ? "≈" : "")\(amount) tok/s")
+                    .font(.chat(.compact))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(2)
+                    .accessibilityValue((estimated ? "按流式输出估算的模型生成速度" : "模型生成速度").localizedForApp)
+                    .accessibilityIdentifier("chat-message-tokens-per-second")
+            }
             HStack(spacing: 0) {
                 if message.isFinished, !message.content.isEmpty {
                     Button {

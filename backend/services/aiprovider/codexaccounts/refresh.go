@@ -80,7 +80,13 @@ func (s *Service) refreshStoredAccount(ctx context.Context, state *repository.Co
 	}
 
 	// Finish saving a possible rotation even if the account-switch request disconnects.
-	stderr, refreshErr := refreshWithCodex(context.WithoutCancel(ctx), home, env)
+	refreshCtx := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		refreshCtx, cancel = context.WithDeadline(refreshCtx, deadline)
+		defer cancel()
+	}
+	stderr, refreshErr := refreshWithCodex(refreshCtx, home, env)
 	defer func() {
 		if err != nil && stderr != "" {
 			err = fmt.Errorf("%w\nCodex app-server stderr: %s", err, stderr)
@@ -101,6 +107,13 @@ func (s *Service) refreshStoredAccount(ctx context.Context, state *repository.Co
 	account := &state.Accounts[index]
 	if identity != account.Identity {
 		return errors.Join(refreshErr, fmt.Errorf("Codex refreshed a different user or workspace"))
+	}
+	// A quota check can rotate the saved token without activating the account.
+	// Keep recovery usable when it holds another copy of that same login.
+	if backup := state.Backup; backup != nil && backup.Files.Auth != nil && refreshToken(*backup.Files.Auth) == refreshToken(account.Auth) {
+		if _, backupIdentity, err := describe(*backup.Files.Auth, nil); err == nil && backupIdentity == identity && !olderCredentials(*refreshed.Auth, *backup.Files.Auth) {
+			backup.Files.Auth = refreshed.Auth
+		}
 	}
 	s.replaceAccountAuth(state, index, *refreshed.Auth)
 	account.Info.Email = info.Email

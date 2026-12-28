@@ -36,6 +36,8 @@ type codexUsageResp struct {
 	Email     string `json:"email"`
 	PlanType  string `json:"plan_type"`
 	RateLimit struct {
+		Allowed         *bool        `json:"allowed"`
+		LimitReached    bool         `json:"limit_reached"`
 		PrimaryWindow   *codexWindow `json:"primary_window"`
 		SecondaryWindow *codexWindow `json:"secondary_window"`
 	} `json:"rate_limit"`
@@ -217,6 +219,8 @@ func (c *CodexClient) Quota(ctx context.Context) (model.CodexUsage, error) {
 		SecondaryWindow: toUsageWindow(data.RateLimit.SecondaryWindow),
 		SpendLimit:      data.SpendControl.usageLimit(),
 		ResetCredits:    data.RateLimitResetCredits.AvailableCount,
+		Allowed:         data.RateLimit.Allowed,
+		LimitReached:    data.RateLimit.LimitReached,
 	}, nil
 }
 

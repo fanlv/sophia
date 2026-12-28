@@ -38,7 +38,15 @@ type PromptUsageHandler interface {
 	OnPromptUsage(PromptUsage) error
 }
 
+// GenerationUsage measures generated tokens over the model's response windows.
+type GenerationUsage struct {
+	OutputTokens int64
+	DurationMs   int64
+}
+
+const MaxDecodeTokensPerSecond = 3_000
+
 // RoundUsageReporter provides the interactive prompt's metrics once its output is closed.
 type RoundUsageReporter interface {
-	FinishRoundUsage() *chatmessage.RoundUsage
+	FinishRoundUsage(promptStartedAt, promptFinishedAt int64, nativeGeneration GenerationUsage) *chatmessage.RoundUsage
 }

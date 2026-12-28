@@ -49,8 +49,9 @@ const (
 // process, captures its stderr, and serializes Prompt calls across sessions
 // (the subprocess supports one active Prompt at a time).
 type Conn struct {
-	runtimeKey string
-	program    string
+	runtimeKey   string
+	program      string
+	agentVersion string
 	// --- Process lifecycle ---
 	cmd       *exec.Cmd
 	stderrBuf *syncBuffer
@@ -485,6 +486,9 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 		return nil, fmt.Errorf("acp initialize failed: %w, stderr: %s", err, c.Stderr())
 	}
 	logger.Debugf(ctx, "[ACP] connected to aiProviderType=%s initResp=%s", aiProviderType, json.String(initResp))
+	if initResp.AIProviderInfo != nil {
+		c.agentVersion = initResp.AIProviderInfo.Version
+	}
 	c.authMethods = initResp.AuthMethods
 
 	// Record resume support so the reconnect path can prefer session/resume

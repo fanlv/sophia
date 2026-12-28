@@ -38,12 +38,14 @@ type Message struct {
 
 // RoundUsage describes a completed prompt and is stored after its transcript rows.
 type RoundUsage struct {
-	ProviderAccountID string `json:"providerAccountId,omitempty"`
-	ID                string `json:"id"`
-	StartedAt         int64  `json:"startedAt"`
-	FinishedAt        int64  `json:"finishedAt"`
-	TotalTokens       int    `json:"totalTokens"`
-	Estimated         bool   `json:"estimated"`
+	ProviderAccountID        string `json:"providerAccountId,omitempty"`
+	ID                       string `json:"id"`
+	StartedAt                int64  `json:"startedAt"`
+	FinishedAt               int64  `json:"finishedAt"`
+	TotalTokens              int    `json:"totalTokens"`
+	Estimated                bool   `json:"estimated"`
+	TokensPerSecond          *int   `json:"tokensPerSecond,omitempty"`
+	TokensPerSecondEstimated bool   `json:"tokensPerSecondEstimated,omitempty"`
 }
 
 type ToolCall struct {

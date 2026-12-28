@@ -3946,6 +3946,8 @@
     "本轮 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens this turn"}}}},
     "正在刷新模型价格表…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Refreshing model prices…"}}}},
     "模型价格表刷新失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model price list refresh failed"}}}},
+    "模型生成速度" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model generation speed"}}}},
+    "按流式输出估算的模型生成速度" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model generation speed estimated from streaming output"}}}},
     "AI 提供商信息加载失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Provider details could not be loaded"}}}},
     "所选范围暂无可计价用量。" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No priced usage in this range."}}}},
     "未计价" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unpriced"}}}},

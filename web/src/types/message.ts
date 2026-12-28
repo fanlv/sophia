@@ -37,6 +37,8 @@ export interface RoundUsage extends TokenUsage {
   id: string;
   startedAt?: number;
   finishedAt?: number;
+  tokensPerSecond?: number;
+  tokensPerSecondEstimated?: boolean;
 }
 
 export interface HandoffPromptReference {

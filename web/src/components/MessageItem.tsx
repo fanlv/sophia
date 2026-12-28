@@ -585,6 +585,15 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
           })}
         </span>
       )}
+      {usage?.tokensPerSecond != null && (
+        <span
+          className="message-round-tokens"
+          title={t(usage.tokensPerSecondEstimated ? 'chat.generationSpeedEstimated' : 'chat.generationSpeed')}
+          data-testid="message-tokens-per-second"
+        >
+          {usage.tokensPerSecondEstimated ? '≈' : ''}{usage.tokensPerSecond.toLocaleString(i18n.resolvedLanguage)} tok/s
+        </span>
+      )}
       {(hasCopyActions || footerActions) && (
         <div className="message-footer-actions">
           {hasCopyActions && <>

@@ -2,6 +2,10 @@ package codexaccounts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,79 +23,128 @@ func QuotaFailure(err error) (definite, relevant bool) {
 	definite = acp.IsCodexQuotaExceeded(err)
 	text := strings.ToLower(err.Error())
 	return definite, definite || strings.Contains(text, "usage_limit") || strings.Contains(text, "rate limit") ||
-		strings.Contains(text, "rate_limit") || strings.Contains(text, "quota exceeded")
+		strings.Contains(text, "rate_limit") || strings.Contains(text, "ratelimitexceeded") ||
+		strings.Contains(text, "quota exceeded") || strings.Contains(text, "too many requests") ||
+		strings.Contains(text, "status: 429") || strings.Contains(text, "http 429")
 }
 
-// SwitchAfterQuota verifies the account used for the failed prompt before trying a saved account.
-func (s *Service) SwitchAfterQuota(ctx context.Context, failed *model.CodexAccountResponse, quotaExceeded bool, enabled func() bool) bool {
-	if ctx.Err() != nil || failed == nil || failed.Current.Account == nil ||
-		failed.Current.Account.AuthType != "chatgpt" || failed.Current.BlockedReason != "" || !enabled() {
-		return false
+// LoginKey identifies the live ChatGPT login across credential refreshes.
+func LoginKey(current model.CodexAccountCurrent) string {
+	account := current.Account
+	if account == nil || account.AuthType != "chatgpt" || current.BlockedReason != "" {
+		return ""
 	}
+	key := sha256.Sum256([]byte(strings.Join([]string{current.Home, account.AccountID, account.WorkspaceID}, "\x00")))
+	return hex.EncodeToString(key[:])
+}
 
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+type AutomaticSwitchPlan struct {
+	AccountID    string `json:"accountId"`
+	Revision     string `json:"revision"`
+	LiveRevision string `json:"liveRevision"`
+}
+
+type AutomaticSwitchCheck struct {
+	Plan      *AutomaticSwitchPlan `json:"plan,omitempty"`
+	NearLimit bool                 `json:"nearLimit,omitempty"`
+}
+
+const automaticQuotaReadTimeout = 8 * time.Second
+
+// CheckAutomaticSwitch reads the live account first and only probes replacements
+// when it is spent. A turn's limit error applies only to the login that ran it.
+func (s *Service) CheckAutomaticSwitch(ctx context.Context, loginKey string, quotaExceeded bool, enabled func() bool) (AutomaticSwitchCheck, error) {
+	var result AutomaticSwitchCheck
+	if !enabled() {
+		return result, nil
+	}
 	s.autoSwitchMu.Lock()
 	defer s.autoSwitchMu.Unlock()
 	if ctx.Err() != nil {
-		return false
+		return result, ctx.Err()
+	}
+	if !enabled() {
+		return result, nil
 	}
 	state, err := s.List(ctx)
 	if err != nil {
-		logger.Warnf(ctx, "[codex.accounts] automatic switch could not read account state: %v", err)
-		return false
+		return result, err
 	}
-	if state.LiveRevision != failed.LiveRevision || state.Current.BlockedReason != "" || len(state.Accounts) == 0 {
-		return false
+	key := LoginKey(state.Current)
+	if key == "" || loginKey != "" && key != loginKey {
+		return result, nil
 	}
-	// Transient throttling needs an independent quota check. A definitive
-	// turn error can report a model limit before it appears in account usage.
-	if !quotaExceeded {
-		current, err := s.CurrentQuota(ctx, state.LiveRevision)
+	active := state.Current.Account
+	candidates := slices.DeleteFunc(state.Accounts, func(candidate model.CodexAccount) bool {
+		return candidate.AuthType != "chatgpt" || candidate.ID == state.Current.ManagedID ||
+			candidate.AccountID == active.AccountID && candidate.WorkspaceID == active.WorkspaceID
+	})
+	if len(candidates) == 0 {
+		return result, nil
+	}
+	result.NearLimit = quotaExceeded && loginKey != ""
+	if !result.NearLimit {
+		readCtx, cancel := context.WithTimeout(ctx, automaticQuotaReadTimeout)
+		current, err := s.CurrentQuota(readCtx, state.LiveRevision)
+		cancel()
 		if err != nil {
-			logger.Warnf(ctx, "[codex.accounts] automatic switch could not verify current quota: %v", err)
-			return false
+			return result, fmt.Errorf("read current Codex quota: %w", err)
 		}
-		if !codexQuotaReached(current) {
-			return false
+		now := time.Now().Unix()
+		if !codexQuotaReached(current, now) {
+			spend := current.SpendLimit
+			result.NearLimit = codexWindowsUsed(current, 90, now) || spend != nil && spend.UsedPercent != nil && *spend.UsedPercent >= 90
+			return result, nil
 		}
+		result.NearLimit = true
 	}
 
-	for _, candidate := range state.Accounts {
-		if candidate.AuthType != "chatgpt" || candidate.ID == state.Current.ManagedID ||
-			candidate.AccountID == failed.Current.Account.AccountID && candidate.WorkspaceID == failed.Current.Account.WorkspaceID {
-			continue
-		}
-		next, err := s.SavedQuota(ctx, candidate.ID, state.Revision)
+	revision := state.Revision
+	for _, candidate := range candidates {
+		var next model.CodexUsage
+		next, revision, err = s.quotaForAutomaticSwitch(ctx, candidate.ID, revision, state.LiveRevision)
 		if ctx.Err() != nil {
-			return false
+			return result, ctx.Err()
 		}
 		if err != nil {
 			logger.Infof(ctx, "[codex.accounts] automatic switch could not verify saved quota: %v", err)
 			continue
 		}
-		if codexQuotaReached(next) || next.PrimaryWindow == nil && next.SecondaryWindow == nil {
+		if codexQuotaReached(next, time.Now().Unix()) || next.Allowed == nil && next.PrimaryWindow == nil && next.SecondaryWindow == nil {
 			continue
 		}
-		if !enabled() {
-			return false
-		}
-		_, err = s.Mutate(ctx, "activate", candidate.ID, model.CodexAccountMutation{
-			Revision: state.Revision, LiveRevision: state.LiveRevision, OperationID: uuid.NewString(),
-		})
-		if err != nil {
-			logger.Infof(ctx, "[codex.accounts] automatic switch skipped: %v", err)
-			return false
-		}
-		logger.Infof(ctx, "[codex.accounts] selected a saved account with quota")
-		return true
+		result.Plan = &AutomaticSwitchPlan{AccountID: candidate.ID, Revision: revision, LiveRevision: state.LiveRevision}
+		return result, nil
 	}
-	logger.Infof(ctx, "[codex.accounts] no other saved account with confirmed quota")
-	return false
+	return result, nil
 }
 
-func codexQuotaReached(usage model.CodexUsage) bool {
-	return usage.PrimaryWindow != nil && usage.PrimaryWindow.UsedPercent >= 100 ||
-		usage.SecondaryWindow != nil && usage.SecondaryWindow.UsedPercent >= 100 ||
-		usage.SpendLimit != nil && usage.SpendLimit.Reached
+// ActivateAutomaticSwitch uses the same revision checks and process retirement
+// as a manual activation. The saved account's credentials are applied alone.
+func (s *Service) ActivateAutomaticSwitch(ctx context.Context, plan AutomaticSwitchPlan, enabled func() bool) (bool, error) {
+	if ctx.Err() != nil || !enabled() {
+		return false, ctx.Err()
+	}
+	_, err := s.Mutate(ctx, "activate", plan.AccountID, model.CodexAccountMutation{
+		Revision: plan.Revision, LiveRevision: plan.LiveRevision, OperationID: uuid.NewString(),
+	})
+	if err != nil {
+		return false, err
+	}
+	logger.Infof(ctx, "[codex.accounts] selected a saved account with quota")
+	return true, nil
+}
+
+func codexQuotaReached(quota model.CodexUsage, now int64) bool {
+	return quota.LimitReached || quota.Allowed != nil && !*quota.Allowed ||
+		quota.SpendLimit != nil && quota.SpendLimit.Reached || codexWindowsUsed(quota, 100, now)
+}
+
+func codexWindowsUsed(quota model.CodexUsage, percent float64, now int64) bool {
+	for _, window := range []*model.UsageWindow{quota.PrimaryWindow, quota.SecondaryWindow} {
+		if window != nil && window.UsedPercent >= percent && (window.ResetAt <= 0 || window.ResetAt > now) {
+			return true
+		}
+	}
+	return false
 }

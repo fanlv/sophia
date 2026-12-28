@@ -38,8 +38,11 @@ func IsCodexQuotaExceeded(err error) bool {
 		return true
 	}
 	text := strings.ToLower(err.Error())
-	return strings.Contains(text, "usage_limit_exceeded") ||
+	return strings.Contains(text, "usage_limit_reached") ||
+		strings.Contains(text, "usage_limit_exceeded") ||
+		strings.Contains(text, "usagelimitreached") ||
 		strings.Contains(text, "usagelimitexceeded") ||
+		strings.Contains(text, "quota_exhausted") ||
 		strings.Contains(text, "hit your usage limit")
 }
 

@@ -566,6 +566,7 @@ func reconcileInterruptedGraphRuns(ctx context.Context, gs graph.Service, js job
 func (h *Handler) StartProviderDiscovery(ctx context.Context) {
 	h.acpProbeCache.RefreshAsync(ctx)
 	h.refreshCustomAIProviderValidations(ctx)
+	go h.watchCodexQuota(ctx)
 }
 
 // GetJobService returns the handler's job service for use during shutdown.

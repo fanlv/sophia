@@ -71,28 +71,74 @@ func (s *Service) SavedUsage(ctx context.Context, accountID, revision string) (*
 	return result, nil
 }
 
-func (s *Service) SavedQuota(ctx context.Context, accountID, revision string) (model.CodexUsage, error) {
-	client, err := s.savedUsageClient(accountID, revision)
+func (s *Service) quotaForAutomaticSwitch(ctx context.Context, accountID, revision, liveRevision string) (model.CodexUsage, string, error) {
+	client, revision, err := s.automaticCandidateClient(ctx, accountID, revision, liveRevision)
 	if err != nil {
-		return model.CodexUsage{}, err
+		return model.CodexUsage{}, revision, err
 	}
 	defer client.Close()
-	return client.Quota(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, automaticQuotaReadTimeout)
+	defer cancel()
+	quota, err := client.Quota(readCtx)
+	return quota, revision, err
 }
 
-func (s *Service) savedUsageClient(accountID, revision string) (*usage.CodexClient, error) {
+func (s *Service) automaticCandidateClient(ctx context.Context, accountID, revision, liveRevision string) (*usage.CodexClient, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, index, err := s.savedUsageAccount(accountID, revision)
+	if err != nil {
+		return nil, revision, err
+	}
+	account := &state.Accounts[index]
+	home, env, err := s.home()
+	if err != nil {
+		return nil, revision, err
+	}
+	if accessTokenExpired(account.Auth) {
+		live, err := s.repo.ReadFiles(home)
+		if err != nil {
+			return nil, revision, err
+		}
+		if live.Revision() != liveRevision || live.Auth == nil {
+			return nil, revision, fmt.Errorf("%w: live Codex login changed before refreshing the saved account", ErrConflict)
+		}
+		if refreshToken(*live.Auth) == refreshToken(account.Auth) {
+			return nil, revision, fmt.Errorf("%w: saved login shares the live Codex refresh token", ErrConflict)
+		}
+		refreshCtx, cancel := context.WithTimeout(ctx, automaticQuotaReadTimeout)
+		err = s.refreshStoredAccount(refreshCtx, state, index, repository.CodexAccountFiles{Auth: &account.Auth, Config: live.Config}, env)
+		cancel()
+		revision = fmt.Sprint(state.Revision)
+		if err != nil {
+			return nil, revision, fmt.Errorf("refresh saved Codex login: %w", err)
+		}
+	}
+	client, err := subscriptionUsageClient(account.Auth, env)
+	return client, revision, err
+}
+
+func (s *Service) savedUsageAccount(accountID, revision string) (*repository.CodexAccountStore, int, error) {
 	state, err := s.repo.Load()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if revision != fmt.Sprint(state.Revision) {
-		return nil, fmt.Errorf("%w: saved Codex accounts changed; refresh and try again", ErrConflict)
+		return nil, 0, fmt.Errorf("%w: saved Codex accounts changed; refresh and try again", ErrConflict)
 	}
 	index := slices.IndexFunc(state.Accounts, func(account repository.StoredCodexAccount) bool {
 		return account.Info.ID == accountID
 	})
 	if index < 0 {
-		return nil, fmt.Errorf("%w: Codex account %q does not exist", ErrConflict, accountID)
+		return nil, 0, fmt.Errorf("%w: Codex account %q does not exist", ErrConflict, accountID)
+	}
+	return state, index, nil
+}
+
+func (s *Service) savedUsageClient(accountID, revision string) (*usage.CodexClient, error) {
+	state, index, err := s.savedUsageAccount(accountID, revision)
+	if err != nil {
+		return nil, err
 	}
 	account := state.Accounts[index]
 	if accessTokenExpired(account.Auth) {

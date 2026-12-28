@@ -1093,6 +1093,10 @@ func (a *ACPAIProvider) Run(
 	handlerGen := conn.SetStreamHandler(acpSession, a.builder)
 	defer conn.ClearStreamHandlerIfGen(acpSession, handlerGen)
 
+	reporter, _ := handler.(agui.RoundUsageReporter)
+	var promptStartedAt, promptFinishedAt time.Time
+	var nativeGeneration agui.GenerationUsage
+
 	// Round close-out runs as a deferred closure so it fires on every
 	// exit path — normal return, prompt error, or runCtx cancellation.
 	// Declared AFTER ClearOnFlush so LIFO order executes this first,
@@ -1136,8 +1140,8 @@ func (a *ACPAIProvider) Run(
 
 		// Include the usage record in the sync baseline and persist it before
 		// the job publishes the terminal event.
-		if reporter, ok := handler.(agui.RoundUsageReporter); ok {
-			if usage := reporter.FinishRoundUsage(); usage != nil {
+		if reporter != nil {
+			if usage := reporter.FinishRoundUsage(promptStartedAt.UnixMilli(), promptFinishedAt.UnixMilli(), nativeGeneration); usage != nil {
 				record := *usage
 				record.ProviderAccountID = handoff.ProviderAccountID
 				persistCtx, cancel := round.PersistContext(ctx)
@@ -1183,9 +1187,17 @@ func (a *ACPAIProvider) Run(
 			}
 		}
 	}
-	promptStartedAt := time.Now()
+	promptStartedAt = time.Now()
 	promptResult, err := slot.SendPrompt(runCtx, prompt)
+	promptFinishedAt = time.Now()
 	a.reportPromptUsage(runCtx, conn, acpSession, aiProviderID, handler, promptResult, promptStartedAt)
+	if err == nil && reporter != nil && aiProviderID == "opencode" {
+		generation, usageErr := conn.OpenCodeGeneration(runCtx, acpSession, promptResult.UserMessageID, promptStartedAt, promptFinishedAt)
+		if usageErr != nil {
+			logger.Debugf(runCtx, "[acp] OpenCode generation timing: %v", usageErr)
+		}
+		nativeGeneration = generation
+	}
 	if err != nil {
 		if runCtx.Err() != nil {
 			return runCtx.Err()
@@ -1427,7 +1439,8 @@ func (a *ACPAIProvider) reportPromptUsage(ctx context.Context, conn *pkgacp.Conn
 	if !ok {
 		return
 	}
-	if aiProviderID == "opencode" && (result.UserMessageID != "" || result.Usage != nil) {
+	legacyOpenCode := aiProviderID == "opencode" && !conn.OpenCodeUsesSessionAPI()
+	if legacyOpenCode && (result.UserMessageID != "" || result.Usage != nil) {
 		models, err := conn.OpenCodePromptUsage(context.WithoutCancel(ctx), sessionID, result.UserMessageID, startedAt, time.Now())
 		if err != nil {
 			logger.Warnf(ctx, "[acp] OpenCode prompt accounting: %v", err)
@@ -1459,7 +1472,7 @@ func (a *ACPAIProvider) reportPromptUsage(ctx context.Context, conn *pkgacp.Conn
 		CachedReadTokens:  usage.CachedReadTokens,
 		CachedWriteTokens: usage.CachedWriteTokens,
 		ThoughtTokens:     usage.ThoughtTokens,
-		Partial:           aiProviderID == "opencode",
+		Partial:           legacyOpenCode,
 	}); err != nil {
 		logger.Debugf(ctx, "[acp] handler OnPromptUsage failed: sessionId=%s err=%v", a.sessionID, err)
 	}

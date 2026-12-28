@@ -361,6 +361,8 @@
     "roundTokens": "Tokens: {{amount}}",
     "roundTokensReportedHint": "{{amount}} tokens reported by the AI provider for this turn",
     "roundTokensEstimatedHint": "{{amount}} tokens estimated by Sophia for this turn",
+    "generationSpeed": "Model generation speed",
+    "generationSpeedEstimated": "Model generation speed estimated from streaming output",
     "attachmentUploadFailed": "Attachment upload failed: {{error}}. Remove the failed attachment before sending.",
     "filesCount": "{{count}} file(s)",
     "stopGeneration": "Stop generation",

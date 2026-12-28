@@ -38,6 +38,7 @@ type aiProviderEventHandler struct {
 	usageEventID   string
 	inputEstimate  int
 	sawTokenUsage  bool
+	generation     generationTiming
 	msgID          string
 	content        strings.Builder // accumulates assistant message content
 
@@ -150,6 +151,9 @@ func (h *aiProviderEventHandler) publishTextDelta(content string, isThinking, ap
 		Role:      model.MessageRoleAssistant,
 		Delta:     content,
 	}
+	if content != "" {
+		h.generation.addText(event.Timestamp, content, isThinking)
+	}
 	h.markThinking(&event.BaseEvent, isThinking)
 	h.publisher.Publish(h.jobID, &event)
 }
@@ -212,8 +216,10 @@ func (h *aiProviderEventHandler) OnToolCallStart(id, name string) error {
 	if h.usage != nil {
 		h.usage.OnToolCallStart(id, name, h.publisher.nowMillis())
 	}
+	base := h.baseEvent(model.EventTypeToolCallStart)
+	h.generation.startTool(id, base.Timestamp)
 	h.publisher.Publish(h.jobID, &model.ToolCallStartEvent{
-		BaseEvent:      h.baseEvent(model.EventTypeToolCallStart),
+		BaseEvent:      base,
 		ToolCallID:     id,
 		ToolCallName:   name,
 		ToolCallStatus: model.ToolCallStatusProcessing,
@@ -261,8 +267,10 @@ func (h *aiProviderEventHandler) OnToolCallEnd(id string, success bool) error {
 	if !success {
 		status = model.ToolCallStatusError
 	}
+	base := h.baseEvent(model.EventTypeToolCallEnd)
+	h.generation.endTool(id, base.Timestamp)
 	h.publisher.Publish(h.jobID, &model.ToolCallEndEvent{
-		BaseEvent:      h.baseEvent(model.EventTypeToolCallEnd),
+		BaseEvent:      base,
 		ToolCallID:     id,
 		ToolCallStatus: status,
 	})
@@ -276,6 +284,7 @@ func (h *aiProviderEventHandler) OnToolCallEnd(id string, success bool) error {
 // reason is passed through in External so the UI can surface a tooltip.
 func (h *aiProviderEventHandler) OnToolCallInterrupted(id string, reason string) error {
 	base := h.baseEvent(model.EventTypeToolCallEnd)
+	h.generation.endTool(id, base.Timestamp)
 	if reason != "" {
 		if base.External == nil {
 			base.External = map[string]any{}
@@ -339,15 +348,18 @@ func (h *aiProviderEventHandler) OnPromptUsage(usage agui.PromptUsage) error {
 	return nil
 }
 
-func (h *aiProviderEventHandler) FinishRoundUsage() *chatmessage.RoundUsage {
+func (h *aiProviderEventHandler) FinishRoundUsage(promptStartedAt, promptFinishedAt int64, nativeGeneration agui.GenerationUsage) *chatmessage.RoundUsage {
 	if h.roundUsage == nil && h.roundStartedAt > 0 {
 		total, estimated := h.usage.RoundTokens(h.inputEstimate)
+		speed, speedEstimated := h.generation.tokensPerSecond(promptStartedAt, promptFinishedAt, nativeGeneration, h.usage)
 		h.roundUsage = &chatmessage.RoundUsage{
-			ID:          "round:" + h.runID,
-			StartedAt:   h.roundStartedAt,
-			FinishedAt:  max(h.roundStartedAt, h.publisher.nowMillis()),
-			TotalTokens: total,
-			Estimated:   estimated,
+			ID:                       "round:" + h.runID,
+			StartedAt:                h.roundStartedAt,
+			FinishedAt:               max(h.roundStartedAt, h.publisher.nowMillis()),
+			TotalTokens:              total,
+			Estimated:                estimated,
+			TokensPerSecond:          speed,
+			TokensPerSecondEstimated: speedEstimated,
 		}
 	}
 	return h.roundUsage

@@ -91,6 +91,8 @@ function messagesChanged(previous: GroupChatPage | undefined, latest: GroupChatP
     return groupChatRowID(row) !== groupChatRowID(old) || row.title !== old.title || row.content !== old.content ||
       row.state !== old.state || row.finishedAt !== old.finishedAt || row.replying !== old.replying ||
       row.tokenUsage?.totalTokens !== old.tokenUsage?.totalTokens || row.tokenUsage?.estimated !== old.tokenUsage?.estimated ||
+      row.roundUsage?.tokensPerSecond !== old.roundUsage?.tokensPerSecond ||
+      row.roundUsage?.tokensPerSecondEstimated !== old.roundUsage?.tokensPerSecondEstimated ||
       row.activity?.length !== old.activity?.length || activity?.content !== oldActivity?.content ||
       activity?.toolCallStatus !== oldActivity?.toolCallStatus || activity?.inProgress !== oldActivity?.inProgress;
   });

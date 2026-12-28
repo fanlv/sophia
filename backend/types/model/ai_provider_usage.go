@@ -34,6 +34,8 @@ type CodexUsage struct {
 	SecondaryWindow *UsageWindow     `json:"secondary_window,omitempty"`
 	SpendLimit      *CodexSpendLimit `json:"spend_limit,omitempty"`
 	ResetCredits    int              `json:"reset_credits"` // count of available rate-limit reset credits
+	Allowed         *bool            `json:"-"`             // nil when the usage endpoint omits its admission decision
+	LimitReached    bool             `json:"-"`
 	// ResetCreditExpiries lists the expiry (unix seconds) of each available reset
 	// credit, ascending. Sourced from the rate-limit-reset-credits endpoint;
 	// empty when that supplementary call fails.
