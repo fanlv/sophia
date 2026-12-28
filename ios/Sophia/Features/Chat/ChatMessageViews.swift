@@ -60,7 +60,7 @@ struct ChatUserMessageNavigator: View {
         var visibleID: String
     }
 
-    private static let buttonWidth: CGFloat = 44
+    static let buttonWidth: CGFloat = 44
     private static let buttonHeight: CGFloat = 72
     private static let panelPadding: CGFloat = 5
     private static let panelMargin: CGFloat = 6
@@ -1274,7 +1274,6 @@ struct ReplyProcessDisclosure: View {
     var body: some View {
         let active = process.phase != nil
         let counts = counts
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
         Button(action: onToggle) {
             HStack(spacing: 10) {
@@ -1313,12 +1312,9 @@ struct ReplyProcessDisclosure: View {
             }
             .font(.chat(.control))
             .foregroundStyle(SophiaTheme.secondaryText)
-            .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(minWidth: min(192, contentWidth), minHeight: chatCollapsibleHeaderMinHeight, alignment: .leading)
-            .background(active ? SophiaTheme.accent.opacity(0.10) : SophiaTheme.surface, in: shape)
-            .overlay(shape.strokeBorder(active ? SophiaTheme.accent.opacity(0.4) : SophiaTheme.divider))
-            .contentShape(shape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)

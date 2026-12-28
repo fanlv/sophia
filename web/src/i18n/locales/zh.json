@@ -2505,6 +2505,12 @@
   },
   "groupChat": {
       "title": "首页",
+      "compact": {
+        "toggle": "简洁浏览",
+        "open": "查看原文",
+        "collapse": "收起原文",
+        "attachments": "{{count}} 个附件"
+      },
       "runningSessions": {
         "title": "运行中的会话",
         "staleCount": "上次运行中 {{count}}",

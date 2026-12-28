@@ -146,6 +146,7 @@ final class AppModel: ObservableObject {
     @Published private var codexAccountGenerations: [String: UInt64] = [:]
     @Published private(set) var selectedAgentID: String?
     @Published private(set) var hideScheduledJobs: Bool
+    @Published private(set) var usesCompactHomeMessages: Bool
     @Published private(set) var appLanguage: AppLanguage
     @Published private(set) var isRefreshing = false
     @Published private(set) var isLoadingMore = false
@@ -268,6 +269,7 @@ final class AppModel: ObservableObject {
             : DashboardCacheStore(directoryName: "SophiaUITests")
         uiTestScenario = detectedUITestScenario
         hideScheduledJobs = effectiveDefaults.object(forKey: StorageKey.hideScheduledJobs) as? Bool ?? true
+        usesCompactHomeMessages = effectiveDefaults.bool(forKey: StorageKey.compactHomeMessages)
         if let storedLanguage = effectiveDefaults.string(forKey: StorageKey.appLanguage),
            let language = AppLanguage(rawValue: storedLanguage) {
             appLanguage = language
@@ -870,6 +872,11 @@ final class AppModel: ObservableObject {
         nextCursor = nil
         hasMoreJobs = false
         await refreshDashboard(userInitiated: false, clearCachedSnapshot: true)
+    }
+
+    func setCompactHomeMessages(_ enabled: Bool) {
+        usesCompactHomeMessages = enabled
+        defaults.set(enabled, forKey: StorageKey.compactHomeMessages)
     }
 
     func setAppLanguage(_ language: AppLanguage) {
@@ -3836,6 +3843,7 @@ final class AppModel: ObservableObject {
         static let pushArchiveAccount = "quartet.pushArchive.account"
         static let selectedAgentID = "quartet.selectedAgentID"
         static let hideScheduledJobs = "quartet.hideScheduledJobs"
+        static let compactHomeMessages = "sophia.home.compactMessages"
         static let appLanguage = "quartet.appLanguage"
         static let lastSuccessfulSyncAt = "quartet.lastSuccessfulSyncAt"
         static let credentialCacheNamespace = "quartet.credentialCacheNamespace"

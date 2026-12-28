@@ -2539,6 +2539,13 @@
     "errorDetails": "Show error details"
   },
   "groupChat": {
+      "compact": {
+        "toggle": "Compact view",
+        "open": "View full message",
+        "collapse": "Collapse message",
+        "attachments_one": "{{count}} attachment",
+        "attachments_other": "{{count}} attachments"
+      },
       "title": "Group chat",
       "runningSessions": {
         "title": "Running conversations",

@@ -105,7 +105,13 @@ function scrollEdges(node: HTMLElement) {
   };
 }
 
-function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excludedJobId?: string) {
+interface TimelineAnchor {
+  element: Element;
+  top: number;
+  reveal?: boolean;
+}
+
+function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excludedJobId?: string): TimelineAnchor | undefined {
   const viewportTop = node.getBoundingClientRect().top;
   for (const child of content?.children ?? []) {
     if (child.getAttribute('data-job-id') === excludedJobId) continue;
@@ -114,7 +120,7 @@ function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excluded
   }
 }
 
-export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage: ReadPage) {
+export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage: ReadPage, layoutKey: string) {
   const [history, setHistory] = useState<History>({ live: [] });
   const [windowStart, setWindowStart] = useState<WindowStart>();
   const [followingRowCount, setFollowingRowCount] = useState(PAGE_ROWS);
@@ -129,7 +135,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   const scrollTop = useRef(0);
   const viewportHeight = useRef(0);
   const edgeSnapshot = useRef(INITIAL_EDGES);
-  const pendingAnchor = useRef<ReturnType<typeof viewportAnchor>>(undefined);
+  const pendingAnchor = useRef<TimelineAnchor>(undefined);
   const pendingJump = useRef<string>(undefined);
   const connection = useRef<AbortController>(null);
   const earlierRequest = useRef<AbortController>(null);
@@ -293,14 +299,33 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     measure(node);
   }, [cancelEarlier, measure, visibleRows.length]);
 
-  const beginBrowsing = useCallback(() => {
+  const beginBrowsing = useCallback((allowShortTimeline = false) => {
     const node = timeline.current;
-    if (reading.current || !connection.current || !node || !scrollEdges(node).scrollable) return;
+    if (reading.current || !connection.current || !node || (!allowShortTimeline && !scrollEdges(node).scrollable)) return;
     cancelEarlier();
     reading.current = true;
     const snapshot = displayedPages.current;
     setHistory(previous => ({ ...previous, browsing: snapshot }));
   }, [cancelEarlier]);
+
+  const preserveLayoutPosition = useCallback((target?: { id: string; reveal: boolean }) => {
+    const node = timeline.current;
+    if (!node) return;
+    const row = target && document.getElementById(target.id);
+    if (row) beginBrowsing(true);
+    if (!reading.current) return;
+    if (row) {
+      pendingAnchor.current = {
+        element: row,
+        top: row.getBoundingClientRect().top - node.getBoundingClientRect().top,
+        reveal: target.reveal,
+      };
+    } else {
+      const anchor = viewportAnchor(node, content.current);
+      // The first visible message may become shorter than its clipped portion.
+      pendingAnchor.current = anchor && { ...anchor, top: Math.max(0, anchor.top) };
+    }
+  }, [beginBrowsing]);
 
   const centerRow = useCallback((node: HTMLElement, row: HTMLElement) => {
     focusTimelineRow(node, row);
@@ -319,13 +344,15 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     if (jump) {
       centerRow(node, jump);
     } else if (anchor?.element.isConnected) {
-      node.scrollTop += anchor.element.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.top;
+      const bounds = anchor.element.getBoundingClientRect();
+      const top = anchor.reveal ? Math.max(0, Math.min(anchor.top, node.clientHeight - bounds.height)) : anchor.top;
+      node.scrollTop += bounds.top - node.getBoundingClientRect().top - top;
     } else if (!reading.current) {
       node.scrollTop = node.scrollHeight;
     }
     scrollTop.current = node.scrollTop;
     measure(node);
-  }, [active, centerRow, history.browsing, measure, visibleRows, windowStart]);
+  }, [active, centerRow, history.browsing, layoutKey, measure, visibleRows, windowStart]);
 
   const reconcileResize = useCallback((node: HTMLElement) => {
     if (!node.clientHeight) return;
@@ -478,6 +505,6 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   return {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage: !!nextCursor, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedReply), hasPendingUpdates,
-    getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, jumpToRow, jumpToRunningReply, loadEarlier,
+    getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, preserveLayoutPosition, jumpToRow, jumpToRunningReply, loadEarlier,
   };
 }

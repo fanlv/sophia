@@ -1,4 +1,4 @@
-import { Play, Trash2 } from 'lucide-react';
+import { ChevronDown, List, Paperclip, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -70,6 +70,26 @@ function groupPage({ before, revision, runningJobId, signal }: {
 
 const emptyProviders: AIProviderInfo[] = [];
 const providerID = (provider: AIProviderInfo) => provider.ai_provider_id || provider.type;
+const compactMessagesKey = 'sophia:home-compact-messages';
+
+function readCompactMessages() {
+  try { return localStorage.getItem(compactMessagesKey) === 'true'; } catch { return false; }
+}
+
+function messageExcerpt(row: GroupMessage) {
+  const source = row.content.trim();
+  if ((source === '[image]' && row.imageUrls?.length) || (source === '[file]' && row.fileAttachments?.length)) return '';
+  const text = projectComposerMentions(source.slice(0, 4096), row.role === MessageRoleEnum.USER).text
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|(?![\s\S]))/gm, ' ')
+    .replace(/^[ \t]*\|[^\n]*\|[ \t]*\r?$/gm, ' ')
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-+*][ \t]+|\d+\.[ \t]+)/gm, '')
+    .replace(/(\*\*|__|~~|`)([^\n]+?)\1/g, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const characters = Array.from(text);
+  return characters.length > 160 ? characters.slice(0, 160).join('') + '…' : text;
+}
 
 interface ConfigurationChoices {
   primaryId: string;
@@ -151,14 +171,29 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const [sendError, setSendError] = useState('');
   const [sending, setSending] = useState(false);
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
+  const [compactMessages, setCompactMessages] = useState(readCompactMessages);
+  const [expandedMessage, setExpandedMessage] = useState<string>();
   const intents = useRef(new Map<string, SendIntent>());
   const submitting = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
-    showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, jumpToRow,
-    jumpToRunningReply, loadEarlier, removeJob: removeTimelineJob,
-  } = useGroupChatTimeline(active, canRead, groupPage);
+    showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, preserveLayoutPosition,
+    jumpToRow, jumpToRunningReply, loadEarlier, removeJob: removeTimelineJob,
+  } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full');
+  const toggleMessageDetails = useCallback((id: string) => {
+    const expanding = expandedMessage !== id;
+    preserveLayoutPosition({ id, reveal: expanding });
+    setExpandedMessage(expanding ? id : undefined);
+  }, [expandedMessage, preserveLayoutPosition]);
+
+  function toggleCompactMessages() {
+    const next = !compactMessages;
+    preserveLayoutPosition();
+    setExpandedMessage(undefined);
+    setCompactMessages(next);
+    try { localStorage.setItem(compactMessagesKey, String(next)); } catch { /* storage unavailable */ }
+  }
   const confirmedIds = useMemo(() => new Set(rows.flatMap(row =>
     row.role === MessageRoleEnum.USER ? [row.id] : [])), [rows]);
   const timelineRows = useMemo<(GroupMessage | LocalMessage)[]>(() => [
@@ -631,7 +666,10 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   }, [active, canManageJobs]);
 
   const messageRows = useMemo(() => timelineRows.map(row => {
+    const id = groupChatRowID(row);
     const assistant = row.role === MessageRoleEnum.ASSISTANT;
+    const expanded = expandedMessage === id;
+    const showPreview = compactMessages && !expanded;
     const local = 'deliveryStatus' in row;
     const jobTitle = row.title?.trim() || t('groupChat.runningSessions.untitled');
     const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
@@ -643,6 +681,26 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
     const favoriteLabel = t(isFavorite ? 'sessionFavorites.remove' : 'sessionFavorites.add');
     const continueLabel = t('groupChat.continue');
+    const continueWithIcon = assistant || showPreview;
+    const executionAction = canExecute && (
+      row.state === 'processing' || row.state === 'streaming' ? (
+        <button type="button" className="message-action-btn"
+          title={t('groupChat.stop')} aria-label={t('groupChat.stop')} onClick={() => {
+            void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/stop`, post({}))
+              .then(() => refresh()).catch(err => setError(String(err)));
+          }}>
+          <svg className="group-chat-stop-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+          </svg>
+        </button>
+      ) : (row.state === 'paused' || row.state === 'blocked') && (
+        <button type="button" className={continueWithIcon ? 'message-action-btn' : 'group-chat-button'}
+          title={continueLabel} aria-label={continueLabel} onClick={() => {
+            void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/message-queue/continue`, post({}))
+              .then(() => refresh()).catch(err => setError(String(err)));
+          }}>{continueWithIcon ? <Play size={14} fill="currentColor" aria-hidden="true" /> : continueLabel}</button>
+      )
+    );
     const footerActions = <>
       {!local && row.sessionId && canExecute && <button type="button" className="message-action-btn" disabled={sending}
         title={t('groupChat.reply')} aria-label={t('groupChat.reply')} onClick={() => startReply(row)}>
@@ -662,61 +720,81 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         onClick={() => { void setFavorite(row, !isFavorite).catch(err => setError(String(err))); }}>
         <SidebarIcon name="favorite" size={14} filled={isFavorite} />
       </button>}
-      {canExecute && (row.state === 'processing' || row.state === 'streaming') && <button type="button" className="message-action-btn"
-        title={t('groupChat.stop')} aria-label={t('groupChat.stop')} onClick={() => {
-          void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/stop`, post({}))
-            .then(() => refresh()).catch(err => setError(String(err)));
-        }}>
-        <svg className="group-chat-stop-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-          <rect x="4" y="4" width="16" height="16" rx="2" />
-        </svg>
-      </button>}
-      {canExecute && (row.state === 'paused' || row.state === 'blocked') && <button type="button"
-        className={assistant ? 'message-action-btn' : 'group-chat-button'} title={continueLabel} aria-label={continueLabel} onClick={() => {
-        void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/message-queue/continue`, post({}))
-          .then(() => refresh()).catch(err => setError(String(err)));
-      }}>{assistant ? <Play size={14} fill="currentColor" aria-hidden="true" /> : continueLabel}</button>}
+      {executionAction}
       {!local && row.jobId && canManageJobs && <button type="button" className="message-action-btn group-chat-delete"
         disabled={deletingJob} title={t('sidebar.deleteJob')} aria-label={t('sidebar.deleteJob')} onClick={() => setJobToDelete(row)}>
         <Trash2 size={14} aria-hidden="true" />
       </button>}
     </>;
+    const attachmentCount = (row.fileAttachments?.length ?? 0) + (row.imageUrls?.length ?? 0);
+    const state = row.error ? 'failed' : row.state;
+    const status = local && row.deliveryStatus === 'sending' ? t('chat.messageSending')
+      : state ? t('groupChat.state.' + state, { defaultValue: state }) : '';
+    const preview = showPreview ? messageExcerpt(row) : '';
     return (
-      <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={groupChatRowID(row)}
-        id={groupChatRowID(row)} data-job-id={local ? undefined : row.jobId}
-        data-user-message-id={assistant || local ? undefined : groupChatRowID(row)} tabIndex={-1}>
-        <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
-          <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
-          {assistant ? (
-            <span className="group-chat-reply-label">
-              {row.agent.name && `${row.agent.name} · `}
-              <ReplyExecutionEnvironment id={replyEnvironmentId}
-                environment={environments.find(environment => environment.id === replyEnvironmentId)} />
-              {configuration && ` · ${configuration}`}
-            </span>
-          ) : <strong>@{row.agent.name}</strong>}
-          {row.agent.deleted && <span>{t('settings.agent.deletedBadge')}</span>}
-          {!assistant && row.state && <span className="group-chat-message-state" data-state={row.state}>
-            {t(`groupChat.state.${row.state}`, { defaultValue: row.state })}
-          </span>}
-        </div>
-        <div className="group-chat-job-title" title={jobTitle}>{jobTitle}</div>
-        {!assistant && reference && <button type="button" className="group-chat-reference" onClick={() => reveal(row, reference)}>
-          {projectFileMentions(row.quote || t('groupChat.quoted')).text}
-        </button>}
-        {assistant ? (
-          <GroupChatReply row={row} footerActions={footerActions} onBrowse={beginBrowsing} />
-        ) : (
-          <MessageItem message={{ ...row, role: MessageRoleEnum.USER, createdAt: row.timestamp, status: MessageStatusEnum.Finished }}
-            jobId={row.jobId || undefined} workdir={row.workdir} environmentId={row.environmentId} footerActions={local ? undefined : footerActions} />
+      <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={id}
+        id={id} data-job-id={local ? undefined : row.jobId}
+        data-user-message-id={assistant || local ? undefined : id} tabIndex={-1}>
+        {compactMessages && (
+          <div className="group-chat-preview-row">
+            <button type="button" className="group-chat-preview" aria-expanded={expanded} onClick={() => toggleMessageDetails(id)}>
+              {!expanded && (
+                <span className="group-chat-preview-meta">
+                  <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={18} />
+                  <strong>{assistant ? row.agent.name || t('groupChat.runningSessions.agent') : '@' + row.agent.name}</strong>
+                  <span className="group-chat-preview-title" title={jobTitle}>{jobTitle}</span>
+                  {status && <span className="group-chat-message-state" data-state={state}>{status}</span>}
+                </span>
+              )}
+              <span className="group-chat-preview-body">
+                <span className="group-chat-preview-text">
+                  {expanded ? t('groupChat.compact.collapse') : preview || (!attachmentCount && t('groupChat.compact.open'))}
+                </span>
+                {!expanded && attachmentCount > 0 && (
+                  <span className="group-chat-preview-attachments" role="img" aria-label={t('groupChat.compact.attachments', { count: attachmentCount })}>
+                    <Paperclip size={13} aria-hidden="true" /> {attachmentCount}
+                  </span>
+                )}
+                <ChevronDown size={14} className="group-chat-preview-chevron" aria-hidden="true" />
+              </span>
+            </button>
+            {!expanded && executionAction}
+          </div>
         )}
-        {row.error && <details className="group-chat-disclosure"><summary>{t('groupChat.errorDetails')}</summary>
-          <pre className="group-chat-error-detail">{row.error}</pre>
-        </details>}
+        {!showPreview && <>
+          <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
+            <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
+            {assistant ? (
+              <span className="group-chat-reply-label">
+                {row.agent.name && `${row.agent.name} · `}
+                <ReplyExecutionEnvironment id={replyEnvironmentId}
+                  environment={environments.find(environment => environment.id === replyEnvironmentId)} />
+                {configuration && ` · ${configuration}`}
+              </span>
+            ) : <strong>@{row.agent.name}</strong>}
+            {row.agent.deleted && <span>{t('settings.agent.deletedBadge')}</span>}
+            {!assistant && row.state && <span className="group-chat-message-state" data-state={row.state}>
+              {t(`groupChat.state.${row.state}`, { defaultValue: row.state })}
+            </span>}
+          </div>
+          <div className="group-chat-job-title" title={jobTitle}>{jobTitle}</div>
+          {!assistant && reference && <button type="button" className="group-chat-reference" onClick={() => reveal(row, reference)}>
+            {projectFileMentions(row.quote || t('groupChat.quoted')).text}
+          </button>}
+          {assistant ? (
+            <GroupChatReply row={row} footerActions={footerActions} onBrowse={beginBrowsing} />
+          ) : (
+            <MessageItem message={{ ...row, role: MessageRoleEnum.USER, createdAt: row.timestamp, status: MessageStatusEnum.Finished }}
+              jobId={row.jobId || undefined} workdir={row.workdir} environmentId={row.environmentId} footerActions={local ? undefined : footerActions} />
+          )}
+          {row.error && <details className="group-chat-disclosure"><summary>{t('groupChat.errorDetails')}</summary>
+            <pre className="group-chat-error-detail">{row.error}</pre>
+          </details>}
+        </>}
       </article>
     );
-  }), [beginBrowsing, canExecute, canManageJobs, canRead, deletingJob, environments, favoriteKeys, favorites, providerCatalog,
-    refresh, reveal, sending, setFavorite, startReply, t, timelineRows, updatingFavorite]);
+  }), [beginBrowsing, canExecute, canManageJobs, canRead, compactMessages, deletingJob, environments, expandedMessage, favoriteKeys, favorites,
+    providerCatalog, refresh, reveal, sending, setFavorite, startReply, t, timelineRows, toggleMessageDetails, updatingFavorite]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
@@ -734,6 +812,14 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         jobListCache={taskList.cache}
         onOpenTaskList={canRead ? taskList.open : undefined}
       />
+      {(canRead || canExecute) && (
+        <div className="group-chat-view-bar">
+          <button type="button" className="group-chat-button group-chat-view-toggle" aria-pressed={compactMessages} onClick={toggleCompactMessages}>
+            <List size={16} aria-hidden="true" />
+            {t('groupChat.compact.toggle')}
+          </button>
+        </div>
+      )}
       {canRead && (
         <ServerClockProvider getServerNow={getServerNow}>
           <RunningChatSessions sessions={head?.runningSessions ?? []} stale={!!loadError}
@@ -744,7 +830,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         <div className="group-chat-timeline-region">
           <div className="message-list group-chat-timeline" ref={timeline} onScroll={onScroll}
             role="region" aria-label={t('groupChat.message')} tabIndex={0}>
-            <div className="group-chat-rows" ref={content}>
+            <div className={compactMessages ? 'group-chat-rows group-chat-rows--compact' : 'group-chat-rows'} ref={content}>
               {messageRows}
             </div>
           </div>

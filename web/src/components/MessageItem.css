@@ -814,20 +814,8 @@
   width: fit-content;
   min-width: min(100%, 12rem);
   max-width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  padding: 8px 0;
   text-align: start;
-}
-
-.reply-process-header[data-active="true"] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft-surface);
-}
-
-.reply-process-header:is(:hover, :focus-visible) {
-  border-color: var(--accent);
 }
 
 .reply-process-content {

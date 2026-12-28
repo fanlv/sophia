@@ -6048,6 +6048,36 @@
         }
       }
     },
+    "简洁浏览" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Compact view" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "简洁浏览" }
+        }
+      }
+    },
+    "查看原文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "View full message" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "查看原文" }
+        }
+      }
+    },
+    "收起原文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Collapse message" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "收起原文" }
+        }
+      }
+    },
     "查看完整错误" : {
       "localizations" : {
         "en" : {
