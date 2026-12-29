@@ -10,6 +10,8 @@ import {
   splitFileLines,
 } from './comments-core.js';
 
+const allowEdit = () => true;
+
 function elementOf(node) {
   if (!node) return null;
   return node.nodeType === 1 ? node : node.parentElement;
@@ -259,7 +261,7 @@ function getLineElements(article) {
 }
 
 export function findBlockForComment(article, comment) {
-  if (!article || !comment) return null;
+  if (!article || !comment?.startLine) return null;
   const elements = getLineElements(article);
   if (!elements.length) return article.querySelector('.literal') || article;
 
@@ -570,6 +572,7 @@ function CommentPopover({
   popover,
   comments,
   mobile,
+  canEdit,
   onSwitchComment,
   onUpdate,
   onDelete,
@@ -585,6 +588,7 @@ function CommentPopover({
     () => group.find(c => c.id === popover.commentId) || group[0] || null,
     [group, popover.commentId],
   );
+  const editable = current && canEdit(current);
 
   const [drafts, setDrafts] = useState({});
   const [busy, setBusy] = useState(false);
@@ -658,7 +662,7 @@ function CommentPopover({
   async function submit(e) {
     e?.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed || busy) return;
+    if (!editable || !trimmed || busy) return;
     if (trimmed === current.content) {
       onClose();
       return;
@@ -675,7 +679,7 @@ function CommentPopover({
   }
 
   async function handleDelete() {
-    if (busy) return;
+    if (!editable || busy) return;
     setBusy(true);
     setError('');
     const idx = group.findIndex(c => c.id === current.id);
@@ -714,18 +718,18 @@ function CommentPopover({
       data-placement={mobile ? undefined : layout.placement}
       style={layout.style}
       role="dialog"
-      aria-label="编辑评论"
+      aria-label={editable ? '编辑评论' : '查看评论'}
     >
       <div className="composer-head">
         <span className="composer-title">
           <MessageSquare/>
-          <span>编辑评论</span>
+          <span>{editable ? '编辑评论' : '查看评论'}</span>
           <span className="line-chip">{formatLineLabel(current.startLine, current.endLine)}</span>
         </span>
         <div className="popover-head-actions">
-          <IconButton label="删除评论" className="delete-comment-btn" disabled={busy} onClick={handleDelete}>
+          {editable && <IconButton label="删除评论" className="delete-comment-btn" disabled={busy} onClick={handleDelete}>
             <Trash2/>
-          </IconButton>
+          </IconButton>}
           <IconButton label="关闭评论气泡" disabled={busy} onClick={onClose}>
             <X/>
           </IconButton>
@@ -762,7 +766,8 @@ function CommentPopover({
           {preview}
         </div>
       )}
-      <form onSubmit={submit}>
+      {current.authorName && <p className="comment-author">{current.authorName}</p>}
+      {editable ? <form onSubmit={submit}>
         <textarea
           ref={areaRef}
           rows={rows}
@@ -789,7 +794,7 @@ function CommentPopover({
             <button type="submit" className="primary" disabled={busy || !draft.trim()}>保存</button>
           </div>
         </div>
-      </form>
+      </form> : <p className="comment-card-body">{current.content}</p>}
     </div>
   </>;
 }
@@ -808,12 +813,25 @@ export function ArticleCommentsOverlay({
   onDeleteComment,
   onActiveCommentChange,
   jumpRef,
+  canAdd = true,
+  canEdit = allowEdit,
+  addDocumentRef,
 }) {
   const [selectionAnchor, setSelectionAnchor] = useState(null);
   const [hoverInfo, setHoverInfo] = useState(null);
   const [composer, setComposer] = useState(null);
   const [popover, setPopover] = useState(null);
   const [pins, setPins] = useState([]);
+
+  useEffect(() => {
+    if (!addDocumentRef || !canAdd) return;
+    addDocumentRef.current = rect => {
+      setPopover(null);
+      popoverRef.current = null;
+      setComposer({ kind: 'document', startLine: 0, endLine: 0, rect });
+    };
+    return () => { addDocumentRef.current = null; };
+  }, [addDocumentRef, canAdd]);
 
   const rawLines = useMemo(() => splitFileLines(data?.text || ''), [data?.text]);
   const rawLinesRef = useRef(rawLines);
@@ -1031,6 +1049,7 @@ export function ArticleCommentsOverlay({
     };
 
     for (const comment of comments) {
+      if (!comment.startLine) continue;
       const primary = findBlockForComment(article, comment);
       if (primary) {
         const list = groups.get(primary) || [];
@@ -1144,7 +1163,7 @@ export function ArticleCommentsOverlay({
     if (!box || !data || data.error) return;
 
     function updateSelection() {
-      if (composerRef.current || popoverRef.current) return;
+      if (!canAdd || composerRef.current || popoverRef.current) return;
       const article = box.querySelector('.article');
       if (!article) { setSelectionAnchor(null); return; }
       const sel = window.getSelection();
@@ -1201,7 +1220,7 @@ export function ArticleCommentsOverlay({
     }
     let selTimer = null;
     function onPointerMove(e) {
-      if (e.pointerType === 'touch' || composerRef.current || popoverRef.current || selectionRef.current) return;
+      if (!canAdd || e.pointerType === 'touch' || composerRef.current || popoverRef.current || selectionRef.current) return;
       const article = box.querySelector('.article');
       if (!article) return;
       const blockEl = e.target.closest?.('[data-comment-block]');
@@ -1277,7 +1296,7 @@ export function ArticleCommentsOverlay({
       box.removeEventListener('pointerleave', onPointerLeave);
       box.removeEventListener('click', onClick);
     };
-  }, [viewRef, filePath, data, source, computeHoverPos, openPopover]);
+  }, [viewRef, filePath, data, source, computeHoverPos, openPopover, canAdd]);
 
   function startSelectionComment() {
     if (!selectionAnchor) return;
@@ -1342,7 +1361,7 @@ export function ArticleCommentsOverlay({
         <span>{pin.count}</span>
       </button>
     ))}
-    {hoverInfo && !composer && !popover && !selectionAnchor && (
+    {canAdd && hoverInfo && !composer && !popover && !selectionAnchor && (
       <button
         type="button"
         className="comment-hover-trigger"
@@ -1361,7 +1380,7 @@ export function ArticleCommentsOverlay({
         <MessageSquarePlus/>
       </button>
     )}
-    {selectionAnchor && !composer && !popover && (
+    {canAdd && selectionAnchor && !composer && !popover && (
       <button
         type="button"
         className="comment-selection-bar"
@@ -1373,7 +1392,7 @@ export function ArticleCommentsOverlay({
         <span>评论 · {formatLineLabel(selectionAnchor.startLine, selectionAnchor.endLine)}</span>
       </button>
     )}
-    {composer && (
+    {canAdd && composer && (
       <CommentComposer
         anchor={composer}
         mobile={mobile}
@@ -1388,6 +1407,7 @@ export function ArticleCommentsOverlay({
         comments={comments}
         mobile={mobile}
         onSwitchComment={switchPopoverComment}
+        canEdit={canEdit}
         onUpdate={onUpdateComment}
         onDelete={onDeleteComment}
         onClose={closePopover}
@@ -1397,10 +1417,11 @@ export function ArticleCommentsOverlay({
   </div>;
 }
 
-function CommentCard({ comment, index, active, onJump, onUpdate, onDelete }) {
+function CommentCard({ comment, index, active, editable, onJump, onUpdate, onDelete }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.content);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const editRef = useRef(null);
 
   useEffect(() => {
@@ -1413,9 +1434,12 @@ function CommentCard({ comment, index, active, onJump, onUpdate, onDelete }) {
     if (!trimmed || busy) return;
     if (trimmed === comment.content) { setEditing(false); return; }
     setBusy(true);
+    setError('');
     try {
       await onUpdate(comment.id, trimmed);
       setEditing(false);
+    } catch (reason) {
+      setError(reason.message || '保存评论失败。');
     } finally {
       setBusy(false);
     }
@@ -1432,11 +1456,11 @@ function CommentCard({ comment, index, active, onJump, onUpdate, onDelete }) {
     }}
   >
     <div className="comment-card-head">
-      <button type="button" className="comment-line-btn" onClick={() => onJump(comment)} title="跳转到原文位置">
+      <button type="button" className="comment-line-btn" onClick={() => onJump(comment)} title="跳转到原文位置" disabled={!comment.startLine}>
         <span className="comment-index">#{index + 1}</span>
         <span>{formatLineLabel(comment.startLine, comment.endLine)}</span>
       </button>
-      <div className="comment-card-actions">
+      {editable && <div className="comment-card-actions">
         {!editing && (
           <IconButton label="编辑评论" onClick={() => { setDraft(comment.content); setEditing(true); }}>
             <Pencil/>
@@ -1445,10 +1469,11 @@ function CommentCard({ comment, index, active, onJump, onUpdate, onDelete }) {
         <IconButton label="删除评论" className="delete-comment-btn" disabled={busy} onClick={() => onDelete(comment.id)}>
           <Trash2/>
         </IconButton>
-      </div>
+      </div>}
     </div>
     {preview && <div className="comment-card-quote" title={preview}>{preview}</div>}
-    {editing ? (
+    {comment.authorName && <p className="comment-author">{comment.authorName}</p>}
+    {editing && editable ? (
       <form className="comment-edit-form" onSubmit={saveEdit}>
         <textarea
           ref={editRef}
@@ -1467,6 +1492,7 @@ function CommentCard({ comment, index, active, onJump, onUpdate, onDelete }) {
             }
           }}
         />
+        {error && <p className="composer-error" role="alert">{error}</p>}
         <div className="comment-edit-actions">
           <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(false)}>取消</button>
           <button type="submit" className="primary" disabled={busy || !draft.trim()}>保存</button>
@@ -1488,6 +1514,12 @@ export function CommentsPanel({
   onDelete,
   onSummarize,
   onClearAll,
+  canAdd = true,
+  canEdit = allowEdit,
+  loading,
+  error,
+  onRetry,
+  onAddDocument,
 }) {
   const listRef = useRef(null);
 
@@ -1504,26 +1536,32 @@ export function CommentsPanel({
         <span>文档评论</span>
         {comments.length > 0 && <span className="panel-count">{comments.length}</span>}
       </h2>
-      <IconButton label="关闭评论面板" onClick={close}><X/></IconButton>
+      <div>
+        {onAddDocument && <IconButton label="添加全文评论" onClick={event => onAddDocument(event.currentTarget.getBoundingClientRect())}><MessageSquarePlus/></IconButton>}
+        <IconButton label="关闭评论面板" onClick={close}><X/></IconButton>
+      </div>
     </div>
     <div className="comments-panel-actions">
       <button type="button" className="primary comments-summary-btn" disabled={!comments.length} onClick={onSummarize}>
         <ScrollText/>
         <span>一键汇总</span>
       </button>
-      <button type="button" className="secondary comments-clear-btn" disabled={!comments.length} onClick={onClearAll}>
+      <button type="button" className="secondary comments-clear-btn" disabled={!comments.length || !onClearAll} onClick={onClearAll}>
         <Trash2/>
         <span>一键清空</span>
       </button>
     </div>
     <div className="comments-list" ref={listRef}>
-      {comments.length ? (
+      {error ? <div className="comments-empty" role="alert"><pre>{error}</pre><button type="button" className="secondary" onClick={onRetry}>重试</button></div>
+        : loading ? <div className="comments-empty" role="status">正在读取…</div>
+        : comments.length ? (
         comments.map((comment, idx) => (
           <CommentCard
             key={comment.id}
             comment={comment}
             index={idx}
             active={comment.id === activeCommentId}
+            editable={canEdit(comment)}
             onJump={onJump}
             onUpdate={onUpdate}
             onDelete={onDelete}
@@ -1533,7 +1571,7 @@ export function CommentsPanel({
         <div className="comments-empty">
           <MessageSquarePlus/>
           <p>当前文档还没有评论</p>
-          <small>选中文档任意文字即可评论，或将鼠标移到任意段落、代码或文本行左侧点击评论图标。</small>
+          {canAdd && <small>选中文档任意文字即可评论，或将鼠标移到任意段落、代码或文本行左侧点击评论图标。</small>}
         </div>
       )}
     </div>
@@ -1577,10 +1615,10 @@ export function CommentSummaryDialog({ summary, count, autoCopied, close, onCopy
       value={summary}
     />
     <footer className="summary-footer">
-      <button type="button" className="secondary summary-clear-btn" onClick={onClearAll}>
+      {onClearAll && <button type="button" className="secondary summary-clear-btn" onClick={onClearAll}>
         <Trash2/>
         <span>清空全部评论</span>
-      </button>
+      </button>}
       <div className="summary-footer-right">
         <button type="button" className="secondary" onClick={close}>关闭</button>
         <button type="button" data-first className="primary" onClick={handleCopy}>

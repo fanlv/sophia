@@ -8,6 +8,7 @@ import { environmentQuery } from '../api/executionEnvironments';
 export interface FileContent {
   content: string;
   size: number;
+  modified?: number;
   truncated: boolean;
   binary: boolean;
   version?: string;
@@ -127,7 +128,7 @@ export async function readFile(path: string, jobId?: string, options?: {
     throw new Error(`POST ${endpoint} returned HTTP ${status}${rawBody ? `\n${rawBody}` : ''}`);
   }
 
-  let data: { code?: number; msg?: string; message?: string; content?: string; size?: number; truncated?: boolean; binary?: boolean; version?: string };
+  let data: Partial<FileContent> & { code?: number };
   try {
     data = JSON.parse(rawBody);
   } catch (error) {
@@ -139,6 +140,7 @@ export async function readFile(path: string, jobId?: string, options?: {
   return {
     content: data.content ?? '',
     size: data.size ?? 0,
+    modified: data.modified,
     truncated: !!data.truncated,
     binary: !!data.binary,
     version: data.version,

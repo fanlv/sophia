@@ -47,16 +47,11 @@ function pushImageURL(src) {
   } catch { return ''; }
 }
 
-function ArticleImage({ file, src, alt, title, zoom }) {
-  const { url } = useReaderScope();
+function ArticleImage({ src, srcUrl, externalBlocked, alt, title, zoom }) {
   const [broken, setBroken] = useState(false);
-  const target = file ? localTarget(file, src) : null;
-  const srcUrl = file
-    ? target && url('image?' + (file.direct ? new URLSearchParams({ path: target.path }) : query(file.root.id, target.path)))
-    : pushImageURL(src);
-  if (!srcUrl || broken) return <span className="blocked"><ImageOff/>{file && !target ? '未加载外部图片' : '图片不可用'}{alt && `：${alt}`}</span>;
-  return <button className="picture" onClick={() => zoom({ url: srcUrl, alt })} aria-label={'放大图片：' + (alt || target?.path || src)}>
-    <img alt={alt || ''} title={title} src={srcUrl} onError={() => setBroken(true)}/>
+  if (!srcUrl || broken) return <span className="blocked"><ImageOff/>{externalBlocked ? '未加载外部图片' : '图片不可用'}{alt && `：${alt}`}</span>;
+  return <button type="button" className="picture" onClick={() => zoom({ url: srcUrl, alt })} aria-label={'放大图片：' + (alt || src)}>
+    <img alt={alt || ''} title={title} src={srcUrl} referrerPolicy="no-referrer" onError={() => setBroken(true)}/>
   </button>;
 }
 
@@ -64,33 +59,46 @@ function Meta({ data, text, file }) {
   const word = /[\p{Script=Latin}\d]+|\p{L}/gu;
   let count = 0;
   while (word.test(text)) count++;
-  const date = new Date(data.modified);
-  const iso = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const date = data.modified != null ? new Date(data.modified) : null;
+  const iso = date && Number.isFinite(date.valueOf())
+    ? [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-') : '';
   return <div className="meta">
-    <span title={file ? '最后修改时间' : undefined}><CalendarDays/>{iso}</span><i/>
+    {iso && <><span title={file ? '最后修改时间' : undefined}><CalendarDays/>{iso}</span><i/></>}
     <span><AlignLeft/>{count.toLocaleString()} 字</span><i/>
     <span><Clock3/>约 {Math.max(1, Math.ceil(count / 350))} 分钟</span>
   </div>;
 }
 
-function LiteralView({ text, source }) {
-  const className = 'literal' + (source ? ' code-view' : '');
+function LiteralView({ text, source, sourceRange, wrapSource }) {
+  const className = 'literal' + (source ? ' code-view' : '') + (source && !wrapSource ? ' unwrapped' : '');
   const lines = text.split('\n');
   if (lines.length > 5000) {
-    return <pre className={className} data-literal-raw="1">{text}</pre>;
+    if (!sourceRange || sourceRange.start > lines.length) return <pre className={className} data-literal-raw="1">{text}</pre>;
+    const before = lines.slice(0, sourceRange.start - 1).join('\n');
+    const selected = lines.slice(sourceRange.start - 1, sourceRange.end).join('\n');
+    const after = lines.slice(sourceRange.end).join('\n');
+    return <pre className={className} data-literal-raw="1">
+      {sourceRange.start > 1 && before + '\n'}
+      <span className="literal-line" data-line-start={sourceRange.start} data-line-target="1">{selected}</span>
+      {sourceRange.end < lines.length && '\n' + after}
+    </pre>;
   }
   const hasTrailingEmpty = lines.length > 1 && lines[lines.length - 1] === '';
   const count = hasTrailingEmpty ? lines.length - 1 : lines.length;
   return <pre className={className}>
     {lines.slice(0, count).map((line, i) => (
-      <span key={i} className="literal-line" data-line-start={i + 1} data-line-end={i + 1} data-comment-block="1">
+      <span key={i} className="literal-line" data-line-start={i + 1} data-line-end={i + 1} data-comment-block="1"
+        data-line-target={sourceRange && i + 1 >= sourceRange.start && i + 1 <= sourceRange.end ? '1' : undefined}>
         {line}{i < lines.length - 1 ? '\n' : ''}
       </span>
     ))}
   </pre>;
 }
 
-export const Article = memo(function Article({ file, documentTitle, data, source, navigate, notify }) {
+export const Article = memo(function Article({ file, documentTitle, data, source, navigate, notify,
+  resolveImage, resolveLink, sourceRange, wrapSource = true,
+}) {
+  const { url } = useReaderScope();
   const [zoomed, setZoomed] = useState(null);
   const { text, plain } = data;
   // Large markdown inputs can create very large syntax trees. Always offer a fast text view.
@@ -120,7 +128,13 @@ export const Article = memo(function Article({ file, documentTitle, data, source
     <Tag {...rest} {...lineProps(node, block)}>{children}</Tag>
   );
   const baseComponents = {
-    img: ({ node: _node, ...props }) => <ArticleImage {...props} file={file} zoom={setZoomed}/>,
+    img: ({ node: _node, src, ...props }) => {
+      const target = file ? localTarget(file, src) : null;
+      const srcUrl = resolveImage ? resolveImage(src, target) : file
+        ? target && url('image?' + (file.direct ? new URLSearchParams({ path: target.path }) : query(file.root.id, target.path)))
+        : pushImageURL(src);
+      return <ArticleImage key={srcUrl} {...props} src={src} srcUrl={srcUrl} externalBlocked={!!file && !target && !srcUrl} zoom={setZoomed}/>;
+    },
     a: ({ node: _node, href, title: linkTitle, children, id }) => {
       if (/^(?:https?:\/\/|mailto:)/i.test(href)) return <a href={href} title={linkTitle} target="_blank" rel="noopener noreferrer">{children}</a>;
       if (!file) {
@@ -136,6 +150,15 @@ export const Article = memo(function Article({ file, documentTitle, data, source
       }
       const target = localTarget(file, href);
       if (!target) return <span>{children}</span>;
+      if (resolveLink) {
+        const link = resolveLink(target, href);
+        if (!link) return <span>{children}</span>;
+        return <a id={id} href={link.href} title={linkTitle} onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          link.open();
+        }}>{children}</a>;
+      }
       return <a id={id} href={'#' + encodeURIComponent(target.anchor)} title={linkTitle || target.path} onClick={e => {
         e.preventDefault(); navigate(file.direct ? directKey(target.path) : file.root.id + '/' + target.path, target.anchor);
       }}>{children}</a>;
@@ -177,13 +200,13 @@ export const Article = memo(function Article({ file, documentTitle, data, source
       {!text && <p className="notice">这是一个空文件。</p>}
       {large && !source && <p className="notice">这份文档超过 1 MB，已用纯文本打开。</p>}
       <div className="prose">
-        {literal ? <LiteralView text={text} source={source}/>
+        {literal ? <LiteralView text={text} source={source} sourceRange={sourceRange} wrapSource={wrapSource}/>
           : <ReaderMarkdown components={components}>{content}</ReaderMarkdown>}
       </div>
     </ParseBoundary>
     {zoomed && <Dialog label="图片预览" className="lightbox" close={() => setZoomed(null)}>
       <IconButton label="关闭图片" onClick={() => setZoomed(null)}><X/></IconButton>
-      <img src={zoomed.url} alt={zoomed.alt || ''} onClick={() => setZoomed(null)}/>
+      <img src={zoomed.url} alt={zoomed.alt || ''} referrerPolicy="no-referrer" onClick={() => setZoomed(null)}/>
     </Dialog>}
   </article>;
 });

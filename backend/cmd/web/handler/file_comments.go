@@ -31,11 +31,12 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 
 	var req struct {
 		model.FileCommentAnchor
-		ID      string `json:"id"`
-		Content string `json:"content"`
+		ID        string `json:"id"`
+		Content   string `json:"content"`
+		UndoToken string `json:"undoToken"`
 	}
 	method := string(c.Method())
-	if method == http.MethodPost || method == http.MethodPatch {
+	if method == http.MethodPost || method == http.MethodPatch || method == http.MethodPut {
 		if err := c.BindJSON(&req); err != nil {
 			httputil.BadRequest(c, err.Error())
 			return
@@ -43,6 +44,7 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 	}
 	var comments []model.FileComment
 	var err error
+	var undoToken string
 	switch method {
 	case http.MethodGet:
 		comments, err = h.fileCommentsService.List(path)
@@ -54,12 +56,19 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 		comments, err = h.fileCommentsService.Create(path, req.ID, req.Content, req.FileCommentAnchor, principal.User)
 	case http.MethodPatch:
 		comments, err = h.fileCommentsService.Change(path, c.Param("commentId"), principal.User.ID, &req.Content)
+	case http.MethodPut:
+		if !h.lockUserData(c, principal.User.ID) {
+			return
+		}
+		defer h.userDataMu.RUnlock()
+		canDeleteOthers := h.authService.HasPermission(principal, auth.PermissionSystemManage)
+		comments, err = h.fileCommentsService.Restore(path, principal.User.ID, req.UndoToken, canDeleteOthers)
 	case http.MethodDelete:
 		if id := c.Param("commentId"); id != "" {
 			comments, err = h.fileCommentsService.Change(path, id, principal.User.ID, nil)
 		} else {
 			canDeleteOthers := h.authService.HasPermission(principal, auth.PermissionSystemManage)
-			comments, err = h.fileCommentsService.DeleteAll(path, principal.User.ID, canDeleteOthers)
+			comments, undoToken, err = h.fileCommentsService.DeleteAll(path, principal.User.ID, canDeleteOthers, c.Query("undo") == "1")
 		}
 	}
 	switch {
@@ -77,7 +86,11 @@ func (h *Handler) FileComments(ctx context.Context, c *app.RequestContext) {
 		if comments == nil {
 			comments = []model.FileComment{}
 		}
-		c.JSON(http.StatusOK, map[string]any{"comments": comments})
+		response := map[string]any{"comments": comments, "undoClearSupported": true}
+		if undoToken != "" {
+			response["undoToken"] = undoToken
+		}
+		c.JSON(http.StatusOK, response)
 	}
 }
 

@@ -28,19 +28,6 @@ export function readCommentBlock(block: Element) {
   return { startLine, endLine };
 }
 
-export function findCommentBlock(root: ParentNode, line: number): HTMLElement | null {
-  let nearest: HTMLElement | null = null;
-  let width = Infinity;
-  for (const block of root.querySelectorAll<HTMLElement>(fileCommentBlock)) {
-    const { startLine, endLine } = readCommentBlock(block);
-    if (line >= startLine && line <= endLine && endLine - startLine <= width) {
-      nearest = block;
-      width = endLine - startLine;
-    }
-  }
-  return nearest;
-}
-
 export function fileCommentQuote(text: string): string {
   return [...text.trim().slice(0, 1200)].slice(0, 600).join('');
 }

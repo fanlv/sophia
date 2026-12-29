@@ -19,7 +19,6 @@
 - 默认界面的英文和数字优先使用 Avenir Next，中文正文和控件使用本机安装的汉仪文黑 55S，标题使用 65W。字族缺失时按 `--font-system` 回退到平台系统字体。 [全局样式](../web/src/index.css)
 - 「设置 → UI 设置」可即时切换界面字体，提供中英文预览。选项按中文、无衬线、衬线和等宽分组，保存在当前浏览器。选中字体时按需加载同源资源，缺字沿用中文和平台系统字体的回退顺序。 [字体选项](../web/src/utils/uiFont.ts)
 - 共享等宽字族为 `--font-mono`，依次为 `'SFMono-Regular', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, monospace`。聊天行内代码用此字族，代码块正文沿用 `'SF Mono', 'Monaco', 'Inconsolata', 'Menlo', monospace`。路径、日志、终端等已有专用字体的组件沿用各自的回退顺序。 [聊天排版](../web/src/components/MessageItem.css) · [聊天主题](../web/src/native-theme.css)
-- Markdown 文件预览正文用 `Charter, 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif`，标题用 `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif`。 [文件预览排版](../web/src/components/FilePreviewPage.css)
 
 根字号为浏览器字号的 100%。下表的 px 值以浏览器字号为 16px 时为基准。 [全局字号](../web/src/index.css)
 
@@ -50,10 +49,9 @@
 | 定时任务列表与操作 | 列表文字、执行时间和字段标签 12px，页签、操作和定时器展开区正文 13px |
 | 推送消息列表与阅读区 | 列表 12px，操作与大纲 13px，阅读标题 24–34px，正文默认 17px，可调 13–26px |
 | 统计指标值 | 20px |
-| Markdown 文件预览正文 | 17px，视口宽度不超过 860px 时 16px |
-| Markdown 文件预览一级标题 | 24–32px，随视口宽度变化 |
+| Reader 与 Markdown 文件预览 | 正文默认 17px，可调 13–26px。一级标题 21–35px，随视口宽度变化 |
 
-独立阅读器 `/reader/` 的文件文库和推送消息共用阅读工具栏、正文和大纲组件。推送阅读时展示以消息标题命名的 `.md` 文档。阅读设置支持系统、浅色、纸张和夜间外观，提供黑体、宋体和等宽字体，以及 1.6、1.9、2.2 倍行距和 600、748、960px 页宽。选项保存在浏览器。Markdown 原文可直接查看，Mermaid 图表随外观切换，可缩放、适应宽度或查看源码。 [阅读器工具栏](../web/src/reader/toolbar.jsx)
+独立阅读器 `/reader/` 和单篇 Markdown 文件预览共用阅读工具栏、正文和大纲。独立阅读器的大纲在右侧，单篇预览的大纲在左侧。阅读设置支持明亮、纸张和夜间外观，提供黑体、宋体和等宽字体，以及 1.6、1.9、2.2 倍行距和 600、748、960px 页宽。登录后，两处共用当前浏览器里的阅读设置。Markdown 原文可直接查看，Mermaid 图表随外观切换，可缩放或查看源码。 [阅读器工具栏](../web/src/reader/toolbar.jsx)
 
 ## 用户消息气泡
 

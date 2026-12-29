@@ -11,6 +11,7 @@ import { createReaderScope, ReaderScope } from './data.js';
 import PushInbox from './PushInbox.jsx';
 import './app.css';
 import './integration.css';
+import './entry.css';
 
 function ReaderPage({ userId, canReadPush, canShare }) {
   const [FileReader, setFileReader] = useState(null);
@@ -46,7 +47,7 @@ function ReaderPage({ userId, canReadPush, canShare }) {
     setEnvironmentId(id);
   }
 
-  if (!FileReader || !environmentId) return <div className="app"><div className="state" role="status">
+  if (!FileReader || !environmentId) return <div className="app reader-app"><div className="state" role="status">
     {error ? <><p>{error}</p><button className="secondary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新读取</button></> : '正在读取…'}
   </div></div>;
 
@@ -80,12 +81,12 @@ function AuthenticatedReader() {
   if (canReadPush && wantsPush) {
     return <PushPage key={userId} userId={userId} canReadFiles={canReadFiles} canShare={canShare}/>;
   }
-  if (wantsPush) return <div className="app"><div className="state" role="status">
+  if (wantsPush) return <div className="app reader-app"><div className="state" role="status">
     <p>{t('pushMessages.accessDenied')}</p>
     {canReadFiles && <a href={readerPath}>{t('fileBrowser.files')}</a>}
   </div></div>;
   if (canReadFiles) return <ReaderPage key={userId} userId={userId} canReadPush={canReadPush} canShare={canShare}/>;
-  return <div className="app"><div className="state" role="status"><h2>无法打开 Reader</h2><p>当前账号没有阅读权限。</p></div></div>;
+  return <div className="app reader-app"><div className="state" role="status"><h2>无法打开 Reader</h2><p>当前账号没有阅读权限。</p></div></div>;
 }
 
 installAuthFetch();

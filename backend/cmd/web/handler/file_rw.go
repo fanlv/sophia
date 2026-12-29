@@ -24,6 +24,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/environments"
+	"github.com/fanlv/sophia/backend/services/reader"
 	"github.com/fanlv/sophia/backend/types/model"
 	typepath "github.com/fanlv/sophia/backend/types/path"
 )
@@ -35,6 +36,9 @@ const maxServeFileSize = 10 << 20  // 10 MiB
 const binaryDetectSampleSize = 512 // bytes sampled from file head for UTF-8 validity check
 
 func previewReadFileSizeLimit(filePath string) int64 {
+	if supported, plain := reader.TextFormat(filePath); supported && !plain {
+		return reader.MaxDocumentSize
+	}
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".html", ".htm":
 		return maxReadHTMLSize
@@ -151,11 +155,14 @@ func (h *Handler) ReadFile(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	writeFileReadResponse(c, data, stat.Size, "")
+	writeFileReadResponse(c, data, stat.Size, time.Unix(stat.ModTimeUnix, 0), "")
 }
 
-func writeFileReadResponse(c *app.RequestContext, data []byte, size int64, version string) {
+func writeFileReadResponse(c *app.RequestContext, data []byte, size int64, modified time.Time, version string) {
 	response := map[string]any{"code": 0, "size": size}
+	if !modified.IsZero() {
+		response["modified"] = modified.UnixMilli()
+	}
 	if version != "" {
 		response["version"] = version
 	}

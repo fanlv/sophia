@@ -189,6 +189,7 @@ export function sortComments(list) {
 }
 
 export function formatLineLabel(startLine, endLine) {
+  if (!startLine) return '全文';
   const s = Math.max(1, Number(startLine) || 1);
   const e = Math.max(s, Number(endLine) || s);
   return s === e ? `第 ${s} 行` : `第 ${s}-${e} 行`;
@@ -211,9 +212,9 @@ export function formatCommentsSummary(filePath, comments, rawText = '') {
   ordered.forEach((item, index) => {
     const startLine = Math.max(1, Number(item.startLine) || 1);
     const endLine = Math.max(startLine, Number(item.endLine) || startLine);
-    const lineLabel = formatLineLabel(startLine, endLine);
+    const lineLabel = formatLineLabel(item.startLine, endLine) + (item.authorName ? ` · ${item.authorName}` : '');
     const quote = cleanSingleLine(item.quote);
-    const lineText = cleanSingleLine(item.lineText || (rawLines.length ? extractLineText(rawLines, startLine, endLine) : ''));
+    const lineText = cleanSingleLine(item.lineText || (item.startLine && rawLines.length ? extractLineText(rawLines, startLine, endLine) : ''));
     const commentBody = cleanSingleLine(item.content);
 
     const normQuote = compactText(stripInlineMarkdown(quote));

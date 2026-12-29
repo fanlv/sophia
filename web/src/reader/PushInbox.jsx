@@ -197,7 +197,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
   const showOutline = headingCount > 0 && (!floating || draw === 'outline');
   const title = summary?.title ?? t('pushMessages.title');
   const filename = !summary || /\.(?:md|markdown)$/i.test(title) ? title : title + '.md';
-  return <div className={`app reader-push ${sidebar && !mobile ? 'with-side' : ''} ${focus ? 'focused' : ''}`}
+  return <div className={`app reader-app reader-push ${sidebar && !mobile ? 'with-side' : ''} ${focus ? 'focused' : ''}`}
     data-theme={prefs.theme} data-font={prefs.font}
     style={{ '--text-size': prefs.size + 'px', '--leading': prefs.line, '--measure': prefs.width + 'px' }}>
     <a href="#reading" className="skip">跳到正文</a>

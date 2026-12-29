@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -186,12 +187,12 @@ func (h *Handler) PublicReadFile(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	if share.PushMessage.ID != "" {
-		file, name, size := h.openSharedPushMessage(ctx, c, share.PushMessage)
+		file, name, info := h.openSharedPushMessage(ctx, c, share.PushMessage)
 		if file == nil {
 			return
 		}
 		defer file.Close()
-		writePublicFilePreview(c, name, size, func() (io.ReadCloser, error) {
+		writePublicFilePreview(c, name, info.Size(), info.ModTime(), func() (io.ReadCloser, error) {
 			return io.NopCloser(file), nil
 		})
 		return
@@ -206,7 +207,7 @@ func (h *Handler) PublicReadFile(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 		defer stream.Close()
-		writePublicFilePreview(c, filepath.Base(share.Path), meta.Size, func() (io.ReadCloser, error) { return stream, nil })
+		writePublicFilePreview(c, filepath.Base(share.Path), meta.Size, meta.ModTime, func() (io.ReadCloser, error) { return stream, nil })
 		return
 	}
 	h.publicReadFileContent(c, share.Path)
@@ -228,16 +229,16 @@ func (h *Handler) PublicServeSharedFile(ctx context.Context, c *app.RequestConte
 			c.JSON(http.StatusForbidden, map[string]string{"error": "this share only contains the push message body"})
 			return
 		}
-		file, name, size := h.openSharedPushMessage(ctx, c, share.PushMessage)
+		file, name, info := h.openSharedPushMessage(ctx, c, share.PushMessage)
 		if file == nil {
 			return
 		}
-		if size > maxServeFileSize {
+		if info.Size() > maxServeFileSize {
 			file.Close()
 			httputil.BadRequest(c, "file too large")
 			return
 		}
-		streamPreviewFile(c, name, file, size, false)
+		streamPreviewFile(c, name, file, info.Size(), false)
 		return
 	}
 	filePath := share.Path
@@ -271,11 +272,11 @@ func (h *Handler) PublicServeSharedFile(ctx context.Context, c *app.RequestConte
 	h.serveFile(ctx, c, filePath, true)
 }
 
-func (h *Handler) openSharedPushMessage(ctx context.Context, c *app.RequestContext, target model.PushMessageShareTarget) (*os.File, string, int64) {
+func (h *Handler) openSharedPushMessage(ctx context.Context, c *app.RequestContext, target model.PushMessageShareTarget) (*os.File, string, os.FileInfo) {
 	file, title, err := h.taskPush.OpenSharedMessage(target)
 	if errors.Is(err, os.ErrNotExist) {
 		httputil.NotFound(c, "push message not found")
-		return nil, "", 0
+		return nil, "", nil
 	}
 	if err == nil {
 		info, statErr := file.Stat()
@@ -284,14 +285,14 @@ func (h *Handler) openSharedPushMessage(ctx context.Context, c *app.RequestConte
 			if ext != ".md" && ext != ".markdown" {
 				title += ".md"
 			}
-			return file, title, info.Size()
+			return file, title, info
 		}
 		file.Close()
 		err = statErr
 	}
 	logger.Errorf(ctx, "[open shared push message] %v", err)
 	httputil.InternalError(c, "could not read shared push message")
-	return nil, "", 0
+	return nil, "", nil
 }
 
 func (h *Handler) publicReadFileContent(c *app.RequestContext, filePath string) {
@@ -313,13 +314,16 @@ func (h *Handler) publicReadFileContent(c *app.RequestContext, filePath string) 
 		c.JSON(http.StatusBadRequest, map[string]string{"error": "path is a directory"})
 		return
 	}
-	writePublicFilePreview(c, filepath.Base(filePath), stat.Size, func() (io.ReadCloser, error) {
+	writePublicFilePreview(c, filepath.Base(filePath), stat.Size, time.Unix(stat.ModTimeUnix, 0), func() (io.ReadCloser, error) {
 		return sb.FileDownload(filePath)
 	})
 }
 
-func writePublicFilePreview(c *app.RequestContext, name string, size int64, open func() (io.ReadCloser, error)) {
+func writePublicFilePreview(c *app.RequestContext, name string, size int64, modified time.Time, open func() (io.ReadCloser, error)) {
 	response := map[string]any{"code": 0, "name": name, "size": size}
+	if !modified.IsZero() {
+		response["modified"] = modified.UnixMilli()
+	}
 	readLimit := previewReadFileSizeLimit(name)
 	if size > readLimit {
 		response["content"] = fmt.Sprintf("[File too large to display inline: %d bytes, max %d.]", size, readLimit)

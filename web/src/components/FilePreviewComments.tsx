@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { newFileCommentId, requestFileComments, type FileComment } from '../api/fileComments';
-import type { ReaderAppearance } from '../hooks/useReaderPreferences';
 import { copyToClipboard } from '../utils/clipboard';
-import { fileCommentBlock, fileCommentQuote, findCommentBlock, readCommentBlock, selectionCommentAnchor, type FileCommentAnchor } from '../utils/fileCommentAnchor';
+import { fileCommentBlock, fileCommentQuote, readCommentBlock, selectionCommentAnchor, type FileCommentAnchor } from '../utils/fileCommentAnchor';
 import { FormDialog } from './FormDialog';
 import { ReaderIcon } from './ReaderControls';
 import './FilePreviewComments.css';
@@ -118,7 +117,7 @@ function CommentAnchorButton({ stageRef, lines, onAdd }: {
   );
 }
 
-export function FilePreviewComments({ id, path, environmentId, jobId, userId, canWrite, canDeleteOthers, open, anchored, readingAppearance, stageRef, lines, active, onOpen, onClose, onCount, onJump, onClearActive }: {
+export function FilePreviewComments({ id, path, environmentId, jobId, userId, canWrite, canDeleteOthers, open, anchored, stageRef, lines, active, onOpen, onClose, onCount, onJump, onClearActive }: {
   id: string;
   path: string;
   environmentId?: string;
@@ -128,7 +127,6 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
   canDeleteOthers: boolean;
   open: boolean;
   anchored: boolean;
-  readingAppearance?: ReaderAppearance;
   stageRef: RefObject<HTMLElement | null>;
   lines: readonly string[];
   active?: string;
@@ -171,25 +169,6 @@ export function FilePreviewComments({ id, path, environmentId, jobId, userId, ca
   useLayoutEffect(() => {
     if (open && !editorOpen) closeButton.current?.focus({ preventScroll: true });
   }, [open, editorOpen]);
-
-  useLayoutEffect(() => {
-    if (!readingAppearance || !comments?.length) return;
-    const article = stageRef.current?.querySelector('.reader-markdown');
-    if (!article) return;
-    const marked = new Set<HTMLElement>();
-    for (const comment of comments) {
-      if (!comment.startLine) continue;
-      const block = findCommentBlock(article, comment.startLine);
-      if (!block) continue;
-      marked.add(block);
-      block.setAttribute('data-commented', '');
-      if (active === comment.id) block.setAttribute('data-active-comment', '');
-    }
-    return () => marked.forEach(block => {
-      block.removeAttribute('data-commented');
-      block.removeAttribute('data-active-comment');
-    });
-  }, [active, comments, lines, readingAppearance, stageRef]);
 
   const ordered = useMemo(() => [...(comments ?? [])].sort((a, b) =>
     (a.startLine ?? 0) - (b.startLine ?? 0) || (a.endLine ?? 0) - (b.endLine ?? 0)

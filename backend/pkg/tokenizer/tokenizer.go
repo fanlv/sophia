@@ -48,6 +48,15 @@ func MessagesImageTokenCounter(_ context.Context, msgs []*chatmessage.Message) i
 	return total
 }
 
+// TextTokenCounter estimates tokens for raw text without message framing.
+func TextTokenCounter(text string) int {
+	tokens, err := estimateTokenCount(text)
+	if err != nil {
+		return fallbackEstimateTokenCount(text)
+	}
+	return tokens
+}
+
 func MessageTokenCounter(ctx context.Context, msg *chatmessage.Message) int {
 	if msg == nil || msg.RoundUsage != nil {
 		return 0
@@ -78,11 +87,7 @@ func MessageTokenCounter(ctx context.Context, msg *chatmessage.Message) int {
 			}
 		}
 
-		var err error
-		textTokens, err = estimateTokenCount(sb.String())
-		if err != nil {
-			textTokens = fallbackEstimateTokenCount(sb.String())
-		}
+		textTokens = TextTokenCounter(sb.String())
 		setCachedTokenCount(msg, textTokens)
 	}
 	return textTokens + messageImageTokenCount(msg)

@@ -157,6 +157,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	fileComments := api.Group("/file-comments", permit(auth.PermissionFileRead))
 	fileComments.GET("", h.FileComments)
 	fileComments.POST("", permit(auth.PermissionFileWrite), h.FileComments)
+	fileComments.PUT("", permit(auth.PermissionFileWrite), h.FileComments)
 	fileComments.DELETE("", permit(auth.PermissionFileWrite), h.FileComments)
 	fileComments.PATCH("/:commentId", permit(auth.PermissionFileWrite), h.FileComments)
 	fileComments.DELETE("/:commentId", permit(auth.PermissionFileWrite), h.FileComments)

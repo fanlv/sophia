@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -42,15 +43,18 @@ func (c *Conn) OpenCodeUsesSessionAPI() bool {
 // OpenCodeGeneration reads native timings from the local OpenCode service.
 // Scan the prompt window in reverse and require a single matching user message.
 func (c *Conn) OpenCodeGeneration(ctx context.Context, sessionID SessionID, userMessageID string, startedAt, finishedAt time.Time) (agui.GenerationUsage, error) {
-	if c.cmd == nil || !c.OpenCodeUsesSessionAPI() || !openCodeID(string(sessionID), "ses_") {
+	if c.cmd == nil || c.program == "" || !c.OpenCodeUsesSessionAPI() || !openCodeID(string(sessionID), "ses_") {
+		return agui.GenerationUsage{}, nil
+	}
+	start := startedAt.UnixMilli()
+	end := finishedAt.UnixMilli()
+	if start <= 0 || end <= start {
 		return agui.GenerationUsage{}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	path := "/api/session/" + string(sessionID) + "/message"
 	query := url.Values{"order": {"desc"}, "limit": {"32"}}
-	start := startedAt.UnixMilli()
-	end := finishedAt.UnixMilli()
 	var usage agui.GenerationUsage
 	var foundUser, foundStep bool
 
@@ -89,13 +93,17 @@ func (c *Conn) OpenCodeGeneration(ctx context.Context, sessionID SessionID, user
 				}
 				foundUser = true
 			case "assistant":
-				if foundUser || message.Time.Streamed == nil {
+				if foundUser {
+					return agui.GenerationUsage{}, nil
+				}
+				step, ok := message.generationUsage(end)
+				if !ok {
 					return agui.GenerationUsage{}, nil
 				}
 				foundStep = true
-				step := message.generationUsage()
 				usage.OutputTokens += step.OutputTokens
 				usage.DurationMs += step.DurationMs
+				usage.Estimated = usage.Estimated || step.Estimated
 			case "idle":
 				if foundStep {
 					return agui.GenerationUsage{}, nil
@@ -117,25 +125,35 @@ func (c *Conn) OpenCodeGeneration(ctx context.Context, sessionID SessionID, user
 	}
 }
 
-func (m openCodeMessage) generationUsage() agui.GenerationUsage {
-	var output, reasoning int64
-	if m.Tokens != nil {
-		output, reasoning = m.Tokens.Output, m.Tokens.Reasoning
+func (m openCodeMessage) generationUsage(promptFinishedAt int64) (agui.GenerationUsage, bool) {
+	if m.Tokens == nil || m.Time.Streamed == nil {
+		return agui.GenerationUsage{}, false
 	}
-	tokens := output + reasoning
+	output, reasoning := m.Tokens.Output, m.Tokens.Reasoning
 	streamed := *m.Time.Streamed
-	duration := max(0, streamed-m.Time.Created)
-	if m.Time.FirstToken != nil && !m.hiddenReasoning(reasoning) {
-		decode := max(0, streamed-*m.Time.FirstToken)
-		if float64(tokens)*1000 <= float64(decode)*agui.MaxDecodeTokensPerSecond {
-			duration = decode
+	if output < 0 || reasoning < 0 || output > math.MaxInt64-reasoning ||
+		streamed < m.Time.Created || streamed > promptFinishedAt {
+		return agui.GenerationUsage{}, false
+	}
+	step := agui.GenerationUsage{OutputTokens: output + reasoning}
+	if step.OutputTokens == 0 {
+		return step, true
+	}
+	if first := m.Time.FirstToken; first != nil && *first >= m.Time.Created && !m.hiddenReasoning(reasoning) {
+		step.DurationMs = streamed - *first
+		if step.TokensPerSecond() > 0 {
+			return step, true
 		}
 	}
-	return agui.GenerationUsage{OutputTokens: tokens, DurationMs: duration}
+
+	// An older step or buffered output may only have request timing.
+	step.DurationMs = streamed - m.Time.Created
+	step.Estimated = true
+	return step, step.TokensPerSecond() > 0
 }
 
 func (m openCodeMessage) hiddenReasoning(reasoning int64) bool {
-	if reasoning <= 0 || m.Content == nil {
+	if reasoning <= 0 {
 		return false
 	}
 	var visible int64

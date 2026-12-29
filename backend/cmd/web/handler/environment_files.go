@@ -110,7 +110,7 @@ func (h *Handler) remoteReadFile(ctx context.Context, c *app.RequestContext, env
 		httputil.InternalError(c, "remote file stream ended before its declared size")
 		return
 	}
-	writeFileReadResponse(c, data, meta.Size, meta.Version)
+	writeFileReadResponse(c, data, meta.Size, meta.ModTime, meta.Version)
 }
 
 func (h *Handler) remoteServeFile(ctx context.Context, c *app.RequestContext, environmentID, path, scope string, public bool) {

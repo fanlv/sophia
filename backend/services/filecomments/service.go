@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -21,7 +22,16 @@ var (
 )
 
 type Service struct {
-	repo *repository.FileCommentsRepo
+	repo   *repository.FileCommentsRepo
+	undoMu sync.Mutex
+	undo   map[undoTarget]clearSnapshot
+}
+
+type undoTarget struct{ path, userID string }
+
+type clearSnapshot struct {
+	token    string
+	comments []model.FileComment
 }
 
 func NewService() (*Service, error) {
@@ -29,7 +39,7 @@ func NewService() (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{repo: repo}, nil
+	return &Service{repo: repo, undo: make(map[undoTarget]clearSnapshot)}, nil
 }
 
 func (s *Service) List(path string) ([]model.FileComment, error) {
@@ -37,18 +47,83 @@ func (s *Service) List(path string) ([]model.FileComment, error) {
 }
 
 func (s *Service) ClearAuthor(userID string) error {
-	return s.repo.ClearAuthor(userID)
+	s.undoMu.Lock()
+	defer s.undoMu.Unlock()
+	if err := s.repo.ClearAuthor(userID); err != nil {
+		return err
+	}
+	for target, snapshot := range s.undo {
+		if target.userID == userID {
+			delete(s.undo, target)
+			continue
+		}
+		for i := range snapshot.comments {
+			if snapshot.comments[i].AuthorID == userID {
+				snapshot.comments[i].AuthorID = ""
+				snapshot.comments[i].AuthorName = ""
+			}
+		}
+	}
+	return nil
 }
 
-func (s *Service) DeleteAll(path, userID string, canDeleteOthers bool) ([]model.FileComment, error) {
-	return s.repo.Update(path, func(comments []model.FileComment) ([]model.FileComment, bool, error) {
+func (s *Service) DeleteAll(path, userID string, canDeleteOthers, undoable bool) ([]model.FileComment, string, error) {
+	s.undoMu.Lock()
+	defer s.undoMu.Unlock()
+	var removed []model.FileComment
+	comments, err := s.repo.Update(path, func(comments []model.FileComment) ([]model.FileComment, bool, error) {
 		if !canDeleteOthers && slices.ContainsFunc(comments, func(comment model.FileComment) bool {
 			return comment.AuthorID != userID
 		}) {
 			return nil, false, ErrForbidden
 		}
+		removed = comments
 		return nil, len(comments) > 0, nil
 	})
+	if err != nil || len(removed) == 0 {
+		return comments, "", err
+	}
+	target := undoTarget{path, userID}
+	if !undoable {
+		delete(s.undo, target)
+		return comments, "", nil
+	}
+	token := uuid.NewString()
+	s.undo[target] = clearSnapshot{token: token, comments: removed}
+	time.AfterFunc(time.Minute, func() {
+		s.undoMu.Lock()
+		defer s.undoMu.Unlock()
+		if s.undo[target].token == token {
+			delete(s.undo, target)
+		}
+	})
+	return comments, token, nil
+}
+
+func (s *Service) Restore(path, userID, token string, canDeleteOthers bool) ([]model.FileComment, error) {
+	s.undoMu.Lock()
+	defer s.undoMu.Unlock()
+	target := undoTarget{path, userID}
+	snapshot, ok := s.undo[target]
+	if !ok || snapshot.token != token {
+		return nil, ErrNotFound
+	}
+	if !canDeleteOthers && slices.ContainsFunc(snapshot.comments, func(comment model.FileComment) bool { return comment.AuthorID != userID }) {
+		return nil, ErrForbidden
+	}
+	comments, err := s.repo.Update(path, func(comments []model.FileComment) ([]model.FileComment, bool, error) {
+		previous := len(comments)
+		for _, comment := range snapshot.comments {
+			if indexOf(comments, comment.ID) < 0 {
+				comments = append(comments, comment)
+			}
+		}
+		return comments, len(comments) != previous, nil
+	})
+	if err == nil {
+		delete(s.undo, target)
+	}
+	return comments, err
 }
 
 func (s *Service) Create(path, id, content string, anchor model.FileCommentAnchor, user model.UserView) ([]model.FileComment, error) {
@@ -64,8 +139,16 @@ func (s *Service) Create(path, id, content string, anchor model.FileCommentAncho
 	if anchor.StartLine < 0 || anchor.EndLine < anchor.StartLine || (anchor.StartLine == 0 && (anchor.EndLine != 0 || anchor.Quote != "")) {
 		return nil, fmt.Errorf("%w: invalid line range", ErrInvalid)
 	}
-	if utf8.RuneCountInString(anchor.Quote) > 600 {
-		return nil, fmt.Errorf("%w: quote exceeds 600 characters", ErrInvalid)
+	if utf8.RuneCountInString(anchor.Quote) > 1200 {
+		return nil, fmt.Errorf("%w: quote exceeds 1200 characters", ErrInvalid)
+	}
+	if utf8.RuneCountInString(anchor.LineText) > 800 || utf8.RuneCountInString(anchor.ContextBefore) > 200 || utf8.RuneCountInString(anchor.ContextAfter) > 200 {
+		return nil, fmt.Errorf("%w: comment context is too long", ErrInvalid)
+	}
+	switch anchor.Kind {
+	case "", "document", "line", "block", "selection":
+	default:
+		return nil, fmt.Errorf("%w: invalid anchor kind", ErrInvalid)
 	}
 	next := model.FileComment{
 		FileCommentAnchor: anchor, ID: parsed.String(), Content: content,

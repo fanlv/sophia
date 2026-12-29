@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	maxDocumentSize = 8 << 20
+	// MaxDocumentSize is the maximum size of a document opened for reading.
+	MaxDocumentSize = 8 << 20
 	maxImageSize    = 32 << 20
 	maxDirectories  = 30_000
 	maxFiles        = 50_000
@@ -99,7 +100,7 @@ type Index struct {
 
 func TextFormat(name string) (supported, plain bool) {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".md", ".markdown", ".mdown", ".mkd", ".mdx":
+	case ".md", ".markdown", ".mdown", ".mkd", ".mkdn", ".mdx":
 		return true, false
 	case ".txt", ".text", ".log":
 		return true, true
@@ -282,7 +283,7 @@ func (b Browser) Read(ctx context.Context, name, scope string) (Document, error)
 	if !readable {
 		return Document{}, fmt.Errorf("%w：仅支持 Markdown 和文本文件。", ErrUnsupported)
 	}
-	file, err := openFile(ctx, b.FS, name, scope, maxDocumentSize)
+	file, err := openFile(ctx, b.FS, name, scope, MaxDocumentSize)
 	if err != nil {
 		return Document{}, err
 	}

@@ -117,9 +117,6 @@
   padding: 0 9px;
 }
 
-.file-preview-document [data-commented] { box-shadow: -3px 0 var(--border-strong); }
-.file-preview-document [data-active-comment] { box-shadow: -3px 0 var(--accent-deep); }
-
 .file-comment-form {
   display: grid;
   gap: 8px;

@@ -1,4 +1,5 @@
 import { spawn, execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -668,6 +669,131 @@ test('Reader anchors comments to source lines and supports editing, export, and 
   await expect(badge).toHaveCount(0)
   expect(await readFile(md, 'utf8')).toBe(markdown)
   expect(await readFile(txt, 'utf8')).toBe(plain)
+})
+
+test('Markdown shares use Reader typography and controls with the outline on the left', async ({ page, browser }) => {
+  await clipboardFixture(page)
+  const dir = await fixture('share-appearance')
+  const file = path.join(dir, '阅读样式.md')
+  await writeFile(path.join(dir, '配图.png'), png)
+  await writeFile(file, [
+    '---', 'tag: example', '---', '', '# 阅读样式', '', '[参考链接](https://example.com)', '',
+    '## 示例', '', '> 引用与 `行内代码`', '', '![配图](配图.png)', '', '```js', 'const shared = true;', '```', '',
+    '## 下一节', '', '最后一段。',
+  ].join('\n'))
+  const styling = (page: Page) => page.locator('.article').evaluate(article =>
+    ['h1', '.prose', '.prose a', 'blockquote', 'code', '.code-block'].map(selector => {
+      const { color, backgroundColor, fontFamily, fontSize, lineHeight } = getComputedStyle(article.querySelector(selector)!)
+      return { color, backgroundColor, fontFamily, fontSize, lineHeight }
+    }),
+  )
+
+  await page.goto(pageForFile(file))
+  await expect(title(page)).toHaveText('阅读样式')
+  const light = await styling(page)
+  await button(page, '切换深色模式').click()
+  const dark = await styling(page)
+  expect(dark[2].color).not.toBe(light[2].color)
+  const readerOutline = page.getByRole('complementary', { name: '文章大纲' })
+  expect((await readerOutline.boundingBox())!.x).toBeGreaterThan((await title(page).boundingBox())!.x)
+  await button(page, '更多').click()
+  const share = await copyReaderShare(page)
+
+  const preview = await page.context().newPage()
+  await preview.goto(share.href)
+  await expect(title(preview)).toHaveText('阅读样式')
+  expect(await styling(preview)).toEqual(dark)
+  const outline = preview.getByRole('complementary', { name: '文章大纲' })
+  expect((await outline.boundingBox())!.x).toBeLessThan((await title(preview).boundingBox())!.x)
+  await button(preview, '切换浅色模式').click()
+  expect(await styling(preview)).toEqual(light)
+  await button(preview, '放大图片：配图').click()
+  const image = preview.getByRole('dialog', { name: '图片预览' }).getByRole('img', { name: '配图' })
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1)
+  await preview.keyboard.press('Escape')
+  await button(preview, '更多').click()
+  await button(preview, '查看原文').click()
+  await expect(preview.locator('.literal')).toContainText('const shared = true;')
+  await button(preview, '返回阅读').click()
+  await outline.getByRole('button', { name: '回到顶部' }).click()
+  await expect(preview.locator('.meta')).toContainText(/\d{4}-\d{2}-\d{2}/)
+  await preview.close()
+
+  const guest = await browser.newContext({ viewport: { width: 320, height: 660 }, reducedMotion: 'reduce' })
+  try {
+    const mobile = await guest.newPage()
+    await mobile.goto(share.href)
+    await expect(title(mobile)).toHaveText('阅读样式')
+    await expect(mobile.locator('.comments-toggle-button')).toHaveCount(0)
+    await expectNoHorizontalOverflow(mobile)
+    await button(mobile, '文章大纲').click()
+    const drawer = mobile.getByRole('complementary', { name: '文章大纲' })
+    await expect(drawer).toHaveClass(/floating/)
+    await expect(drawer).toHaveCSS('left', '0px')
+    await drawer.getByRole('button', { name: '下一节', exact: true }).click()
+    await expect(drawer).toHaveCount(0)
+    await expect(mobile).toHaveURL(url => decodeURIComponent(url.hash) === '#下一节')
+  } finally {
+    await guest.close()
+  }
+})
+
+test('Markdown preview keeps existing file comments and supports Reader selection, editing and undo', async ({ page, request, browser }) => {
+  await clipboardFixture(page)
+  const dir = await fixture('share-comments')
+  const file = path.join(dir, '评审.md')
+  await writeFile(file, '# 评审\n\n第一段说明重试策略。\n\n## 附录\n\n补充资料。')
+  const endpoint = `/api/v1/file-comments?${new URLSearchParams({ path: file })}`
+  const previous = await request.post(endpoint, { data: { id: randomUUID(), content: '已有全文评论' } })
+  expect(previous.ok(), await previous.text()).toBe(true)
+
+  await page.goto(`/?${new URLSearchParams({ view: 'file-preview', path: file })}`)
+  await expect(page.locator('.comment-badge')).toHaveText('1')
+  await selectText(page, '.prose p', '重试策略')
+  await page.locator('.comment-selection-bar').click()
+  const composer = page.getByRole('dialog', { name: '添加评论' })
+  await expect(composer.locator('.line-chip')).toHaveText('第 3 行')
+  await composer.locator('textarea').fill('补充退避参数')
+  await composer.locator('textarea').press('Control+Enter')
+  await expect(page.locator('.comment-badge')).toHaveText('2')
+  await page.locator('.comment-pin').click()
+  const popover = page.getByRole('dialog', { name: '编辑评论' })
+  await popover.locator('textarea').fill('补充最大重试次数')
+  await popover.locator('textarea').press('Control+Enter')
+  await page.locator('.comments-toggle-button').click()
+  const panel = page.getByRole('complementary', { name: '文档评论' })
+  await expect(panel.locator('.comment-card')).toHaveText([/全文.*已有全文评论/s, /第 3 行.*补充最大重试次数/s])
+  await panel.getByRole('button', { name: /第 3 行/ }).click()
+  await expect(page.locator('.prose [data-commented="1"]')).toBeInViewport()
+  await button(page, '一键汇总评论').click()
+  const summary = page.getByRole('dialog', { name: '评论汇总' })
+  await expect(summary.locator('textarea')).toHaveValue(/已有全文评论[\s\S]*第 3 行[\s\S]*补充最大重试次数/)
+  await summary.getByRole('button', { name: '清空全部评论' }).click()
+  await expect(page.locator('.comment-badge')).toHaveCount(0)
+  await button(page, '撤销').click()
+  await expect(page.locator('.comment-badge')).toHaveText('2')
+
+  const response = await request.get(endpoint)
+  expect((await response.json()).comments).toEqual(expect.arrayContaining([
+    expect.objectContaining({ content: '已有全文评论' }),
+    expect.objectContaining({ startLine: 3, endLine: 3, kind: 'selection', quote: '重试策略', content: '补充最大重试次数' }),
+  ]))
+
+  const reader = await addReaderUser(request, ['file.read'])
+  const readOnly = await browser.newContext({ baseURL: e2eFrontendURL })
+  try {
+    await readOnly.addCookies([readerCookie(reader)])
+    const preview = await readOnly.newPage()
+    await preview.goto(page.url())
+    await expect(preview.locator('.comment-badge')).toHaveText('2')
+    await preview.locator('.comment-pin').click()
+    const dialog = preview.getByRole('dialog', { name: '查看评论' })
+    await expect(dialog).toContainText('补充最大重试次数')
+    await expect(dialog.getByRole('button', { name: '删除评论' })).toHaveCount(0)
+  } finally {
+    await readOnly.close()
+    await reader.dispose()
+  }
 })
 
 test('Reader uses the selected environment for its library, comments and shares', async ({ page, browser, request }) => {

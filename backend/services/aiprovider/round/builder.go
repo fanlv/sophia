@@ -867,8 +867,6 @@ func (b *Builder) OnMessageChunk(text string) {
 	var (
 		endedThought      bool
 		startedMsg        bool
-		thoughtEndedAt    int64
-		msgStartedAt      int64
 		supersededTs      int64
 		flushMsgs         []*chatmessage.Message
 		flushFn           func([]*chatmessage.Message)
@@ -895,17 +893,16 @@ func (b *Builder) OnMessageChunk(text string) {
 		b.rememberSupersededLocked(supersededToolIDs, supersededTs, "messageChunk")
 		flushMsgs, flushFn = b.flushCurrentRoundDeferredLocked(ReasonSuperseded)
 	}
+	chunkAt := time.Now().UnixMilli()
 	if b.inThought {
 		b.inThought = false
 		endedThought = true
-		b.thoughtFinishedAt = time.Now().UnixMilli()
-		thoughtEndedAt = b.thoughtFinishedAt
+		b.thoughtFinishedAt = chunkAt
 	}
 	if !b.inMessage {
 		b.inMessage = true
 		startedMsg = true
-		b.msgStartedAt = time.Now().UnixMilli()
-		msgStartedAt = b.msgStartedAt
+		b.msgStartedAt = chunkAt
 	}
 	b.accMessageParts = append(b.accMessageParts, text)
 	b.mu.Unlock()
@@ -928,14 +925,16 @@ func (b *Builder) OnMessageChunk(text string) {
 	}
 
 	if endedThought {
-		pinBoundaryTimestamp(h, thoughtEndedAt)
+		pinBoundaryTimestamp(h, chunkAt)
 		b.logHandlerErr("OnThoughtEnd", h.OnThoughtEnd())
 	}
 	if startedMsg {
-		pinBoundaryTimestamp(h, msgStartedAt)
+		pinBoundaryTimestamp(h, chunkAt)
 		b.logHandlerErr("OnMessageStart", h.OnMessageStart())
 		b.captureMsgIDAfterStart(h, false)
 	}
+	// Use the chunk arrival time even when persistence delayed this callback.
+	pinBoundaryTimestamp(h, chunkAt)
 	b.logHandlerErr("OnMessageDelta", h.OnMessageDelta(text))
 }
 
@@ -945,8 +944,6 @@ func (b *Builder) OnThoughtChunk(text string) {
 	var (
 		endedMsg          bool
 		startedThought    bool
-		msgEndedAt        int64
-		thoughtStartedAt  int64
 		supersededTs      int64
 		flushMsgs         []*chatmessage.Message
 		flushFn           func([]*chatmessage.Message)
@@ -968,17 +965,16 @@ func (b *Builder) OnThoughtChunk(text string) {
 		b.rememberSupersededLocked(supersededToolIDs, supersededTs, "thoughtChunk")
 		flushMsgs, flushFn = b.flushCurrentRoundDeferredLocked(ReasonSuperseded)
 	}
+	chunkAt := time.Now().UnixMilli()
 	if b.inMessage {
 		b.inMessage = false
 		endedMsg = true
-		b.msgFinishedAt = time.Now().UnixMilli()
-		msgEndedAt = b.msgFinishedAt
+		b.msgFinishedAt = chunkAt
 	}
 	if !b.inThought {
 		b.inThought = true
 		startedThought = true
-		b.thoughtStartedAt = time.Now().UnixMilli()
-		thoughtStartedAt = b.thoughtStartedAt
+		b.thoughtStartedAt = chunkAt
 	}
 	b.accThoughtParts = append(b.accThoughtParts, text)
 	b.mu.Unlock()
@@ -995,14 +991,15 @@ func (b *Builder) OnThoughtChunk(text string) {
 	}
 
 	if endedMsg {
-		pinBoundaryTimestamp(h, msgEndedAt)
+		pinBoundaryTimestamp(h, chunkAt)
 		b.logHandlerErr("OnMessageEnd", h.OnMessageEnd())
 	}
 	if startedThought {
-		pinBoundaryTimestamp(h, thoughtStartedAt)
+		pinBoundaryTimestamp(h, chunkAt)
 		b.logHandlerErr("OnThoughtStart", h.OnThoughtStart())
 		b.captureMsgIDAfterStart(h, true)
 	}
+	pinBoundaryTimestamp(h, chunkAt)
 	b.logHandlerErr("OnThoughtDelta", h.OnThoughtDelta(text))
 }
 

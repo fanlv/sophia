@@ -152,18 +152,20 @@ func (h *aiProviderEventHandler) publishTextDelta(content string, isThinking, ap
 		Delta:     content,
 	}
 	if content != "" {
-		h.generation.addText(event.Timestamp, content, isThinking)
+		h.generation.addOutput(event.Timestamp, h.currentMessageBuf.Len())
 	}
 	h.markThinking(&event.BaseEvent, isThinking)
 	h.publisher.Publish(h.jobID, &event)
 }
 
 func (h *aiProviderEventHandler) OnMessageEnd() error {
+	text := h.currentMessageBuf.String()
+	h.generation.endText(text)
 	if h.usage != nil {
 		// Tokenize the assistant text segment that just finished. Uses the
 		// per-message buffer (reset at Start) so multiple messages within
 		// the same step are attributed independently.
-		h.usage.OnAssistantText(h.ctx, h.currentMessageBuf.String())
+		h.usage.OnAssistantText(h.ctx, text)
 	}
 	h.currentMessageBuf.Reset()
 	h.publisher.Publish(h.jobID, &model.TextMessageEndEvent{
@@ -189,8 +191,10 @@ func (h *aiProviderEventHandler) OnThoughtDelta(content string) error {
 }
 
 func (h *aiProviderEventHandler) OnThoughtEnd() error {
+	text := h.currentMessageBuf.String()
+	h.generation.endText(text)
 	if h.usage != nil {
-		h.usage.OnThoughtText(h.ctx, h.currentMessageBuf.String())
+		h.usage.OnThoughtText(h.ctx, text)
 	}
 	h.currentMessageBuf.Reset()
 	h.publisher.Publish(h.jobID, &model.TextMessageEndEvent{
@@ -217,7 +221,8 @@ func (h *aiProviderEventHandler) OnToolCallStart(id, name string) error {
 		h.usage.OnToolCallStart(id, name, h.publisher.nowMillis())
 	}
 	base := h.baseEvent(model.EventTypeToolCallStart)
-	h.generation.startTool(id, base.Timestamp)
+	// The builder ends the text segment before declaring a tool call.
+	h.generation.closeWindow()
 	h.publisher.Publish(h.jobID, &model.ToolCallStartEvent{
 		BaseEvent:      base,
 		ToolCallID:     id,
@@ -268,7 +273,6 @@ func (h *aiProviderEventHandler) OnToolCallEnd(id string, success bool) error {
 		status = model.ToolCallStatusError
 	}
 	base := h.baseEvent(model.EventTypeToolCallEnd)
-	h.generation.endTool(id, base.Timestamp)
 	h.publisher.Publish(h.jobID, &model.ToolCallEndEvent{
 		BaseEvent:      base,
 		ToolCallID:     id,
@@ -284,7 +288,6 @@ func (h *aiProviderEventHandler) OnToolCallEnd(id string, success bool) error {
 // reason is passed through in External so the UI can surface a tooltip.
 func (h *aiProviderEventHandler) OnToolCallInterrupted(id string, reason string) error {
 	base := h.baseEvent(model.EventTypeToolCallEnd)
-	h.generation.endTool(id, base.Timestamp)
 	if reason != "" {
 		if base.External == nil {
 			base.External = map[string]any{}
@@ -351,7 +354,7 @@ func (h *aiProviderEventHandler) OnPromptUsage(usage agui.PromptUsage) error {
 func (h *aiProviderEventHandler) FinishRoundUsage(promptStartedAt, promptFinishedAt int64, nativeGeneration agui.GenerationUsage) *chatmessage.RoundUsage {
 	if h.roundUsage == nil && h.roundStartedAt > 0 {
 		total, estimated := h.usage.RoundTokens(h.inputEstimate)
-		speed, speedEstimated := h.generation.tokensPerSecond(promptStartedAt, promptFinishedAt, nativeGeneration, h.usage)
+		speed, speedEstimated := h.generation.tokensPerSecond(promptStartedAt, promptFinishedAt, nativeGeneration)
 		h.roundUsage = &chatmessage.RoundUsage{
 			ID:                       "round:" + h.runID,
 			StartedAt:                h.roundStartedAt,

@@ -26,6 +26,7 @@ function Settings({ prefs, adjust, close }) {
 
 export function Toolbar({ file, home, source, star, focus, prefs, adjust, perform, copyDocPath, canBack, canNext, showSidebar, hasToc, showOutline,
   commentCount = 0, commentsOpen = false, fileTools = true, title, documentReady = !!file, actions, menuActions, refreshLabel = '刷新文库',
+  sidebarAvailable = true, showHistory = fileTools, commentsEnabled = fileTools, canClearComments = true, canChangeSource = true,
 }) {
   const [pop, setPop] = useState('');
   const [copied, setCopied] = useState(false);
@@ -57,8 +58,8 @@ export function Toolbar({ file, home, source, star, focus, prefs, adjust, perfor
     : file.direct ? (() => { const pretty = formatPath(file.dir, home); return pretty === '/' ? ['/'] : pretty.split('/').filter(Boolean); })()
     : [file.root.name, ...file.path.split('/')].slice(0, -1);
   return <header className="toolbar">
-    {(!showSidebar || focus) && <IconButton label="展开侧边栏" onClick={() => action('sidebar')}><PanelLeft/></IconButton>}
-    {fileTools && <div className="history-nav">
+    {sidebarAvailable && (!showSidebar || focus) && <IconButton label="展开侧边栏" onClick={() => action('sidebar')}><PanelLeft/></IconButton>}
+    {showHistory && <div className="history-nav">
       <IconButton label="后退" disabled={!canBack} onClick={() => action('back')}><ChevronLeft/></IconButton>
       <IconButton label="前进" disabled={!canNext} onClick={() => action('next')}><ChevronRight/></IconButton>
       <i className="sep"/>
@@ -72,6 +73,8 @@ export function Toolbar({ file, home, source, star, focus, prefs, adjust, perfor
       {actions}
       {fileTools && <><IconButton label={copied ? '已复制文档路径' : '复制文档路径'} className={`copy-path-button ${copied ? 'copied' : ''}`} disabled={!file} onClick={copyPath}>{copied ? <Check/> : <Copy/>}</IconButton>
       <IconButton label={star ? '取消收藏' : '收藏文章'} className={star ? 'starred' : ''} aria-pressed={star} disabled={!file} onClick={() => action('star')}><Star fill={star ? 'currentColor' : 'none'}/></IconButton>
+      </>}
+      {commentsEnabled && <>
       <IconButton
         label={commentsOpen ? '收起评论' : (commentCount ? `文档评论（${commentCount} 条）` : '文档评论')}
         className={`comments-toggle-button ${commentsOpen ? 'on' : ''} ${commentCount ? 'has-comments' : ''}`}
@@ -84,7 +87,7 @@ export function Toolbar({ file, home, source, star, focus, prefs, adjust, perfor
       </IconButton>
       {file && commentCount > 0 && <>
         <IconButton label="一键汇总评论" className="comments-quick-action comments-summary-trigger" onClick={() => action('summarize-comments')}><ScrollText/></IconButton>
-        <IconButton label="一键清空评论" className="comments-quick-action comments-clear-trigger" onClick={() => action('clear-comments')}><Trash2/></IconButton>
+        {canClearComments && <IconButton label="一键清空评论" className="comments-quick-action comments-clear-trigger" onClick={() => action('clear-comments')}><Trash2/></IconButton>}
       </>}</>}
       <i className="sep"/>
       <IconButton label="阅读设置" className="type-button" aria-expanded={pop === 'settings'} onClick={() => menu('settings')}>Aa</IconButton>
@@ -96,16 +99,16 @@ export function Toolbar({ file, home, source, star, focus, prefs, adjust, perfor
       <IconButton label="更多" aria-expanded={pop === 'more'} onClick={() => menu('more')}><Ellipsis/></IconButton>
       {pop === 'settings' && <Settings prefs={prefs} adjust={adjust} close={() => setPop('')}/>}
       {pop === 'more' && <div className="pop more">
-        <div className="mobile-only">{fileTools && <>{menuItem('back', ArrowLeft, '后退', !canBack)}{menuItem('next', ArrowRight, '前进', !canNext)}</>}{menuItem('focus', focus ? Minimize : Maximize, focus ? '退出专注模式' : '专注阅读')}</div>
+        <div className="mobile-only">{showHistory && <>{menuItem('back', ArrowLeft, '后退', !canBack)}{menuItem('next', ArrowRight, '前进', !canNext)}</>}{menuItem('focus', focus ? Minimize : Maximize, focus ? '退出专注模式' : '专注阅读')}</div>
         {menuActions}
-        {file && <>
+        {file && commentsEnabled && <>
           {menuItem('comments', MessageSquareText, commentsOpen ? '收起评论面板' : (commentCount ? `文档评论 (${commentCount})` : '文档评论'))}
           {menuItem('summarize-comments', ScrollText, '一键汇总评论', !commentCount)}
-          {menuItem('clear-comments', Trash2, '一键清空评论', !commentCount)}
+          {canClearComments && menuItem('clear-comments', Trash2, '一键清空评论', !commentCount)}
         </>}
         {documentReady && <>
-          {menuItem('source', source ? Eye : CodeXml, source ? '返回阅读' : '查看原文')}
-          {file && menuItem('copy', Copy, '复制文件路径')}
+          {menuItem('source', source ? Eye : CodeXml, source ? '返回阅读' : '查看原文', !canChangeSource)}
+          {fileTools && file && menuItem('copy', Copy, '复制文件路径')}
           {menuItem('print', Printer, '打印文档')}
         </>}
         {menuItem('reload', RefreshCw, refreshLabel)}

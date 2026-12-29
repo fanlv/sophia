@@ -2,125 +2,76 @@ package job
 
 import (
 	"math"
-	"unicode/utf8"
 
-	"github.com/fanlv/sophia/backend/services/usagestats"
+	"github.com/fanlv/sophia/backend/pkg/tokenizer"
 	"github.com/fanlv/sophia/backend/types/agui"
 )
 
 type generationWindow struct {
-	requestStartedAt int64
-	firstOutputAt    int64
-	lastOutputAt     int64
+	firstOutputAt int64
+	lastOutputAt  int64
+	segments      []string
 }
 
-// ACP reports output fragments and tool activity. Split the observable
-// output windows at tool boundaries without using tool results as output.
+// ACP delivers text in batches. The first batch establishes a time baseline,
+// and only text received after that baseline contributes to the measured span.
 type generationTiming struct {
-	window         generationWindow
-	windows        []generationWindow
-	pendingTools   map[string]struct{}
-	reasoningChars int
+	window          generationWindow
+	windows         []generationWindow
+	firstBatchBytes int
 }
 
-func (t *generationTiming) addOutput(at int64) {
+func (t *generationTiming) addOutput(at int64, messageBytes int) {
 	if t.window.firstOutputAt == 0 {
 		t.window.firstOutputAt = at
 	}
 	t.window.lastOutputAt = max(t.window.lastOutputAt, at)
-}
-
-func (t *generationTiming) addText(at int64, content string, reasoning bool) {
-	t.addOutput(at)
-	if reasoning {
-		t.reasoningChars += utf8.RuneCountInString(content)
+	if at <= t.window.firstOutputAt {
+		t.firstBatchBytes = messageBytes
 	}
 }
 
-func (t *generationTiming) startTool(id string, at int64) {
-	if id == "" {
-		return
+func (t *generationTiming) endText(text string) {
+	if len(text) > t.firstBatchBytes {
+		t.window.segments = append(t.window.segments, text[t.firstBatchBytes:])
 	}
-	if len(t.pendingTools) == 0 {
-		t.addOutput(at)
-	}
-	if t.pendingTools == nil {
-		t.pendingTools = make(map[string]struct{})
-	}
-	t.pendingTools[id] = struct{}{}
-}
-
-func (t *generationTiming) endTool(id string, at int64) {
-	if _, pending := t.pendingTools[id]; !pending {
-		return
-	}
-	delete(t.pendingTools, id)
-	t.closeWindow()
-	if len(t.pendingTools) == 0 {
-		t.window.requestStartedAt = at
-	}
+	t.firstBatchBytes = 0
 }
 
 func (t *generationTiming) closeWindow() {
-	if t.window.firstOutputAt > 0 {
+	if t.window.lastOutputAt > t.window.firstOutputAt && len(t.window.segments) > 0 {
 		t.windows = append(t.windows, t.window)
 	}
 	t.window = generationWindow{}
 }
 
-func (t *generationTiming) tokensPerSecond(promptStartedAt, promptFinishedAt int64, native agui.GenerationUsage, usage *usagestats.Accumulator) (*int, bool) {
-	if speed := roundGenerationSpeed(native.OutputTokens, native.DurationMs); speed != nil {
-		return speed, false
+func (t *generationTiming) tokensPerSecond(promptStartedAt, promptFinishedAt int64, native agui.GenerationUsage) (*int, bool) {
+	if rate := native.TokensPerSecond(); rate > 0 {
+		speed := int(math.Round(rate))
+		return &speed, native.Estimated
 	}
 	if promptStartedAt <= 0 || promptFinishedAt <= promptStartedAt {
 		return nil, false
 	}
-	output, reasoning := usage.GenerationTokens()
-	if output <= 0 {
-		return nil, false
-	}
 
 	t.closeWindow()
-	var decodeMillis, requestMillis int64
-	for i, window := range t.windows {
-		if window.firstOutputAt < promptStartedAt || window.firstOutputAt > promptFinishedAt {
+	var streamed agui.GenerationUsage
+	for _, window := range t.windows {
+		if window.firstOutputAt < promptStartedAt || window.lastOutputAt > promptFinishedAt {
 			continue
 		}
-		start := window.requestStartedAt
-		if i == 0 && start == 0 {
-			start = promptStartedAt
+		sample := agui.GenerationUsage{DurationMs: window.lastOutputAt - window.firstOutputAt}
+		for _, segment := range window.segments {
+			sample.OutputTokens += int64(tokenizer.TextTokenCounter(segment))
 		}
-		if start < promptStartedAt || start > window.firstOutputAt {
-			start = window.firstOutputAt
+		if sample.TokensPerSecond() > 0 {
+			streamed.OutputTokens += sample.OutputTokens
+			streamed.DurationMs += sample.DurationMs
 		}
-		last := min(window.lastOutputAt, promptFinishedAt)
-		request := last - start
-		decode := last - window.firstOutputAt
-		if decode == 0 {
-			decode = request
-		}
-		decodeMillis += decode
-		requestMillis += request
 	}
-	if reasoning > t.reasoningChars || float64(output)*1000 > float64(decodeMillis)*agui.MaxDecodeTokensPerSecond {
-		decodeMillis = requestMillis
+	if rate := streamed.TokensPerSecond(); rate > 0 {
+		speed := int(math.Round(rate))
+		return &speed, true
 	}
-	// A burst can still be too short after widening the estimated window.
-	if float64(output)*1000 > float64(decodeMillis)*agui.MaxDecodeTokensPerSecond {
-		return nil, false
-	}
-	speed := roundGenerationSpeed(int64(output), decodeMillis)
-	return speed, speed != nil
-}
-
-func roundGenerationSpeed(tokens, durationMs int64) *int {
-	if tokens <= 0 || durationMs <= 0 {
-		return nil
-	}
-	speed := math.Round(float64(tokens) * 1000 / float64(durationMs))
-	if speed >= float64(int(^uint(0)>>1)) {
-		return nil
-	}
-	rounded := int(speed)
-	return &rounded
+	return nil, false
 }

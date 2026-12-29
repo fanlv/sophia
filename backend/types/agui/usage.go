@@ -42,9 +42,22 @@ type PromptUsageHandler interface {
 type GenerationUsage struct {
 	OutputTokens int64
 	DurationMs   int64
+	Estimated    bool
 }
 
-const MaxDecodeTokensPerSecond = 3_000
+// TokensPerSecond returns zero for unusable samples, including bursts that
+// are too short to plausibly account for the reported tokens.
+func (u GenerationUsage) TokensPerSecond() float64 {
+	if u.OutputTokens <= 0 || u.DurationMs <= 0 {
+		return 0
+	}
+	const maxDecodeTokensPerSecond = 3_000
+	rate := float64(u.OutputTokens) * 1000 / float64(u.DurationMs)
+	if rate > maxDecodeTokensPerSecond {
+		return 0
+	}
+	return rate
+}
 
 // RoundUsageReporter provides the interactive prompt's metrics once its output is closed.
 type RoundUsageReporter interface {

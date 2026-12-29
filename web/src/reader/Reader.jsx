@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, FileWarning, FolderOpen, LoaderCircle, Plus, X } from 'lucide-react';
+import { BookOpen, FileWarning, FolderOpen, LoaderCircle, Plus } from 'lucide-react';
 import { createFileShare, getFileShare, revokeFileShare } from '../api/fileShare';
 import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, makeDirectFile, makeTree, pathBaseName, query, useMatches, useReaderScope, useStored } from './data.js';
 import { DirectoryDialog, Finder } from './controls.jsx';
@@ -7,7 +7,8 @@ import { Sidebar } from './sidebar.jsx';
 import { Toolbar, defaultPrefs } from './toolbar.jsx';
 import { Article } from './article.jsx';
 import { ArticleCommentsOverlay, CommentSummaryDialog, CommentsPanel } from './comments.jsx';
-import { formatCommentsSummary, formatLineLabel } from './comments-core.js';
+import { readerCommentTransport, useDocumentComments } from './useDocumentComments.js';
+import { handleReadingScrollKey, ReaderToast, SourceStrip, useReaderToast } from './readingControls.jsx';
 import { ThemeContext } from './mermaid.jsx';
 import { Outline, useReading } from './outline.jsx';
 import { ShareActions } from './ShareActions.jsx';
@@ -37,12 +38,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const [source, setSource] = useState(false);
   const [documentData, setDocumentData] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [comments, setComments] = useState([]);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [activeCommentId, setActiveCommentId] = useState('');
-  const [summaryModal, setSummaryModal] = useState(null);
-  const [toastInfo, setToastInfo] = useState(null);
-  const toast = useRef(null);
   const view = useRef(null);
   const commentJump = useRef(() => {});
   const scan = useRef(null);
@@ -90,8 +86,6 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     return files.get(active) || (isDirectKey(active) ? makeDirectFile(active.slice(DIRECT_PREFIX.length)) : null);
   }, [files, active]);
   const activeFilePath = useMemo(() => fileFullPath(file), [file]);
-  const activeFilePathRef = useRef(activeFilePath);
-  activeFilePathRef.current = activeFilePath;
   const fileShare = useMemo(() => {
     const target = { path: activeFilePath, environmentId };
     return {
@@ -107,23 +101,10 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const data = file && (file.direct
     ? documentData?.key === file.key && documentData?.tick === reloadTick
     : documentData?.file === file) ? documentData : null;
-  const notify = useCallback((text, options = null) => {
-    clearTimeout(toast.current);
-    const duration = options?.duration || 2400;
-    setToastInfo(text ? { text, actionLabel: options?.actionLabel || '', onAction: options?.onAction || null } : null);
-    if (text) toast.current = setTimeout(() => setToastInfo(null), duration);
-  }, []);
-  const copyText = useCallback(async (text, label = '路径') => {
-    if (!text) return false;
-    try {
-      await navigator.clipboard.writeText(text);
-      notify(`已复制${label}`);
-      return true;
-    } catch {
-      notify('无法访问剪贴板。');
-      return false;
-    }
-  }, [notify]);
+  const { toast, notify, copyText } = useReaderToast();
+  const commentTransport = useMemo(() => activeFilePath ? readerCommentTransport(api, activeFilePath) : null, [api, activeFilePath]);
+  const documentComments = useDocumentComments(commentTransport, { label: activeFilePath, text: data?.text, notify, reloadToken: reloadTick });
+  const { comments, activeId: activeCommentId, activate: setActiveCommentId, summary: summaryModal } = documentComments;
   const readingKey = data && !data.error ? active + (source ? ':source' : '') : '';
   const reading = useReading(view, readingKey, source ? '' : cursor.anchor, notify);
   const toc = reading.sections.length > 0;
@@ -475,7 +456,6 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       opening.current?.abort();
       for (const controller of dirReqs.current.values()) controller.abort();
       dirReqs.current.clear();
-      clearTimeout(toast.current);
     };
   }, []);
   const refresh = useCallback(() => {
@@ -502,126 +482,12 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     return () => controller.abort();
   }, [api, file, reloadTick]);
 
-  useEffect(() => {
-    setActiveCommentId('');
-    setSummaryModal(null);
-    setComments([]);
-    if (!activeFilePath) return;
-    const controller = new AbortController();
-    api('comments?' + new URLSearchParams({ path: activeFilePath }).toString(), { signal: controller.signal })
-      .then(result => {
-        if (!controller.signal.aborted) setComments(result.comments || []);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setComments([]);
-      });
-    return () => controller.abort();
-  }, [api, activeFilePath, reloadTick]);
-
-  const addComment = useCallback(async payload => {
-    const targetPath = activeFilePathRef.current;
-    if (!targetPath) return;
-    const result = await api('comments', {
-      method: 'POST',
-      body: JSON.stringify({ path: targetPath, ...payload }),
-    });
-    if (activeFilePathRef.current === targetPath) {
-      setComments(result.comments || []);
-      if (result.comment?.id) setActiveCommentId(result.comment.id);
-    }
-    notify(`已添加评论（${formatLineLabel(payload.startLine, payload.endLine)}）`);
-  }, [api, notify]);
-
-  const updateComment = useCallback(async (id, content) => {
-    const targetPath = activeFilePathRef.current;
-    if (!targetPath) return;
-    try {
-      const result = await api('comments', {
-        method: 'PATCH',
-        body: JSON.stringify({ path: targetPath, id, content }),
-      });
-      if (activeFilePathRef.current === targetPath) setComments(result.comments || []);
-      notify('已更新评论');
-    } catch (e) {
-      notify(e.message || '更新评论失败。');
-      throw e;
-    }
-  }, [api, notify]);
-
-  const deleteComment = useCallback(async id => {
-    const targetPath = activeFilePathRef.current;
-    if (!targetPath) return false;
-    try {
-      const qs = new URLSearchParams({ path: targetPath, id }).toString();
-      const result = await api('comments?' + qs, { method: 'DELETE' });
-      if (activeFilePathRef.current === targetPath) {
-        setComments(result.comments || []);
-        setActiveCommentId(prev => (prev === id ? '' : prev));
-      }
-      notify('已删除评论');
-      return true;
-    } catch (e) {
-      notify(e.message || '删除评论失败。');
-      return false;
-    }
-  }, [api, notify]);
-
-  const summarizeComments = useCallback(async () => {
-    if (!activeFilePath || !comments.length) {
-      notify('当前文档暂无评论');
-      return;
-    }
-    const text = formatCommentsSummary(activeFilePath, comments, data?.text || '');
-    let autoCopied = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      autoCopied = true;
-    } catch { /* clipboard may be blocked; dialog allows manual copy */ }
-    setSummaryModal({ text, count: comments.length, autoCopied });
-    if (autoCopied) notify(`已汇总并复制 ${comments.length} 条评论`);
-  }, [activeFilePath, comments, data?.text, notify]);
-
-  const clearComments = useCallback(async () => {
-    const targetPath = activeFilePathRef.current;
-    if (!targetPath || !comments.length) {
-      notify('当前文档暂无评论');
-      return;
-    }
-    const backup = [...comments];
-    try {
-      await api('comments?' + new URLSearchParams({ path: targetPath }).toString(), { method: 'DELETE' });
-      if (activeFilePathRef.current === targetPath) {
-        setComments([]);
-        setActiveCommentId('');
-        setSummaryModal(null);
-      }
-      notify(`已清空 ${backup.length} 条评论`, {
-        duration: 6500,
-        actionLabel: '撤销',
-        onAction: async () => {
-          try {
-            const restored = await api('comments', {
-              method: 'PUT',
-              body: JSON.stringify({ path: targetPath, comments: backup }),
-            });
-            if (activeFilePathRef.current === targetPath) setComments(restored.comments || []);
-            notify(`已恢复 ${backup.length} 条评论`);
-          } catch (e) {
-            notify(e.message || '恢复评论失败。');
-          }
-        },
-      });
-    } catch (e) {
-      notify(e.message || '清空评论失败。');
-    }
-  }, [api, comments, notify]);
-
   const jumpToComment = useCallback(comment => {
     if (!comment) return;
     setActiveCommentId(comment.id);
     if (floating) setDraw('');
     commentJump.current(comment);
-  }, [floating]);
+  }, [floating, setActiveCommentId]);
 
   const navigate = useCallback((key, anchor = '') => {
     if (isDirectKey(key)) {
@@ -688,8 +554,8 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         if (floating) setDraw(prev => (prev === 'comments' ? '' : 'comments'));
         else setCommentsOpen(prev => !prev);
         break;
-      case 'summarize-comments': summarizeComments(); break;
-      case 'clear-comments': clearComments(); break;
+      case 'summarize-comments': void documentComments.summarize(); break;
+      case 'clear-comments': void documentComments.clear(); break;
       case 'reload': refresh(); break;
       case 'print': setTimeout(() => window.print(), 50); break;
       case 'source': setSource(!source); break;
@@ -711,14 +577,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       } else if (e.altKey && ['arrowright', 'arrowleft'].includes(key)) {
         e.preventDefault(); perform(key === 'arrowright' ? 'next' : 'back');
       } else if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
-      else if (!e.target.closest('button, input, textarea, a') && [' ', 'pagedown', 'pageup', 'arrowup', 'arrowdown', 'home', 'end'].includes(key)) {
-        const box = view.current;
-        if (!box || box.contains(e.target)) return;
-        e.preventDefault();
-        const page = box.clientHeight * 0.86;
-        const offsets = { ' ': page, pagedown: page, pageup: -page, arrowup: -55, arrowdown: 55, home: -box.scrollHeight, end: box.scrollHeight };
-        box.scrollBy(0, offsets[key]);
-      }
+      else handleReadingScrollKey(e, view.current);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -728,7 +587,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
   const rootError = roots.find(root => root.error)?.error;
   const pending = (loading && !file) || (file && !data && !issue);
   const dialogType = modal?.type || modal;
-  return <div className={`app ${sidebar && !mobile ? 'with-side' : ''} ${focus ? 'focused' : ''}`} data-theme={prefs.theme} data-font={prefs.font}
+  return <div className={`app reader-app ${sidebar && !mobile ? 'with-side' : ''} ${focus ? 'focused' : ''}`} data-theme={prefs.theme} data-font={prefs.font}
     style={{ '--text-size': prefs.size + 'px', '--leading': prefs.line, '--measure': prefs.width + 'px' }}>
     <a href="#reading" className="skip">跳到正文</a>
     {draw && <button className="scrim" aria-label="关闭面板" onClick={() => setDraw('')}/>}
@@ -744,7 +603,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         perform={perform} copyDocPath={() => copyText(fileFullPath(file), '文件路径')} canBack={!!cursor.past.length} canNext={!!cursor.future.length} showSidebar={sidebar} hasToc={toc} showOutline={floating}
         commentCount={comments.length} commentsOpen={showCommentsPanel}
         menuActions={canShare && activeFilePath && data && !failure && <ShareActions key={activeFilePath} share={fileShare}/>}/>
-      {source && <div className="raw-strip"><span>原文模式</span><button onClick={() => setSource(false)}>返回阅读<X/></button></div>}
+      {source && <SourceStrip onReturn={() => setSource(false)}/>}
       <div className={'body-layout' + (showCommentsPanel && !floating ? ' with-comments' : (toc && !floating ? ' with-outline' : ''))}>
         <main id="reading" tabIndex={0} aria-label="阅读区" ref={view}>
           <ThemeContext.Provider value={prefs.theme}>
@@ -765,9 +624,9 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
             comments={comments}
             activeCommentId={activeCommentId}
             commentsPanelOpen={showCommentsPanel}
-            onAddComment={addComment}
-            onUpdateComment={updateComment}
-            onDeleteComment={deleteComment}
+            onAddComment={documentComments.add}
+            onUpdateComment={documentComments.update}
+            onDeleteComment={documentComments.remove}
             onActiveCommentChange={setActiveCommentId}
             jumpRef={commentJump}
           />
@@ -778,12 +637,15 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
             comments={comments}
             activeCommentId={activeCommentId}
             floating={floating}
+            loading={!documentComments.loaded}
+            error={documentComments.error}
+            onRetry={documentComments.retry}
             close={() => (floating ? setDraw('') : setCommentsOpen(false))}
             onJump={jumpToComment}
-            onUpdate={updateComment}
-            onDelete={deleteComment}
-            onSummarize={summarizeComments}
-            onClearAll={clearComments}
+            onUpdate={documentComments.update}
+            onDelete={documentComments.remove}
+            onSummarize={documentComments.summarize}
+            onClearAll={documentComments.clear}
           />
         )}
       </div>
@@ -795,26 +657,12 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         summary={summaryModal.text}
         count={summaryModal.count}
         autoCopied={summaryModal.autoCopied}
-        close={() => setSummaryModal(null)}
+        close={documentComments.closeSummary}
         onCopy={text => copyText(text, '评论汇总')}
-        onClearAll={clearComments}
+        onClearAll={documentComments.clear}
       />
     )}
-    {toastInfo && (
-      <div className={'toast' + (toastInfo.onAction ? ' with-action' : '')} role="status">
-        <span>{toastInfo.text}</span>
-        {toastInfo.onAction && (
-          <button type="button" className="toast-action" onClick={() => {
-            const fn = toastInfo.onAction;
-            clearTimeout(toast.current);
-            setToastInfo(null);
-            fn();
-          }}>
-            {toastInfo.actionLabel}
-          </button>
-        )}
-      </div>
-    )}
+    <ReaderToast toast={toast} notify={notify}/>
   </div>;
 }
 
