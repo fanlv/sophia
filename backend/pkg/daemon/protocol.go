@@ -29,6 +29,7 @@ const (
 	OpList             = "list"
 	OpMkdir            = "mkdir"
 	OpSearch           = "search"
+	OpReaderSearch     = "reader-search"
 	OpRead             = "read"
 	OpWrite            = "write"
 	OpGit              = "git"
@@ -92,6 +93,7 @@ type Request struct {
 	Program       string          `json:"program,omitempty"`
 	Args          []string        `json:"args,omitempty"`
 	Query         string          `json:"query,omitempty"`
+	ShowHidden    bool            `json:"showHidden,omitempty"`
 	Version       string          `json:"version,omitempty"`
 	Size          int64           `json:"size,omitempty"`
 	TimeoutMillis int64           `json:"timeoutMillis,omitempty"`

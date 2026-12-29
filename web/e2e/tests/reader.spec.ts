@@ -26,6 +26,8 @@ const readerApi = (endpoint: string, params: Record<string, string> = {}) =>
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const title = (page: Page) => page.locator('.article-title')
 const tree = (page: Page) => page.getByRole('navigation', { name: '目录树' })
+const searchTitle = /^(搜索文件|Search files)$/
+const searchButton = /^(搜索文件|Search files)/
 
 type ReaderAccount = Awaited<ReturnType<typeof addReaderUser>>
 const readerCookie = (account: ReaderAccount) => ({
@@ -52,8 +54,8 @@ function pageForFile(file: string) {
 }
 
 async function openPath(page: Page, file: string) {
-  await page.getByRole('button', { name: /^搜索文件/ }).click()
-  const search = page.getByRole('textbox', { name: '搜索文件' })
+  await page.getByRole('button', { name: searchButton }).click()
+  const search = page.getByRole('textbox', { name: searchTitle })
   await search.fill(file)
   await search.press('Enter')
 }
@@ -115,7 +117,7 @@ test('Reader opens in its own tab and enforces sessions, CSRF, and file permissi
   const anonymous = await browser.newContext({ baseURL: e2eFrontendURL })
   try {
     const routes = {
-      GET: ['library', 'opened-dirs', 'index', 'fs/list', 'fs/file', 'image', 'comments'],
+      GET: ['library', 'opened-dirs', 'index', 'search', 'fs/list', 'fs/file', 'image', 'comments'],
       POST: ['library', 'opened-dirs', 'fs/open', 'comments'], PATCH: ['comments'], PUT: ['opened-dirs', 'comments'],
       DELETE: ['library', 'opened-dirs', 'comments'],
     }
@@ -353,7 +355,7 @@ directoryTest('Reader browses multiple directories, persists the library, and re
   await writeFile(path.join(second, '说明.md'), '# 第二项目')
   await page.goto('/reader/')
   const sidebar = page.getByRole('complementary', { name: '本地文库' })
-  await expect(sidebar.getByRole('button', { name: /^搜索文件/ })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: searchButton })).toBeVisible()
   await expect(sidebar.getByRole('textbox')).toHaveCount(0)
 
   await page.locator('.side-footer').getByRole('button', { name: '添加目录' }).click()
@@ -365,8 +367,10 @@ directoryTest('Reader browses multiple directories, persists the library, and re
   await picker.getByRole('button', { name: '添加目录', exact: true }).click()
   await expect(title(page)).toHaveText('常驻文档')
   await page.keyboard.press('Control+k')
-  await page.getByRole('textbox', { name: '搜索文件' }).fill('二级.md')
-  await page.keyboard.press('Enter')
+  const search = page.getByRole('textbox', { name: searchTitle })
+  await search.fill('二级.md')
+  await expect(page.getByRole('dialog', { name: searchTitle }).getByRole('button', { name: /^二级\.md / })).toBeVisible()
+  await search.press('Enter')
   await expect(title(page)).toHaveText('二级笔记')
   await tree(page).locator('.more-files').click()
   await expect(tree(page).locator('.file-name')).toHaveCount(167)
@@ -379,7 +383,7 @@ directoryTest('Reader browses multiple directories, persists the library, and re
   await button(page, '隐藏点开头文件').click()
   await expect(tree(page).getByText('.隐藏.md', { exact: true })).toHaveCount(0)
   await page.keyboard.press('/')
-  const find = page.getByRole('textbox', { name: '搜索文件' })
+  const find = page.getByRole('textbox', { name: searchTitle })
   await find.fill(pathToFileURL(path.join(second, '说明.md')).href)
   await find.press('Enter')
   await expect(title(page)).toHaveText('第二项目')
@@ -486,30 +490,87 @@ directoryTest('Reader imports and shares opened directories across browser conte
   }
 })
 
+directoryTest('Reader searches file names and contents across added directories', async ({ page, request, directoryAccount }) => {
+  const dir = await fixture('search')
+  const opened = path.join(dir, '打开的目录')
+  const nested = path.join(opened, 'a', 'b', 'c', 'd', 'e', 'f')
+  const saved = path.join(dir, '保存的文库')
+  await mkdir(nested, { recursive: true })
+  await mkdir(saved)
+  await Promise.all([
+    writeFile(path.join(opened, 'README.md'), '# 起始文档'),
+    writeFile(path.join(nested, '深层笔记.md'), '# 深层笔记\n\n跨层检索关键词'),
+    writeFile(path.join(nested, '示意图.png'), png),
+    writeFile(path.join(nested, '.隐藏.md'), '隐藏检索关键词'),
+    writeFile(path.join(saved, '配置.json'), '{\n  "value": "SavedContentToken"\n}'),
+    writeFile(path.join(dir, '范围之外.md'), '跨层检索关键词'),
+  ])
+  await page.goto(pageForFile(path.join(opened, 'README.md')))
+  await expect(title(page)).toHaveText('起始文档')
+  await addLibraryDirectory(page, saved)
+  await expect(button(page, '管理目录 保存的文库')).toBeVisible()
+  await expect(tree(page).getByRole('button', { name: 'a', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await page.getByRole('button', { name: searchButton }).click()
+  const dialog = page.getByRole('dialog', { name: searchTitle })
+  const input = dialog.getByRole('textbox')
+
+  await input.fill('示意图.png')
+  await expect(dialog.getByRole('button', { name: /示意图\.png/ })).toBeVisible()
+  await input.fill('savedcontenttoken')
+  const config = dialog.getByRole('button', { name: /配置\.json/ })
+  await expect(config).toContainText(/(?:第 2 行|Line 2) · "value": "SavedContentToken"/)
+  const previewReady = page.context().waitForEvent('page')
+  await config.click()
+  const preview = await previewReady
+  await expect(preview).toHaveURL(url => url.pathname === '/' && url.searchParams.get('line') === '2')
+  await expect(preview.getByText(/SavedContentToken/).first()).toBeVisible()
+  await preview.close()
+  await input.fill('隐藏检索关键词')
+  await expect(dialog.getByText(/没有匹配的文件|No matching files/)).toBeVisible()
+  await input.fill('跨层检索关键词')
+  const note = dialog.getByRole('button', { name: /深层笔记\.md/ })
+  await expect(note).toContainText(/(?:第 3 行|Line 3) · 跨层检索关键词/)
+  await expect(dialog.getByRole('button', { name: /范围之外\.md/ })).toHaveCount(0)
+  await input.press('Enter')
+  await expect(title(page)).toHaveText('深层笔记')
+
+  await button(page, '显示隐藏文件').click()
+  await page.getByRole('button', { name: searchButton }).click()
+  await input.fill('隐藏检索关键词')
+  await expect(dialog.getByRole('button', { name: /\.隐藏\.md/ })).toBeVisible()
+  await input.press('Escape')
+  await removeLibraryDirectory(page, '保存的文库')
+  const removed = await request.get(readerApi('search', { q: 'SavedContentToken' }), { headers: directoryAccount.headers })
+  await expect(removed.json()).resolves.toMatchObject({ files: [] })
+})
+
 test('Reader decodes text and applies file, image, and saved-root boundaries', async ({ page, request }) => {
   const dir = await fixture('formats')
   const library = path.join(dir, '格式文库')
   await mkdir(library)
   const gbk = path.join(library, '编码.txt')
+  const gbkPrefix = 'a'.repeat(512) + '\n'
   const little = path.join(library, '小端.text')
   const big = path.join(library, '大端.log')
   const large = path.join(library, '大文档.md')
+  const longLine = path.join(library, '长行.log')
   const unsupported = path.join(library, '其他.json')
   const binary = path.join(library, '二进制.md')
   const image = path.join(library, '图.svg')
   const outside = path.join(dir, '上级.md')
   await Promise.all([
-    writeFile(gbk, Buffer.from([0xd6, 0xd0, 0xce, 0xc4])),
+    writeFile(gbk, Buffer.concat([Buffer.from(gbkPrefix), Buffer.from([0xd6, 0xd0, 0xce, 0xc4])])),
     writeFile(little, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('小端编码', 'utf16le')])),
     writeFile(big, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('大端编码', 'utf16le').swap16()])),
     writeFile(large, '大'.repeat(400_000)),
+    writeFile(longLine, 'x'.repeat((32 << 10) - 2) + '跨缓冲匹配'),
     writeFile(unsupported, '{}'), writeFile(binary, Buffer.from([0, 1, 2])),
     writeFile(outside, '# 上级文档'),
     writeFile(image, '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>'),
   ])
   if (process.platform !== 'win32') await symlink(outside, path.join(library, '软链接.md'))
 
-  for (const [file, text] of [[gbk, '中文'], [little, '小端编码'], [big, '大端编码']]) {
+  for (const [file, text] of [[gbk, gbkPrefix + '中文'], [little, '小端编码'], [big, '大端编码']]) {
     const response = await request.get(readerApi('fs/file', { path: file }))
     expect(response.ok(), await response.text()).toBe(true)
     await expect(response.json()).resolves.toMatchObject({ text, plain: true })
@@ -536,6 +597,11 @@ test('Reader decodes text and applies file, image, and saved-root boundaries', a
     expect(files).not.toContain('软链接.md')
     expect((await request.get(readerApi('fs/file', { root, path: '../上级.md' }))).status()).toBe(403)
     if (process.platform !== 'win32') expect((await request.get(readerApi('fs/file', { root, path: '软链接.md' }))).status()).toBe(403)
+    for (const [q, file, line] of [['中文', gbk, 2], ['小端编码', little, 1], ['大端编码', big, 1], ['跨缓冲匹配', longLine, 1]] as const) {
+      const matches = await request.get(readerApi('search', { q }))
+      expect(matches.ok(), await matches.text()).toBe(true)
+      expect((await matches.json()).files).toEqual(expect.arrayContaining([expect.objectContaining({ path: file, line })]))
+    }
 
     await page.goto(pageForFile(large))
     await expect(page.getByText('这份文档超过 1 MB，已用纯文本打开。')).toBeVisible()
@@ -852,7 +918,7 @@ test('Reader uses the selected environment for its library, comments and shares'
   await mkdir(remoteSubdir, { recursive: true })
   await mkdir(localRoot)
   await writeFile(remoteFile, '# 远程说明\n\n![配图](子目录/配图.png)\n\n[远程笔记](子目录/笔记.md)')
-  await writeFile(path.join(remoteSubdir, '笔记.md'), '# 远程笔记')
+  await writeFile(path.join(remoteSubdir, '笔记.md'), '# 远程笔记\n\n远程全文命中')
   await writeFile(path.join(remoteSubdir, '配图.png'), png)
   await writeFile(outside, '# 未授权文档')
   await writeFile(path.join(localRoot, '本机.md'), '# 本机文档')
@@ -892,6 +958,7 @@ test('Reader uses the selected environment for its library, comments and shares'
       headers: restricted.headers,
     })).status()).toBe(403)
     expect((await request.get(readerApi('opened-dirs', { environmentId: id }), { headers: restricted.headers })).status()).toBe(403)
+    expect((await request.get(readerApi('search', { environmentId: id, q: '远程全文命中' }), { headers: restricted.headers })).status()).toBe(403)
 
     await page.goto(pageForFile(path.join(localRoot, '本机.md')))
     await expect(title(page)).toHaveText('本机文档')
@@ -904,6 +971,12 @@ test('Reader uses the selected environment for its library, comments and shares'
     await openPath(page, './README.md')
     await expect(title(page)).toHaveText('远程说明')
     await expect.poll(() => page.getByRole('img', { name: '配图' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
+    await page.getByRole('button', { name: searchButton }).click()
+    const search = page.getByRole('textbox', { name: searchTitle })
+    await search.fill('远程全文命中')
+    await expect(page.getByRole('dialog', { name: searchTitle }).getByRole('button', { name: /笔记\.md/ })).toContainText(/(?:第 3 行|Line 3) · 远程全文命中/)
+    await search.press('Enter')
+    await expect(title(page)).toHaveText('远程笔记')
     await openPath(page, './子目录')
     await expect(title(page)).toHaveText('远程笔记')
     expect((await (await request.get(readerApi('opened-dirs', { environmentId: id }))).json()).openedDirs).toEqual([remoteRoot])
@@ -932,6 +1005,8 @@ test('Reader uses the selected environment for its library, comments and shares'
     expect(otherAccountComments.ok(), await otherAccountComments.text()).toBe(true)
     expect((await otherAccountComments.json()).comments).toEqual([])
     expect((await (await request.get(readerApi('library', { environmentId: id }), { headers: restricted.headers })).json()).roots).toEqual([])
+    const otherAccountSearch = await request.get(readerApi('search', { environmentId: id, q: '远程全文命中' }), { headers: restricted.headers })
+    await expect(otherAccountSearch.json()).resolves.toMatchObject({ files: [] })
 
     await environment.selectOption('local')
     await expect(title(page)).toHaveText('本机文档')

@@ -76,6 +76,10 @@ func (r rootFileReader) FileDownload(path string) (*os.File, error) {
 	}
 	defer root.Close()
 
+	return openRegularRootFile(root, name, path)
+}
+
+func openRegularRootFile(root *os.Root, name, path string) (*os.File, error) {
 	// The entry can change after a stat. Open without blocking on a pipe and
 	// check the opened file's mode before handing it to the caller.
 	file, err := root.OpenFile(name, os.O_RDONLY|nonblockingReadFlag, 0)

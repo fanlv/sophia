@@ -312,7 +312,7 @@ export const Sidebar = memo(function Sidebar({
           </option>)}
         </select>
       </div>
-      <button className="search-trigger" onClick={() => modal('search')}><Search/>搜索文件<kbd>⌘ K</kbd></button>
+      <button className="search-trigger" onClick={() => modal('search')}><Search/>{t('reader.search.title')}<kbd>⌘ K</kbd></button>
       <button className="shortcut" onClick={() => modal('recent')}><History/>最近阅读</button>
       <button className="shortcut" onClick={() => modal('stars')}><Star/>我的收藏</button>
     </div>
@@ -321,7 +321,7 @@ export const Sidebar = memo(function Sidebar({
       {activeFile && (activeInOpened
         ? <IconButton label="定位当前文件" onClick={locateCurrent}><LocateFixed/></IconButton>
         : activeDir && <IconButton label="浏览当前文件所在目录" onClick={() => openBrowseDir(activeDir)}><FolderUp/></IconButton>)}
-      {!!openedDirs.length && <IconButton label={showHidden ? '隐藏点开头文件' : '显示隐藏文件'} className={showHidden ? 'on' : ''} aria-pressed={showHidden} onClick={toggleHidden}>
+      {!!(openedDirs.length || roots.length) && <IconButton label={openedDirs.length ? (showHidden ? '隐藏点开头文件' : '显示隐藏文件') : t('reader.search.hidden')} className={showHidden ? 'on' : ''} aria-pressed={showHidden} onClick={toggleHidden}>
         {showHidden ? <Eye/> : <EyeOff/>}
       </IconButton>}
       <IconButton label="刷新目录和正文" onClick={refresh} disabled={loading}><RefreshCw className={loading ? 'spin' : ''}/></IconButton>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowDown, Check, ChevronRight, CornerDownLeft, File, FileText, FolderOpen, History, LoaderCircle, Search, Star, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { DIRECT_PREFIX, formatPath, isDirectKey, isPlain, looksLikePath, makeDirectFile, query, useReaderScope } from './data.js';
 
 export function IconButton({ label, children, className = '', ...rest }) {
@@ -77,29 +78,62 @@ export function DirectoryDialog({ root, close, change }) {
 const views = {
   recent: { icon: History, title: '最近阅读', empty: '还没有阅读记录' },
   stars: { icon: Star, title: '我的收藏', empty: '点文章右上角的星标，把文件收藏到这里。' },
-  search: { icon: Search, title: '搜索文件', empty: '文库里还没有文件' },
+  search: { icon: Search },
 };
-export function Finder({ mode, files, recent, stars, open, openPath, close, active, home }) {
+export function Finder({ mode, files, recent, stars, open, openHit, openPath, close, active, activePath, home, showHidden }) {
+  const { api } = useReaderScope();
+  const { t } = useTranslation();
   const [term, setTerm] = useState('');
   const [selected, setSelected] = useState(0);
   const [pathBusy, setPathBusy] = useState(false);
   const [pathError, setPathError] = useState('');
-  const { title, empty, icon: Icon } = views[mode];
-  const keys = mode === 'recent' ? recent : mode === 'stars' ? stars : files.keys();
-  const filter = term.toLowerCase().trim().split(/\s+/);
+  const [completedSearch, setCompletedSearch] = useState(null);
+  const search = mode === 'search';
+  const searchTerm = search ? term.trim() : '';
+  const { title = t('reader.search.title'), empty = t('reader.search.empty'), icon: Icon } = views[mode];
+  const searchResponse = completedSearch?.term === searchTerm && completedSearch.showHidden === showHidden ? completedSearch.response : null;
+  const searching = !!searchTerm && searchResponse === null;
+  useEffect(() => {
+    if (!searchTerm) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const params = new URLSearchParams({ q: searchTerm, hidden: showHidden ? '1' : '0' });
+      try {
+        const response = await api('search?' + params, { signal: controller.signal });
+        if (!controller.signal.aborted) setCompletedSearch({ term: searchTerm, showHidden, response });
+      } catch (error) {
+        if (!controller.signal.aborted) setCompletedSearch({ term: searchTerm, showHidden, response: { error: error.message } });
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, searchTerm, showHidden]);
+
   const matches = [];
-  if (mode === 'search' && openPath && looksLikePath(term)) {
-    matches.push({ key: '__direct_open__', directInput: term.trim(), name: '打开路径', subtitle: term.trim() });
+  if (search && openPath && looksLikePath(searchTerm)) {
+    matches.push({ key: '__direct_open__', directInput: searchTerm, name: t('reader.search.openPath'), subtitle: searchTerm });
   }
-  for (const key of keys) {
-    const file = files.get(key) || (isDirectKey(key) ? makeDirectFile(key.slice(DIRECT_PREFIX.length)) : null);
-    if (!file) continue;
-    const text = (file.direct ? file.fullPath : file.root.name + '/' + file.path).toLowerCase();
-    if (filter.every(t => text.includes(t))) matches.push(file);
-    if (matches.length >= 200) break;
+  if (searchTerm) {
+    for (const hit of searchResponse?.files ?? []) {
+      matches.push({ ...makeDirectFile(hit.path), hit });
+    }
+  } else {
+    const keys = mode === 'recent' ? recent : mode === 'stars' ? stars : files.keys();
+    const filter = term.toLowerCase().trim().split(/\s+/);
+    for (const key of keys) {
+      const file = files.get(key) || (isDirectKey(key) ? makeDirectFile(key.slice(DIRECT_PREFIX.length)) : null);
+      if (!file) continue;
+      const text = (file.direct ? file.fullPath : file.root.name + '/' + file.path).toLowerCase();
+      if (filter.every(t => text.includes(t))) matches.push(file);
+      if (matches.length >= 200) break;
+    }
   }
+  const error = pathError || searchResponse?.error;
+  const limited = searchTerm ? searchResponse?.limited : matches.length >= 200;
   const list = useRef(null);
-  useEffect(() => { list.current?.children[selected]?.scrollIntoView({ block: 'nearest' }); }, [selected, term]);
+  useEffect(() => { list.current?.children[selected]?.scrollIntoView({ block: 'nearest' }); }, [selected, term, searchResponse]);
   async function activate(item) {
     if (!item || pathBusy) return;
     if (item.directInput) {
@@ -109,8 +143,16 @@ export function Finder({ mode, files, recent, stars, open, openPath, close, acti
       if (err) setPathError(err);
       return;
     }
-    open(item.key);
+    if (item.hit) openHit(item.hit);
+    else open(item.key);
   }
+  const changeTerm = e => {
+    const next = e.target.value;
+    if (next.trim() !== term.trim()) setCompletedSearch(null);
+    setTerm(next);
+    setSelected(0);
+    setPathError('');
+  };
   const move = e => {
     if (e.nativeEvent.isComposing || !matches.length) return;
     if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
@@ -119,16 +161,20 @@ export function Finder({ mode, files, recent, stars, open, openPath, close, acti
     } else if (e.key === 'Enter' && matches[selected]) { e.preventDefault(); activate(matches[selected]); }
   };
   return <Dialog label={title} className="finder" close={close}>
-    <div className="find-bar"><Icon/><input data-first aria-label={title} placeholder={mode === 'search' ? '输入文件名，或粘贴本地文件路径…' : title + ' · 输入关键词筛选'} value={term} onChange={e => { setTerm(e.target.value); setSelected(0); setPathError(''); }} onKeyDown={move}/><button onClick={close} className="esc">Esc</button></div>
-    {pathError && <p className="find-error" role="alert">{pathError}</p>}
+    <div className="find-bar"><Icon/><input data-first aria-label={title} placeholder={search ? t('reader.search.placeholder') : title + ' · 输入关键词筛选'} value={term} onChange={changeTerm} onKeyDown={move}/><button onClick={close} className="esc">Esc</button></div>
+    {error && <p className="find-error" role="alert">{error}</p>}
+    {searchResponse?.warning && <p className="find-error">{t('reader.search.partial')} {searchResponse.warning}</p>}
     <div className="find-list" ref={list}>
       {matches.map((file, i) => <button key={file.key} className={i === selected ? 'chosen' : ''} onClick={() => activate(file)} onMouseMove={() => setSelected(i)}>
         {file.directInput ? (pathBusy ? <LoaderCircle className="spin"/> : <FolderOpen/>) : <DocIcon name={file.name}/>}
-        <span><strong>{file.name}</strong><small dir="auto">{file.directInput ? file.subtitle : file.direct ? formatPath(file.dir, home) : `${file.root.name} / ${file.path}`}</small></span>
-        {file.key === active ? <Check/> : <ChevronRight/>}
+        <span><strong>{file.name}</strong><small dir="auto">{file.directInput ? file.subtitle : file.direct ? formatPath(file.dir, home) : `${file.root.name} / ${file.path}`}</small>
+          {file.hit?.snippet && <small className="find-snippet" dir="auto">{t('reader.search.snippet', file.hit)}</small>}
+        </span>
+        {file.key === active || file.hit?.path === activePath ? <Check/> : <ChevronRight/>}
       </button>)}
-      {!matches.length && <p>{term ? '没有匹配的文件，试试其他关键词。' : empty}</p>}
+      {searching && <p role="status">{t('reader.search.searching')}</p>}
+      {!searching && !matches.length && !error && <p>{term.trim() ? t('reader.search.noMatches') : empty}</p>}
     </div>
-    <footer><span>{title}{matches.length >= 200 ? ' · 前 200 项' : ''}</span><span><ArrowUp/><ArrowDown/>选择<CornerDownLeft/>打开</span></footer>
+    <footer><span>{limited ? t('reader.search.limited') : title}</span><span><ArrowUp/><ArrowDown/>{t('reader.search.select')}<CornerDownLeft/>{t('reader.search.open')}</span></footer>
   </Dialog>;
 }

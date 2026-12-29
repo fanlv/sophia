@@ -145,6 +145,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	reader.PUT("/opened-dirs", h.ReaderOpenedDirs)
 	reader.DELETE("/opened-dirs", h.ReaderOpenedDirs)
 	reader.GET("/index", h.ReaderIndex)
+	reader.GET("/search", h.ReaderSearch)
 	reader.POST("/fs/open", h.ReaderOpenPath)
 	reader.GET("/fs/list", h.ReaderList)
 	reader.GET("/fs/file", h.ReaderFile)

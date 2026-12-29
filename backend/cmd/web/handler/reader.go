@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"syscall"
@@ -184,6 +185,23 @@ func (h *Handler) ReaderIndex(ctx context.Context, c *app.RequestContext) {
 	defer cancel()
 	index, err := browser.Scan(ctx, root.Path)
 	readerResponse(ctx, c, index, err)
+}
+
+func (h *Handler) ReaderSearch(ctx context.Context, c *app.RequestContext) {
+	_, scope, ok := h.readerContext(ctx, c)
+	if !ok {
+		return
+	}
+	query := c.Query("q")
+	if len(query) > 2048 {
+		writeReaderError(ctx, c, fmt.Errorf("%w：搜索关键词过长。", reader.ErrInvalid))
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	workspace := readerWorkspace{environmentID: scope.EnvironmentID, environments: h.environments}
+	result, err := h.readerLibrary.Search(ctx, scope, fileserver.SearchOptions{Query: query, ShowHidden: c.Query("hidden") == "1"}, workspace.Search)
+	readerResponse(ctx, c, result, err)
 }
 
 func (h *Handler) ReaderOpenPath(ctx context.Context, c *app.RequestContext) {

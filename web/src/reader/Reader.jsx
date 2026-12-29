@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, FileWarning, FolderOpen, LoaderCircle, Plus } from 'lucide-react';
 import { createFileShare, getFileShare, revokeFileShare } from '../api/fileShare';
-import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, makeDirectFile, makeTree, pathBaseName, query, useMatches, useReaderScope, useStored } from './data.js';
+import { buildFilePreviewUrl } from '../utils/file';
+import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, isPlain, makeDirectFile, makeTree, pathBaseName, query, useMatches, useReaderScope, useStored } from './data.js';
 import { DirectoryDialog, Finder } from './controls.jsx';
 import { Sidebar } from './sidebar.jsx';
 import { Toolbar, defaultPrefs } from './toolbar.jsx';
@@ -511,6 +512,20 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     }
     setCursor(prev => ({ key, anchor, past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] }));
   }, [files, active, browseDir, notify]);
+  function openSearchHit({ path, line }) {
+    const libraryKey = fullPathToLibKey.get(path);
+    if (libraryKey) {
+      navigate(libraryKey);
+      return;
+    }
+    if ((isPlain(path) || /\.(?:md|markdown|mdown|mkd|mkdn|mdx)$/i.test(path)) && openedDirs.some(dir => isPathInside(path, dir))) {
+      navigate(directKey(path));
+      return;
+    }
+    const url = new URL(buildFilePreviewUrl(path, '', line ? { line } : undefined, environmentId));
+    url.pathname = '/';
+    window.open(url.href, '_blank', 'noopener');
+  }
   const hideSide = useCallback(() => mobile ? setDraw('') : setCollapsed(true), [mobile]);
   const toggleHidden = useCallback(() => {
     const next = !showHiddenRef.current;
@@ -650,7 +665,9 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         )}
       </div>
     </div>
-    {['search', 'recent', 'stars'].includes(dialogType) && <Finder mode={dialogType} files={searchableFiles} recent={recent} stars={stars} active={active} home={home} open={navigate} openPath={openDirectPath} close={() => setModal('')}/>}
+    {['search', 'recent', 'stars'].includes(dialogType) && <Finder key={dialogType} mode={dialogType} files={searchableFiles}
+      recent={recent} stars={stars} active={active} activePath={activeFilePath} home={home} showHidden={showHidden}
+      open={navigate} openHit={openSearchHit} openPath={openDirectPath} close={() => setModal('')}/>}
     {['add', 'remove'].includes(dialogType) && <DirectoryDialog root={modal.root} close={() => setModal('')} change={rescan}/>}
     {summaryModal && (
       <CommentSummaryDialog

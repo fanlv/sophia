@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fanlv/sophia/backend/pkg/fileserver"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/unicode"
@@ -109,10 +110,6 @@ func TextFormat(name string) (supported, plain bool) {
 	}
 }
 
-func excluded(name string) bool {
-	return strings.HasPrefix(name, ".") || name == "node_modules" || name == "__pycache__"
-}
-
 func AbsolutePath(name string) (string, error) {
 	if !filepath.IsAbs(name) || strings.ContainsRune(name, 0) {
 		return "", fmt.Errorf("%w：请填写绝对路径。", ErrInvalid)
@@ -167,7 +164,7 @@ func (b Browser) OpenPath(ctx context.Context, input string, hidden bool) (OpenR
 			return OpenResult{}, err
 		}
 		result.Kind, result.Dir, result.File = "file", filepath.Dir(entry.Path), &file
-		result.ShowHidden = hidden || excluded(entry.Name)
+		result.ShowHidden = hidden || fileserver.IsHiddenEntry(entry.Name)
 	}
 	result.Listing, err = b.Directory(ctx, result.Dir, result.ShowHidden)
 	return result, err
@@ -205,12 +202,12 @@ func (b Browser) list(ctx context.Context, name, scope string, hidden bool) (Dir
 	dirs := make([]Entry, 0, len(listing.Dirs))
 	files := make([]Entry, 0, len(listing.Files))
 	for _, entry := range listing.Dirs {
-		if hidden || !excluded(entry.Name) {
+		if hidden || !fileserver.IsHiddenEntry(entry.Name) {
 			dirs = append(dirs, entry)
 		}
 	}
 	for _, entry := range listing.Files {
-		if readable, _ := TextFormat(entry.Name); readable && (hidden || !excluded(entry.Name)) {
+		if readable, _ := TextFormat(entry.Name); readable && (hidden || !fileserver.IsHiddenEntry(entry.Name)) {
 			files = append(files, entry)
 		}
 	}
@@ -259,7 +256,7 @@ func (b Browser) Scan(ctx context.Context, root string) (Index, error) {
 
 func LibraryPath(root, relative string) (string, error) {
 	for _, part := range strings.Split(relative, "/") {
-		if part == "" || excluded(part) || strings.ContainsAny(part, "\\\x00") {
+		if part == "" || fileserver.IsHiddenEntry(part) || strings.ContainsAny(part, "\\\x00") {
 			return "", fmt.Errorf("%w：文件路径无效。", os.ErrPermission)
 		}
 	}

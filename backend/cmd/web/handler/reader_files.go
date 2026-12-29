@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,4 +142,45 @@ func (w readerWorkspace) Open(ctx context.Context, name, scope string, limit int
 		return reader.OpenedFile{}, err
 	}
 	return reader.OpenedFile{ReadCloser: file, Size: info.Size(), Modified: info.ModTime()}, nil
+}
+
+func (w readerWorkspace) Search(ctx context.Context, path string, opts fileserver.SearchOptions) (fileserver.SearchResult, error) {
+	if w.environmentID == model.LocalEnvironmentID {
+		if _, err := localReaderFile(path, path); err != nil {
+			return fileserver.SearchResult{}, err
+		}
+		root, err := os.OpenRoot(path)
+		if err != nil {
+			return fileserver.SearchResult{}, err
+		}
+		defer root.Close()
+		return fileserver.SearchRoot(ctx, root, path, opts, func(rel string) bool {
+			return isPrivateFilePath(filepath.Join(path, rel))
+		})
+	}
+
+	var result fileserver.SearchResult
+	err := w.environments.Call(ctx, w.environmentID, daemon.Request{
+		Operation: daemon.OpReaderSearch, Path: path, Query: opts.Query, ShowHidden: opts.ShowHidden,
+	}, &result)
+	if err == nil || !strings.HasSuffix(err.Error(), fmt.Sprintf("unsupported daemon operation %q", daemon.OpReaderSearch)) {
+		return result, err
+	}
+	// Older daemons still support scoped listings and reads.
+	list := func(ctx context.Context, dir string) (fileserver.SearchDirectory, error) {
+		listing, err := w.List(ctx, dir, path)
+		result := fileserver.SearchDirectory{Truncated: listing.Truncated}
+		for _, entry := range listing.Dirs {
+			result.Dirs = append(result.Dirs, entry.Name)
+		}
+		for _, entry := range listing.Files {
+			result.Files = append(result.Files, entry.Name)
+		}
+		return result, err
+	}
+	open := func(ctx context.Context, name string) (io.ReadCloser, error) {
+		file, err := w.Open(ctx, name, path, 0)
+		return file.ReadCloser, err
+	}
+	return fileserver.SearchTree(ctx, path, opts, list, open)
 }

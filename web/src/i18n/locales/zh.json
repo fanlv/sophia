@@ -158,7 +158,21 @@
   "reader": {
     "noDirectories": "暂无目录",
     "resizeSidebar": "调整侧边栏宽度",
-    "sidebarWidth": "{{width}} 像素"
+    "sidebarWidth": "{{width}} 像素",
+    "search": {
+      "title": "搜索文件",
+      "placeholder": "搜索文件名或内容，也可粘贴路径…",
+      "openPath": "打开路径",
+      "empty": "文库里还没有文件",
+      "noMatches": "没有匹配的文件，试试其他关键词。",
+      "searching": "正在搜索已添加的目录…",
+      "hidden": "搜索隐藏文件",
+      "partial": "部分文件未能搜索。",
+      "limited": "仅显示部分匹配，请缩小搜索范围",
+      "snippet": "第 {{line}} 行 · {{snippet}}",
+      "select": "选择",
+      "open": "打开"
+    }
   },
   "filePreview": {
     "noFile": "未指定文件",

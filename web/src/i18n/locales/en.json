@@ -160,7 +160,21 @@
   "reader": {
     "noDirectories": "No directories added",
     "resizeSidebar": "Resize sidebar",
-    "sidebarWidth": "{{width}} pixels"
+    "sidebarWidth": "{{width}} pixels",
+    "search": {
+      "title": "Search files",
+      "placeholder": "Search file names or contents, or paste a path…",
+      "openPath": "Open path",
+      "empty": "No files in your library yet",
+      "noMatches": "No matching files. Try another search.",
+      "searching": "Searching added folders…",
+      "hidden": "Search hidden files",
+      "partial": "Some files could not be searched.",
+      "limited": "Results limited. Refine your search.",
+      "snippet": "Line {{line}} · {{snippet}}",
+      "select": "Select",
+      "open": "Open"
+    }
   },
   "filePreview": {
     "noFile": "No file selected",

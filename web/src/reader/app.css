@@ -356,6 +356,7 @@
 :where(.reader-app) .find-list button span { display: block; min-width: 0; flex: 1; }
 :where(.reader-app) .find-list button strong { display: block; font-weight: 520; }
 :where(.reader-app) .find-list button small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+:where(.reader-app) .find-list button .find-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 :where(.reader-app) .find-list button svg:last-child { width: 15px; height: 15px; }
 :where(.reader-app) .finder footer { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 11px 19px; font-size: 12px; color: var(--muted); }
 :where(.reader-app) .finder footer span { display: flex; align-items: center; }

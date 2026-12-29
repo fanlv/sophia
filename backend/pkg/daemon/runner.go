@@ -50,6 +50,8 @@ func (r Runner) Serve(ctx context.Context, req Request, conn *websocket.Conn) er
 		return WriteReply(conn, stats, err)
 	case OpStat, OpList, OpMkdir, OpSearch, OpRead, OpWrite, OpGit:
 		return r.workspaceRequest(ctx, req, conn)
+	case OpReaderSearch:
+		return r.readerSearch(ctx, req, conn)
 	case OpResolveWorkdir:
 		dir, err := r.resolveWorkdir(req)
 		return WriteReply(conn, dir, err)
