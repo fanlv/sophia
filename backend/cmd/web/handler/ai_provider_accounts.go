@@ -48,8 +48,7 @@ func (h *Handler) AIProviderAccountInfo(ctx context.Context, c *app.RequestConte
 			httputil.BadRequest(c, err.Error())
 			return
 		}
-		automatic, revision := h.aiProviderAccounts.CodexAutoSwitchSetting()
-		c.JSON(http.StatusOK, accounts.CodexAccountInfo(accountsState, automatic, revision))
+		c.JSON(http.StatusOK, accounts.CodexAccountInfo(accountsState))
 		return
 	}
 	response, err := h.aiProviderAccounts.Info(ctx, provider, c.Query("profile"))
@@ -67,6 +66,10 @@ func (h *Handler) AIProviderAccountMutate(ctx context.Context, c *app.RequestCon
 		return
 	}
 	provider := c.Param("aiProviderId")
+	if provider == "codex" {
+		httputil.BadRequest(c, "use Codex account management to change the active account")
+		return
+	}
 	entry, _ := catalog.FindAccountEntry(provider)
 	deleteProfile := req.Action == "delete" && entry.Profiles == "isolated"
 	affectsRuntime := req.Action == "select" || deleteProfile ||

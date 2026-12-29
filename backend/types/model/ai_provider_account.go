@@ -30,7 +30,6 @@ type AIProviderAccountIdentity struct {
 }
 
 type AIProviderAccountResponse struct {
-	AutoSwitch           bool                      `json:"auto_switch,omitempty"`
 	SharedStorage        bool                      `json:"shared_storage,omitempty"`
 	SystemAccountSaved   bool                      `json:"system_account_saved,omitempty"`
 	Code                 int                       `json:"code"`
@@ -47,7 +46,6 @@ type AIProviderAccountResponse struct {
 }
 
 type AIProviderAccountMutation struct {
-	Enabled     bool   `json:"enabled,omitempty"`
 	Action      string `json:"action"`
 	Revision    int64  `json:"revision"`
 	AccountID   string `json:"account_id,omitempty"`

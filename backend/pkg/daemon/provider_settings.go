@@ -278,8 +278,7 @@ func (s *providerState) accountInfo(ctx context.Context, id, profile string) (mo
 	if err != nil {
 		return model.AIProviderAccountResponse{}, invalidProviderRequest(err)
 	}
-	automatic, revision := s.accounts.CodexAutoSwitchSetting()
-	return accounts.CodexAccountInfo(snapshot, automatic, revision), nil
+	return accounts.CodexAccountInfo(snapshot), nil
 }
 
 func (s *providerState) mutateAccount(ctx context.Context, id string, input model.AIProviderAccountMutation, force bool) error {

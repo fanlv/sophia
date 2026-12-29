@@ -41,7 +41,6 @@ interface Snapshot {
   sign_in_command?: string;
   profile_sign_in_command?: string;
   shared_storage?: boolean;
-  auto_switch?: boolean;
   system_account_saved?: boolean;
   workspace_id?: string;
 }
@@ -167,29 +166,6 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       setBusy('');
     }
   };
-
-  if (provider.profiles === 'codex') {
-    return (
-      <div className="ai-provider-directory-group ai-provider-switch-setting">
-        <label className="ai-provider-account-toggle">
-          <span>
-            <strong>{t('settings.aiProviders.accounts.autoSwitch')}</strong>
-            <small>{t('settings.aiProviders.accounts.autoSwitchHint')}</small>
-          </span>
-          <input className="settings-switch" type="checkbox" role="switch" aria-label={t('settings.aiProviders.accounts.autoSwitch')}
-            checked={!!snapshot?.auto_switch} disabled={!snapshot || !!busy}
-            onChange={event => void mutate('auto_switch', { enabled: event.target.checked })} />
-        </label>
-        {error && (
-          <>
-            <pre className="ai-provider-install-output error" role="alert">{error}</pre>
-            <button type="button" className="ai-provider-quiet-button" disabled={!!busy}
-              onClick={() => void refreshAccount()}>{t('common.retry')}</button>
-          </>
-        )}
-      </div>
-    );
-  }
 
   const showSignIn = async (account: SavedAccount) => {
     setBusy('profile');

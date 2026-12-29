@@ -23,16 +23,8 @@ import { useLocalComposerDraft } from '../hooks/useLocalComposerDraft';
 import { useComposerMention } from '../hooks/useComposerMention';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
-
-interface QueuedMessageView {
-  id: string;
-  content: string;
-  imageUrls?: string[];
-  fileAttachments?: FileAttachment[];
-  aiProviderType?: string;
-  state?: 'queued' | 'blocked' | 'processing';
-  error?: string;
-}
+import type { QueuedMessage } from '../hooks/useJobChat';
+import { formatMessageTime } from '../utils/time';
 
 interface ChatInputProps {
   onSend: (message: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => void;
@@ -77,7 +69,7 @@ interface ChatInputProps {
   canReadFiles?: boolean;
   jobEnable?: boolean;
   /** Pending messages waiting to be sent after the current run finishes (interactive mode). */
-  queuedMessages?: QueuedMessageView[];
+  queuedMessages?: QueuedMessage[];
   /** Cancel a specific queued message by id. */
   onCancelQueuedMessage?: (id: string) => void | Promise<void>;
   messageQueuePaused?: boolean;
@@ -210,9 +202,14 @@ export function ChatInput({
   const queuedCount = queuedMessages?.length ?? 0;
   const hasQueued = queuedCount > 0 || messageQueuePaused;
   const queueBlocked = messageQueuePauseReason === 'blocked';
+  const environmentWaiting = messageQueuePauseReason === 'environment_waiting';
+  const queueWait = messageQueuePaused ? undefined : queuedMessages?.[0]?.wait;
+  const queueWaitLabel = queueWait?.reason === 'quota_account_waiting'
+    ? 'chat.queueWaitAccount'
+    : queueWait?.reason === 'quota_waiting' ? 'chat.queueWaitQuota' : 'chat.waitingToSend';
   const queuePauseLabel = messageQueuePauseReason === 'run_failed'
     ? 'chat.queueRunFailed'
-    : queueBlocked ? 'chat.queueBlocked' : 'chat.queuePaused';
+    : queueBlocked ? 'chat.queueBlocked' : environmentWaiting ? 'chat.queueWaitEnvironment' : 'chat.queuePaused';
   const { isDraggingAttachment, attachmentDropHandlers } = useAttachmentDrop(addAttachments, composerLocked);
 
   useEffect(() => {
@@ -408,15 +405,23 @@ export function ChatInput({
               <ClockIcon className="chat-queued-clock" />
               <span>{messageQueuePaused
                 ? t(queuePauseLabel)
-                : t('chat.queuedCount', { count: queuedCount })}</span>
+                : queueWait ? t(queueWaitLabel) : t('chat.queuedCount', { count: queuedCount })}</span>
             </div>
-            {messageQueuePaused && !queueBlocked && onContinueMessageQueue && (
+            {messageQueuePaused && !queueBlocked && !environmentWaiting && onContinueMessageQueue && (
               <button
                 type="button"
                 onClick={() => { void Promise.resolve(onContinueMessageQueue()).catch(() => {}); }}
               >{t('chat.continueQueue')}</button>
             )}
           </div>
+          {queueWait && queueWait.reason !== 'quota_dispatch_waiting' && (
+            <div className="chat-queued-times">
+              <span>{t('chat.queueNextCheck', { time: formatMessageTime(queueWait.nextCheckAt) })}</span>
+              {!!queueWait.resetAt && (
+                <span>{t('chat.queueQuotaResetAt', { time: formatMessageTime(queueWait.resetAt) })}</span>
+              )}
+            </div>
+          )}
           {queuedCount > 0 && (
             <ol className="chat-queued-list" role="list" aria-label={t('chat.waitingToSend')}>
               {queuedMessages?.map(({ id, content, imageUrls, fileAttachments, aiProviderType, state, error }, index) => {

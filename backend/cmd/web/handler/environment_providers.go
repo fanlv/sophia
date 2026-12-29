@@ -41,8 +41,9 @@ func (h *Handler) ExecutionEnvironmentProviderManage(ctx context.Context, c *app
 	}
 	switch change.Action {
 	case "codex-activate", "codex-restore", "account", "config", "install", "upgrade", "uninstall":
-		if change.Action == "account" && change.Account.Action == "auto_switch" {
-			break
+		if provider == "codex" && change.Action == "account" {
+			httputil.BadRequest(c, "use Codex account management to change the active account")
+			return
 		}
 		release, err := h.beginProviderChange(ctx, env, provider, change.Force || change.Codex.Force)
 		if err != nil {

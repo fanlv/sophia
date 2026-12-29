@@ -625,7 +625,6 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   const installedIds = new Set(installedProviders.map((aiProvider) => aiProvider.ai_provider_id));
   const catalogById = new Map(catalog.map(provider => [provider.ai_provider_id, provider]));
   const accountById = new Map(accountProviders.map(entry => [entry.id, entry]));
-  const codexAccountEntry = accountById.get('codex');
   const directoryIds = [...new Set([
     ...accountProviders.filter(entry => !entry.has_runtime || catalogById.has(entry.id)).map(entry => entry.id),
     ...catalog.map(provider => provider.ai_provider_id),
@@ -1670,9 +1669,6 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
         </details>
       )}
 
-      {codexAccountEntry?.profiles === 'codex' && (
-        <AIProviderAccountsPanel provider={codexAccountEntry} request={authRequest} refreshKey={accountRefresh} />
-      )}
       {directoryIds.length === 0 && Object.keys(results).length === 0 && (
         <div className="ai-provider-install-empty">{t('settings.aiProviders.empty')}</div>
       )}

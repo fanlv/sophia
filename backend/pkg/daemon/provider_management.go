@@ -43,15 +43,13 @@ type ProviderChange struct {
 }
 
 type ProviderManagement struct {
-	EnvironmentKeys         []string                         `json:"environmentKeys,omitempty"`
-	AutoSwitch              bool                             `json:"autoSwitch,omitempty"`
-	AccountSettingsRevision int64                            `json:"accountSettingsRevision"`
-	ManagedProxy            bool                             `json:"managedProxy,omitempty"`
-	ProxyConfigured         bool                             `json:"proxyConfigured"`
-	Codex                   *model.CodexAccountResponse      `json:"codex,omitempty"`
-	Account                 *model.AIProviderAccountResponse `json:"account,omitempty"`
-	Login                   *model.CodexAccountLogin         `json:"login,omitempty"`
-	Install                 *model.AIProviderInstallResult   `json:"install,omitempty"`
+	EnvironmentKeys []string                         `json:"environmentKeys,omitempty"`
+	ManagedProxy    bool                             `json:"managedProxy,omitempty"`
+	ProxyConfigured bool                             `json:"proxyConfigured"`
+	Codex           *model.CodexAccountResponse      `json:"codex,omitempty"`
+	Account         *model.AIProviderAccountResponse `json:"account,omitempty"`
+	Login           *model.CodexAccountLogin         `json:"login,omitempty"`
+	Install         *model.AIProviderInstallResult   `json:"install,omitempty"`
 }
 
 type providerState struct {
@@ -194,7 +192,6 @@ func (s *providerState) change(ctx context.Context, provider catalog.BuiltinAIPr
 		result.ManagedProxy = s.config[id].ManagedProxy
 		s.mu.RUnlock()
 		if id == "codex" {
-			result.AutoSwitch, result.AccountSettingsRevision = s.accounts.CodexAutoSwitchSetting()
 			var err error
 			result.Codex, err = s.codex.List(ctx)
 			return result, err

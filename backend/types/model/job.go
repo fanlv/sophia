@@ -72,6 +72,19 @@ const (
 	MessageQueuePauseEnvironment = "environment_waiting"
 )
 
+const (
+	MessageQueueWaitQuota         = "quota_waiting"
+	MessageQueueWaitAccount       = "quota_account_waiting"
+	MessageQueueWaitDispatch      = "quota_dispatch_waiting"
+	MessageQueueQuotaContinuation = "quota_continuation"
+)
+
+type QueuedMessageWait struct {
+	Reason      string `json:"reason"`
+	NextCheckAt int64  `json:"nextCheckAt"`
+	ResetAt     int64  `json:"resetAt,omitempty"`
+}
+
 // QueuedJobMessage is a durable, not-yet-started interactive message. It is
 // hidden from ordinary Job JSON and exposed only through the queue API.
 type QueuedJobMessage struct {
@@ -93,6 +106,8 @@ type QueuedJobMessage struct {
 	ActorID             string             `json:"actorId,omitempty"`
 	State               QueuedMessageState `json:"state"`
 	Error               string             `json:"error,omitempty"`
+	Wait                *QueuedMessageWait `json:"wait,omitempty"`
+	QuotaAccountKey     string             `json:"quotaAccountKey,omitempty"`
 	CreatedAt           int64              `json:"createdAt"`
 	UpdatedAt           int64              `json:"updatedAt"`
 }
@@ -352,6 +367,10 @@ func (j *Job) DeepCopy() *Job {
 		cp.MessageQueue = make([]QueuedJobMessage, len(j.MessageQueue))
 		for i := range j.MessageQueue {
 			cp.MessageQueue[i] = j.MessageQueue[i]
+			if wait := j.MessageQueue[i].Wait; wait != nil {
+				copied := *wait
+				cp.MessageQueue[i].Wait = &copied
+			}
 			if len(j.MessageQueue[i].Messages) > 0 {
 				cp.MessageQueue[i].Messages = make([]RequestMessage, len(j.MessageQueue[i].Messages))
 				copy(cp.MessageQueue[i].Messages, j.MessageQueue[i].Messages)

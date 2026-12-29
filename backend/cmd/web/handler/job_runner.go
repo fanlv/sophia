@@ -2,10 +2,12 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 
+	"github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/types/agui"
@@ -26,6 +28,7 @@ type jobRunnerImpl struct {
 	messageRequest           *model.JobMessageRequest
 	priorTitle               string
 	checkNewSessionBinding   bool
+	codexQuotaAccountKey     string
 }
 
 // shellSessionType marks a display-only Shell node transcript session. It is a
@@ -145,7 +148,14 @@ func (r *jobRunnerImpl) RunIteration(ctx context.Context, sessionID string, mess
 		r.h.tryUpdateSessionTitleFromUserContent(ctx, s, messages[0].Content)
 	}
 
-	return r.h.runACPInternal(ctx, s, messages, handler, r.ReleasePreparedExecution)
+	err := r.h.runACPInternal(ctx, s, messages, handler, r.codexQuotaAccountKey)
+	var quotaErr *acp.CodexPromptQuotaError
+	if r.codexQuotaAccountKey != "" && !errors.Is(err, model.ErrExecutionUnconfirmed) && errors.As(err, &quotaErr) {
+		if resetAt, exhausted := r.h.confirmCodexQuotaExhausted(ctx, r.h.sessionEnvironment(s), r.codexQuotaAccountKey); exhausted {
+			return &job.ConfirmedCodexQuotaError{Cause: err, ResetAt: resetAt}
+		}
+	}
+	return err
 }
 
 // BeginShellSession mints a fresh session for a Graph Shell node and appends the

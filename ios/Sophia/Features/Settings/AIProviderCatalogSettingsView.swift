@@ -405,13 +405,6 @@ struct AIProviderCatalogSettingsView: View {
                 ForEach(sortedResults) { result in
                     resultBanner(result)
                 }
-                if let codex = accountEntry(for: "codex"), codex.profiles == "codex", canManage {
-                    AIProviderDirectoryGroup {
-                        AIProviderAccountsView(provider: codex, refreshKey: accountRefresh)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                    }
-                }
                 if !accountNamesError.isEmpty {
                     AIProviderSettingsMessageView(kind: .failure, text: accountNamesError)
                 }

@@ -123,6 +123,7 @@ type Handler struct {
 	acpAIProviderService     acp.ACPService
 	aiProviderCatalog        *catalog.Service
 	aiProviderExecutions     *aiProviderExecutionGate
+	codexQueueQuotas         codexQueueQuotas
 	aiProviderAuthentication *authentication.Service
 	aiProviderAccounts       *accounts.Service
 	codexAccounts            *codexaccounts.Service
@@ -515,9 +516,9 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if queueService, ok := js.(job.MessageQueueService); ok {
 		queueService.SetMessageQueueDispatcher(h.prepareQueuedJobDispatch)
 		if queue, ok := queueService.(interface {
-			ResumeEnvironmentQueues(context.Context, func(string) bool)
+			ResumeWaitingMessageQueues(context.Context, func(string) bool)
 		}); ok {
-			go h.resumeEnvironmentQueues(ctx, queue)
+			go h.resumeWaitingMessageQueues(ctx, queue)
 		}
 	}
 
@@ -566,7 +567,6 @@ func reconcileInterruptedGraphRuns(ctx context.Context, gs graph.Service, js job
 func (h *Handler) StartProviderDiscovery(ctx context.Context) {
 	h.acpProbeCache.RefreshAsync(ctx)
 	h.refreshCustomAIProviderValidations(ctx)
-	go h.watchCodexQuota(ctx)
 }
 
 // GetJobService returns the handler's job service for use during shutdown.

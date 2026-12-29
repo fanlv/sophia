@@ -71,53 +71,6 @@ func (s *Service) SavedUsage(ctx context.Context, accountID, revision string) (*
 	return result, nil
 }
 
-func (s *Service) quotaForAutomaticSwitch(ctx context.Context, accountID, revision, liveRevision string) (model.CodexUsage, string, error) {
-	client, revision, err := s.automaticCandidateClient(ctx, accountID, revision, liveRevision)
-	if err != nil {
-		return model.CodexUsage{}, revision, err
-	}
-	defer client.Close()
-	readCtx, cancel := context.WithTimeout(ctx, automaticQuotaReadTimeout)
-	defer cancel()
-	quota, err := client.Quota(readCtx)
-	return quota, revision, err
-}
-
-func (s *Service) automaticCandidateClient(ctx context.Context, accountID, revision, liveRevision string) (*usage.CodexClient, string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state, index, err := s.savedUsageAccount(accountID, revision)
-	if err != nil {
-		return nil, revision, err
-	}
-	account := &state.Accounts[index]
-	home, env, err := s.home()
-	if err != nil {
-		return nil, revision, err
-	}
-	if accessTokenExpired(account.Auth) {
-		live, err := s.repo.ReadFiles(home)
-		if err != nil {
-			return nil, revision, err
-		}
-		if live.Revision() != liveRevision || live.Auth == nil {
-			return nil, revision, fmt.Errorf("%w: live Codex login changed before refreshing the saved account", ErrConflict)
-		}
-		if refreshToken(*live.Auth) == refreshToken(account.Auth) {
-			return nil, revision, fmt.Errorf("%w: saved login shares the live Codex refresh token", ErrConflict)
-		}
-		refreshCtx, cancel := context.WithTimeout(ctx, automaticQuotaReadTimeout)
-		err = s.refreshStoredAccount(refreshCtx, state, index, repository.CodexAccountFiles{Auth: &account.Auth, Config: live.Config}, env)
-		cancel()
-		revision = fmt.Sprint(state.Revision)
-		if err != nil {
-			return nil, revision, fmt.Errorf("refresh saved Codex login: %w", err)
-		}
-	}
-	client, err := subscriptionUsageClient(account.Auth, env)
-	return client, revision, err
-}
-
 func (s *Service) savedUsageAccount(accountID, revision string) (*repository.CodexAccountStore, int, error) {
 	state, err := s.repo.Load()
 	if err != nil {
@@ -233,6 +186,17 @@ func subscriptionUsageClient(raw string, env map[string]string) (*usage.CodexCli
 }
 
 func (s *Service) currentUsageFiles(liveRevision string) (repository.CodexAccountFiles, map[string]string, error) {
+	files, env, err := s.liveUsageFiles()
+	if err != nil {
+		return files, nil, err
+	}
+	if files.Revision() != liveRevision {
+		return files, nil, fmt.Errorf("%w: local Codex files changed; refresh the account and try again", ErrConflict)
+	}
+	return files, env, nil
+}
+
+func (s *Service) liveUsageFiles() (repository.CodexAccountFiles, map[string]string, error) {
 	var files repository.CodexAccountFiles
 	state, err := s.repo.Load()
 	if err != nil {
@@ -248,9 +212,6 @@ func (s *Service) currentUsageFiles(liveRevision string) (repository.CodexAccoun
 	files, err = s.repo.ReadFiles(home)
 	if err != nil {
 		return files, nil, err
-	}
-	if files.Revision() != liveRevision {
-		return files, nil, fmt.Errorf("%w: local Codex files changed; refresh the account and try again", ErrConflict)
 	}
 	if err := applicationConflict(files.Config, env); err != nil {
 		return files, nil, fmt.Errorf("%w: %v", ErrConflict, err)

@@ -218,8 +218,10 @@ type SendMessageOptions struct {
 	ModelID           string
 	ACPMode           string
 
-	ACPThoughtLevel  string
-	FromMessageQueue bool
+	ACPThoughtLevel   string
+	FromMessageQueue  bool
+	QuotaAccountKey   string
+	QuotaContinuation bool
 }
 
 type SendMessageDisposition string

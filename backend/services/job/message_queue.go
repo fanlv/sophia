@@ -460,14 +460,7 @@ func (s *serviceImpl) finishMessageQueueDispatch(jobID string) {
 		return
 	}
 	s.mu.RLock()
-	job := s.jobs[jobID]
-	firstWaiting := -1
-	if job != nil {
-		firstWaiting = firstWaitingQueueIndex(job.MessageQueue)
-	}
-	ready := job != nil && !job.Deleted && job.Mode == model.JobModeInteractive &&
-		job.Status != model.JobStatusRunning && !job.MessageQueuePaused && firstWaiting >= 0 &&
-		job.MessageQueue[firstWaiting].State == model.QueuedMessageStateQueued && !hasProcessingQueueItem(job.MessageQueue)
+	ready := readyMessageQueueHead(s.jobs[jobID], s.nowMillis()) >= 0
 	s.mu.RUnlock()
 	s.doneMu.Lock()
 	_, previousRunStillExiting := s.dones[jobID]
@@ -488,11 +481,8 @@ func (s *serviceImpl) dispatchMessageQueueHead(jobID string) bool {
 
 	s.mu.RLock()
 	job := s.jobs[jobID]
-	firstWaiting := -1
-	if job != nil {
-		firstWaiting = firstWaitingQueueIndex(job.MessageQueue)
-	}
-	if job == nil || job.Deleted || job.Mode != model.JobModeInteractive || job.Status == model.JobStatusRunning || job.MessageQueuePaused || firstWaiting < 0 || job.MessageQueue[firstWaiting].State != model.QueuedMessageStateQueued || hasProcessingQueueItem(job.MessageQueue) {
+	firstWaiting := readyMessageQueueHead(job, s.nowMillis())
+	if firstWaiting < 0 {
 		s.mu.RUnlock()
 		return false
 	}
@@ -506,29 +496,56 @@ func (s *serviceImpl) dispatchMessageQueueHead(jobID string) bool {
 	}
 
 	runner, opts, err := dispatcher(context.Background(), jobID, item)
-	if err != nil {
-		s.blockMessageQueueHead(jobID, item.ID, err)
-		return false
-	}
-	result, err := s.SendMessage(context.Background(), jobID, runner, opts)
-	if err != nil {
+	if err == nil {
+		var result SendMessageResult
+		result, err = s.SendMessage(context.Background(), jobID, runner, opts)
+		if err == nil {
+			return result.Started()
+		}
 		if errors.Is(err, ErrJobRunning) || errors.Is(err, ErrMessageQueueBlocked) {
 			return false
 		}
-		s.blockMessageQueueHead(jobID, item.ID, err)
-		return false
 	}
-	return result.Started()
+	if err := s.updateQueueHeadAfterDispatchError(jobID, item.ID, err); err != nil {
+		// Hold the dispatch claim until the retry so an unwritable store
+		// cannot make an eligible queue spin continuously.
+		time.AfterFunc(5*time.Second, func() { s.finishMessageQueueDispatch(jobID) })
+		return true
+	}
+	return false
 }
 
-func (s *serviceImpl) ResumeEnvironmentQueues(ctx context.Context, ready func(string) bool) {
+func readyMessageQueueHead(job *model.Job, now int64) int {
+	if job == nil || job.Deleted || job.Mode != model.JobModeInteractive ||
+		job.Status == model.JobStatusRunning || job.MessageQueuePaused || hasProcessingQueueItem(job.MessageQueue) {
+		return -1
+	}
+	index := firstWaitingQueueIndex(job.MessageQueue)
+	if index < 0 {
+		return -1
+	}
+	item := &job.MessageQueue[index]
+	if item.State != model.QueuedMessageStateQueued || item.Wait != nil && item.Wait.NextCheckAt > now {
+		return -1
+	}
+	return index
+}
+
+func (s *serviceImpl) ResumeWaitingMessageQueues(ctx context.Context, ready func(string) bool) {
 	s.mu.RLock()
 	targets := make(map[string]string)
+	var due []string
+	now := s.nowMillis()
 	for _, current := range s.jobs {
-		if !current.Deleted && current.MessageQueuePauseReason == model.MessageQueuePauseEnvironment {
+		if current.Deleted || len(current.MessageQueue) == 0 {
+			continue
+		}
+		if current.MessageQueuePauseReason == model.MessageQueuePauseEnvironment {
 			if index := firstWaitingQueueIndex(current.MessageQueue); index >= 0 {
 				targets[current.ID] = model.QueuedMessageEnvironment(current, current.MessageQueue[index])
 			}
+		} else if index := readyMessageQueueHead(current, now); index >= 0 && current.MessageQueue[index].Wait != nil {
+			due = append(due, current.ID)
 		}
 	}
 	s.mu.RUnlock()
@@ -543,9 +560,15 @@ func (s *serviceImpl) ResumeEnvironmentQueues(ctx context.Context, ready func(st
 			}
 		}
 	}
+	for _, jobID := range due {
+		if ctx.Err() != nil {
+			return
+		}
+		s.requestMessageQueueDispatch(jobID)
+	}
 }
 
-func (s *serviceImpl) blockMessageQueueHead(jobID, clientMessageID string, cause error) {
+func (s *serviceImpl) updateQueueHeadAfterDispatchError(jobID, clientMessageID string, cause error) error {
 	lock := s.persistLock(jobID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -555,20 +578,29 @@ func (s *serviceImpl) blockMessageQueueHead(jobID, clientMessageID string, cause
 	if job != nil {
 		firstWaiting = firstWaitingQueueIndex(job.MessageQueue)
 	}
-	if job == nil || job.MessageQueuePaused || firstWaiting < 0 || job.MessageQueue[firstWaiting].ID != clientMessageID {
+	if job == nil || job.Deleted || job.MessageQueuePaused || firstWaiting < 0 || job.MessageQueue[firstWaiting].ID != clientMessageID {
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	previous := job.DeepCopy()
-	job.MessageQueue[firstWaiting].Error = cause.Error()
-	job.MessageQueue[firstWaiting].UpdatedAt = s.nowMillis()
-	job.MessageQueuePaused = true
+	item := &job.MessageQueue[firstWaiting]
 	job.MessageQueueVersion++
-	if errors.Is(cause, ErrQueueEnvironmentWaiting) {
+	var wait *MessageQueueWaitError
+	switch {
+	case errors.As(cause, &wait):
+		setQueuedMessageWait(item, wait, s.nowMillis())
+	case errors.Is(cause, ErrQueueEnvironmentWaiting):
+		item.Error = cause.Error()
+		item.UpdatedAt = s.nowMillis()
+		job.MessageQueuePaused = true
 		job.MessageQueuePauseReason = model.MessageQueuePauseEnvironment
-	} else {
+	default:
+		item.Error = cause.Error()
+		item.UpdatedAt = s.nowMillis()
+		item.Wait = nil
+		job.MessageQueuePaused = true
 		job.MessageQueuePauseReason = model.MessageQueuePauseBlocked
-		job.MessageQueue[firstWaiting].State = model.QueuedMessageStateBlocked
+		item.State = model.QueuedMessageStateBlocked
 		if receipt, ok := job.ClientMessageReceipts[clientMessageID]; ok {
 			receipt.State = model.ClientMessageStateBlocked
 			receipt.Error = cause.Error()
@@ -581,15 +613,10 @@ func (s *serviceImpl) blockMessageQueueHead(jobID, clientMessageID string, cause
 		restoreMessageQueueState(job, previous)
 		s.mu.Unlock()
 		logger.Errorf(context.Background(), "[job.queue] persist blocked item failed: jobId=%s messageId=%s err=%v", jobID, clientMessageID, err)
-		s.messageQueueDispatchMu.Lock()
-		delete(s.messageQueueDispatching, jobID)
-		s.messageQueueDispatchMu.Unlock()
-		return
+		return err
 	}
-	s.messageQueueDispatchMu.Lock()
-	delete(s.messageQueueDispatching, jobID)
-	s.messageQueueDispatchMu.Unlock()
 	s.publishMessageQueueChanged(jobID)
+	return nil
 }
 
 func (s *serviceImpl) completeClaimedQueueItem(ctx context.Context, jobID, clientMessageID string) {
@@ -602,13 +629,7 @@ func (s *serviceImpl) completeClaimedQueueItem(ctx context.Context, jobID, clien
 		s.mu.Unlock()
 		return
 	}
-	index := -1
-	for i := range job.MessageQueue {
-		if job.MessageQueue[i].ID == clientMessageID && job.MessageQueue[i].State == model.QueuedMessageStateProcessing {
-			index = i
-			break
-		}
-	}
+	index := claimedQueueIndex(job, clientMessageID)
 	if index < 0 {
 		s.mu.Unlock()
 		return
@@ -629,6 +650,15 @@ func (s *serviceImpl) completeClaimedQueueItem(ctx context.Context, jobID, clien
 		return
 	}
 	s.publishMessageQueueChanged(jobID)
+}
+
+func claimedQueueIndex(job *model.Job, messageID string) int {
+	for i := range job.MessageQueue {
+		if job.MessageQueue[i].ID == messageID && job.MessageQueue[i].State == model.QueuedMessageStateProcessing {
+			return i
+		}
+	}
+	return -1
 }
 
 func queuedMessageOptions(message model.QueuedJobMessage) *SendMessageOptions {
@@ -672,6 +702,7 @@ func messageQueueSnapshotLocked(job *model.Job) model.MessageQueueSnapshot {
 	var active *model.QueuedJobMessage
 	for i := range copyJob.MessageQueue {
 		item := copyJob.MessageQueue[i]
+		item.QuotaAccountKey = ""
 		if item.State == model.QueuedMessageStateProcessing {
 			activeItem := item
 			active = &activeItem
@@ -684,7 +715,7 @@ func messageQueueSnapshotLocked(job *model.Job) model.MessageQueueSnapshot {
 	}
 	return model.MessageQueueSnapshot{
 		JobID: job.ID, Version: job.MessageQueueVersion, Paused: job.MessageQueuePaused, PauseReason: job.MessageQueuePauseReason,
-		WillContinue: job.Status == model.JobStatusRunning || (!job.MessageQueuePaused && len(items) > 0), Active: active, Items: items,
+		WillContinue: job.Status == model.JobStatusRunning || (!job.MessageQueuePaused && len(items) > 0 && items[0].Wait == nil), Active: active, Items: items,
 	}
 }
 

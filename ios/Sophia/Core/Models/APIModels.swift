@@ -2709,6 +2709,12 @@ struct MessageQueueSnapshot: Decodable, Hashable, Sendable {
     let items: [QueuedJobMessage]
 }
 
+struct QueuedMessageWait: Decodable, Hashable, Sendable {
+    let reason: String
+    let nextCheckAt: Int64
+    let resetAt: Int64?
+}
+
 struct QueuedJobMessage: Decodable, Identifiable, Hashable, Sendable {
     struct Message: Decodable, Hashable, Sendable {
         let content: String
@@ -2723,6 +2729,7 @@ struct QueuedJobMessage: Decodable, Identifiable, Hashable, Sendable {
     let messages: [Message]
     let state: String
     let error: String?
+    var wait: QueuedMessageWait? = nil
     let createdAt: Int64
 
     var summaryLine: String {
@@ -3400,7 +3407,6 @@ struct AIProviderAccountSnapshot: Decodable, Sendable {
     let signInCommand: String?
     let profileSignInCommand: String?
     let sharedStorage: Bool?
-    let autoSwitch: Bool?
     let systemAccountSaved: Bool?
     let workspaceId: String?
 
@@ -3411,7 +3417,6 @@ struct AIProviderAccountSnapshot: Decodable, Sendable {
         case signInCommand = "sign_in_command"
         case profileSignInCommand = "profile_sign_in_command"
         case sharedStorage = "shared_storage"
-        case autoSwitch = "auto_switch"
         case systemAccountSaved = "system_account_saved"
         case workspaceId = "workspace_id"
     }
@@ -3424,11 +3429,10 @@ struct AIProviderAccountMutation: Encodable, Sendable {
     var name: String?
     var region: String?
     var secret: String?
-    var enabled: Bool?
     var workspaceId: String?
 
     enum CodingKeys: String, CodingKey {
-        case action, revision, name, region, secret, enabled
+        case action, revision, name, region, secret
         case accountId = "account_id"
         case workspaceId = "workspace_id"
     }

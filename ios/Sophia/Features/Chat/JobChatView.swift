@@ -848,8 +848,22 @@ struct JobChatView<HomeActions: View>: View {
         switch chat.serverQueue.pauseReason {
         case "blocked": "队列已阻塞，请删除失败消息"
         case "run_failed": "上一条消息执行失败，队列已暂停"
+        case "environment_waiting": "等待执行环境"
         default: "队列已暂停"
         }
+    }
+
+    private func queueWaitTitle(_ wait: QueuedMessageWait) -> LocalizedStringKey {
+        switch wait.reason {
+        case "quota_waiting": "等待额度"
+        case "quota_account_waiting": "等待原账号"
+        default: "等待发送"
+        }
+    }
+
+    private func queueWaitTime(_ timestamp: Int64) -> String {
+        let date = timestamp.sophiaDate
+        return Calendar.current.isDateInToday(date) ? chatTimeLabel(timestamp) : date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private var composer: some View {
@@ -896,13 +910,31 @@ struct JobChatView<HomeActions: View>: View {
                                 .font(.chat(.detail, weight: .semibold))
                                 .foregroundStyle(SophiaTheme.secondaryText)
                             Spacer()
-                            if chat.serverQueue.pauseReason != "blocked" {
+                            if chat.serverQueue.pauseReason != "blocked", chat.serverQueue.pauseReason != "environment_waiting" {
                                 Button("继续队列") { Task { await chat.continueQueue() } }
                                     .font(.chat(.detail, weight: .semibold))
                             }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
+                    } else if let wait = chat.serverQueue.items.first?.wait {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(queueWaitTitle(wait))
+                                .font(.chat(.detail, weight: .semibold))
+                            if wait.reason != "quota_dispatch_waiting" {
+                                Text(AppLanguage.localizedFormat("下次检查 %@", queueWaitTime(wait.nextCheckAt)))
+                                    .font(.chat(.compact))
+                                if let resetAt = wait.resetAt {
+                                    Text(AppLanguage.localizedFormat("预计额度刷新 %@", queueWaitTime(resetAt)))
+                                        .font(.chat(.compact))
+                                }
+                            }
+                        }
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .accessibilityIdentifier("chat-queue-wait")
                     }
                     ScrollView {
                         VStack(spacing: 0) {

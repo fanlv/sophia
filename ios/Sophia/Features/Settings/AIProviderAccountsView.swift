@@ -42,13 +42,7 @@ struct AIProviderAccountsView: View {
     }
 
     var body: some View {
-        Group {
-            if provider.profiles == "codex" {
-                autoSwitchRow
-            } else {
-                accountContent
-            }
-        }
+        accountContent
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: model.currentConnectionGeneration) {
             snapshot = nil
@@ -188,26 +182,6 @@ struct AIProviderAccountsView: View {
         }
         if snapshot.configured { return "已配置凭据".localizedForApp }
         return "服务器默认账号".localizedForApp
-    }
-
-    private var autoSwitchRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(get: { snapshot?.autoSwitch == true }, set: { value in
-                Task { await mutate("auto_switch", enabled: value) }
-            })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Codex 额度耗尽时自动切换").font(.sophia(.control, weight: .semibold))
-                    aiProviderSettingsHint("额度耗尽时为后续对话选择可用账号。")
-                }
-            }
-            .toggleStyle(SophiaCheckmarkToggleStyle())
-            .disabled(pending || snapshot == nil)
-            .accessibilityIdentifier("ai-provider-account-auto-switch")
-            if !loadError.isEmpty {
-                AIProviderSettingsMessageView(kind: .failure, text: loadError).textSelection(.enabled)
-                action("重试", id: "ai-provider-auto-switch-retry") { Task { await load() } }
-            }
-        }
     }
 
     private func profilesSection(_ snapshot: AIProviderAccountSnapshot) -> some View {
@@ -541,7 +515,7 @@ struct AIProviderAccountsView: View {
         }
     }
 
-    private func mutate(_ action: String, account: String? = nil, name: String? = nil, secret: String? = nil, enabled: Bool? = nil) async {
+    private func mutate(_ action: String, account: String? = nil, name: String? = nil, secret: String? = nil) async {
         guard !pending, let snapshot else { return }
         pending = true
         defer { pending = false }
@@ -549,7 +523,7 @@ struct AIProviderAccountsView: View {
         do {
             try await model.apiClient().forAIProviderSettings(in: environment?.id).mutateAIProviderAccount(provider: provider.id, body: AIProviderAccountMutation(
                 action: action, revision: snapshot.revision, accountId: account, name: name,
-                region: action == "save_credential" ? region : nil, secret: secret, enabled: enabled,
+                region: action == "save_credential" ? region : nil, secret: secret,
                 workspaceId: provider.id == "opencode" && ["save_credential", "set_workspace"].contains(action) ? workspace : nil
             ))
             guard generation == model.currentConnectionGeneration else { return }

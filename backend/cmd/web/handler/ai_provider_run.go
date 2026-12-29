@@ -12,10 +12,10 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/strutil"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/aiprovider/acp"
-	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
 	"github.com/fanlv/sophia/backend/services/aiprovider/handoff"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/session"
 	"github.com/fanlv/sophia/backend/types/agui"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
@@ -42,17 +42,9 @@ func (h *Handler) tryUpdateSessionTitleFromUserContent(ctx context.Context, s *m
 }
 
 // runACPInternal executes the ACP AI Provider for a Job turn.
-func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler, releasePreparedExecution func()) (runErr error) {
+func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMessages []*chatmessage.Message, handler agui.EventHandler, codexLoginKey string) error {
 	environmentID := h.sessionEnvironment(s)
 	ctx = h.withExecutionEnvironment(ctx, environmentID)
-	var codexAccount daemon.TurnAccount
-	defer func() {
-		// The Job may hold a separate lease from session preparation.
-		releasePreparedExecution()
-		if h.checkCodexAutomaticSwitch(ctx, environmentID, codexAccount, runErr) {
-			runErr = fmt.Errorf("%w\nSophia switched to another saved Codex account for subsequent messages.", runErr)
-		}
-	}()
 	ss, err := h.getOrCreateSessionService(s.AgentID, s.JobID)
 	if err != nil {
 		return fmt.Errorf("get session service: %w", err)
@@ -125,7 +117,6 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	if environmentID == model.LocalEnvironmentID {
 		if binding.AIProviderID == "codex" {
 			if current := h.saveCodexCredentials(ctx); current != nil {
-				codexAccount.LoginKey = codexaccounts.LoginKey(current.Current)
 				conversationHandoff.ProviderAccountID = current.Current.ManagedID
 				if conversationHandoff.ProviderAccountID == "" && current.Current.Account != nil {
 					conversationHandoff.ProviderAccountID = current.Current.Account.AccountID
@@ -141,9 +132,26 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		_ = h.environments.Call(accountCtx, environmentID, daemon.Request{Operation: daemon.OpProviderAccount, Provider: binding.AIProviderID}, &account)
 		cancel()
 		conversationHandoff.ProviderAccountID = account.ID
-		if binding.AIProviderID == "codex" {
-			codexAccount = account
+	}
+
+	if codexLoginKey != "" {
+		waiting := model.QueuedJobMessage{QuotaAccountKey: codexLoginKey}
+		if binding.AIProviderID != "codex" {
+			return fmt.Errorf("session %q no longer uses the Codex provider", s.ID)
 		}
+		runCtx, release, err := pkgacp.TrackRuntimeOperation(ctx, providerExecutionKey(environmentID, "codex"))
+		if err != nil {
+			return queueQuotaWait(waiting, model.MessageQueueWaitDispatch, queueDispatchInterval, err)
+		}
+		defer release()
+		account, err := h.codexQueueAccount(runCtx, environmentID)
+		if err != nil {
+			return queueQuotaWait(waiting, model.MessageQueueWaitQuota, job.MessageQueueQuotaPollInterval, err)
+		}
+		if account.LoginKey != codexLoginKey {
+			return queueQuotaWait(waiting, model.MessageQueueWaitAccount, job.MessageQueueQuotaPollInterval, nil)
+		}
+		ctx = runCtx
 	}
 
 	// Transient phase reporter: surfaces the "silent" preparation window
@@ -190,8 +198,9 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	// AI Provider under us via concurrent eviction or Delete.
 	defer lease.Release()
 
-	runErr = lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationHandoff, report)
-	if runErr != nil && environmentID != model.LocalEnvironmentID && ctx.Err() == nil && !lease.Value.ConnectionAlive() {
+	runErr := lease.Value.Run(ctx, userMessages, handler, s.JobID, binding.AIProviderID, instructions, conversationHandoff, report)
+	var quotaErr *pkgacp.CodexPromptQuotaError
+	if runErr != nil && environmentID != model.LocalEnvironmentID && ctx.Err() == nil && !lease.Value.ConnectionAlive() && !errors.As(runErr, &quotaErr) {
 		return fmt.Errorf("%w on environment %q; review the previous run before retrying: %w", model.ErrExecutionUnconfirmed, environmentID, runErr)
 	}
 	return runErr

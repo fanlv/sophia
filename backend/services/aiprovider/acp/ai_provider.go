@@ -1202,6 +1202,9 @@ func (a *ACPAIProvider) Run(
 		if runCtx.Err() != nil {
 			return runCtx.Err()
 		}
+		if aiProviderID == "codex" && pkgacp.IsCodexQuotaExceeded(err) {
+			return &pkgacp.CodexPromptQuotaError{Cause: fmt.Errorf("acp prompt failed: %w", err)}
+		}
 		// Surface actionable hints for common auth failures so operators
 		// don't need to parse the raw RPC error to know what to do.
 		errStr := err.Error()

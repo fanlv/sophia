@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/fanlv/sophia/backend/pkg/acp"
 )
 
 const (
@@ -53,7 +55,8 @@ func classifyRunErrorCode(err error) string {
 	if errors.As(err, &exitErr) {
 		return runErrorCodeShell
 	}
-	if isRateLimitError(err) {
+	var codexQuotaErr *acp.CodexPromptQuotaError
+	if errors.As(err, &codexQuotaErr) || isRateLimitError(err) {
 		return runErrorCodeRateLimit
 	}
 	if isTransientNetworkError(err) {

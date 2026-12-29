@@ -85,7 +85,7 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 		return result, ErrJobRunning
 	}
 	runOpts := *opts
-	if resolver, ok := runner.(InteractiveSessionResolver); ok && job.Mode == model.JobModeInteractive {
+	if resolver, ok := runner.(InteractiveSessionResolver); ok && job.Mode == model.JobModeInteractive && !opts.QuotaContinuation {
 		var latestSessionID string
 		if len(job.SessionIDs) > 0 {
 			latestSessionID = job.SessionIDs[len(job.SessionIDs)-1]
@@ -112,6 +112,8 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 			}
 			job.MessageQueue[queueIndex].State = model.QueuedMessageStateProcessing
 			job.MessageQueue[queueIndex].UpdatedAt = s.nowMillis()
+			job.MessageQueue[queueIndex].Wait = nil
+			job.MessageQueue[queueIndex].Error = ""
 			actorID = job.MessageQueue[queueIndex].ActorID
 			job.MessageQueueVersion++
 			queuedClaim = true
@@ -162,7 +164,21 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 	// (never s.mu), so calling it here cannot deadlock. It must still precede
 	// saveJobWithRetryUnderPersistLock so the persist-window race fix stays
 	// intact.
+	if queuedClaim {
+		// Queue preparation may have spent time reading quota. Serialize
+		// registration with StopAll so it also sees a just-admitted turn.
+		s.messageQueueDispatchMu.Lock()
+		if s.stopping {
+			s.messageQueueDispatchMu.Unlock()
+			restoreRunStateLocked(job, prevRunState)
+			s.mu.Unlock()
+			return SendMessageResult{}, ErrMessageQueueBlocked
+		}
+	}
 	res := s.prepareRunResources(job.ID, opts.TimeoutMinutes)
+	if queuedClaim {
+		s.messageQueueDispatchMu.Unlock()
+	}
 	s.mu.Unlock()
 	if err := s.saveJobWithRetryUnderPersistLock(ctx, job, jobRunActionSendMessageStart); err != nil {
 		s.abortRunResources(job.ID, res)
@@ -355,7 +371,7 @@ func (s *serviceImpl) runInteractive(ctx context.Context, job *model.Job, runner
 	case ctx.Err() != nil && (err == nil || isInterruptedRun(err)):
 		round.terminal = s.stopJob(ctx, job)
 	case err != nil:
-		round.terminal = s.failJob(ctx, job, err.Error())
+		round.terminal = s.failInteractiveTurn(ctx, job, opts, sessionID, err)
 	default:
 		round.terminal = s.finishJob(ctx, job)
 	}

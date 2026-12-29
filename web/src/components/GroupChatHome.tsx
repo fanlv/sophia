@@ -124,6 +124,13 @@ interface SendIntent {
 
 type LocalMessage = GroupMessage & { deliveryStatus: 'sending' | 'sent' };
 
+const queueWaitLabels: Record<string, string> = {
+  quota_waiting: 'chat.queueWaitQuota',
+  quota_account_waiting: 'chat.queueWaitAccount',
+  quota_dispatch_waiting: 'chat.waitingToSend',
+  environment_waiting: 'chat.queueWaitEnvironment',
+};
+
 export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl, sessionFavorites }: {
   active: boolean;
   onOpenConversation: (jobId: string, agentId?: string, sessionId?: string) => void;
@@ -671,6 +678,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     const expanded = expandedMessage === id;
     const showPreview = compactMessages && !expanded;
     const local = 'deliveryStatus' in row;
+    const queueWaitLabel = row.state ? queueWaitLabels[row.state] : undefined;
     const jobTitle = row.title?.trim() || t('groupChat.runningSessions.untitled');
     const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
     const providerName = replyProvider?.display_name || row.aiProviderId;
@@ -708,7 +716,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
           <path d="M9 10l-5 5 5 5M4 15h11a4 4 0 0 0 4-4V6" />
         </svg>
       </button>}
-      {!local && row.sessionId && <a className="message-action-btn"
+      {!local && row.jobId && (row.sessionId || queueWaitLabel) && <a className="message-action-btn"
         href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
         title={jobTitle} aria-label={t('groupChat.open')}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -727,9 +735,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       </button>}
     </>;
     const attachmentCount = (row.fileAttachments?.length ?? 0) + (row.imageUrls?.length ?? 0);
-    const state = row.error ? 'failed' : row.state;
+    const state = row.error && !queueWaitLabel ? 'failed' : row.state;
     const status = local && row.deliveryStatus === 'sending' ? t('chat.messageSending')
-      : state ? t('groupChat.state.' + state, { defaultValue: state }) : '';
+      : queueWaitLabel ? t(queueWaitLabel) : state ? t('groupChat.state.' + state, { defaultValue: state }) : '';
     const preview = showPreview ? messageExcerpt(row) : '';
     return (
       <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={id}
@@ -774,7 +782,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
             ) : <strong>@{row.agent.name}</strong>}
             {row.agent.deleted && <span>{t('settings.agent.deletedBadge')}</span>}
             {!assistant && row.state && <span className="group-chat-message-state" data-state={row.state}>
-              {t(`groupChat.state.${row.state}`, { defaultValue: row.state })}
+              {queueWaitLabel ? t(queueWaitLabel) : t(`groupChat.state.${row.state}`, { defaultValue: row.state })}
             </span>}
           </div>
           <div className="group-chat-job-title" title={jobTitle}>{jobTitle}</div>

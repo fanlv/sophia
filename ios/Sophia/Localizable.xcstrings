@@ -491,11 +491,6 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Provider settings" } }
       }
     },
-    "自动切换 Codex 账号" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatically switch Codex accounts" } }
-      }
-    },
     "使用执行环境的 Mihomo" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Use this environment’s Mihomo" } }
@@ -706,11 +701,6 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading account…" } }
       }
     },
-    "额度耗尽时为后续对话选择可用账号。" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use another account with available quota for future conversations." } }
-      }
-    },
     "查看用量" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "View usage" } }
@@ -759,16 +749,6 @@
     "在服务端 agy CLI 切换登录后，刷新账号即可保存新的登录。" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch accounts in the server’s agy CLI, then refresh accounts to save the new sign-in." } }
-      }
-    },
-    "Codex 额度耗尽时自动切换" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch Codex accounts when quota runs out" } }
-      }
-    },
-    "确认当前账号额度耗尽后，为后续对话选择另一个额度可用的已保存账号。" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "After confirming the quota is exhausted, use another saved account with available quota for future conversations." } }
       }
     },
     "已保存账号" : {
@@ -20689,6 +20669,31 @@
             "value" : "等待人工讨论"
           }
         }
+      }
+    },
+    "等待额度" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for quota" } }
+      }
+    },
+    "等待原账号" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for original account" } }
+      }
+    },
+    "等待执行环境" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for execution environment" } }
+      }
+    },
+    "下次检查 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Next check %@" } }
+      }
+    },
+    "预计额度刷新 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Estimated quota reset %@" } }
       }
     },
     "等待发送" : {

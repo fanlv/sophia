@@ -231,6 +231,12 @@ function stopRequestErrorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
+interface MessageQueueWait {
+  reason: 'quota_waiting' | 'quota_account_waiting' | 'quota_dispatch_waiting';
+  nextCheckAt: number;
+  resetAt?: number;
+}
+
 export interface QueuedMessage {
   id: string;
   content: string;
@@ -242,6 +248,7 @@ export interface QueuedMessage {
   executionTarget?: ChatExecutionTarget;
   state?: 'queued' | 'blocked' | 'processing';
   error?: string;
+  wait?: MessageQueueWait;
 }
 
 interface MessageQueueItem {
@@ -253,6 +260,7 @@ interface MessageQueueItem {
   aiProviderType?: string;
   state?: 'queued' | 'blocked' | 'processing';
   error?: string;
+  wait?: MessageQueueWait;
   createdAt?: number;
 }
 
@@ -490,6 +498,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       aiProviderType: item.aiProviderType,
       state: item.state,
       error: item.error,
+      wait: item.wait,
     });
     const projectedItems = (snapshot.items || []).map(projectItem);
     for (const item of projectedItems) knownQueuedMessagesRef.current.set(item.id, item);
@@ -500,7 +509,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     const surfacedForegroundIds = new Set(
       projectedItems
         .filter((item, index) => foregroundMessageIdsRef.current.has(item.id) && (
-          item.state === 'blocked' || snapshot.paused || !!snapshot.active || index > 0
+          item.state === 'blocked' || !!item.wait || snapshot.paused || !!snapshot.active || index > 0
         ))
         .map((item) => item.id),
     );
@@ -2754,6 +2763,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         const presentAsQueued = forceQueued
           || !!snapshot?.paused
           || queuedItem?.state === 'blocked'
+          || !!queuedItem?.wait
           || waitingBehindAnother
           || queuedIndex > 0;
         if (presentAsQueued) {

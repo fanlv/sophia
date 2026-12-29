@@ -27,7 +27,6 @@ var (
 )
 
 type record struct {
-	AutoSwitch        bool                           `json:"auto_switch,omitempty"`
 	SharedLogins      map[string]json.RawMessage     `json:"shared_logins,omitempty"`
 	DefaultLogin      json.RawMessage                `json:"default_login,omitempty"`
 	KeychainLogins    map[string]string              `json:"keychain_logins,omitempty"`
@@ -129,11 +128,6 @@ func (s *Service) ActiveProfileID(provider string) string {
 	return s.snapshot(provider).ActiveID
 }
 
-func (s *Service) CodexAutoSwitchSetting() (bool, int64) {
-	state := s.snapshot("codex")
-	return state.AutoSwitch, state.Revision
-}
-
 func (s *Service) SavedAccountNames() map[string][]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -205,7 +199,7 @@ func (s *Service) profileEnvironment(provider, id string, env map[string]string)
 // after the mutation. The saved profiles never own a CLI installation.
 func (s *Service) Mutate(ctx context.Context, provider string, req model.AIProviderAccountMutation) error {
 	entry, ok := catalog.FindAccountEntry(provider)
-	if !ok || entry.Profiles == "codex" && req.Action != "auto_switch" {
+	if !ok || entry.Profiles == "codex" {
 		return fmt.Errorf("%w: unknown managed account provider %q", ErrInvalid, provider)
 	}
 
@@ -219,11 +213,6 @@ func (s *Service) Mutate(ctx context.Context, provider string, req model.AIProvi
 	var created, removed string
 	var rollbackShared func() error
 	switch req.Action {
-	case "auto_switch":
-		if provider != "codex" {
-			return fmt.Errorf("%w: automatic switching is unavailable for %s", ErrInvalid, entry.Name)
-		}
-		next.AutoSwitch = req.Enabled
 	case "save_credential":
 		secret := strings.TrimSpace(req.Secret)
 		if entry.CredentialKind == "" || secret == "" || len(secret) > 8192 || strings.ContainsAny(secret, "\r\n\x00") {
@@ -511,9 +500,8 @@ func signInCommand(provider string, env map[string]string) string {
 	return executil.ShellCommand(args[0], args[1:], env)
 }
 
-func CodexAccountInfo(accounts *model.CodexAccountResponse, automatic bool, revision int64) model.AIProviderAccountResponse {
+func CodexAccountInfo(accounts *model.CodexAccountResponse) model.AIProviderAccountResponse {
 	response := model.AIProviderAccountResponse{
-		AutoSwitch: automatic, Revision: revision,
 		ActiveID: accounts.Current.ManagedID, Configured: accounts.Current.HasAuth,
 		Current:  model.AIProviderAccountIdentity{Status: accounts.Current.Status},
 		Accounts: []model.AIProviderSavedAccount{},

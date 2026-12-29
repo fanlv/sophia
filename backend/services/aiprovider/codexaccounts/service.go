@@ -36,7 +36,6 @@ type Options struct {
 }
 
 type Service struct {
-	autoSwitchMu    sync.Mutex
 	mu              sync.Mutex
 	repo            *repository.CodexAccountRepo
 	options         Options

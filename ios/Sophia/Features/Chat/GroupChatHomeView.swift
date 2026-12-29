@@ -1117,7 +1117,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func compactMessageRow(_ row: GroupChatMessage, expanded: Bool) -> some View {
         let isUser = row.role == "user"
-        let state = row.error?.isEmpty == false ? "failed" : row.state
+        let state = row.error?.isEmpty == false && !isWaitingInQueue(row.state) ? "failed" : row.state
         return HStack(alignment: .bottom, spacing: 4) {
             if isUser, !expanded { messageExecutionActions(row, compact: true) }
             GroupChatMessagePreview(
@@ -1165,7 +1165,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 if isUser {
                     UserMessageBubble(message: ChatMessage(
                         id: row.id, kind: .user, content: row.content, detail: nil,
-                        isFinished: true, isFailed: row.error != nil, timestamp: row.timestamp,
+                        isFinished: true, isFailed: row.error != nil && !isWaitingInQueue(row.state), timestamp: row.timestamp,
                         imagePaths: row.imageUrls ?? [], fileAttachments: row.fileAttachments ?? [], handoffPrompt: row.handoffPrompt
                     ), contentWidth: width) { messageActions(row) }
                 } else {
@@ -1207,7 +1207,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .accessibilityLabel("回复")
             .accessibilityIdentifier("group-chat-reply-\(row.id)")
         }
-        if !row.sessionId.isEmpty {
+        if !row.jobId.isEmpty, !row.sessionId.isEmpty || isWaitingInQueue(row.state) {
             let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
             Button {
                 Task { await openConversation(jobID: row.jobId, sessionID: row.sessionId) }
@@ -1218,9 +1218,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .help(title.isEmpty ? "未命名会话".localizedForApp : title)
             .accessibilityLabel("查看会话")
             .accessibilityIdentifier("group-chat-open-\(row.id)")
-
-            GroupChatFavoriteButton(row: row)
         }
+        if !row.sessionId.isEmpty { GroupChatFavoriteButton(row: row) }
         messageExecutionActions(row, compact: false)
         if canManageJobs, !row.jobId.isEmpty {
             Button {
@@ -1794,9 +1793,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
+    private func isWaitingInQueue(_ state: String?) -> Bool {
+        switch state {
+        case "quota_waiting", "quota_account_waiting", "quota_dispatch_waiting", "environment_waiting": true
+        default: false
+        }
+    }
+
     private func statusLabel(_ state: String) -> String {
         switch state {
         case "pending", "queued": "排队中".localizedForApp
+        case "quota_waiting": "等待额度".localizedForApp
+        case "quota_account_waiting": "等待原账号".localizedForApp
+        case "quota_dispatch_waiting": "等待发送".localizedForApp
+        case "environment_waiting": "等待执行环境".localizedForApp
         case "processing": "处理中".localizedForApp
         case "blocked", "paused": "已暂停".localizedForApp
         case "streaming": "正在回复".localizedForApp

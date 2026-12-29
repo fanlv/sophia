@@ -48,10 +48,10 @@ type codexUsageResp struct {
 }
 
 type codexWindow struct {
-	UsedPercent        float64 `json:"used_percent"`
-	LimitWindowSeconds int64   `json:"limit_window_seconds"`
-	ResetAfterSeconds  int64   `json:"reset_after_seconds"`
-	ResetAt            int64   `json:"reset_at"`
+	UsedPercent        *float64 `json:"used_percent"`
+	LimitWindowSeconds int64    `json:"limit_window_seconds"`
+	ResetAfterSeconds  int64    `json:"reset_after_seconds"`
+	ResetAt            int64    `json:"reset_at"`
 }
 
 type codexSpendControl struct {
@@ -351,7 +351,7 @@ func (c *CodexClient) RedeemReset(ctx context.Context, creditID, operationID str
 }
 
 func toUsageWindow(w *codexWindow) *model.UsageWindow {
-	if w == nil {
+	if w == nil || w.UsedPercent == nil {
 		return nil
 	}
 	resetAt := w.ResetAt
@@ -359,7 +359,7 @@ func toUsageWindow(w *codexWindow) *model.UsageWindow {
 		resetAt = time.Now().Unix() + w.ResetAfterSeconds
 	}
 	return &model.UsageWindow{
-		UsedPercent:        w.UsedPercent,
+		UsedPercent:        *w.UsedPercent,
 		LimitWindowSeconds: w.LimitWindowSeconds,
 		ResetAfterSeconds:  w.ResetAfterSeconds,
 		ResetAt:            resetAt,

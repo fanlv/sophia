@@ -85,12 +85,17 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	}
 	environmentID := model.QueuedMessageEnvironment(j, item)
 	workdir := firstNonEmptyString(item.TargetWorkdir, j.Workdir)
-	if environmentID != model.LocalEnvironmentID {
+	if item.ActorID != "" || environmentID != model.LocalEnvironmentID {
 		principal, err := h.authService.UserPrincipal(item.ActorID)
-		if err != nil || !h.authService.HasPermission(principal, auth.PermissionJobExecute) ||
+		if err != nil {
+			return nil, nil, fmt.Errorf("%w: execute on %q: %w", errEnvironmentForbidden, environmentID, err)
+		}
+		if !h.authService.HasPermission(principal, auth.PermissionJobExecute) ||
 			!h.environments.Can(environmentID, item.ActorID, environments.Execute, h.authService.HasPermission(principal, auth.PermissionSystemManage)) {
 			return nil, nil, fmt.Errorf("%w: execute on %q", errEnvironmentForbidden, environmentID)
 		}
+	}
+	if environmentID != model.LocalEnvironmentID {
 		if err := h.environments.Ready(environmentID); err != nil {
 			if errors.Is(err, environments.ErrOffline) || errors.Is(err, environments.ErrInactive) {
 				return nil, nil, fmt.Errorf("%w: %w", job.ErrQueueEnvironmentWaiting, err)
@@ -147,28 +152,56 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		}
 	}
 	if binding != nil {
+		if item.Source == model.MessageQueueQuotaContinuation {
+			sessionID, err := runner.ResolveInteractiveSession(ctx, j.ID, item.SessionID, binding)
+			if err != nil {
+				return nil, nil, err
+			}
+			if sessionID == "" {
+				return nil, nil, fmt.Errorf("cannot continue Codex session %q in its original execution environment", item.SessionID)
+			}
+			opts.SessionID = sessionID
+			opts.QuotaContinuation = true
+		}
 		releaseExecution, acquired := h.aiProviderExecutions.acquireExecution(providerExecutionKey(environmentID, binding.AIProviderID))
 		if !acquired {
+			if item.QuotaAccountKey != "" {
+				return nil, nil, queueQuotaWait(item, model.MessageQueueWaitDispatch, queueDispatchInterval, nil)
+			}
 			return nil, nil, job.ErrJobNotRunnable
 		}
 		runner.holdPreparedExecution(releaseExecution)
 		opts.AIProviderBinding = binding
+		if binding.AIProviderID == "codex" {
+			accountKey, releaseQuota, err := h.prepareCodexQueueQuota(ctx, environmentID, item)
+			if err != nil {
+				runner.ReleasePreparedExecution()
+				return nil, nil, err
+			}
+			if releaseQuota != nil {
+				runner.holdPreparedExecution(func() {
+					releaseQuota()
+					releaseExecution()
+				})
+			}
+			runner.codexQuotaAccountKey, opts.QuotaAccountKey = accountKey, accountKey
+		}
 	}
 	runner.priorTitle, runner.messageRequest = j.Title, &req
 	return runner, opts, nil
 }
 
-func (h *Handler) resumeEnvironmentQueues(ctx context.Context, queue interface {
-	ResumeEnvironmentQueues(context.Context, func(string) bool)
+func (h *Handler) resumeWaitingMessageQueues(ctx context.Context, queue interface {
+	ResumeWaitingMessageQueues(context.Context, func(string) bool)
 }) {
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(queueDispatchInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			queue.ResumeEnvironmentQueues(ctx, func(id string) bool { return h.environments.Ready(id) == nil })
+			queue.ResumeWaitingMessageQueues(ctx, func(id string) bool { return h.environments.Ready(id) == nil })
 			if err := h.environments.CleanPendingJobs(ctx); err != nil && ctx.Err() == nil {
 				logger.Warnf(ctx, "[execution-environments] clean staged Job files: %v", err)
 			}

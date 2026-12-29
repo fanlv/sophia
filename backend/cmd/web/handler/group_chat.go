@@ -294,15 +294,21 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 		if item.State == model.QueuedMessageStateProcessing && run != nil && sessionID == run.sessionID {
 			activeQuestion = item.ID
 		}
+		state := string(item.State)
+		if item.State == model.QueuedMessageStateQueued {
+			switch {
+			case job.MessageQueuePauseReason == model.MessageQueuePauseEnvironment:
+				state = model.MessageQueuePauseEnvironment
+			case job.MessageQueuePaused && (item.Wait != nil || item.Error == "" || job.MessageQueuePauseReason == model.MessageQueuePauseRunFailed):
+				state = "paused"
+			case item.Wait != nil && !job.MessageQueuePaused:
+				state = item.Wait.Reason
+			}
+		}
 		for i, input := range item.Messages {
 			id := item.ID
 			if i > 0 {
 				id = fmt.Sprintf("%s:%d", id, i)
-			}
-			state := string(item.State)
-			if item.State == model.QueuedMessageStateQueued && job.MessageQueuePaused &&
-				(item.Error == "" || job.MessageQueuePauseReason == model.MessageQueuePauseRunFailed) {
-				state = "paused"
 			}
 			key := groupChatQuestionKey{sessionID, id}
 			if pos, ok := userIndex[key]; ok {

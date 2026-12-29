@@ -28,6 +28,12 @@ func IsBenignCloseErr(err error) bool {
 		errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
 }
 
+// CodexPromptQuotaError records a quota rejection from session/prompt itself.
+type CodexPromptQuotaError struct{ Cause error }
+
+func (e *CodexPromptQuotaError) Error() string { return e.Cause.Error() }
+func (e *CodexPromptQuotaError) Unwrap() error { return e.Cause }
+
 // IsCodexQuotaExceeded recognizes the ACP quota error and older Codex diagnostics.
 func IsCodexQuotaExceeded(err error) bool {
 	if err == nil {

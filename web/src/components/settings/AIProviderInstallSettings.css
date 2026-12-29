@@ -106,7 +106,6 @@
 .ai-provider-install-card-toggle:focus-visible,
 .ai-provider-runtime-details > summary:focus-visible,
 .ai-provider-account-command-disclosure > summary:focus-visible,
-.ai-provider-account-toggle input:focus-visible,
 .ai-provider-install-result-dismiss:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -1375,37 +1374,6 @@
   font-size: inherit;
 }
 
-.ai-provider-switch-setting {
-  padding: 0 var(--provider-row-inset);
-}
-
-.ai-provider-switch-setting > pre {
-  margin: 0 0 4px;
-}
-
-.ai-provider-account-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 54px;
-  padding: 9px 0;
-  cursor: pointer;
-}
-
-.ai-provider-account-toggle strong,
-.ai-provider-account-toggle small {
-  display: block;
-  line-height: 1.4;
-}
-
-.ai-provider-account-toggle small {
-  margin-top: 1px;
-  color: var(--muted);
-  font-size: var(--text-caption);
-  font-weight: 400;
-}
-
 .ai-provider-account-website {
   display: inline-flex;
   align-items: center;
@@ -1436,7 +1404,6 @@
   .ai-provider-quiet-button.icon-only,
   .ai-provider-action-menu-items button,
   .ai-provider-runtime-details > summary,
-  .ai-provider-account-toggle,
   .ai-provider-account-command-disclosure > summary,
   .ai-provider-account-website {
     min-height: 44px;
