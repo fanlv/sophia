@@ -1,6 +1,6 @@
 ---
 name: sophia-schedule
-description: Create and manage Sophia timers that run a Prompt or a saved Graph Workflow, view execution history and Sessions, or trigger a timer immediately. Use for one-time reminders or actions, recurring plans, time zones, and end dates.
+description: Use when the user asks to schedule a Prompt or saved Graph Workflow in Sophia, manage an existing Sophia backend timer, or review its execution history.
 ---
 
 # Sophia timers
