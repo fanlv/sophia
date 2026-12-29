@@ -260,9 +260,9 @@ test('Reader preserves Markdown rendering, reading controls, and responsive layo
   await button(page, '收藏文章').click()
   await button(page, '山脊').click()
   const reading = page.getByRole('main', { name: '阅读区' })
-  const ridge = reading.getByRole('heading', { name: '山脊', exact: true })
-  const ridgeOffset = () => ridge.evaluate(el => el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top)
-  await expect.poll(ridgeOffset).toBeCloseTo(32, 0)
+  const ridgeOffset = (reader: Page) => reader.getByRole('heading', { name: '山脊', exact: true })
+    .evaluate(el => el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top)
+  await expect.poll(() => ridgeOffset(page)).toBeCloseTo(32, 0)
   await expect.poll(() => reading.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
   const saved = await reading.evaluate(el => el.scrollTop)
   await button(page, '清单.txt').click()
@@ -316,7 +316,20 @@ test('Reader preserves Markdown rendering, reading controls, and responsive layo
   await page.keyboard.press('Escape')
   await expect(zoom).toHaveCount(0)
 
-  await page.getByRole('link', { name: '山行', exact: true }).click()
+  const articleLink = page.getByRole('link', { name: '山行', exact: true })
+  const [linkedReader] = await Promise.all([
+    page.context().waitForEvent('page'),
+    articleLink.click({ modifiers: ['ControlOrMeta'] }),
+  ])
+  try {
+    await expect(title(linkedReader)).toHaveText('山行')
+    await expect.poll(() => ridgeOffset(linkedReader)).toBeCloseTo(32, 0)
+    await expect(title(page)).toHaveText('Markdown 速查')
+  } finally {
+    await linkedReader.close()
+  }
+
+  await articleLink.click()
   await expect(title(page)).toHaveText('山行')
   await expect.poll(() => reading.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
   await button(page, '后退').click()
@@ -1047,6 +1060,18 @@ test('Reader uses the selected environment for its library, comments and shares'
       await guest.close()
     }
     await page.keyboard.press('Escape')
+    const [linkedReader] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.getByRole('link', { name: '远程笔记', exact: true }).click({ modifiers: ['ControlOrMeta'] }),
+    ])
+    try {
+      await expect(linkedReader.getByLabel('环境', { exact: true })).toHaveValue(id)
+      await expect(title(linkedReader)).toHaveText('远程笔记')
+      await expect(title(page)).toHaveText('远程说明')
+    } finally {
+      await linkedReader.close()
+    }
+
     await stopChild(daemon)
     await openPath(page, './README.md')
     await expect(page.getByRole('alert')).toContainText(/offline/i)

@@ -4,7 +4,7 @@ import { newFileCommentId, requestFileCommentResult } from '../api/fileComments'
 import { buildFilePreviewUrl, buildServeFileUrl } from '../utils/file';
 import { Article } from './article.jsx';
 import { ArticleCommentsOverlay, CommentSummaryDialog, CommentsPanel } from './comments.jsx';
-import { createReaderScope, makeDirectFile, ReaderScope, useMatches, useStored } from './data.js';
+import { createReaderScope, currentAnchor, makeDirectFile, ReaderScope, useMatches, useStored } from './data.js';
 import { ThemeContext } from './mermaid.jsx';
 import { Outline, useReading } from './outline.jsx';
 import { handleReadingScrollKey, ReaderToast, SourceStrip, useReaderToast } from './readingControls.jsx';
@@ -32,11 +32,6 @@ function previewCommentTransport(path, environmentId, jobId) {
       return { ...result, restore: undoToken ? () => request({ method: 'PUT', undoToken }) : null };
     },
   };
-}
-
-function currentAnchor() {
-  const hash = window.location.hash.slice(1);
-  try { return decodeURIComponent(hash); } catch { return hash; }
 }
 
 export default function SingleFileReader(props) {

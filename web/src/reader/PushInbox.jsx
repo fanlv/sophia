@@ -4,7 +4,7 @@ import { Bell, Check, FileWarning, LoaderCircle, RefreshCw, X } from 'lucide-rea
 import { loadPushMessage, loadPushMessages, markPushMessageRead, requestPushMessageShare } from '../api/pushMessages';
 import { readerInboxPath } from '../utils/appRoute';
 import { IconButton } from './controls.jsx';
-import { useMatches, useStored } from './data.js';
+import { currentAnchor, useMatches, useStored } from './data.js';
 import { ThemeContext } from './mermaid.jsx';
 import { Outline, useReading } from './outline.jsx';
 import { ShareActions } from './ShareActions.jsx';
@@ -59,7 +59,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
     setToast(text);
     toastTimer.current = setTimeout(() => setToast(''), 2400);
   }, []);
-  const reading = useReading(view, message ? 'push:' + messageVersion(message) + (source ? ':source' : '') : '', '', notify);
+  const reading = useReading(view, message ? 'push:' + messageVersion(message) + (source ? ':source' : '') : '', source ? '' : currentAnchor(), notify);
   const jump = reading.jump;
   const navigate = useCallback((_, anchor) => jump.current(anchor), [jump]);
 

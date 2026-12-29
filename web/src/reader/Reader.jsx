@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, FileWarning, FolderOpen, LoaderCircle, Plus } from 'lucide-react';
 import { createFileShare, getFileShare, revokeFileShare } from '../api/fileShare';
+import { readerPath } from '../utils/appRoute';
 import { buildFilePreviewUrl } from '../utils/file';
-import { DIRECT_PREFIX, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, isPlain, makeDirectFile, makeTree, pathBaseName, query, useMatches, useReaderScope, useStored } from './data.js';
+import { DIRECT_PREFIX, currentAnchor, dirAncestors, directKey, fileFullPath, flatten, isDirectKey, isPathInside, isPlain, makeDirectFile, makeTree, pathBaseName, query, useMatches, useReaderScope, useStored } from './data.js';
 import { DirectoryDialog, Finder } from './controls.jsx';
 import { Sidebar } from './sidebar.jsx';
 import { Toolbar, defaultPrefs } from './toolbar.jsx';
@@ -314,7 +315,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     }
   }, [requestOpenedDirs, load, notify]);
 
-  const openDirectPath = useCallback(async (rawInput, { silentToast = false } = {}) => {
+  const openDirectPath = useCallback(async (rawInput, { silentToast = false, anchor = '' } = {}) => {
     opening.current?.abort();
     const controller = new AbortController();
     opening.current = controller;
@@ -342,8 +343,8 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
           setDraw('');
           setLocateTick(t => t + 1);
           setCursor(prev => prev.key === libraryKey
-            ? { ...prev, anchor: '' }
-            : { key: libraryKey, anchor: '', past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
+            ? { ...prev, anchor }
+            : { key: libraryKey, anchor, past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
           return '';
         }
         if (result.showHidden) reloadOpenedDirs({ hidden: true });
@@ -355,8 +356,8 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         setLocateTick(t => t + 1);
         document.title = `${nextFile.name} · Reader`;
         setCursor(prev => prev.key === nextFile.key
-          ? { ...prev, anchor: '' }
-          : { key: nextFile.key, anchor: '', past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
+          ? { ...prev, anchor }
+          : { key: nextFile.key, anchor, past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] });
       } else {
         const pick = result.listing.files.find(item => /^readme\.md$/i.test(item.name)) || result.listing.files[0];
         if (pick) {
@@ -402,7 +403,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       if (pendingUrlPath) initialUrlPath.current = '';
       let openedDirectFromUrl = false;
       if (pendingUrlPath) {
-        const err = await openDirectPath(pendingUrlPath);
+        const err = await openDirectPath(pendingUrlPath, { anchor: currentAnchor() });
         if (signal.aborted) return;
         if (!err) openedDirectFromUrl = true;
         else notify(err);
@@ -512,6 +513,13 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     }
     setCursor(prev => ({ key, anchor, past: prev.key ? [...prev.past.slice(-99), prev.key] : [], future: [] }));
   }, [files, active, browseDir, notify]);
+  const resolveLink = useCallback(target => {
+    const key = file.direct ? directKey(target.path) : file.root.id + '/' + target.path;
+    const path = file.direct ? target.path : fileFullPath({ root: file.root, path: target.path });
+    const params = new URLSearchParams({ path, environmentId });
+    const hash = target.anchor ? '#' + encodeURIComponent(target.anchor) : '';
+    return { href: `${readerPath}?${params}${hash}`, title: target.path, open: () => navigate(key, target.anchor) };
+  }, [file, environmentId, navigate]);
   function openSearchHit({ path, line }) {
     const libraryKey = fullPathToLibKey.get(path);
     if (libraryKey) {
@@ -624,7 +632,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
           <ThemeContext.Provider value={prefs.theme}>
             {pending ? <div className="state"><LoaderCircle className="spin"/>正在读取…</div>
               : failure ? <div className="state"><FileWarning/><h2>暂时无法打开</h2><p>{failure}</p><button className="secondary" onClick={refresh}>重新读取</button></div>
-              : data ? <Article key={active} file={file} data={data} source={source} navigate={navigate} notify={notify}/>
+              : data ? <Article key={active} file={file} data={data} source={source} resolveLink={resolveLink} notify={notify}/>
               : <div className="state">{rootError ? <FolderOpen/> : <BookOpen/>}<h2>{rootError ? '没有可阅读的文件' : '开始阅读本地文档'}</h2>
                 {rootError && <p>{rootError}</p>}<button className="primary" onClick={() => setModal('add')}><Plus/>添加目录</button></div>}
           </ThemeContext.Provider>

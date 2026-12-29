@@ -68,7 +68,7 @@ test('Reader shows inbox loading in the reading area and keeps titles visible du
 test('Reader lists push titles by status and saves explicit read receipts', async ({ page, request }) => {
   const archived = await push(request, '已读日报')
   const selected = await push(request, '未读项目报告', [
-    '这是 Reader 中的推送正文。', '', '## 项目进度', '', '| 事项 | 状态 |', '| --- | --- |', '| 示例 | 进行中 |',
+    '这是 Reader 中的推送正文。', '', '[查看进度](#项目进度)', '', '## 项目进度', '', '| 事项 | 状态 |', '| --- | --- |', '| 示例 | 进行中 |',
     '', '```mermaid', 'flowchart LR', 'A[归档] --> B[阅读]', '```',
   ].join('\n'))
   await push(request, '另一条未读')
@@ -97,6 +97,17 @@ test('Reader lists push titles by status and saves explicit read receipts', asyn
   await expect(reader.locator('.prose table')).toContainText('进行中')
   await expect(reader.locator('.mermaid-block[data-mermaid="ready"] .mermaid-stage svg')).toBeVisible()
   expect((await (await request.get(`${endpoint}/${selected.id}`)).json()).readAt).toBeUndefined()
+
+  const [linkedReader] = await Promise.all([
+    reader.context().waitForEvent('page'),
+    reader.getByRole('link', { name: '查看进度' }).click({ modifiers: ['ControlOrMeta'] }),
+  ])
+  try {
+    await expect(linkedReader).toHaveURL(url => url.searchParams.get('messageId') === selected.id && decodeURIComponent(url.hash) === '#项目进度')
+    await expect(linkedReader.getByRole('heading', { name: '项目进度' })).toBeVisible()
+  } finally {
+    await linkedReader.close()
+  }
 
   const marked = reader.waitForResponse(response => response.url().endsWith(`/${selected.id}/read`) && response.request().method() === 'PUT')
   await reader.getByRole('button', { name: /^(标记为已读|Mark as read)$/ }).click()

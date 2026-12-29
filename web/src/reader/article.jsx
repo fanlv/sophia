@@ -4,7 +4,7 @@ import hljs from 'highlight.js/lib/common';
 import { AlignLeft, CalendarDays, Check, Clock3, Copy, ImageOff, X } from 'lucide-react';
 import { ReaderMarkdown } from '../components/ReaderMarkdown';
 import { Dialog, IconButton } from './controls.jsx';
-import { directKey, localTarget, query, useReaderScope } from './data.js';
+import { localTarget, query, useReaderScope } from './data.js';
 import { computeMarkdownLayout } from './comments-core.js';
 import { MermaidBlock } from './mermaid.jsx';
 import './prose.css';
@@ -137,30 +137,25 @@ export const Article = memo(function Article({ file, documentTitle, data, source
     },
     a: ({ node: _node, href, title: linkTitle, children, id }) => {
       if (/^(?:https?:\/\/|mailto:)/i.test(href)) return <a href={href} title={linkTitle} target="_blank" rel="noopener noreferrer">{children}</a>;
-      if (!file) {
-        if (!href) return <span>{children}</span>;
+      let link;
+      if (file) {
+        const target = localTarget(file, href);
+        if (target) link = resolveLink(target, href);
+      } else if (href) {
         try {
-          if (href.startsWith('#')) {
-            const anchor = decodeURIComponent(href.slice(1));
-            return <a id={id} href={href} title={linkTitle} onClick={event => { event.preventDefault(); navigate(null, anchor); }}>{children}</a>;
+          if (!href.startsWith('#')) {
+            const target = new URL(href, window.location.origin);
+            return <a href={target.href} title={linkTitle} target="_blank" rel="noopener noreferrer">{children}</a>;
           }
-          const target = new URL(href, window.location.origin);
-          return <a href={target.href} title={linkTitle} target="_blank" rel="noopener noreferrer">{children}</a>;
+          const anchor = decodeURIComponent(href.slice(1));
+          link = { href, open: () => navigate(null, anchor) };
         } catch { return <span>{children}</span>; }
       }
-      const target = localTarget(file, href);
-      if (!target) return <span>{children}</span>;
-      if (resolveLink) {
-        const link = resolveLink(target, href);
-        if (!link) return <span>{children}</span>;
-        return <a id={id} href={link.href} title={linkTitle} onClick={event => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          link.open();
-        }}>{children}</a>;
-      }
-      return <a id={id} href={'#' + encodeURIComponent(target.anchor)} title={linkTitle || target.path} onClick={e => {
-        e.preventDefault(); navigate(file.direct ? directKey(target.path) : file.root.id + '/' + target.path, target.anchor);
+      if (!link) return <span>{children}</span>;
+      return <a id={id} href={link.href} title={linkTitle || link.title} onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        link.open();
       }}>{children}</a>;
     },
   };

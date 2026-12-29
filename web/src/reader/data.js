@@ -17,6 +17,11 @@ export const isDirectKey = key => typeof key === 'string' && key.startsWith(DIRE
 export const directKey = fullPath => DIRECT_PREFIX + fullPath;
 export const query = (root, path) => new URLSearchParams(path == null ? { root } : { root, path }).toString();
 
+export function currentAnchor() {
+  const hash = window.location.hash.slice(1);
+  try { return decodeURIComponent(hash); } catch { return hash; }
+}
+
 export function makeDirectFile(fullPath) {
   const normalized = fullPath.length > 1 ? fullPath.replace(/\/+$/, '') : fullPath;
   const slash = normalized.lastIndexOf('/');
