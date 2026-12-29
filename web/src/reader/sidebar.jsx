@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowUp, Check, ChevronRight, ChevronsDownUp, Copy, Ellipsis, Eye, EyeOff, Folder, FolderOpen, FolderUp, History, LoaderCircle, LocateFixed, MinusCircle, Monitor, PanelLeft, Plus, RefreshCw, Search, Star, X } from 'lucide-react';
 import { readerInboxPath, readerPath } from '../utils/appRoute';
@@ -7,13 +7,80 @@ import { ancestors, directKey, disambiguateDirs, fileDirPath, fileFullPath, form
 import readerIcon from './reader.svg';
 
 const PAGE_SIZE = 160;
+const MIN_SIDEBAR_WIDTH = 224;
+const MAX_SIDEBAR_WIDTH = 640;
+const MIN_WORKSPACE_WIDTH = 560;
 
 export function SidebarFrame({ label, mobile, visible, hide, children }) {
-  return <aside className={`sidebar ${visible ? 'shown' : ''}`} aria-label={label} inert={!visible}>
+  const { t } = useTranslation();
+  const id = useId();
+  const [savedWidth, setSavedWidth] = useStored('sidebarWidth', null);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [dragWidth, setDragWidth] = useState(null);
+  const drag = useRef(null);
+  const canResize = visible && !mobile;
+  const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, viewportWidth - MIN_WORKSPACE_WIDTH));
+  const defaultWidth = Math.min(304, Math.max(252, viewportWidth * 0.195));
+  const limitWidth = value => Math.round(Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxWidth, value)));
+  const width = limitWidth(dragWidth ?? (Number.isFinite(savedWidth) ? savedWidth : defaultWidth));
+  const resizeLabel = t('reader.resizeSidebar');
+
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  useEffect(() => {
+    if (canResize) return;
+    drag.current = null;
+    setDragWidth(null);
+  }, [canResize]);
+
+  function startResize(event) {
+    if (!event.isPrimary || event.button !== 0 || drag.current) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { pointerId: event.pointerId, x: event.clientX, width };
+    setDragWidth(width);
+  }
+
+  function resizeFromPointer(event) {
+    const start = drag.current;
+    if (start?.pointerId !== event.pointerId) return;
+    const nextWidth = limitWidth(start.width + event.clientX - start.x);
+    if (event.type === 'pointermove') {
+      setDragWidth(nextWidth);
+      return;
+    }
+    drag.current = null;
+    setDragWidth(null);
+    if (event.type === 'pointerup' && event.clientX !== start.x && nextWidth !== start.width) setSavedWidth(nextWidth);
+  }
+
+  function resizeFromKey(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    let nextWidth;
+    switch (event.key) {
+      case 'ArrowLeft': nextWidth = limitWidth(width - 16); break;
+      case 'ArrowRight': nextWidth = limitWidth(width + 16); break;
+      case 'Home': nextWidth = MIN_SIDEBAR_WIDTH; break;
+      case 'End': nextWidth = maxWidth; break;
+      default: return;
+    }
+    event.preventDefault();
+    if (nextWidth !== width) setSavedWidth(nextWidth);
+  }
+
+  return <aside id={id} className={`sidebar ${visible ? 'shown' : ''}`} aria-label={label} inert={!visible} style={{ '--side-size': `${width}px` }}>
     <div className="brand-row">
       <div className="brand"><img src={readerIcon} alt="" width="32" height="32"/>Reader</div>
       <IconButton label="收起侧边栏" onClick={hide}>{mobile ? <X/> : <PanelLeft/>}</IconButton>
     </div>
+    {canResize && <div className="sidebar-resize" role="separator" tabIndex={0} aria-orientation="vertical"
+      aria-label={resizeLabel} title={resizeLabel} aria-controls={id} aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={maxWidth}
+      aria-valuenow={width} aria-valuetext={t('reader.sidebarWidth', { width })} data-dragging={dragWidth != null || undefined}
+      onPointerDown={startResize} onPointerMove={resizeFromPointer} onPointerUp={resizeFromPointer}
+      onPointerCancel={resizeFromPointer} onLostPointerCapture={resizeFromPointer} onKeyDown={resizeFromKey}/>}
     {children}
   </aside>;
 }

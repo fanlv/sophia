@@ -158,7 +158,9 @@
     "downloading": "Downloading…"
   },
   "reader": {
-    "noDirectories": "No directories added"
+    "noDirectories": "No directories added",
+    "resizeSidebar": "Resize sidebar",
+    "sidebarWidth": "{{width}} pixels"
   },
   "filePreview": {
     "noFile": "No file selected",

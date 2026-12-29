@@ -152,6 +152,49 @@ test('Reader opens in its own tab and enforces sessions, CSRF, and file permissi
   }
 })
 
+test('Reader resizes the desktop sidebar and remembers its width across views', async ({ page }) => {
+  await page.goto('/reader/')
+  const sidebar = page.locator('.sidebar')
+  const divider = page.getByRole('separator', { name: /^(调整侧边栏宽度|Resize sidebar)$/ })
+  await expect(divider).toBeVisible()
+  await expect(divider).toHaveCSS('cursor', 'col-resize')
+
+  const { x, y, width, height } = (await divider.boundingBox())!
+  const startWidth = Number(await divider.getAttribute('aria-valuenow'))
+  const dragDistance = 180
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width / 2 + dragDistance, y + height / 2, { steps: 4 })
+  await expect(sidebar).toHaveCSS('width', `${startWidth + dragDistance}px`)
+  await page.mouse.up()
+  await page.reload()
+  await expect(sidebar).toHaveCSS('width', `${startWidth + dragDistance}px`)
+
+  await divider.press('ArrowLeft')
+  const savedWidth = `${startWidth + dragDistance - 16}px`
+  await expect(sidebar).toHaveCSS('width', savedWidth)
+  await button(page, '收起侧边栏').click()
+  await expect(divider).toHaveCount(0)
+  await button(page, '展开侧边栏').click()
+  await expect(sidebar).toHaveCSS('width', savedWidth)
+
+  await page.setViewportSize({ width: 900, height: 800 })
+  await expect(sidebar).toHaveCSS('width', '340px')
+  await expectNoHorizontalOverflow(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '展开侧边栏').click()
+  await expect(sidebar).toBeVisible()
+  await expect(sidebar).toHaveCSS('width', '320px')
+  await expect(divider).toHaveCount(0)
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(sidebar).toHaveCSS('width', savedWidth)
+  await sidebar.getByRole('link', { name: /^(推送消息|Push messages)$/ }).click()
+  await expect(page).toHaveURL(/view=pushMessages/)
+  await expect(divider).toBeVisible()
+  await expect(sidebar).toHaveCSS('width', savedWidth)
+})
+
 test('Reader preserves Markdown rendering, reading controls, and responsive layout', async ({ page }) => {
   test.setTimeout(45_000)
   const errors: string[] = []

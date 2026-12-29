@@ -143,7 +143,7 @@ export function useReaderScope() {
 
 export function createReaderScope(userId, environmentId) {
   const prefix = `sophia.reader.${userId}.`;
-  const storageKey = key => prefix + (key === 'prefs' ? key : `${environmentId}.${key}`);
+  const storageKey = key => prefix + (key === 'prefs' || key === 'sidebarWidth' ? key : `${environmentId}.${key}`);
   const url = endpoint => {
     const [path, queryString] = endpoint.split('?');
     const params = new URLSearchParams(queryString);

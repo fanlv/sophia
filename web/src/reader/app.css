@@ -4,7 +4,7 @@
   --line: #e6e9ee; --stroke: #dce1e9; --hover: #667b9a15; --subtle: #f3f5f8; --dialog: #fff;
   --shadow: 0 12px 42px rgba(20,32,55,.12), 0 2px 8px rgba(20,32,55,.05);
   --comment-bg: #fff1b8; --comment-bg-active: #ffdf78; --comment-soft: #fff9e6; --comment-accent: #b87409; --comment-border: #edd38b; --comment-badge-ink: #fff;
-  --side-size: clamp(252px, 19.5vw, 304px); --outline-size: clamp(206px, 17vw, 280px); --comments-size: clamp(296px, 23vw, 356px);
+  --outline-size: clamp(206px, 17vw, 280px); --comments-size: clamp(296px, 23vw, 356px);
   --bar: 65px; --edge: clamp(38px, 4.5vw, 72px); --right-gap: clamp(34px, 4vw, 68px);
   --body-font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   --mono: 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -50,8 +50,29 @@
 @keyframes reader-float { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
 
 /* Library */
-:where(.reader-app) .sidebar { display: flex; flex: none; flex-direction: column; width: var(--side-size); height: 100%; background: var(--side); border-right: 1px solid var(--line); }
+:where(.reader-app) .sidebar { position: relative; display: flex; flex: none; flex-direction: column; width: var(--side-size); height: 100%; background: var(--side); border-right: 1px solid var(--line); }
 :where(.reader-app) .sidebar:not(.shown) { display: none; }
+:where(.reader-app) .sidebar-resize {
+  position: absolute;
+  inset: 0 auto 0 100%;
+  z-index: 5;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+:where(.reader-app) .sidebar-resize::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  margin-block: auto;
+  width: 3px;
+  height: 32px;
+  border-radius: 2px;
+  background: var(--faint);
+}
+:where(.reader-app) .sidebar-resize:is(:hover, :focus-visible, [data-dragging])::before { background: var(--mark); }
+:where(.reader-app) .sidebar-resize:focus-visible { outline-offset: -2px; }
 :where(.reader-app) .brand-row { height: var(--bar); flex: none; padding: 3px 15px 0 22px; display: flex; align-items: center; justify-content: space-between; }
 :where(.reader-app) .brand { display: flex; align-items: center; gap: 10px; font: bold 27px/1 Georgia, 'Times New Roman', serif; letter-spacing: -1.05px; }
 :where(.reader-app) .brand img { transform: translateY(-1px); }
@@ -358,8 +379,8 @@
   :where(.reader-app) .tools .sep { margin: 0 3px; }
 }
 @media (max-width: 820px) {
-  .reader-app { --bar: 56px; --side-size: min(84vw, 320px); --edge: clamp(21px, 6vw, 55px); }
-  :where(.reader-app) .sidebar { position: fixed; z-index: 15; inset: 0 auto 0 0; box-shadow: var(--shadow); animation: reader-float .16s ease; }
+  .reader-app { --bar: 56px; --edge: clamp(21px, 6vw, 55px); }
+  :where(.reader-app) .sidebar { position: fixed; z-index: 15; inset: 0 auto 0 0; width: min(84vw, 320px); box-shadow: var(--shadow); animation: reader-float .16s ease; }
   :where(.reader-app) .sidebar .brand-row { padding-top: 7px; }
   :where(.reader-app) .folder-name, :where(.reader-app) .file-name, :where(.reader-app) .shortcut, :where(.reader-app) .search-trigger, :where(.reader-app) .add-directory { height: 43px; }
   :where(.reader-app) .reader-environment { height: 43px; }

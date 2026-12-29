@@ -156,7 +156,9 @@
     "downloading": "下载中…"
   },
   "reader": {
-    "noDirectories": "暂无目录"
+    "noDirectories": "暂无目录",
+    "resizeSidebar": "调整侧边栏宽度",
+    "sidebarWidth": "{{width}} 像素"
   },
   "filePreview": {
     "noFile": "未指定文件",
