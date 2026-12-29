@@ -148,7 +148,7 @@ struct GraphRunView: View {
                         .foregroundStyle(SophiaTheme.secondaryText)
                     Text(statusLabel(status))
                         .font(.sophia(.regular, weight: .bold))
-                        .foregroundStyle(SophiaTheme.statusColor(colorStatus(status)))
+                        .foregroundStyle(runStatusColor)
                 }
                 Spacer()
                 if let progress {
@@ -161,7 +161,7 @@ struct GraphRunView: View {
                 GraphInfoChip(title: "VERSION", value: run.map { "V\($0.currentVersion)" } ?? "—")
             }
             ProgressView(value: completionFraction)
-                .tint(SophiaTheme.statusColor(colorStatus(status)))
+                .tint(runStatusColor)
             HStack(spacing: 14) {
                 metric("RUN", progress?.runningCount ?? 0, SophiaTheme.running)
                 metric("FAIL", progress?.failedCount ?? 0, SophiaTheme.failed)
@@ -279,6 +279,9 @@ struct GraphRunView: View {
                     Text("\(groups.count) 个")
                         .font(.sophia(.compact, weight: .medium))
                         .foregroundStyle(SophiaTheme.secondaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(SophiaTheme.elevated, in: Capsule())
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
@@ -356,12 +359,13 @@ struct GraphRunView: View {
         )
     }
 
-    private func colorStatus(_ status: String) -> String {
+    private var runStatusColor: Color {
         switch status {
-        case "running", "pending", "stepStopping", "sessionStopping", "awaitingInput", "recovering": "running"
-        case "completed": "completed"
-        case "failed", "timedOut": "failed"
-        default: "stopped"
+        case "running", "stepStopping", "sessionStopping", "recovering": SophiaTheme.connecting
+        case "awaitingInput", "stepStopped", "sessionStopped", "stopped": SophiaTheme.warning
+        case "completed": SophiaTheme.accentDeep
+        case "failed", "timedOut": SophiaTheme.failed
+        default: SophiaTheme.secondaryText
         }
     }
 
@@ -798,6 +802,7 @@ private struct GraphSessionRow: View {
                 .foregroundStyle(statusColor)
                 .frame(width: 38, height: 38)
                 .background(statusColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 7) {
                     Text("Session #\(number)")
@@ -813,6 +818,7 @@ private struct GraphSessionRow: View {
                     .lineLimit(1)
                 HStack(spacing: 8) {
                     Text(group.statusLabel)
+                        .foregroundStyle(statusColor)
                     if let startedAt = group.firstStartedAt {
                         Text(GraphFormatters.dateTime(startedAt))
                     }
@@ -821,7 +827,7 @@ private struct GraphSessionRow: View {
                     }
                 }
                 .font(.sophia(.compact, weight: .medium, design: .monospaced))
-                .foregroundStyle(statusColor)
+                .foregroundStyle(SophiaTheme.secondaryText)
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")
@@ -844,10 +850,10 @@ private struct GraphSessionRow: View {
 
     private var statusColor: Color {
         switch group.status {
-        case "running": SophiaTheme.running
+        case "running": SophiaTheme.connecting
         case "failed": SophiaTheme.failed
-        case "interrupted": SophiaTheme.stopped
-        default: SophiaTheme.success
+        case "interrupted": SophiaTheme.warning
+        default: SophiaTheme.accentDeep
         }
     }
 }

@@ -390,11 +390,18 @@ struct UserMessageBubble<FooterActions: View>: View {
                     AuthenticatedFile(attachment: attachment)
                 }
                 if !displayContent.isEmpty {
-                    MarkdownMessageView(text: displayContent, tone: .user)
+                    if message.isShellOutput {
+                        ShellMessageText(text: displayContent)
+                            .padding(9)
+                            .background(SophiaTheme.canvas, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(SophiaTheme.divider))
+                    } else {
+                        MarkdownMessageView(text: displayContent, tone: .user)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, message.isShellOutput ? 4 : 16)
+            .padding(.vertical, message.isShellOutput ? 4 : 12)
             .frame(maxWidth: SophiaChatMetrics.userBubbleMaxWidth(contentWidth: contentWidth), alignment: .leading)
             .background(SophiaTheme.accent, in: UnevenRoundedRectangle(
                 topLeadingRadius: 17, bottomLeadingRadius: 17, bottomTrailingRadius: 5, topTrailingRadius: 17, style: .continuous
@@ -581,7 +588,6 @@ struct AssistantMessageCard<FooterActions: View>: View {
 
     @Environment(\.locale) private var locale
     @State private var showsTextSelection = false
-    @ScaledMetric(relativeTo: .footnote) private var shellLineSpacing: CGFloat = 2.5
 
     private var hasBody: Bool { !message.content.isEmpty || !message.imagePaths.isEmpty }
 
@@ -709,12 +715,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
             Divider().overlay(SophiaTheme.divider.opacity(0.7))
             images
             if !message.content.isEmpty {
-                Text(message.content)
-                    .font(.chat(.detail, design: .monospaced))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .lineSpacing(shellLineSpacing)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                ShellMessageText(text: message.content)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -723,6 +724,20 @@ struct AssistantMessageCard<FooterActions: View>: View {
         .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(SophiaTheme.divider, lineWidth: 1))
         .shadow(color: Color.black.opacity(0.035), radius: 8, y: 2)
+    }
+}
+
+private struct ShellMessageText: View {
+    let text: String
+    @ScaledMetric(relativeTo: .footnote) private var lineSpacing: CGFloat = 2.5
+
+    var body: some View {
+        Text(text)
+            .font(.chat(.detail, design: .monospaced))
+            .foregroundStyle(SophiaTheme.primaryText)
+            .lineSpacing(lineSpacing)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

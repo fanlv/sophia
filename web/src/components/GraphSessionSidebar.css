@@ -2,7 +2,7 @@
   width: 220px;
   min-width: 220px;
   background: var(--surface);
-  border-right: 1px solid #dbe4dd;
+  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -11,21 +11,25 @@
 .graph-session-sidebar-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   padding: 12px 14px;
-  border-bottom: 1px solid #e7eee9;
+  border-bottom: 1px solid var(--border);
+}
+
+.graph-session-sidebar-header > .duration-badge {
+  margin-left: auto;
 }
 
 .graph-session-sidebar-title {
   font-size: var(--text-control);
   font-weight: 600;
-  color: #2d3d32;
+  color: var(--fg);
 }
 
 .graph-session-sidebar-count {
   font-size: 11px;
-  background: #edf3ee;
-  color: #5d6c62;
+  background: var(--elevated);
+  color: var(--muted);
   padding: 1px 6px;
   border-radius: 10px;
   font-weight: 500;
@@ -38,24 +42,32 @@
 }
 
 .graph-session-sidebar-item {
+  display: block;
+  width: 100%;
+  min-height: var(--touch-target-size);
   padding: 8px 10px;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
   margin-bottom: 2px;
-  transition: background 0.15s;
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
 .graph-session-sidebar-item:hover {
-  background: #f8fbf8;
+  background: var(--surface-hover);
 }
 
-.graph-session-sidebar-item.active {
+.graph-session-sidebar-item[aria-current="true"] {
   background: var(--accent-soft-surface);
-  border: 1px solid #b7dfc1;
+  border-color: var(--accent);
 }
 
-.graph-session-sidebar-item:not(.active) {
-  border: 1px solid transparent;
+.graph-session-sidebar-item[aria-current="true"]:hover {
+  background: var(--accent-soft-strong);
 }
 
 .graph-session-sidebar-item-header {
@@ -65,50 +77,55 @@
 }
 
 .graph-session-sidebar-item-icon {
-  font-size: var(--text-caption);
   width: 16px;
-  text-align: center;
+  height: 14px;
+  flex: none;
 }
 
 .graph-session-sidebar-item.completed .graph-session-sidebar-item-icon {
-  color: #15803d;
-  font-weight: 700;
+  color: var(--success);
 }
 
 .graph-session-sidebar-item.failed .graph-session-sidebar-item-icon {
-  color: #b91c1c;
-  font-weight: 700;
+  color: var(--danger);
 }
 
 .graph-session-sidebar-item.running .graph-session-sidebar-item-icon {
-  color: var(--accent);
+  color: var(--connecting);
+}
+
+.graph-session-sidebar-item.interrupted .graph-session-sidebar-item-icon {
+  color: var(--warn);
 }
 
 .graph-session-sidebar-item-label {
   font-size: var(--text-control);
-  font-weight: 500;
-  color: #1c2b21;
+  font-weight: 600;
   flex: 1;
 }
 
 .graph-session-sidebar-item-rounds {
   font-size: 11px;
-  color: #7a897f;
+  color: var(--muted);
   font-weight: 400;
 }
 
 .graph-session-sidebar-item-meta {
-  display: flex;
-  gap: 8px;
+  display: block;
+  line-height: 1;
   margin-top: 2px;
   padding-left: 22px;
+}
+
+.graph-session-sidebar-item-meta > .duration-badge {
+  margin-left: 0;
 }
 
 .graph-session-sidebar-empty {
   padding: 20px 14px;
   text-align: center;
   font-size: var(--text-caption);
-  color: #7a897f;
+  color: var(--muted);
 }
 
 @media (max-width: 768px) {

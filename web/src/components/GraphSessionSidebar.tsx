@@ -1,5 +1,7 @@
-import { useMemo, useEffect, useRef, useCallback } from 'react';
-import { GraphSessionEntry } from '../hooks/useJobChat';
+import { Check, Hourglass, Pause, X } from 'lucide-react';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { GraphSessionEntry } from '../hooks/useJobChat';
 import { DurationBadge } from './DurationBadge';
 import './GraphSessionSidebar.css';
 
@@ -20,21 +22,17 @@ interface GraphSessionSidebarProps {
   onSelectSession: (sessionId: string) => void;
 }
 
+const sessionStatusIcons = {
+  completed: Check,
+  failed: X,
+  running: Hourglass,
+  interrupted: Pause,
+};
+
 export function GraphSessionSidebar({ sessions, status = 'idle', activeSessionId, onSelectSession }: GraphSessionSidebarProps) {
-  const activeRef = useRef<HTMLDivElement | null>(null);
-  const scrolledRef = useRef(false);
-
-  // Scroll active session into view on first render / when activeSessionId changes
-  useEffect(() => {
-    scrolledRef.current = false;
-  }, [activeSessionId]);
-
-  const activeItemRef = useCallback((node: HTMLDivElement | null) => {
-    activeRef.current = node;
-    if (node && !scrolledRef.current) {
-      scrolledRef.current = true;
-      node.scrollIntoView({ block: 'nearest' });
-    }
+  const { t } = useTranslation();
+  const activeItemRef = useCallback((node: HTMLButtonElement | null) => {
+    node?.scrollIntoView({ block: 'nearest' });
   }, []);
 
   const groups = useMemo(() => {
@@ -99,7 +97,7 @@ export function GraphSessionSidebar({ sessions, status = 'idle', activeSessionId
   }, [status]);
 
   return (
-    <div className="graph-session-sidebar" data-testid="graph-session-sidebar" data-graph-status={status}>
+    <div id="graph-session-sidebar" className="graph-session-sidebar" data-testid="graph-session-sidebar" data-graph-status={status}>
       <div className="graph-session-sidebar-header">
         <span className="graph-session-sidebar-title">Sessions</span>
         <span className="graph-session-sidebar-count">{groups.length}</span>
@@ -112,48 +110,43 @@ export function GraphSessionSidebar({ sessions, status = 'idle', activeSessionId
         )}
       </div>
       <div className="graph-session-sidebar-list" data-testid="graph-session-list">
-        {groups.map((g, idx) => (
-          <div
-            key={g.sessionId}
-            ref={g.sessionId === activeSessionId ? activeItemRef : undefined}
-            className={`graph-session-sidebar-item ${g.sessionId === activeSessionId ? 'active' : ''} ${g.status}`}
-            data-testid="graph-session-item"
-            data-session-id={g.sessionId}
-            data-session-status={g.status}
-            data-active={g.sessionId === activeSessionId ? 'true' : 'false'}
-            onClick={() => onSelectSession(g.sessionId)}
-          >
-            <div className="graph-session-sidebar-item-header">
-              <span className="graph-session-sidebar-item-icon">
-                {g.status === 'running' ? '⏳'
-                  : g.status === 'completed' ? '✓'
-                  : g.status === 'interrupted' ? '⏸'
-                  : '✗'}
+        {groups.map((g, idx) => {
+          const active = g.sessionId === activeSessionId;
+          const StatusIcon = sessionStatusIcons[g.status];
+          const statusLabel = g.status === 'interrupted' ? t('graph.runInspector.instanceStatus.interrupted') : t(`graph.status.${g.status}`);
+          return (
+            <button
+              type="button"
+              key={g.sessionId}
+              ref={active ? activeItemRef : undefined}
+              className={`graph-session-sidebar-item ${g.status}`}
+              aria-current={active || undefined}
+              data-testid="graph-session-item"
+              data-session-id={g.sessionId}
+              data-session-status={g.status}
+              data-active={active}
+              onClick={() => onSelectSession(g.sessionId)}
+            >
+              <span className="graph-session-sidebar-item-header">
+                <StatusIcon className="graph-session-sidebar-item-icon" role="img" aria-label={statusLabel} strokeWidth={2.5} />
+                <span className="graph-session-sidebar-item-label">Session #{idx + 1}</span>
+                <span className="graph-session-sidebar-item-rounds">
+                  {g.entries.length} round{g.entries.length !== 1 ? 's' : ''}
+                </span>
               </span>
-              <span className="graph-session-sidebar-item-label">
-                Session #{idx + 1}
-              </span>
-              <span className="graph-session-sidebar-item-rounds">
-                {g.entries.length} round{g.entries.length !== 1 ? 's' : ''}
-              </span>
-            </div>
-            <div className="graph-session-sidebar-item-meta">
-              {(g.status === 'running' ? g.runningStartedAts.length > 0 || g.totalDurationMs > 0 : g.totalDurationMs > 0) && (
-                <DurationBadge
-                  // Keep a single <DurationBadge> instance across the
-                  // running → completed transition so its internal
-                  // monotonic-clamp ref survives. Switching to a plain
-                  // <span> on completion would unmount the badge and drop
-                  // the ref, re-introducing the visible "jump back" at the
-                  // completion instant.
-                  startedAt={g.status === 'running' ? g.runningStartedAts : undefined}
-                  baseMs={g.totalDurationMs}
-                  variant="total"
-                />
+              {(g.totalDurationMs > 0 || g.runningStartedAts.length > 0) && (
+                <span className="graph-session-sidebar-item-meta">
+                  <DurationBadge
+                    // Preserve the badge across completion so the elapsed time cannot jump back.
+                    startedAt={g.status === 'running' ? g.runningStartedAts : undefined}
+                    baseMs={g.totalDurationMs}
+                    variant="total"
+                  />
+                </span>
               )}
-            </div>
-          </div>
-        ))}
+            </button>
+          );
+        })}
         {groups.length === 0 && (
           <div className="graph-session-sidebar-empty" data-testid="graph-session-empty">{emptyText}</div>
         )}

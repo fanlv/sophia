@@ -488,7 +488,7 @@
 
 .jobchat-loading-text {
   font-size: 13px;
-  color: #5d6c62;
+  color: var(--muted);
   letter-spacing: 0.2px;
 }
 
@@ -506,7 +506,7 @@
   gap: 10px;
   height: 100%;
   padding: 24px;
-  color: #991b1b;
+  color: var(--danger);
   text-align: center;
 }
 
@@ -520,10 +520,10 @@
 
 .graph-session-load-error button {
   padding: 6px 14px;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  background: #fff;
-  color: #991b1b;
+  border: 1px solid var(--control-border-invalid);
+  border-radius: var(--radius-control);
+  background: var(--danger-soft);
+  color: var(--on-danger-soft);
   cursor: pointer;
 }
 
@@ -714,17 +714,9 @@
     justify-content: center;
     width: 36px;
     height: 36px;
-    border: 1px solid #dbe4dd;
-    border-radius: 8px;
-    background: var(--surface);
-    color: #46564b;
     cursor: pointer;
     font-size: 14px;
     flex-shrink: 0;
-  }
-
-  .graph-session-sidebar-toggle:active {
-    background: #edf3ee;
   }
 
   .graph-session-sidebar-overlay {

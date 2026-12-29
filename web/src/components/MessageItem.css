@@ -486,6 +486,19 @@
   word-break: break-word;
 }
 
+.user-bubble:has(.shell-content) {
+  --user-bubble-pad-y: 4px;
+  --user-bubble-pad-x: 4px;
+}
+
+.user-bubble .shell-content {
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-menu);
+  background: var(--canvas);
+  color: var(--fg);
+}
+
 .markdown-content > *:first-child {
   margin-top: 0;
 }

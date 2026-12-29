@@ -1176,7 +1176,15 @@ export function JobChat(props: JobChatProps) {
           {!isReadonly && (
             <>
               {isGraph && (
-                <button className="graph-session-sidebar-toggle" onClick={() => setGraphSessionSidebarOpen(!graphSessionSidebarOpen)} title="Sessions" data-testid="graph-session-toggle">
+                <button
+                  type="button"
+                  className="graph-session-sidebar-toggle"
+                  onClick={() => setGraphSessionSidebarOpen(!graphSessionSidebarOpen)}
+                  aria-expanded={graphSessionSidebarOpen}
+                  aria-controls="graph-session-sidebar"
+                  title="Sessions"
+                  data-testid="graph-session-toggle"
+                >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <rect x="3" y="3" width="18" height="18" rx="2" />
                     <line x1="9" y1="3" x2="9" y2="21" />

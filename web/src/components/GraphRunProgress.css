@@ -152,11 +152,6 @@
   background: var(--surface-hover);
 }
 
-.graph-run-action:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 .graph-run-action svg {
   width: 15px;
   height: 15px;
@@ -185,6 +180,13 @@
 .graph-run-action.danger {
   border-color: var(--control-border-invalid);
   color: var(--danger);
+}
+
+.graph-run-action:disabled {
+  background: var(--elevated);
+  border-color: var(--border);
+  color: var(--muted-2);
+  cursor: not-allowed;
 }
 
 .graph-run-bar-wrapper {
