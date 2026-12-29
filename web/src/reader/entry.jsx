@@ -42,6 +42,7 @@ function ReaderPage({ userId, canReadPush, canShare }) {
     if (id === 'local') url.searchParams.delete('environmentId');
     else url.searchParams.set('environmentId', id);
     url.searchParams.delete('path');
+    url.hash = '';
     window.history.replaceState(window.history.state, '', url);
     selection.save('environment', id);
     setEnvironmentId(id);

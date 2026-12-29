@@ -400,15 +400,25 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
       setRoots(trees);
       if (!catalog) reloadOpenedDirs();
       const pendingUrlPath = !addedId && !catalog ? initialUrlPath.current : '';
-      if (pendingUrlPath) initialUrlPath.current = '';
-      let openedDirectFromUrl = false;
+      let openedFromUrl = false;
       if (pendingUrlPath) {
-        const err = await openDirectPath(pendingUrlPath, { anchor: currentAnchor() });
-        if (signal.aborted) return;
-        if (!err) openedDirectFromUrl = true;
-        else notify(err);
+        initialUrlPath.current = '';
+        const anchor = currentAnchor();
+        const savedFile = window.history.state?.readerFile;
+        if (savedFile?.path === pendingUrlPath) {
+          // A reload reuses the document and expands its folder if it is already open.
+          const key = fileFullPath(next.get(savedFile.key)) === pendingUrlPath ? savedFile.key : directKey(pendingUrlPath);
+          setCursor({ key, anchor, past: [], future: [] });
+          if (isDirectKey(key)) expandOpenedPath(makeDirectFile(pendingUrlPath).dir);
+          openedFromUrl = true;
+        } else {
+          const err = await openDirectPath(pendingUrlPath, { anchor });
+          if (signal.aborted) return;
+          if (!err) openedFromUrl = true;
+          else notify(err);
+        }
       }
-      if (!openedDirectFromUrl) {
+      if (!openedFromUrl) {
         const resolvedKey = first?.key || [activeRef.current, last].find(hasKey) || next.keys().next().value || '';
         setCursor(prev => {
           const key = first?.key || [prev.key, last].find(hasKey) || next.keys().next().value || '';
@@ -425,7 +435,7 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
         notify(count ? `目录已添加，共 ${count} 个文件` : '目录已添加，未找到可阅读的文件');
         setCollapsed(false); setFocus(false); setSource(false);
       } else if (catalog) notify('已移除目录，原文件未改动');
-      else if (roots.length && !openedDirectFromUrl) notify('文库已刷新');
+      else if (roots.length && !openedFromUrl) notify('文库已刷新');
       if (catalog) setDraw('');
     } catch (e) {
       if (!signal.aborted) setIssue(e.message);
@@ -464,6 +474,19 @@ export function Reader({ environments, environmentId, onEnvironmentChange, canRe
     if (file?.direct) setReloadTick(t => t + 1);
     rescan();
   }, [file?.direct, rescan]);
+
+  useEffect(() => {
+    if (!activeFilePath && (loading || issue)) return;
+    const url = new URL(window.location.href);
+    if (activeFilePath) url.searchParams.set('path', activeFilePath);
+    else url.searchParams.delete('path');
+    if (activeFilePath || environmentId !== 'local') url.searchParams.set('environmentId', environmentId);
+    url.hash = activeFilePath && cursor.anchor ? encodeURIComponent(cursor.anchor) : '';
+    const state = window.history.state;
+    if (url.href === window.location.href && (!state?.readerFile || state.readerFile.key === active)) return;
+    const readerFile = activeFilePath ? { path: activeFilePath, key: active } : null;
+    window.history.replaceState({ ...state, readerFile }, '', url);
+  }, [active, activeFilePath, cursor.anchor, environmentId, issue, loading]);
 
   useEffect(() => {
     if (!file) { document.title = 'Reader · 本地阅读器'; return; }

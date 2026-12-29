@@ -331,9 +331,11 @@ test('Reader preserves Markdown rendering, reading controls, and responsive layo
 
   await articleLink.click()
   await expect(title(page)).toHaveText('山行')
+  await expect(page).toHaveURL(url => url.searchParams.get('path') === article && decodeURIComponent(url.hash) === '#山脊')
   await expect.poll(() => reading.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
   await button(page, '后退').click()
   await expect(title(page)).toHaveText('Markdown 速查')
+  await expect(page).toHaveURL(url => url.searchParams.get('path') === guide && !url.hash)
   await page.keyboard.press('Alt+ArrowRight')
   await expect(title(page)).toHaveText('山行')
   await button(page, '更多').click()
@@ -350,7 +352,7 @@ test('Reader preserves Markdown rendering, reading controls, and responsive layo
   expect(external).toEqual([])
 })
 
-directoryTest('Reader browses multiple directories, persists the library, and refreshes files', async ({ page }) => {
+directoryTest('Reader browses multiple directories, persists the library, and refreshes files', async ({ page, directoryAccount }) => {
   await clipboardFixture(page)
   const dir = await fixture('folders')
   const saved = path.join(dir, '常驻文库')
@@ -419,9 +421,12 @@ directoryTest('Reader browses multiple directories, persists the library, and re
   await expect(tree(page).getByRole('button', { name: '上层.md' })).toBeVisible()
   await button(page, '清单.txt').click()
   await expect(page.locator('.literal')).toHaveText('清单初始内容')
-  await writeFile(path.join(first, '清单.txt'), '刷新后的内容')
+  const checklist = path.join(first, '清单.txt')
+  await expect(page).toHaveURL(url => url.searchParams.get('path') === checklist && url.searchParams.get('environmentId') === 'local')
+  await writeFile(checklist, '刷新后的内容')
   await button(page, '刷新目录和正文').click()
   await expect(page.locator('.literal')).toHaveText('刷新后的内容')
+  await page.evaluate(key => localStorage.removeItem(key), `sophia.reader.${directoryAccount.userId}.local.recent`)
   await page.reload()
   await expect(page.locator('.literal')).toHaveText('刷新后的内容')
   await expect(page.locator('.opened-folder.root')).toHaveCount(2)
@@ -1027,6 +1032,7 @@ test('Reader uses the selected environment for its library, comments and shares'
     await environment.selectOption(id)
     await expect(title(page)).toHaveText('远程说明')
     await expect(page.locator('.comment-badge')).toHaveText('1')
+    await expect(page).toHaveURL(url => url.searchParams.get('path') === remoteFile && url.searchParams.get('environmentId') === id)
     await page.reload()
     await expect(environment).toHaveValue(id)
     await expect(title(page)).toHaveText('远程说明')
