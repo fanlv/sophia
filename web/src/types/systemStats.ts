@@ -12,6 +12,7 @@ export interface SystemStats {
   memory: SystemCapacityStats | null;
   disk: SystemDiskStats | null;
   dataDisk?: SystemDiskStats;
+  disks?: SystemDiskStats[];
   errors: string[];
 }
 
@@ -24,6 +25,13 @@ export interface SystemCapacityStats {
 
 export interface SystemDiskStats extends SystemCapacityStats {
   path: string;
+  name?: string;
+  device?: string;
   filesystem?: string;
   solidState?: boolean;
+  usageUnavailable?: boolean;
+}
+
+export function systemDisks(report: SystemStats | null | undefined) {
+  return report?.disks ?? [report?.disk, report?.dataDisk].filter((disk): disk is SystemDiskStats => disk != null);
 }

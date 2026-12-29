@@ -7,16 +7,17 @@ import './UsageRing.css';
 
 type TipPlacement = 'top' | 'bottom';
 
-export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'top' }: {
+export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'top', scrollable = false }: {
   tip: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
   onActivate?: () => void;
   placement?: TipPlacement;
+  scrollable?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [pos, setPos] = useState({ left: 0, top: 0, arrowOffset: 0 });
+  const [pos, setPos] = useState({ left: 0, top: 0, arrowOffset: 0, availableHeight: 0 });
   const ref = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
   const tipId = useId();
@@ -31,7 +32,8 @@ export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'to
     const inset = tooltip.getBoundingClientRect().width / 2 + 8;
     const left = Math.max(inset, Math.min(center, document.documentElement.clientWidth - inset));
     const top = placement === 'bottom' ? box.bottom + 6 : box.top - 6;
-    setPos({ left, top, arrowOffset: center - left });
+    const room = placement === 'bottom' ? document.documentElement.clientHeight - top : top;
+    setPos({ left, top, arrowOffset: center - left, availableHeight: Math.max(32, room - 16) });
   }, [placement]);
 
   useLayoutEffect(() => {
@@ -48,11 +50,12 @@ export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'to
   useEffect(() => {
     if (!pinned) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setPinned(false);
+      const target = event.target as Node;
+      if (!ref.current?.contains(target) && (!scrollable || !tipRef.current?.contains(target))) setPinned(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [pinned]);
+  }, [pinned, scrollable]);
 
   return (
     <button
@@ -61,11 +64,16 @@ export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'to
       className="usage-tip-anchor"
       aria-label={ariaLabel}
       aria-describedby={visible ? tipId : undefined}
-      onClick={() => {
+      onClick={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
         setPinned((value) => !value);
         onActivate?.();
       }}
-      onBlur={() => setPinned(false)}
+      onBlur={(event) => {
+        if (!scrollable || (!ref.current?.contains(event.relatedTarget) && !tipRef.current?.contains(event.relatedTarget))) {
+          setPinned(false);
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           setPinned(false);
@@ -80,12 +88,15 @@ export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'to
         <span
           ref={tipRef}
           id={tipId}
-          className="usage-ring-tip"
+          className={`usage-ring-tip${scrollable && pinned ? ' usage-ring-tip-interactive' : ''}`}
           role="tooltip"
           data-placement={placement}
-          style={{ left: pos.left, top: pos.top, '--usage-tip-arrow-offset': `${pos.arrowOffset}px` } as CSSProperties}
+          style={{
+            left: pos.left, top: pos.top, '--usage-tip-arrow-offset': `${pos.arrowOffset}px`,
+            '--usage-tip-available-height': `${pos.availableHeight}px`,
+          } as CSSProperties}
         >
-          {tip}
+          {scrollable ? <span className="usage-ring-tip-scroll" tabIndex={pinned ? 0 : undefined}>{tip}</span> : tip}
         </span>,
         ref.current?.closest('dialog[open]') ?? document.body,
       )}
@@ -116,7 +127,7 @@ const stroke = 3;
 const center = size / 2;
 const radius = (size - stroke) / 2;
 
-export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, fitLabel, placement }: {
+export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, fitLabel, placement, scrollable }: {
   percent?: number;
   label?: string;
   icon?: ReactNode;
@@ -127,6 +138,7 @@ export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption
   labelOutside?: boolean;
   fitLabel?: boolean;
   placement?: TipPlacement;
+  scrollable?: boolean;
 }) {
   const used = Math.max(0, Math.min(100, percent ?? 0));
   const color = tone ?? (used >= 80 ? 'pct-hi' : used >= 50 ? 'pct-mid' : 'pct-lo');
@@ -135,7 +147,7 @@ export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption
     : undefined;
 
   return (
-    <HoverTip tip={title} ariaLabel={ariaLabel ?? (typeof title === 'string' ? title : undefined)} placement={placement}>
+    <HoverTip tip={title} ariaLabel={ariaLabel ?? (typeof title === 'string' ? title : undefined)} placement={placement} scrollable={scrollable}>
       <span className={`usage-ring ${color}${labelOutside ? ' usage-ring-label-outside' : ''}`}>
         <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
           <circle className="usage-ring-track" cx={center} cy={center} r={radius} strokeWidth={stroke} fill="none" />

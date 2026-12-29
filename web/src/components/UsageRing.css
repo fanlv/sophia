@@ -112,6 +112,17 @@
   border-top-color: #1c2b21;
 }
 
+.usage-ring-tip-interactive {
+  pointer-events: auto;
+}
+
+.usage-ring-tip-scroll {
+  display: block;
+  max-height: var(--usage-tip-available-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .usage-ring-tip[data-placement='bottom'] {
   transform: translateX(-50%);
 }

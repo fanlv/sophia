@@ -422,6 +422,18 @@ struct SystemStatsReport: Decodable, Sendable {
     var platform: String? = nil
     var platformVersion: String? = nil
     var kernelVersion: String? = nil
+    var disks: [SystemDiskStats]? = nil
+
+    var storageVolumes: [SystemDiskStats] {
+        disks ?? [disk, dataDisk].compactMap { $0 }
+    }
+
+    func diskTitle(_ volume: SystemDiskStats, locale: Locale) -> String {
+        if volume.path == disk?.path { return "系统盘".localized(in: locale) }
+        if let name = volume.name, !name.isEmpty { return name }
+        if volume.path == dataDisk?.path { return "Sophia 数据盘".localized(in: locale) }
+        return volume.path
+    }
 }
 
 struct SystemCPUStats: Decodable, Sendable {
@@ -445,6 +457,9 @@ struct SystemDiskStats: Decodable, Sendable {
     let usagePercent: Double
     var filesystem: String? = nil
     var solidState: Bool? = nil
+    var name: String? = nil
+    var device: String? = nil
+    var usageUnavailable: Bool? = nil
 }
 
 struct UsageStatsReport: Decodable, Sendable {

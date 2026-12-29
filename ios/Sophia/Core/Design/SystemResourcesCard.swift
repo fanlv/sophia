@@ -201,16 +201,23 @@ struct SystemResourcesCard: View {
                         .font(.sophia(.detail))
                         .monospacedDigit()
                 }
-                if let dataDisk = report?.dataDisk {
-                    Divider().overlay(SophiaTheme.divider)
-                    LabeledContent {
-                        Text(compactCapacity(used: dataDisk.usedBytes, total: dataDisk.totalBytes))
-                    } label: {
-                        Text("Sophia 数据盘")
+                if let report {
+                    let otherVolumes = report.storageVolumes.filter { $0.path != report.disk?.path }
+                    if !otherVolumes.isEmpty {
+                        Divider().overlay(SophiaTheme.divider)
                     }
-                    .font(.sophia(.detail))
-                    .monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
+                    ForEach(otherVolumes, id: \.path) { disk in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(report.diskTitle(disk, locale: locale))
+                                .font(.sophia(.detail, weight: .semibold))
+                            Text(diskSummary(disk))
+                                .font(.sophia(.detail))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .monospacedDigit()
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
+                    }
                 }
                 errorButton
             }
@@ -314,11 +321,10 @@ struct SystemResourcesCard: View {
                 Text(capacity(used: memory.usedBytes, total: memory.totalBytes))
                 Text(available(memory.availableBytes))
             }
-            if let disk = report?.disk {
-                diskDetails("磁盘", disk)
-            }
-            if let dataDisk = report?.dataDisk {
-                diskDetails("Sophia 数据盘", dataDisk)
+            if let report {
+                ForEach(report.storageVolumes, id: \.path) { disk in
+                    diskDetails(report.diskTitle(disk, locale: locale), disk)
+                }
             }
             if let sampledAt = report?.sampledAt, let date = sampleDate(sampledAt) {
                 Text(String(format: "更新于 %@".localized(in: locale), date.formatted(.dateTime.hour().minute().second().locale(locale))))
@@ -330,15 +336,26 @@ struct SystemResourcesCard: View {
         .textSelection(.enabled)
     }
 
-    private func diskDetails(_ title: LocalizedStringKey, _ disk: SystemDiskStats) -> some View {
-        Group {
-            Text(title)
+    private func diskDetails(_ title: String, _ disk: SystemDiskStats) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: title)
                 .foregroundStyle(SophiaTheme.primaryText)
-            Text(capacity(used: disk.usedBytes, total: disk.totalBytes))
-            Text(available(disk.availableBytes))
+            if disk.usageUnavailable == true {
+                Text(diskSummary(disk))
+            } else {
+                Text("\(capacity(used: disk.usedBytes, total: disk.totalBytes)) · \(percent(disk.usagePercent))")
+                Text(available(disk.availableBytes))
+            }
             Text(disk.path)
                 .font(.sophia(.compact, design: .monospaced))
         }
+    }
+
+    private func diskSummary(_ disk: SystemDiskStats) -> String {
+        if disk.usageUnavailable == true {
+            return disk.totalBytes > 0 ? "\(bytes(disk.totalBytes)) · \(unavailableText)" : unavailableText
+        }
+        return "\(compactCapacity(used: disk.usedBytes, total: disk.totalBytes)) · \(percent(disk.usagePercent))"
     }
 
     private func byteParts(_ value: UInt64) -> (value: String, unit: String) {

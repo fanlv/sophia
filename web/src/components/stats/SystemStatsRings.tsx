@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useSystemStats } from '../../hooks/useSystemStats';
-import type { SystemCapacityStats } from '../../types/systemStats';
-import { formatCompactCapacity } from '../../utils/bytes';
+import { systemDisks, type SystemCapacityStats } from '../../types/systemStats';
+import { formatBytes, formatCompactCapacity } from '../../utils/bytes';
 import { UsageErrorTip, UsageRing } from '../UsageRing';
 import './SystemStatsRings.css';
 
@@ -14,7 +14,7 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
     ? formatCompactCapacity(value.usedBytes, value.totalBytes, locale)
     : undefined;
   const unavailable = t(loading && !data ? 'stats.system.loading' : 'stats.system.unavailable');
-  const dataDiskCapacity = capacity(data?.dataDisk);
+  const disks = systemDisks(data);
 
   const metrics = [
     {
@@ -65,13 +65,22 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
             caption={showPercentages ? displayedPercent ?? '—' : undefined}
             tone={used >= 90 ? 'pct-hi' : used >= 75 ? 'pct-mid' : 'pct-lo'}
             ariaLabel={[label, status, detail].filter(Boolean).join(' · ')}
-            title={<>
+            scrollable={id === 'disk' && disks.length > 1}
+            title={id === 'disk' && disks.length > 0 ? disks.map(disk => {
+              const diskLabel = disk.path === data?.disk?.path
+                ? t('executionEnvironments.systemDisk')
+                : disk.name || (disk.path === data?.dataDisk?.path ? t('stats.system.dataDisk') : disk.path);
+              const diskStatus = disk.usageUnavailable ? unavailable : percent.format(disk.usagePercent / 100);
+              const diskCapacity = disk.usageUnavailable
+                ? (disk.totalBytes > 0 ? formatBytes(disk.totalBytes, locale) : undefined)
+                : capacity(disk);
+              return <span key={disk.path} className="system-stats-disk-tip">
+                <span className="usage-tip-line usage-tip-head">{diskLabel} · {diskStatus}</span>
+                {diskCapacity && <span className="usage-tip-line">{diskCapacity}</span>}
+              </span>;
+            }) : <>
               <span className="usage-tip-line usage-tip-head">{label} · {status}</span>
               {detail && <span className="usage-tip-line">{detail}</span>}
-              {id === 'disk' && dataDiskCapacity && <>
-                <span className="usage-tip-line usage-tip-head system-stats-data-tip">{t('stats.system.dataDisk')}</span>
-                <span className="usage-tip-line">{dataDiskCapacity}</span>
-              </>}
             </>}
           />
         );

@@ -4,7 +4,7 @@ import { useAuthPrincipal } from '../../auth';
 import { environmentRequest, listExecutionEnvironments, type ExecutionEnvironment } from '../../api/executionEnvironments';
 import { getSophiaEntryAddress } from '../../api/fileShare';
 import { useConfirmation } from '../../contexts/Confirmation';
-import type { SystemDiskStats, SystemStats } from '../../types/systemStats';
+import { systemDisks, type SystemStats } from '../../types/systemStats';
 import { formatBytes } from '../../utils/bytes';
 import { copyToClipboard } from '../../utils/clipboard';
 import { showToast } from '../../utils/toast';
@@ -445,14 +445,21 @@ function EnvironmentHardware({ environment, metricsPath, revision }: {
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const system = [metrics?.platform || environmentPlatformName(environment.os), metrics?.platformVersion, environment.arch].filter(Boolean).join(' ');
-  const describeDisk = (disk?: SystemDiskStats | null) => [
-    disk?.solidState == null ? '' : (disk.solidState ? 'SSD' : 'HDD'), disk?.filesystem,
-  ].filter(Boolean).join(' · ');
   const capacities = [
-    [t('stats.system.memory'), metrics?.memory, ''],
-    [t('executionEnvironments.systemDisk'), metrics?.disk, describeDisk(metrics?.disk)],
-    [t('stats.system.dataDisk'), metrics?.dataDisk, describeDisk(metrics?.dataDisk)],
-  ] as const;
+    { key: 'memory', label: t('stats.system.memory'), value: metrics?.memory, description: '', unavailable: false },
+    ...systemDisks(metrics).map(disk => ({
+      key: disk.path,
+      label: disk.path === metrics?.disk?.path
+        ? t('executionEnvironments.systemDisk')
+        : disk.name || (disk.path === metrics?.dataDisk?.path ? t('stats.system.dataDisk') : disk.path),
+      value: disk,
+      description: [
+        disk.solidState == null ? '' : (disk.solidState ? 'SSD' : 'HDD'),
+        disk.filesystem, disk.device, disk.path === disk.device ? '' : disk.path,
+      ].filter(Boolean).join(' · '),
+      unavailable: disk.usageUnavailable,
+    })),
+  ];
 
   return <>
     <dl className="execution-environment-facts execution-environment-hardware">
@@ -464,9 +471,14 @@ function EnvironmentHardware({ environment, metricsPath, revision }: {
         {metrics.cpu.model && <span>{metrics.cpu.model}</span>}
         <small>{t('stats.system.cores', { count: metrics.cpu.logicalCores })} · {percent.format(metrics.cpu.usagePercent / 100)}</small>
       </EnvironmentFact>}
-      {capacities.map(([label, value, description]) => value && <EnvironmentFact key={label} label={label}>
-        <span>{t('stats.system.capacity', { used: formatBytes(value.usedBytes, locale), total: formatBytes(value.totalBytes, locale) })}</span>
-        <small>{t('stats.system.available', { value: formatBytes(value.availableBytes, locale) })} · {percent.format(value.usagePercent / 100)}</small>
+      {capacities.map(({ key, label, value, description, unavailable }) => value && <EnvironmentFact key={key} label={label}>
+        {unavailable ? <>
+          {value.totalBytes > 0 && <span>{formatBytes(value.totalBytes, locale)}</span>}
+          <small>{t('stats.system.unavailable')}</small>
+        </> : <>
+          <span>{t('stats.system.capacity', { used: formatBytes(value.usedBytes, locale), total: formatBytes(value.totalBytes, locale) })}</span>
+          <small>{t('stats.system.available', { value: formatBytes(value.availableBytes, locale) })} · {percent.format(value.usagePercent / 100)}</small>
+        </>}
         {description && <small>{description}</small>}
       </EnvironmentFact>)}
     </dl>

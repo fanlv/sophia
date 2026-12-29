@@ -1,14 +1,22 @@
 package systemstats
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/fanlv/sophia/backend/types/model"
 	quartetpath "github.com/fanlv/sophia/backend/types/path"
 )
+
+type diskLocation struct {
+	path, name, device string
+	unmountedCapacity  uint64
+}
 
 func collectDisks(ctx context.Context, report *model.SystemStats, dataPath string) {
 	systemPath, err := systemDiskPath()
@@ -18,7 +26,60 @@ func collectDisks(ctx context.Context, report *model.SystemStats, dataPath strin
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("collect system disk: %v", err))
 	}
+	collectDataDisk(ctx, report, systemPath, dataPath)
+	for _, volume := range []*model.SystemDiskStats{report.Disk, report.DataDisk} {
+		if volume != nil {
+			report.Disks = append(report.Disks, volume)
+		}
+	}
 
+	listCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	locations, err := localDiskLocations(listCtx, systemPath)
+	cancel()
+	if err != nil {
+		report.Errors = append(report.Errors, fmt.Sprintf("list local disks: %v", err))
+	}
+	slices.SortFunc(locations, func(a, b diskLocation) int { return cmp.Compare(a.path, b.path) })
+	for _, location := range locations {
+		if location.unmountedCapacity != 0 {
+			report.Disks = append(report.Disks, &model.SystemDiskStats{
+				Path: location.path, Name: location.name, Device: location.device,
+				TotalBytes: location.unmountedCapacity, UsageUnavailable: true,
+			})
+			continue
+		}
+		if volume := matchingVolume(report, location.path); volume != nil {
+			volume.Name, volume.Device = location.name, location.device
+			continue
+		}
+		volume, err := readDisk(ctx, location.path)
+		if err != nil {
+			report.Errors = append(report.Errors, err.Error())
+			volume = &model.SystemDiskStats{Path: location.path, UsageUnavailable: true}
+		}
+		volume.Name, volume.Device = location.name, location.device
+		report.Disks = append(report.Disks, volume)
+	}
+}
+
+func matchingVolume(report *model.SystemStats, path string) *model.SystemDiskStats {
+	for _, volume := range []*model.SystemDiskStats{report.Disk, report.DataDisk} {
+		if volume == nil {
+			continue
+		}
+		if volume.Path == path {
+			return volume
+		}
+		same, _ := sameVolume(volume.Path, path)
+		if same {
+			return volume
+		}
+	}
+	return nil
+}
+
+func collectDataDisk(ctx context.Context, report *model.SystemStats, systemPath, dataPath string) {
+	var err error
 	if dataPath == "" {
 		dataPath, err = quartetpath.LocalMemoryDir()
 		if err != nil {

@@ -2,8 +2,8 @@ package model
 
 import "time"
 
-// SystemStats describes the local or remote execution host. Disk measures the
-// system volume. DataDisk measures the separate Sophia data volume, if present.
+// SystemStats describes the local or remote execution host. Disk and DataDisk
+// identify the system volume and the separate Sophia data volume, if present.
 type SystemStats struct {
 	Hostname        string             `json:"hostname"`
 	Platform        string             `json:"platform,omitempty"`
@@ -14,6 +14,7 @@ type SystemStats struct {
 	Memory          *SystemMemoryStats `json:"memory"`
 	Disk            *SystemDiskStats   `json:"disk"`
 	DataDisk        *SystemDiskStats   `json:"dataDisk,omitempty"`
+	Disks           []*SystemDiskStats `json:"disks,omitempty"`
 	Errors          []string           `json:"errors"`
 }
 
@@ -31,11 +32,14 @@ type SystemMemoryStats struct {
 }
 
 type SystemDiskStats struct {
-	Path           string  `json:"path"`
-	Filesystem     string  `json:"filesystem,omitempty"`
-	SolidState     *bool   `json:"solidState,omitempty"`
-	TotalBytes     uint64  `json:"totalBytes"`
-	UsedBytes      uint64  `json:"usedBytes"`
-	AvailableBytes uint64  `json:"availableBytes"`
-	UsagePercent   float64 `json:"usagePercent"`
+	Path             string  `json:"path"`
+	Name             string  `json:"name,omitempty"`
+	Device           string  `json:"device,omitempty"`
+	Filesystem       string  `json:"filesystem,omitempty"`
+	SolidState       *bool   `json:"solidState,omitempty"`
+	TotalBytes       uint64  `json:"totalBytes"`
+	UsedBytes        uint64  `json:"usedBytes"`
+	AvailableBytes   uint64  `json:"availableBytes"`
+	UsagePercent     float64 `json:"usagePercent"`
+	UsageUnavailable bool    `json:"usageUnavailable,omitempty"`
 }

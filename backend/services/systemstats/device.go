@@ -23,8 +23,25 @@ func (s *Service) GetDeviceStats(ctx context.Context) (*model.SystemStats, error
 	report := *sample
 	report.Errors = slices.Clone(sample.Errors)
 	var disks sync.WaitGroup
-	disks.Go(func() { report.Disk = deviceDisk(metadataCtx, sample.Disk) })
-	disks.Go(func() { report.DataDisk = deviceDisk(metadataCtx, sample.DataDisk) })
+	enriched := make(map[*model.SystemDiskStats]*model.SystemDiskStats)
+	withMetadata := func(disk *model.SystemDiskStats) *model.SystemDiskStats {
+		if disk == nil {
+			return nil
+		}
+		if existing := enriched[disk]; existing != nil {
+			return existing
+		}
+		copy := *disk
+		enriched[disk] = &copy
+		disks.Go(func() { copy.SolidState = diskSolidState(metadataCtx, disk.Path) })
+		return &copy
+	}
+	report.Disk = withMetadata(sample.Disk)
+	report.DataDisk = withMetadata(sample.DataDisk)
+	report.Disks = slices.Clone(sample.Disks)
+	for index, disk := range sample.Disks {
+		report.Disks[index] = withMetadata(disk)
+	}
 	report.Platform, _, report.PlatformVersion, err = host.PlatformInformationWithContext(metadataCtx)
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("read operating system version: %v", err))
@@ -38,13 +55,4 @@ func (s *Service) GetDeviceStats(ctx context.Context) (*model.SystemStats, error
 	}
 	disks.Wait()
 	return &report, nil
-}
-
-func deviceDisk(ctx context.Context, usage *model.SystemDiskStats) *model.SystemDiskStats {
-	if usage == nil {
-		return nil
-	}
-	report := *usage
-	report.SolidState = diskSolidState(ctx, usage.Path)
-	return &report
 }

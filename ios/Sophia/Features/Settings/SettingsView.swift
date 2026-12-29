@@ -1119,18 +1119,21 @@ private struct ExecutionEnvironmentDetailView: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         return Section {
             if !system.isEmpty || metrics?.kernelVersion != nil {
-                hardwareRow("操作系统", [system, metrics?.kernelVersion.map { AppLanguage.localizedFormat("内核 %@", $0) } ?? ""])
+                hardwareRow(Text("操作系统"), [system, metrics?.kernelVersion.map { AppLanguage.localizedFormat("内核 %@", $0) } ?? ""])
             }
             if let cpu = metrics?.cpu {
                 let cores = AppLanguage.localizedFormat("%d 个逻辑核心", cpu.logicalCores)
-                hardwareRow("CPU", [cpu.model, "\(cores) · \(percent(cpu.usagePercent))"])
+                hardwareRow(Text("CPU"), [cpu.model, "\(cores) · \(percent(cpu.usagePercent))"])
             }
             if let memory = metrics?.memory {
-                hardwareRow("内存", capacityLines(used: memory.usedBytes, total: memory.totalBytes,
-                                                   available: memory.availableBytes, usage: memory.usagePercent))
+                hardwareRow(Text("内存"), capacityLines(used: memory.usedBytes, total: memory.totalBytes,
+                                                         available: memory.availableBytes, usage: memory.usagePercent))
             }
-            if let disk = metrics?.disk { hardwareRow("系统盘", diskLines(disk)) }
-            if let disk = metrics?.dataDisk { hardwareRow("Sophia 数据盘", diskLines(disk)) }
+            if let metrics {
+                ForEach(metrics.storageVolumes, id: \.path) { disk in
+                    hardwareRow(Text(verbatim: metrics.diskTitle(disk, locale: locale)), diskLines(disk))
+                }
+            }
             if let metricsError {
                 Text(metricsError).font(.sophia(.detail)).textSelection(.enabled)
             } else if let metrics, !metrics.errors.isEmpty {
@@ -1143,7 +1146,7 @@ private struct ExecutionEnvironmentDetailView: View {
         }
     }
 
-    private func hardwareRow(_ label: LocalizedStringKey, _ lines: [String]) -> some View {
+    private func hardwareRow(_ label: Text, _ lines: [String]) -> some View {
         let values = lines.filter { !$0.isEmpty }
         return LabeledContent {
             VStack(alignment: .trailing, spacing: 3) {
@@ -1155,7 +1158,7 @@ private struct ExecutionEnvironmentDetailView: View {
             }
             .multilineTextAlignment(.trailing)
         } label: {
-            Text(label)
+            label
         }
     }
 
@@ -1169,7 +1172,13 @@ private struct ExecutionEnvironmentDetailView: View {
 
     private func diskLines(_ disk: SystemDiskStats) -> [String] {
         let kind = disk.solidState.map { $0 ? "SSD" : "HDD" }
-        let description = [kind, disk.filesystem].compactMap { $0 }.joined(separator: " · ")
+        let description = [kind, disk.filesystem, disk.device, disk.path == disk.device ? nil : disk.path]
+            .compactMap { $0 }.joined(separator: " · ")
+        if disk.usageUnavailable == true {
+            let size = ByteCountFormatStyle(style: .binary, spellsOutZero: false).locale(locale)
+            let total = disk.totalBytes > 0 ? Int64(clamping: disk.totalBytes).formatted(size) : ""
+            return [total, "不可用".localized(in: locale), description]
+        }
         return capacityLines(used: disk.usedBytes, total: disk.totalBytes, available: disk.availableBytes,
                              usage: disk.usagePercent) + [description]
     }

@@ -24,7 +24,11 @@
   gap: 4px;
 }
 
-.system-stats-data-tip {
+.system-stats-disk-tip {
+  display: block;
+}
+
+.system-stats-disk-tip + .system-stats-disk-tip {
   margin-top: 6px;
 }
 
