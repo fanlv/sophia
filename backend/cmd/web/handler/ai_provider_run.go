@@ -72,9 +72,14 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		}
 	}
 	var conversationHandoff acp.Handoff
+	var prepareHandoffInput handoff.PrepareInput
 	if environmentID != model.LocalEnvironmentID {
+		staged := make(map[string]string)
 		conversationHandoff.TransformPrompt = func(ctx context.Context, prompt string, messages []*chatmessage.Message) (string, error) {
-			return h.stagePromptAttachments(ctx, environmentID, s.JobID, prompt, messages)
+			return h.stagePromptAttachments(ctx, environmentID, s.JobID, prompt, messages, staged, false)
+		}
+		prepareHandoffInput = func(ctx context.Context, text string, message *chatmessage.Message, historical bool) (string, error) {
+			return h.stagePromptAttachments(ctx, environmentID, s.JobID, text, []*chatmessage.Message{message}, staged, historical)
 		}
 	}
 	if s.CarryConversationContext {
@@ -83,7 +88,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 			if !ok {
 				return "", fmt.Errorf("load AI Provider handoff: job %q not found", s.JobID)
 			}
-			return handoff.LoadPrompt(ctx, h.transcriptStore, job, s.ID, userMessages)
+			return handoff.LoadPrompt(ctx, h.transcriptStore, job, s.ID, userMessages, prepareHandoffInput)
 		}
 		conversationHandoff.RecordPrompt = func(ctx context.Context, messageID, prompt string) error {
 			if !h.handoffPromptDebugEnabled(ctx) {

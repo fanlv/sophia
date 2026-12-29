@@ -19,6 +19,9 @@ type TranscriptReader interface {
 	Load(ctx context.Context, agentID, jobID, sessionID string) ([]*chatmessage.Message, error)
 }
 
+// PrepareInput resolves attachment paths for the target before quoting the input.
+type PrepareInput func(ctx context.Context, text string, message *chatmessage.Message, historical bool) (string, error)
+
 type transcriptReference struct {
 	sessionID string
 	messageID string
@@ -30,9 +33,10 @@ type replyTarget struct {
 }
 
 type userInput struct {
-	text   string
-	quote  string
-	target *replyTarget
+	message *chatmessage.Message
+	text    string
+	quote   string
+	target  *replyTarget
 }
 
 type historyMessage struct {
@@ -44,14 +48,25 @@ type historyMessage struct {
 
 // LoadPrompt builds the first prompt for the target provider with earlier
 // sessions as context. A quoted reply can point directly to that history.
-func LoadPrompt(ctx context.Context, transcripts TranscriptReader, job *model.Job, targetSessionID string, userMessages []*chatmessage.Message) (string, error) {
+func LoadPrompt(ctx context.Context, transcripts TranscriptReader, job *model.Job, targetSessionID string,
+	userMessages []*chatmessage.Message, prepareInput PrepareInput,
+) (string, error) {
 	index := slices.Index(job.SessionIDs, targetSessionID)
 	if index < 0 {
 		return "", fmt.Errorf("load AI Provider handoff: session %q is not indexed by job %q", targetSessionID, job.ID)
 	}
 
 	inputs, targets := currentInputs(userMessages)
-	history, err := loadHistory(ctx, transcripts, job, job.SessionIDs[:index], targets)
+	if prepareInput != nil {
+		for i := range inputs {
+			var err error
+			inputs[i].text, err = prepareInput(ctx, inputs[i].text, inputs[i].message, false)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	history, err := loadHistory(ctx, transcripts, job, job.SessionIDs[:index], targets, prepareInput)
 	if err != nil {
 		return "", err
 	}
@@ -105,7 +120,7 @@ func currentInputs(messages []*chatmessage.Message) ([]userInput, map[transcript
 		if text == "" {
 			continue
 		}
-		input := userInput{text: text}
+		input := userInput{message: message, text: text}
 		if replyTo, _ := message.Extra[msgextra.KeyReplyTo].(string); replyTo != "" {
 			sessionID, _ := message.Extra[msgextra.KeyReplyToSessionID].(string)
 			ref := transcriptReference{sessionID, replyTo}
@@ -120,7 +135,9 @@ func currentInputs(messages []*chatmessage.Message) ([]userInput, map[transcript
 	return inputs, targets
 }
 
-func loadHistory(ctx context.Context, transcripts TranscriptReader, job *model.Job, sessionIDs []string, targets map[transcriptReference]*replyTarget) ([]historyMessage, error) {
+func loadHistory(ctx context.Context, transcripts TranscriptReader, job *model.Job, sessionIDs []string,
+	targets map[transcriptReference]*replyTarget, prepareInput PrepareInput,
+) ([]historyMessage, error) {
 	var history []historyMessage
 	for _, sourceID := range sessionIDs {
 		if sourceID == "" {
@@ -152,10 +169,17 @@ func loadHistory(ctx context.Context, transcripts TranscriptReader, job *model.J
 				entry.targets[1] = turnTarget
 			}
 			entry.text = historyText(message)
-			entry.turnStartedAt = turnStartedAt
-			if strings.TrimSpace(entry.text) != "" {
-				history = append(history, entry)
+			if strings.TrimSpace(entry.text) == "" {
+				continue
 			}
+			if prepareInput != nil && message.Role == chatmessage.User {
+				entry.text, err = prepareInput(ctx, entry.text, message, true)
+				if err != nil {
+					return nil, fmt.Errorf("prepare AI Provider handoff from session %q: %w", sourceID, err)
+				}
+			}
+			entry.turnStartedAt = turnStartedAt
+			history = append(history, entry)
 		}
 	}
 	// Older Jobs may have turns in a previously resumed session. Order them
@@ -170,10 +194,12 @@ func historyText(message *chatmessage.Message) string {
 	if message.Role == chatmessage.Assistant {
 		return message.Content
 	}
-	if original, _ := message.Extra[msgextra.KeyOriginalUserContent].(string); strings.TrimSpace(original) != "" {
-		return original
-	}
+	// The persisted provider input includes the attachment references alongside
+	// the original text. Strip only the generated reply quote.
 	text, _ := splitReplyQuote(message, message.Text())
+	if text == "" {
+		text, _ = message.Extra[msgextra.KeyOriginalUserContent].(string)
+	}
 	return text
 }
 

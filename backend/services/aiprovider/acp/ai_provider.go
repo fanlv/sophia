@@ -704,37 +704,36 @@ type PhaseReporter func(phase, detail string)
 // Handoff supplies the first prompt after a provider switch and optionally records it.
 type Handoff struct {
 	ProviderAccountID string
-	TransformPrompt   func(context.Context, string, []*chatmessage.Message) (string, error)
-	LoadPrompt        func(context.Context) (string, error)
-	RecordPrompt      func(ctx context.Context, messageID, prompt string) error
+	// TransformPrompt prepares the current input when LoadPrompt supplies no handoff.
+	TransformPrompt func(context.Context, string, []*chatmessage.Message) (string, error)
+	LoadPrompt      func(context.Context) (string, error)
+	RecordPrompt    func(ctx context.Context, messageID, prompt string) error
 }
 
 func (a *ACPAIProvider) prepareInitialPrompt(
 	ctx context.Context, acpSession pkgacp.SessionID, prompt, agentInstructions string,
-	loadHandoffPrompt func(context.Context) (string, error),
+	userMessages []*chatmessage.Message, handoff Handoff,
 ) (string, bool, error) {
-	if agentInstructions == "" && loadHandoffPrompt == nil {
-		return prompt, false, nil
-	}
-	if a.sessionStore == nil {
-		return "", false, fmt.Errorf("load initial prompt context state: no session store configured")
-	}
-	session, ok := a.sessionStore.Get(a.sessionID)
-	if !ok {
-		return "", false, fmt.Errorf("load initial prompt context state: session %q not found", a.sessionID)
-	}
-	if session.AgentInstructionsSessionID == string(acpSession) {
-		return prompt, false, nil
+	var initial bool
+	if agentInstructions != "" || handoff.LoadPrompt != nil {
+		if a.sessionStore == nil {
+			return "", false, fmt.Errorf("load initial prompt context state: no session store configured")
+		}
+		session, ok := a.sessionStore.Get(a.sessionID)
+		if !ok {
+			return "", false, fmt.Errorf("load initial prompt context state: session %q not found", a.sessionID)
+		}
+		initial = session.AgentInstructionsSessionID != string(acpSession)
 	}
 
 	var prefix strings.Builder
-	if agentInstructions != "" {
+	if initial && agentInstructions != "" {
 		prefix.WriteString("Agent-specific AGENTS.md (supplemental project instructions):\n")
 		prefix.WriteString(agentInstructions)
 		prefix.WriteString("\n\n")
 	}
-	if loadHandoffPrompt != nil {
-		handoffPrompt, err := loadHandoffPrompt(ctx)
+	if initial && handoff.LoadPrompt != nil {
+		handoffPrompt, err := handoff.LoadPrompt(ctx)
 		if err != nil {
 			return "", false, err
 		}
@@ -743,8 +742,15 @@ func (a *ACPAIProvider) prepareInitialPrompt(
 			return prefix.String(), true, nil
 		}
 	}
+	if handoff.TransformPrompt != nil {
+		var err error
+		prompt, err = handoff.TransformPrompt(ctx, prompt, userMessages)
+		if err != nil {
+			return "", false, err
+		}
+	}
 	if prefix.Len() == 0 {
-		return prompt, loadHandoffPrompt != nil, nil
+		return prompt, initial, nil
 	}
 	prefix.WriteString("User message:\n")
 	prefix.WriteString(prompt)
@@ -952,13 +958,7 @@ func (a *ACPAIProvider) Run(
 
 	// Resolve the handoff against the ACP session selected after reconnect and
 	// restore. BeginRun has already persisted the user's message at this point.
-	if handoff.TransformPrompt != nil {
-		prompt, err = handoff.TransformPrompt(runCtx, prompt, userMessages)
-		if err != nil {
-			return err
-		}
-	}
-	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, handoff.LoadPrompt)
+	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, userMessages, handoff)
 	if err != nil {
 		return err
 	}

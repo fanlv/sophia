@@ -15,6 +15,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -24,8 +25,10 @@ import (
 
 const maxStagedAttachmentSize = 64 << 20
 
-func (h *Handler) stagePromptAttachments(ctx context.Context, id, jobID, prompt string, messages []*chatmessage.Message) (string, error) {
-	staged := make(map[string]string)
+func (h *Handler) stagePromptAttachments(ctx context.Context, id, jobID, prompt string,
+	messages []*chatmessage.Message, staged map[string]string, historical bool,
+) (string, error) {
+	var replacements []string
 	for _, message := range messages {
 		if message == nil {
 			continue
@@ -60,21 +63,39 @@ func (h *Handler) stagePromptAttachments(ctx context.Context, id, jobID, prompt 
 			}
 		}
 		for _, path := range paths {
-			if _, exists := staged[path]; exists {
+			fileRef := fmt.Sprintf("path=%q", path)
+			imageRef := "![image](" + path + ")"
+			if !strings.Contains(prompt, fileRef) && !strings.Contains(prompt, imageRef) {
 				continue
 			}
-			target, err := h.stagePromptAttachment(ctx, id, jobID, path)
-			if err != nil {
-				return "", fmt.Errorf("stage attachment %q on %s: %w", filepath.Base(path), id, err)
+			target, ok := staged[path]
+			if !ok || (target == "" && !historical) {
+				var err error
+				target, err = h.stagePromptAttachment(ctx, id, jobID, path)
+				if err != nil {
+					err = fmt.Errorf("stage attachment %q on %s: %w", filepath.Base(path), id, err)
+					// Old uploads may have been removed while their messages remain.
+					if !historical || ctx.Err() != nil {
+						return "", err
+					}
+					logger.Warnf(ctx, "handoff history: %v", err)
+					target = ""
+				}
+				staged[path] = target
 			}
-			staged[path] = target
+			if target == "" {
+				replacements = append(replacements, fileRef, "(file unavailable in this execution environment)",
+					imageRef, "[image unavailable in this execution environment]")
+				continue
+			}
+			replacements = append(replacements, fileRef, fmt.Sprintf("path=%q", target),
+				imageRef, "![image]("+target+")")
 		}
 	}
-	for source, target := range staged {
-		prompt = strings.ReplaceAll(prompt, fmt.Sprintf("path=%q", source), fmt.Sprintf("path=%q", target))
-		prompt = strings.ReplaceAll(prompt, "![image]("+source+")", "![image]("+target+")")
+	if len(replacements) == 0 {
+		return prompt, nil
 	}
-	return prompt, nil
+	return strings.NewReplacer(replacements...).Replace(prompt), nil
 }
 
 func (h *Handler) stagePromptAttachment(ctx context.Context, id, jobID, path string) (string, error) {
