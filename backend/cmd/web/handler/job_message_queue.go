@@ -173,16 +173,10 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		runner.holdPreparedExecution(releaseExecution)
 		opts.AIProviderBinding = binding
 		if binding.AIProviderID == "codex" {
-			accountKey, releaseQuota, err := h.prepareCodexQueueQuota(ctx, environmentID, item)
+			accountKey, err := h.prepareCodexQueueQuota(ctx, environmentID, item)
 			if err != nil {
 				runner.ReleasePreparedExecution()
 				return nil, nil, err
-			}
-			if releaseQuota != nil {
-				runner.holdPreparedExecution(func() {
-					releaseQuota()
-					releaseExecution()
-				})
 			}
 			runner.codexQuotaAccountKey, opts.QuotaAccountKey = accountKey, accountKey
 		}

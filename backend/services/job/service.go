@@ -195,7 +195,7 @@ type MessageQueueService interface {
 	DeleteQueuedMessage(ctx context.Context, jobID, clientMessageID string) (model.MessageQueueSnapshot, error)
 	ContinueMessageQueue(ctx context.Context, jobID string) (model.MessageQueueSnapshot, error)
 	PauseMessageQueueForStop(ctx context.Context, jobID string) (bool, error)
-	SetMessageQueueDispatcher(fn MessageQueueDispatcher)
+	SetMessageQueueDispatcher(fn MessageQueueDispatcher, quotaRecovered func(environmentID, accountKey string, waitedAt int64) bool)
 }
 
 // SendMessageOptions provides parameters for sending a message to an existing session.

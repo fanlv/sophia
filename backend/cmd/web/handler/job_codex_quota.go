@@ -27,7 +27,6 @@ type codexQueueQuotas struct {
 	mu     sync.Mutex
 	latest map[string]codexQuotaRead // one active login per environment
 	reads  singleflight.Group
-	active sync.Map // at most one resumed turn per environment
 }
 
 func (q *codexQueueQuotas) read(environmentID, accountKey string, fetch func() (codexaccounts.QueueQuota, error)) codexQuotaRead {
@@ -54,6 +53,15 @@ func (q *codexQueueQuotas) read(environmentID, accountKey string, fetch func() (
 		return observation, nil
 	})
 	return value.(codexQuotaRead)
+}
+
+func (q *codexQueueQuotas) recovered(environmentID, accountKey string, waitedAt int64) bool {
+	q.mu.Lock()
+	reading := q.latest[environmentID]
+	q.mu.Unlock()
+	return reading.accountKey == accountKey && reading.err == nil &&
+		reading.quota.Available != nil && *reading.quota.Available &&
+		reading.checkedAt.UnixMilli() > waitedAt
 }
 
 func (q *codexQueueQuotas) record(environmentID, accountKey string, quota codexaccounts.QueueQuota) {
@@ -123,38 +131,23 @@ func (h *Handler) confirmCodexQuotaExhausted(ctx context.Context, environmentID,
 	return quota.ResetAt, !*quota.Available
 }
 
-func (h *Handler) prepareCodexQueueQuota(ctx context.Context, environmentID string, item model.QueuedJobMessage) (string, func(), error) {
-	var release func()
-	if item.QuotaAccountKey != "" {
-		if _, busy := h.codexQueueQuotas.active.LoadOrStore(environmentID, struct{}{}); busy {
-			return "", nil, queueQuotaWait(item, model.MessageQueueWaitDispatch, queueDispatchInterval, nil)
-		}
-		release = func() { h.codexQueueQuotas.active.Delete(environmentID) }
-	}
-	admitted := false
-	defer func() {
-		if !admitted && release != nil {
-			release()
-		}
-	}()
-
+func (h *Handler) prepareCodexQueueQuota(ctx context.Context, environmentID string, item model.QueuedJobMessage) (string, error) {
 	account, err := h.codexQueueAccount(ctx, environmentID)
 	if err != nil && item.QuotaAccountKey != "" {
-		return "", nil, queueQuotaWait(item, model.MessageQueueWaitQuota, job.MessageQueueQuotaPollInterval, err)
+		return "", queueQuotaWait(item, model.MessageQueueWaitQuota, job.MessageQueueQuotaPollInterval, err)
 	}
 	if item.QuotaAccountKey != "" && account.LoginKey != item.QuotaAccountKey {
-		return "", nil, queueQuotaWait(item, model.MessageQueueWaitAccount, job.MessageQueueQuotaPollInterval, nil)
+		return "", queueQuotaWait(item, model.MessageQueueWaitAccount, job.MessageQueueQuotaPollInterval, nil)
 	}
 	if account.LoginKey == "" {
-		return "", nil, nil
+		return "", nil
 	}
 	reading := h.codexQueueQuotas.read(environmentID, account.LoginKey, func() (codexaccounts.QueueQuota, error) {
 		return h.readCodexQueueQuota(ctx, environmentID, account.LiveRevision)
 	})
 	if reading.quota.Available == nil && item.QuotaAccountKey == "" ||
 		reading.quota.Available != nil && *reading.quota.Available {
-		admitted = true
-		return account.LoginKey, release, nil
+		return account.LoginKey, nil
 	}
 	wait := queueQuotaWait(item, model.MessageQueueWaitQuota, job.MessageQueueQuotaPollInterval, reading.err)
 	wait.AccountKey = account.LoginKey
@@ -164,7 +157,7 @@ func (h *Handler) prepareCodexQueueQuota(ctx context.Context, environmentID stri
 	} else if wait.Cause == nil {
 		wait.Cause = errors.New("Codex did not report whether the subscription quota is available")
 	}
-	return "", nil, wait
+	return "", wait
 }
 
 func queueQuotaWait(item model.QueuedJobMessage, reason string, delay time.Duration, cause error) *job.MessageQueueWaitError {

@@ -168,11 +168,12 @@ type serviceImpl struct {
 	// Settings takes effect on the next round. nil → no end hook.
 	endHookPolicyFn func() EndHookPolicy
 
-	messageQueueDispatcher   MessageQueueDispatcher
-	messageQueueDispatcherMu sync.RWMutex
-	messageQueueDispatching  map[string]bool
-	messageQueueDispatchMu   sync.Mutex
-	stopping                 bool
+	messageQueueDispatcher     MessageQueueDispatcher
+	messageQueueQuotaRecovered func(environmentID, accountKey string, waitedAt int64) bool
+	messageQueueDispatcherMu   sync.RWMutex
+	messageQueueDispatching    map[string]bool
+	messageQueueDispatchMu     sync.Mutex
+	stopping                   bool
 
 	// clock is instance-scoped so run/event millisecond timestamps can be
 	// deterministic in focused tests without mutating package globals.

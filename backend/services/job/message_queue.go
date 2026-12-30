@@ -16,9 +16,10 @@ const messageQueueLimit = 100
 
 var ErrQueueEnvironmentWaiting = errors.New("waiting for execution environment")
 
-func (s *serviceImpl) SetMessageQueueDispatcher(fn MessageQueueDispatcher) {
+func (s *serviceImpl) SetMessageQueueDispatcher(fn MessageQueueDispatcher, quotaRecovered func(environmentID, accountKey string, waitedAt int64) bool) {
 	s.messageQueueDispatcherMu.Lock()
 	s.messageQueueDispatcher = fn
+	s.messageQueueQuotaRecovered = quotaRecovered
 	s.messageQueueDispatcherMu.Unlock()
 	if fn == nil {
 		return
@@ -460,7 +461,7 @@ func (s *serviceImpl) finishMessageQueueDispatch(jobID string) {
 		return
 	}
 	s.mu.RLock()
-	ready := readyMessageQueueHead(s.jobs[jobID], s.nowMillis()) >= 0
+	ready := s.readyMessageQueueHead(s.jobs[jobID], s.nowMillis()) >= 0
 	s.mu.RUnlock()
 	s.doneMu.Lock()
 	_, previousRunStillExiting := s.dones[jobID]
@@ -481,7 +482,7 @@ func (s *serviceImpl) dispatchMessageQueueHead(jobID string) bool {
 
 	s.mu.RLock()
 	job := s.jobs[jobID]
-	firstWaiting := readyMessageQueueHead(job, s.nowMillis())
+	firstWaiting := s.readyMessageQueueHead(job, s.nowMillis())
 	if firstWaiting < 0 {
 		s.mu.RUnlock()
 		return false
@@ -515,7 +516,7 @@ func (s *serviceImpl) dispatchMessageQueueHead(jobID string) bool {
 	return false
 }
 
-func readyMessageQueueHead(job *model.Job, now int64) int {
+func (s *serviceImpl) readyMessageQueueHead(job *model.Job, now int64) int {
 	if job == nil || job.Deleted || job.Mode != model.JobModeInteractive ||
 		job.Status == model.JobStatusRunning || job.MessageQueuePaused || hasProcessingQueueItem(job.MessageQueue) {
 		return -1
@@ -525,7 +526,21 @@ func readyMessageQueueHead(job *model.Job, now int64) int {
 		return -1
 	}
 	item := &job.MessageQueue[index]
-	if item.State != model.QueuedMessageStateQueued || item.Wait != nil && item.Wait.NextCheckAt > now {
+	if item.State != model.QueuedMessageStateQueued {
+		return -1
+	}
+	if item.Wait == nil || item.Wait.NextCheckAt <= now {
+		return index
+	}
+	if item.QuotaAccountKey == "" ||
+		(item.Wait.Reason != model.MessageQueueWaitQuota && item.Wait.Reason != model.MessageQueueWaitAccount) {
+		return -1
+	}
+	// Share a newer quota observation across chats. Dispatch still verifies the account and quota.
+	s.messageQueueDispatcherMu.RLock()
+	quotaRecovered := s.messageQueueQuotaRecovered
+	s.messageQueueDispatcherMu.RUnlock()
+	if quotaRecovered == nil || !quotaRecovered(model.QueuedMessageEnvironment(job, *item), item.QuotaAccountKey, item.UpdatedAt) {
 		return -1
 	}
 	return index
@@ -544,7 +559,7 @@ func (s *serviceImpl) ResumeWaitingMessageQueues(ctx context.Context, ready func
 			if index := firstWaitingQueueIndex(current.MessageQueue); index >= 0 {
 				targets[current.ID] = model.QueuedMessageEnvironment(current, current.MessageQueue[index])
 			}
-		} else if index := readyMessageQueueHead(current, now); index >= 0 && current.MessageQueue[index].Wait != nil {
+		} else if index := s.readyMessageQueueHead(current, now); index >= 0 && current.MessageQueue[index].Wait != nil {
 			due = append(due, current.ID)
 		}
 	}

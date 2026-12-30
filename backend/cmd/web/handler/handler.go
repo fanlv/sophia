@@ -515,7 +515,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		}
 	}
 	if queueService, ok := js.(job.MessageQueueService); ok {
-		queueService.SetMessageQueueDispatcher(h.prepareQueuedJobDispatch)
+		queueService.SetMessageQueueDispatcher(h.prepareQueuedJobDispatch, h.codexQueueQuotas.recovered)
 		if queue, ok := queueService.(interface {
 			ResumeWaitingMessageQueues(context.Context, func(string) bool)
 		}); ok {
