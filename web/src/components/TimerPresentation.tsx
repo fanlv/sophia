@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import type { ScheduleInfo } from '../types';
+import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { cronToHuman, timerDate } from '../utils/timers';
 import { ClockIcon } from './ComposerIcons';
 import { ExecutionEnvironmentLabel } from './ExecutionEnvironmentPicker';
@@ -80,6 +81,7 @@ export function TimerConfiguration({ timer, agentName, workflowName, environment
   const prompt = timer.kind === 'prompt';
   const cron = timer.runAt ? '' : timer.cronExpr;
   const readableCron = cron && cronToHuman(cron, t) !== cron;
+  const modelName = modelDisplayName(timer.modelId);
 
   return (
     <dl className="timer-details">
@@ -95,7 +97,7 @@ export function TimerConfiguration({ timer, agentName, workflowName, environment
       {timer.providerRevision && <TimerField label={t('timers.providerRevision')}><code>{timer.providerRevision}</code></TimerField>}
       {timer.workflowVersion && <TimerField label={t('timers.version')}><code>{timer.workflowVersion}</code></TimerField>}
       {timer.aiProviderId && <TimerField label={t('timers.aiProvider')}>{timer.aiProviderId}</TimerField>}
-      {timer.modelId && <TimerField label={t('timers.model')}>{timer.modelId}</TimerField>}
+      {modelName && <TimerField label={t('timers.model')}>{modelName}</TimerField>}
       <TimerField label={t('timers.maxRuns')}>{timer.runAt ? 1 : timer.maxRuns || '∞'}</TimerField>
       <TimerField label={t('timers.concurrent')}>{timer.maxConcurrent || 1}</TimerField>
       {prompt && <TimerField label={t('timers.timeout')}>{timer.timeout || '∞'}</TimerField>}

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { codexRequest, fetchCodexAccounts, mutateCodexAccount, newCodexOperationID, redeemCodexReset } from '../../api/codexAccounts';
 import type { CodexAccount, CodexAccountsResponse, CodexLogin, CodexResetCard } from '../../api/codexAccounts';
 import { useCodexAccountUsage } from '../../hooks/useCodexAccountUsage';
+import { modelDisplayName } from '../../utils/aiProviderDisplay';
 import { codexPlanLabel, notifyCodexAccountChanged, notifyCodexUsageChanged } from '../../utils/aiProviderUsage';
 import { copyToClipboard } from '../../utils/clipboard';
 import { RefreshButton } from '../RefreshButton';
@@ -506,7 +507,7 @@ export function CodexAccountsSettings({ onChanged, refreshKey, environmentId }: 
         <h5>{label('accountInfo')}</h5>
         <dl className="codex-detail-fields">
           <AccountDetailField label={label('configuration')}>{label(account.has_config ? 'withConfig' : 'authOnly')}</AccountDetailField>
-          {account.model && <AccountDetailField label={label('model')}>{account.model}</AccountDetailField>}
+          {account.model && <AccountDetailField label={label('model')}>{modelDisplayName(account.model)}</AccountDetailField>}
           {account.provider && <AccountDetailField label={label('provider')}>{account.provider}</AccountDetailField>}
           <AccountDetailField label={label('updated')}>{accountTime(account.updated_at)}</AccountDetailField>
           <AccountDetailField label={label('lastActivated')}>{accountTime(account.last_used_at)}</AccountDetailField>

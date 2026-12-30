@@ -4,6 +4,7 @@ import { fetchAvailableAIProviderList } from '../../api/aiProviders';
 import { useAuthPrincipal } from '../../auth';
 import { useACPThoughtLevels } from '../../hooks/useACPThoughtLevels';
 import type { AIProviderInfo } from '../../types';
+import { modelDisplayName } from '../../utils/aiProviderDisplay';
 import {
   cacheSavedMessagePresets,
   canReadMessagePresets,
@@ -35,6 +36,7 @@ function PresetConfigurationFields({ preset, providers, disabled, canPreview, on
   const { t } = useTranslation();
   const id = useId();
   const [previewThoughtLevels, setPreviewThoughtLevels] = useState(false);
+  const [editingModelId, setEditingModelId] = useState(false);
   const provider = preset.aiProviderId ? findMessagePresetAIProvider(providers, preset.aiProviderId) : undefined;
   const pool = preset.aiProviderId ? (provider ? [provider] : []) : providers;
   const models = [...new Map(pool.flatMap(item => item.models?.availableModels ?? []).map(model => [model.modelId, model])).values()];
@@ -67,10 +69,17 @@ function PresetConfigurationFields({ preset, providers, disabled, canPreview, on
     emptyLabel,
     onChange: (value: string) => changeField(field, value),
   });
-  const idInput = (field: PresetConfigurationField) => (
-    <input id={id + field} className="settings-input" value={preset[field] ?? ''} placeholder={emptyLabel}
-      readOnly={disabled} spellCheck={false} onChange={event => changeField(field, event.target.value)} />
-  );
+  const idInput = (field: PresetConfigurationField) => {
+    const value = preset[field] ?? '';
+    const isModel = field === 'modelId';
+    return (
+      <input id={id + field} className="settings-input" placeholder={emptyLabel}
+        value={isModel && (disabled || !editingModelId) ? modelDisplayName(value) : value}
+        readOnly={disabled} spellCheck={false} onChange={event => changeField(field, event.target.value)}
+        onFocus={isModel ? () => setEditingModelId(true) : undefined}
+        onBlur={isModel ? () => setEditingModelId(false) : undefined} />
+    );
+  };
 
   return (
     <div className="form-picker-fields preset-configuration">

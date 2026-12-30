@@ -1694,8 +1694,9 @@ final class AIProviderUsageSummaryStore: ObservableObject {
 
 extension SophiaChoice {
     static func composerModel(_ model: AIProviderModel) -> SophiaChoice {
-        let name = model.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return SophiaChoice(id: model.modelId, title: name.isEmpty ? model.modelId : name, detail: model.description)
+        let name = AIProviderConfigurationDisplay.modelLabel(model.name)
+            ?? AIProviderConfigurationDisplay.modelLabel(model.modelId) ?? ""
+        return SophiaChoice(id: model.modelId, title: name, detail: model.description)
     }
 
     /// 所有 AI 提供商选择器共用的一行：

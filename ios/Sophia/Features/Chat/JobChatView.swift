@@ -1239,9 +1239,8 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var modelDisplayLabel: String {
-        if let modelID = composerModelID,
-           let name = configuredModels?.availableModels.first(where: { $0.modelId == modelID })?.name,
-           !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let configuredName = configuredModels?.availableModels.first { $0.modelId == composerModelID }?.name
+        if let name = AIProviderConfigurationDisplay.modelLabel(configuredName) {
             return name
         }
         return AIProviderConfigurationDisplay.modelName(
@@ -1523,7 +1522,8 @@ struct JobChatView<HomeActions: View>: View {
             return
         }
         if let id = preset.modelId, !MessagePreset.supportsModel(id, in: provider) {
-            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", provider.displayName, id))
+            let name = AIProviderConfigurationDisplay.modelLabel(id) ?? ""
+            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", provider.displayName, name))
             return
         }
         let currentModelID = composerModelID ?? ""

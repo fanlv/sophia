@@ -17,6 +17,7 @@ import { ExecutionEnvironmentPicker } from '../ExecutionEnvironmentPicker';
 import { FormDialog } from '../FormDialog';
 import { AIProviderActionMenu } from './AIProviderDirectoryControls';
 import type { AIProviderInfo, AgentRecord } from '../../types';
+import { modelDisplayName } from '../../utils/aiProviderDisplay';
 import {
   registerAgentPrefs,
   registerAgentColors,
@@ -207,8 +208,9 @@ export function AgentsSettings() {
             const workdir = ws.workdir || ws.workdirTemplate || t('settings.agent.noWorkdir');
             const providerId = ws.defaultAIProvider;
             const provider = aiProviders.find(item => item.ai_provider_id === providerId || item.type === providerId)?.display_name || providerId;
-            const defaults = provider || ws.defaultModel
-              ? t('settings.agent.defaultPrefs', { aiProvider: provider || '—', model: ws.defaultModel || '—' }) : '';
+            const model = modelDisplayName(ws.defaultModel);
+            const defaults = provider || model
+              ? t('settings.agent.defaultPrefs', { aiProvider: provider || '—', model: model || '—' }) : '';
             const favoriteLabel = ws.favorite ? t('settings.agent.unfavorite') : t('settings.agent.favorite');
             return (
               <div key={ws.id} className="ws-settings-row" data-main={isMain || undefined} data-can-write={canWrite || undefined}>

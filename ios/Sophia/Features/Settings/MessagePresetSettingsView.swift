@@ -18,6 +18,7 @@ private struct MessagePresetConfigurationFields: View {
     let isEditable: Bool
 
     @State private var picker: ChatLaunchConfigurationPicker?
+    @FocusState private var focusedField: ChatLaunchConfigurationPicker?
     @StateObject private var linkedThoughtLevels = AIProviderThoughtLevelStore()
 
     private var provider: AIProviderSummary? { MessagePreset.aiProvider(in: providers, matching: row.aiProviderID) }
@@ -78,13 +79,18 @@ private struct MessagePresetConfigurationFields: View {
     private func field(_ picker: ChatLaunchConfigurationPicker, title: String, value: Binding<String>) -> some View {
         let options = choices(for: picker)
         let current = value.wrappedValue
+        let currentLabel = picker == .model ? AIProviderConfigurationDisplay.modelLabel(current) ?? "" : current
         let identifier = "message-preset-\(picker.rawValue)-field"
         let canLoadChoices = picker == .thoughtLevel && canLinkThoughtLevels && linkedLevels == nil && thoughtLevelError == nil
         if options.isEmpty && !canLoadChoices {
+            let input = picker == .model && (!isEditable || focusedField != .model)
+                ? Binding(get: { currentLabel }, set: { value.wrappedValue = $0 })
+                : value
             VStack(alignment: .leading, spacing: 6) {
                 aiProviderSettingsFieldLabel(title)
                     .accessibilityHidden(true)
-                TextField("保持当前", text: value)
+                TextField("保持当前", text: input)
+                    .focused($focusedField, equals: picker)
                     .font(.sophia(.control))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
@@ -96,7 +102,7 @@ private struct MessagePresetConfigurationFields: View {
         } else {
             AIProviderSettingsSelectionRow(
                 title: title,
-                value: current.isEmpty ? "保持当前" : options.first(where: { $0.id == current })?.title ?? current,
+                value: current.isEmpty ? "保持当前" : options.first(where: { $0.id == current })?.title ?? currentLabel,
                 placeholder: current.isEmpty,
                 identifier: identifier
             ) { self.picker = picker }

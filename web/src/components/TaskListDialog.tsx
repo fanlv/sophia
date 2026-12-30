@@ -6,6 +6,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import type { JobSummary } from '../hooks/useJobList';
 import type { useTaskList } from '../hooks/useTaskList';
 import type { AIProviderInfo, AgentSummary } from '../types';
+import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { jobListEntryUrl } from '../utils/appRoute';
 import { formatStatsDuration } from '../utils/statsFormat';
 import { agentColor } from '../utils/agent';
@@ -295,8 +296,8 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
 
   const getJobModelLabel = useCallback((job: JobSummary): string | null => {
     if (!job.modelId) return null;
-    const label = modelLabelMap.get(job.modelId);
-    return (label ?? job.modelId).replace(/\s*\([^)]*\)\s*$/, '');
+    const label = modelDisplayName(modelLabelMap.get(job.modelId)) || modelDisplayName(job.modelId);
+    return label.replace(/\s*\([^)]*\)\s*$/, '');
   }, [modelLabelMap]);
 
   const jobsByDay = useMemo(() => {

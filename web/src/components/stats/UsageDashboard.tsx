@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { modelDisplayName } from '../../utils/aiProviderDisplay';
 import { formatStatsCount, usagePeriodFormatter } from '../../utils/statsFormat';
 import { UsageTrendChart } from './UsageTrendChart';
 
@@ -86,7 +87,7 @@ export function UsageDashboardPanel({ dashboard, aiProviders, showIcons }: {
     ? [...dashboard.models]
       .sort((a, b) => (b.cost?.total ?? -1) - (a.cost?.total ?? -1) || b.tokens - a.tokens)
       .map((row) => ({
-        key: JSON.stringify([row.aiProviderId, row.modelId]), label: row.modelId || t('stats.unknownModel'),
+        key: JSON.stringify([row.aiProviderId, row.modelId]), label: modelDisplayName(row.modelId) || t('stats.unknownModel'),
         aiProvider: seriesByID.get(row.aiProviderId), totals: row,
       }))
     : dashboard.periods.filter((period) => period.tokens > 0 || period.sessions).reverse().map((period) => ({

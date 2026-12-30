@@ -1243,6 +1243,13 @@ struct AIProviderOption: Decodable, Identifiable, Hashable, Sendable {
 }
 
 enum AIProviderConfigurationDisplay {
+    static func modelLabel(_ value: String?) -> String? {
+        guard let value = displayValue(value) else { return nil }
+        let prefix = "opencode/"
+        guard value.prefix(prefix.count).lowercased() == prefix else { return value }
+        return displayValue(String(value.dropFirst(prefix.count)))
+    }
+
     static func modelName(
         _ modelID: String?,
         aiProviderReference: String?,
@@ -1255,9 +1262,9 @@ enum AIProviderConfigurationDisplay {
             .compactMap { aiProvider in
                 aiProvider.models?.availableModels.first(where: { $0.modelId == modelID })?.name
             }
-            .compactMap { displayValue($0) }
+            .compactMap { modelLabel($0) }
             .first
-        return name ?? modelID
+        return name ?? modelLabel(modelID)
     }
 
     static func thoughtLevelName(

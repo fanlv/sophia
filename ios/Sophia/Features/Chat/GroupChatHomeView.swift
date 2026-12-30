@@ -1556,7 +1556,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return
         }
         if let id = preset.modelId, !MessagePreset.supportsModel(id, in: selected) {
-            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", selected.displayName, id))
+            let name = AIProviderConfigurationDisplay.modelLabel(id) ?? ""
+            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", selected.displayName, name))
             return
         }
         let nextModel = preset.modelId ?? (MessagePreset.supportsModel(current.model, in: selected) ? current.model : nil)

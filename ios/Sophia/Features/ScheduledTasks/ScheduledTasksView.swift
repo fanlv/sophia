@@ -142,7 +142,10 @@ struct ScheduledTasksView: View {
             ) {
                 Text(schedule.name).font(.sophia(.regular, weight: .semibold))
                 Text(schedule.prompt ?? [workflowName(for: schedule), schedule.workflowVersion].compactMap { $0 }.joined(separator: " · "))
-                Text([environmentName(schedule.environmentId), schedule.agentId, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
+                Text([
+                    environmentName(schedule.environmentId), schedule.agentId, schedule.workdir, schedule.aiProviderId,
+                    AIProviderConfigurationDisplay.modelLabel(schedule.modelId)
+                ].compactMap { $0 }.joined(separator: " · "))
                 if let revision = schedule.providerRevision { Text(revision) }
                 Text([schedule.runAt ?? schedule.cronExpr, schedule.timeZone, schedule.endDate].compactMap { $0 }.joined(separator: " · "))
             }
@@ -687,7 +690,10 @@ private struct ScheduleActionsSheet: View {
             confirmIdentifier: "schedule-run-confirm", cancelIdentifier: "schedule-run-cancel",
             onCancel: { content = .actions }, onConfirm: onRun
         ) {
-            Text([environmentName, schedule.workdir, schedule.aiProviderId, schedule.modelId].compactMap { $0 }.joined(separator: " · "))
+            Text([
+                environmentName, schedule.workdir, schedule.aiProviderId,
+                AIProviderConfigurationDisplay.modelLabel(schedule.modelId)
+            ].compactMap { $0 }.joined(separator: " · "))
             if let revision = schedule.providerRevision { Text(revision) }
         }
     }
@@ -819,7 +825,10 @@ private struct ScheduleEditorView: View {
                         editorCard("确认执行配置", systemImage: "checkmark.circle") {
                             Text(preview.name)
                             Text(preview.prompt ?? [selectedWorkflow?.name ?? preview.graphWorkflowId, preview.workflowVersion].compactMap { $0 }.joined(separator: " · "))
-                            Text([environmentName(preview.environmentId), agentName(preview.agentId), preview.workdir, preview.aiProviderId, preview.modelId].compactMap { $0 }.joined(separator: " · "))
+                            Text([
+                                environmentName(preview.environmentId), agentName(preview.agentId), preview.workdir, preview.aiProviderId,
+                                AIProviderConfigurationDisplay.modelLabel(preview.modelId)
+                            ].compactMap { $0 }.joined(separator: " · "))
                             if let revision = preview.providerRevision { Text(revision) }
                             Text([timerPlan(preview), preview.timeZone, preview.endDate].compactMap { $0 }.joined(separator: " · "))
                             LabeledContent("最大并发", value: String(preview.maxConcurrent ?? 1))

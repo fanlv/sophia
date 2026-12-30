@@ -22,7 +22,7 @@ import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryN
 import { sessionFavoriteKey, type SessionFavorites } from '../hooks/useSessionFavorites';
 import { useTaskList } from '../hooks/useTaskList';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type AgentSummary, type FileAttachment, type SessionThoughtLevelState } from '../types';
-import { aiProviderConfigurationLabels } from '../utils/aiProviderDisplay';
+import { aiProviderConfigurationLabels, modelDisplayName } from '../utils/aiProviderDisplay';
 import { jobListEntryUrl } from '../utils/appRoute';
 import { createAgentMention, fileMentionPrompt, projectComposerMentions, projectFileMentions, removeAgentMentions } from '../utils/fileMentions';
 import { isImeComposing } from '../utils/keyboard';
@@ -423,7 +423,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       return;
     }
     if (preset.modelId && !supportsMessagePresetModel(selected, preset.modelId)) {
-      setError(t('chat.presetModelUnavailable', { id: preset.modelId, provider: selected.display_name || providerID(selected) }));
+      setError(t('chat.presetModelUnavailable', { id: modelDisplayName(preset.modelId), provider: selected.display_name || providerID(selected) }));
       return;
     }
     const nextModel = preset.modelId || (supportsMessagePresetModel(selected, currentModel) ? currentModel : undefined);

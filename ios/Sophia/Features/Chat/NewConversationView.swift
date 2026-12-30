@@ -506,7 +506,8 @@ struct NewConversationView: View {
             return
         }
         if let id = preset.modelId, !MessagePreset.supportsModel(id, in: provider) {
-            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", provider.displayName, id))
+            let name = AIProviderConfigurationDisplay.modelLabel(id) ?? ""
+            reportPresetConfigurationError(AppLanguage.localizedFormat("%@ 不支持预置消息指定的模型 %@。", provider.displayName, name))
             return
         }
         if let id = preset.thoughtLevel, provider.models == nil {
@@ -543,7 +544,8 @@ struct NewConversationView: View {
     }
 
     private func reportUnavailablePresetThoughtLevel(_ id: String, modelID: String) {
-        reportPresetConfigurationError(AppLanguage.localizedFormat("模型 %@ 不支持预置消息指定的思考等级 %@。", modelID, id))
+        let name = AIProviderConfigurationDisplay.modelLabel(modelID) ?? ""
+        reportPresetConfigurationError(AppLanguage.localizedFormat("模型 %@ 不支持预置消息指定的思考等级 %@。", name, id))
     }
 
     private func reportPresetConfigurationError(_ detail: String) {

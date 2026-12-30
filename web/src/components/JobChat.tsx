@@ -26,7 +26,7 @@ import { TerminalDialog } from './TerminalDialog';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type UserMessage, type FileAttachment, type AgentSummary } from '../types';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { registerAgentColors } from '../utils/agent';
-import { aiProviderConfigurationLabels, ensureAIProviderDisplays, invalidateAIProviderDisplays, peekAIProviderDisplay, useAIProviderDisplayVersion } from '../utils/aiProviderDisplay';
+import { aiProviderConfigurationLabels, ensureAIProviderDisplays, invalidateAIProviderDisplays, modelDisplayName, peekAIProviderDisplay, useAIProviderDisplayVersion } from '../utils/aiProviderDisplay';
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { useAuthPrincipal } from '../auth';
@@ -713,7 +713,7 @@ export function JobChat(props: JobChatProps) {
       return;
     }
     if (preset.modelId && !supportsMessagePresetModel(provider, preset.modelId)) {
-      setAcpConfigError(t('chat.presetModelUnavailable', { id: preset.modelId, provider: provider.display_name || provider.type }));
+      setAcpConfigError(t('chat.presetModelUnavailable', { id: modelDisplayName(preset.modelId), provider: provider.display_name || provider.type }));
       return;
     }
     const previousModel = effectiveModelId || '';

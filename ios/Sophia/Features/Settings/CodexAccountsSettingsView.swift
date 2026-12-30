@@ -586,7 +586,7 @@ struct CodexAccountsSettingsView: View {
                             if isSaved, let account {
                                 detailGrid {
                                     detailField("配置", value: (account.hasConfig ? "附带 config.toml" : "仅登录态").localizedForApp)
-                                    if let model = account.model, !model.isEmpty { detailField("模型", value: model) }
+                                    if let name = AIProviderConfigurationDisplay.modelLabel(account.model) { detailField("模型", value: name) }
                                     if let provider = account.provider, !provider.isEmpty { detailField("服务商", value: provider) }
                                     detailField("账号更新", value: accountDate(account.updatedAt))
                                     detailField("上次启用", value: accountDate(account.lastUsedAt))

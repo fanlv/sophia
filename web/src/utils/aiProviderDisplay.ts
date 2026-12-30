@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import type { AIProviderInfo } from '../types';
 
+export function modelDisplayName(value?: string | null): string {
+  return value?.trim().replace(/^opencode\/\s*/i, '') ?? '';
+}
+
 export function aiProviderConfigurationLabels(
   aiProvider: AIProviderInfo | null | undefined,
   modelId?: string | null,
@@ -11,7 +15,7 @@ export function aiProviderConfigurationLabels(
   const model = aiProvider?.models?.availableModels?.find(option => option.modelId === modelValue);
   const thoughtLevel = aiProvider?.thoughtLevels?.availableThoughtLevels?.find(option => option.id === thoughtLevelValue);
   return {
-    modelName: model?.name?.trim() || modelValue,
+    modelName: modelDisplayName(model?.name) || modelDisplayName(modelValue) || undefined,
     thoughtLevelName: thoughtLevel?.name?.trim() || thoughtLevelValue,
   };
 }

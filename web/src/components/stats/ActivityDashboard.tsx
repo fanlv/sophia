@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { modelDisplayName } from '../../utils/aiProviderDisplay';
 import { formatStatsCount as count, formatStatsDuration as duration, usagePeriodFormatter } from '../../utils/statsFormat';
 import { agentColor } from '../../utils/agent';
 import { UsageAIProviderIcon, type UsageAIProvider } from './UsageDashboard';
@@ -162,7 +163,8 @@ function agentValue(entries: Agent[], key: ActivityMode) {
 }
 
 function modelName(id: string, unknown: string) {
-  return !id || id === '(unknown model)' || id === '__unknown_model__' ? unknown : id;
+  if (id === '(unknown model)' || id === '__unknown_model__') return unknown;
+  return modelDisplayName(id) || unknown;
 }
 
 interface ActivitySeries {

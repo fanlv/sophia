@@ -26,6 +26,7 @@ import { TaskListDialog } from './TaskListDialog';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { copyToClipboard } from '../utils/clipboard';
+import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useGitBranch } from '../hooks/useGitBranch';
@@ -469,7 +470,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
       return;
     }
     if (preset.modelId && !supportsMessagePresetModel(provider, preset.modelId)) {
-      setAcpConfigError(t('chat.presetModelUnavailable', { id: preset.modelId, provider: provider.display_name || provider.type }));
+      setAcpConfigError(t('chat.presetModelUnavailable', { id: modelDisplayName(preset.modelId), provider: provider.display_name || provider.type }));
       return;
     }
     const previousModel = selectedAIProvider?.models?.currentModelId || selectedAIProvider?.model_id || '';

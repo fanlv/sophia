@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ACPThoughtLevel, AIProviderInfo, ModelInfoACP } from '../types';
+import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { isImageUrl, resolveIconSrc } from '../utils/url';
 import { ChoicePicker, type ChoiceOption, type ChoicePickerProps } from './ChoicePicker';
 import { ConfigurationIcon } from './ComposerIcons';
@@ -22,7 +23,11 @@ function providerOptions(aiProviders: AIProviderInfo[]) {
 }
 
 function modelOptions(models: ModelInfoACP[]) {
-  return models.map(model => ({ value: model.modelId, label: model.name || model.modelId, description: model.description }));
+  return models.map(model => ({
+    value: model.modelId,
+    label: modelDisplayName(model.name) || modelDisplayName(model.modelId),
+    description: model.description,
+  }));
 }
 
 function thoughtOptions(levels: ACPThoughtLevel[]): ChoiceOption[] {
@@ -34,8 +39,10 @@ export function AIProviderPicker({ aiProviders, ...props }: ChoicePickerProps & 
   return <ChoicePicker {...props} leading={<AIProviderIcon url={selected?.icon_url} />} options={providerOptions(aiProviders)} />;
 }
 
-export function ModelPicker({ models, ...props }: ChoicePickerProps & { models: ModelInfoACP[] }) {
-  return <ChoicePicker {...props} leading={<ConfigurationIcon kind="model" />} options={modelOptions(models)} />;
+export function ModelPicker({ models, value, valueLabel, ...props }: ChoicePickerProps & { models: ModelInfoACP[] }) {
+  const options = modelOptions(models);
+  const selectedLabel = modelDisplayName(valueLabel) || options.find(option => option.value === value)?.label || modelDisplayName(value);
+  return <ChoicePicker {...props} value={value} valueLabel={selectedLabel} leading={<ConfigurationIcon kind="model" />} options={options} />;
 }
 
 export function ThoughtLevelPicker({ levels, emptyLabel, includeDefault = true, ...props }: ChoicePickerProps & {
@@ -86,14 +93,15 @@ export function ChatModelConfigurationPicker({
   const title = t('chat.modelConfiguration');
   const providers = providerOptions(aiProviders);
   const selectedProvider = aiProviders.find(provider => (provider.ai_provider_id || provider.type) === providerId);
+  const modelChoices = modelOptions(models);
   const thoughtChoices = thoughtOptions(levels);
   if (includeDefaultThoughtLevel && levels.length) thoughtChoices.unshift({ value: '', label: t('common.default') });
   const sections: ConfigurationSection[] = [{
     id: 'provider', label: t('groupChat.provider'), value: providerId, options: providers, select: onSelectProvider,
     name: providerLabel || providers.find(option => option.value === providerId)?.label || providerId,
   }, {
-    id: 'model', label: t('groupChat.model'), value: modelId, options: modelOptions(models), select: onSelectModel,
-    name: models.find(model => model.modelId === modelId)?.name || modelId,
+    id: 'model', label: t('groupChat.model'), value: modelId, options: modelChoices, select: onSelectModel,
+    name: modelChoices.find(option => option.value === modelId)?.label || modelDisplayName(modelId),
   }, {
     id: 'thought', label: t('groupChat.thoughtLevel'), value: thoughtLevelId, options: thoughtChoices, select: onSelectThoughtLevel,
     name: loadingThoughtLevels ? undefined : thoughtChoices.find(option => option.value === thoughtLevelId)?.label || thoughtLevelId,

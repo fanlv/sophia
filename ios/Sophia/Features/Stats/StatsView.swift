@@ -1257,8 +1257,10 @@ enum StatsFormat {
     }
 
     static func modelName(_ value: String, locale: Locale = AppLanguage.currentLocale) -> String {
-        value.isEmpty || value == unknownModelID || value == "__unknown_model__"
-            ? "未知模型".localized(in: locale)
-            : value
+        guard value != unknownModelID, value != "__unknown_model__",
+              let name = AIProviderConfigurationDisplay.modelLabel(value) else {
+            return "未知模型".localized(in: locale)
+        }
+        return name
     }
 }

@@ -435,13 +435,13 @@ struct AgentSettingsView: View {
 
     private func agentDefaultSummary(_ agent: AgentSummary) -> String {
         let aiProvider = agent.defaultAIProvider?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let model = agent.defaultModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !aiProvider.isEmpty || !model.isEmpty else { return "" }
+        let model = AIProviderConfigurationDisplay.modelLabel(agent.defaultModel)
+        guard !aiProvider.isEmpty || model != nil else { return "" }
         let aiProviderName = aiProviders.first { $0.aiProviderId == aiProvider || $0.type == aiProvider }?.displayName
         return AppLanguage.localizedFormat(
             "默认：%@ / %@",
             aiProviderName.flatMap { $0.isEmpty ? nil : $0 } ?? (aiProvider.isEmpty ? "—" : aiProvider),
-            model.isEmpty ? "—" : model
+            model ?? "—"
         )
     }
 
@@ -1061,6 +1061,7 @@ private struct AgentEditorView: View {
 
     private func modelName(_ id: String) -> String {
         guard !id.isEmpty else { return "使用 AI 提供商默认" }
-        return availableModels.first { $0.modelId == id }.map(SophiaChoice.composerModel)?.title ?? id
+        return availableModels.first { $0.modelId == id }.map(SophiaChoice.composerModel)?.title
+            ?? AIProviderConfigurationDisplay.modelLabel(id) ?? ""
     }
 }
