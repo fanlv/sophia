@@ -198,6 +198,9 @@ const CustomNameAIProviderPhase = "ai_provider_phase"
 const CustomNameTokenUsage = "token_usage"
 const CustomNameRoundUsage = "round_usage"
 const CustomNameHandoffPrompt = "handoff_prompt"
+const CustomNameJobTitleUpdated = "job_title_updated"
+const CustomNameJobTitleGenerationFailed = "job_title_generation_failed"
+const CustomNameJobTitleGenerationErrorCleared = "job_title_generation_error_cleared"
 
 const (
 	// AIProviderPhaseStarting — a new ACP subprocess is being launched and the

@@ -10,6 +10,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/textgen"
+	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -58,6 +59,10 @@ func (h *Handler) generateRoleText(ctx context.Context, agentID string, legacy *
 }
 
 func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleConfig, prompt, content string) (string, error) {
+	environmentID := executionEnvironment(ctx)
+	if err := h.checkEnvironment(ctx, environmentID, environments.Execute); err != nil {
+		return "", err
+	}
 	resolved, err := h.resolveRoleAIProvider(ctx, role.AIProviderID, true)
 	if err != nil {
 		return "", err
@@ -68,7 +73,6 @@ func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleCon
 		RuntimeKey:   resolved.RuntimeKey,
 		Definition:   resolved.Definition,
 	}
-	environmentID := executionEnvironment(ctx)
 	releaseExecution, ok := h.aiProviderExecutions.acquireExecution(providerExecutionKey(environmentID, binding.AIProviderID))
 	if !ok {
 		return "", fmt.Errorf("one-shot AIProviderID %q cannot execute: AI Provider deletion or credential update is in progress", binding.AIProviderID)

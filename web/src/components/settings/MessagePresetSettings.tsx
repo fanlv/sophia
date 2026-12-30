@@ -30,7 +30,7 @@ function PresetConfigurationFields({ preset, providers, disabled, canPreview, on
   providers: AIProviderInfo[];
   disabled: boolean;
   canPreview: boolean;
-  onChange: (field: PresetConfigurationField, value: string) => void;
+  onChange: (fields: Partial<Pick<MessagePreset, PresetConfigurationField>>) => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -50,17 +50,26 @@ function PresetConfigurationFields({ preset, providers, disabled, canPreview, on
     modelId: t('groupChat.model'),
     thoughtLevel: t('groupChat.thoughtLevel'),
   };
+  const changeField = (field: PresetConfigurationField, value: string) => {
+    if ((preset[field] ?? '') === value) return;
+    if (field === 'aiProviderId') {
+      onChange({ aiProviderId: value || undefined, modelId: undefined, thoughtLevel: undefined });
+      setPreviewThoughtLevels(true);
+    } else {
+      onChange({ [field]: value || undefined });
+    }
+  };
   const propsFor = (field: PresetConfigurationField) => ({
     id: id + field,
     label: fields[field],
     value: preset[field] ?? '',
     disabled,
     emptyLabel,
-    onChange: (value: string) => onChange(field, value),
+    onChange: (value: string) => changeField(field, value),
   });
   const idInput = (field: PresetConfigurationField) => (
     <input id={id + field} className="settings-input" value={preset[field] ?? ''} placeholder={emptyLabel}
-      readOnly={disabled} spellCheck={false} onChange={event => onChange(field, event.target.value)} />
+      readOnly={disabled} spellCheck={false} onChange={event => changeField(field, event.target.value)} />
   );
 
   return (
@@ -251,7 +260,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                 onChange={(event) => updatePreset(index, { content: event.target.value })}
               />
               <PresetConfigurationFields preset={item} providers={providers} disabled={!canEdit} canPreview={canPreview}
-                onChange={(field, value) => updatePreset(index, { [field]: value || undefined })} />
+                onChange={fields => updatePreset(index, fields)} />
               {canWrite && (
                 <div className="preset-row-actions">
                   <button type="button" className="settings-btn preset-order-button" aria-label={t('settings.agent.moveUp')} disabled={saving || index === 0} onClick={() => movePreset(index, -1)}>↑</button>

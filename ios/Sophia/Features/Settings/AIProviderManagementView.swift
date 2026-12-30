@@ -108,6 +108,7 @@ struct AIProviderSettingsSelectionRow: View {
     let title: String
     let value: String
     let placeholder: Bool
+    let valueLineLimit: Int?
     let identifier: String
     let action: () -> Void
 
@@ -115,12 +116,14 @@ struct AIProviderSettingsSelectionRow: View {
         title: String,
         value: String,
         placeholder: Bool = false,
+        valueLineLimit: Int? = 2,
         identifier: String,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.value = value
         self.placeholder = placeholder
+        self.valueLineLimit = valueLineLimit
         self.identifier = identifier
         self.action = action
     }
@@ -137,7 +140,8 @@ struct AIProviderSettingsSelectionRow: View {
                     Text(value.localizedForApp)
                         .font(.sophia(.control, weight: .medium))
                         .foregroundStyle(placeholder ? SophiaTheme.secondaryText : SophiaTheme.primaryText)
-                        .lineLimit(2)
+                        .lineLimit(valueLineLimit)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.down")
                         .font(.sophia(.compact, weight: .bold))
@@ -459,8 +463,7 @@ struct AIProviderSettingsErrorSheet: View {
 
 // MARK: - 思考等级联动
 
-/// 思考等级随“AI 提供商 + 模型”变化，必须重新选一次模型才能拿到当前对的可选列表。
-/// AI 提供商角色和配置消息共用这里的思考等级请求与缓存。
+/// 按 AI 提供商和模型加载并缓存可选的思考等级。
 @MainActor
 final class AIProviderThoughtLevelStore: ObservableObject {
     @Published private(set) var states: [String: AIProviderThoughtLevelState] = [:]
@@ -483,18 +486,19 @@ final class AIProviderThoughtLevelStore: ObservableObject {
         errors[Self.key(aiProviderType: aiProviderType, modelID: modelID)]
     }
 
-    /// 已经有结果或正在请求的组合不会重复触发；`fallback` 是 AI 提供商列表里带回来的
-    /// 缓存值，用于在请求返回前先渲染出一个列表。
+    /// 已有结果会直接复用，除非显式刷新。同一组合的并发请求会合并。
+    /// `fallback` 是 AI 提供商列表里的缓存值，在请求返回前提供选项。
     func load(
         aiProviderType: String,
         modelID: String,
         fallback: AIProviderThoughtLevelState?,
+        refresh: Bool = false,
         using model: AppModel
     ) {
         guard !aiProviderType.isEmpty, !modelID.isEmpty else { return }
         let key = Self.key(aiProviderType: aiProviderType, modelID: modelID)
-        guard states[key] == nil, !loadingKeys.contains(key) else { return }
-        if let fallback { states[key] = fallback }
+        guard !loadingKeys.contains(key), refresh || states[key] == nil else { return }
+        states[key] = fallback
         loadingKeys.insert(key)
         errors[key] = nil
         Task { @MainActor in

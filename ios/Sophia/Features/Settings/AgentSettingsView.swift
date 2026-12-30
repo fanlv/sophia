@@ -851,6 +851,7 @@ private struct AgentEditorView: View {
                     title: "默认模型",
                     value: modelName(defaultModelID),
                     placeholder: defaultModelID.isEmpty,
+                    valueLineLimit: nil,
                     identifier: "agent-editor-model"
                 ) { picker = .model }
                 .disabled(!canSelectAIProviderDefaults)
@@ -939,7 +940,7 @@ private struct AgentEditorView: View {
             SophiaChoiceSheet(
                 title: "选择默认模型",
                 choices: [SophiaChoice(id: "", title: "使用 AI 提供商默认")]
-                    + availableModels.map { SophiaChoice(id: $0.modelId, title: $0.name, detail: $0.description) },
+                    + availableModels.map(SophiaChoice.composerModel),
                 selection: Binding(
                     get: { defaultModelID },
                     set: { selection in
@@ -1060,6 +1061,6 @@ private struct AgentEditorView: View {
 
     private func modelName(_ id: String) -> String {
         guard !id.isEmpty else { return "使用 AI 提供商默认" }
-        return availableModels.first { $0.modelId == id }?.name ?? id
+        return availableModels.first { $0.modelId == id }.map(SophiaChoice.composerModel)?.title ?? id
     }
 }

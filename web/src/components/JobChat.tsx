@@ -1028,6 +1028,7 @@ export function JobChat(props: JobChatProps) {
       const data = await res.json().catch(() => ({}));
       const next = typeof data?.title === 'string' && data.title ? data.title : trimmed;
       setJobTitle(next);
+      clearTitleGenerationError();
       setIsEditingTitle(false);
       setEditingTitleValue('');
     } catch (err) {
@@ -1035,7 +1036,7 @@ export function JobChat(props: JobChatProps) {
     } finally {
       setSavingTitle(false);
     }
-  }, [existingJobId, editingTitleValue, jobTitle, t, cancelEditTitle, setJobTitle]);
+  }, [existingJobId, editingTitleValue, jobTitle, t, cancelEditTitle, setJobTitle, clearTitleGenerationError]);
 
   useEffect(() => {
     if (!isEditingTitle) return;

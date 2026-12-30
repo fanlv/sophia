@@ -121,7 +121,7 @@ func TestDeleteSerializesOtherJobPersistenceWriters(t *testing.T) {
 		},
 		{
 			name:  "title generation error",
-			write: func(s *serviceImpl, j *model.Job) error { return s.UpdateTitleGenerationError(j.ID, "late") },
+			write: func(s *serviceImpl, j *model.Job) error { return s.UpdateTitleGenerationResult(j.ID, "", "late", 0) },
 		},
 		{
 			name:  "pin",
@@ -258,7 +258,7 @@ func TestDeletedJobRejectsTargetedMutatorsButMarkDeletedIsIdempotent(t *testing.
 		run  func() error
 	}{
 		{"UpdateTitle", func() error { return svc.UpdateTitle(job.ID, "late") }},
-		{"UpdateTitleGenerationError", func() error { return svc.UpdateTitleGenerationError(job.ID, "late") }},
+		{"UpdateTitleGenerationResult", func() error { return svc.UpdateTitleGenerationResult(job.ID, "", "late", 0) }},
 		{"UpdatePinned", func() error { _, err := svc.UpdatePinned(job.ID, true); return err }},
 		{"SetFirstModelID", func() error { return svc.SetFirstModelID(job.ID, "model") }},
 		{"EnsureShareToken", func() error {

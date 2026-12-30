@@ -180,8 +180,10 @@ type Job struct {
 	// ShareShowAgentName controls whether the public share projection may
 	// include the agent's display name. It never permits the agent ID
 	// or workdir to leave the authenticated API.
-	ShareShowAgentName   bool   `json:"shareShowAgentName,omitempty"`
-	TitleGenerationError string `json:"titleGenerationError,omitempty"`
+	ShareShowAgentName       bool   `json:"shareShowAgentName,omitempty"`
+	TitleManuallySet         bool   `json:"titleManuallySet,omitempty"`
+	TitleGenerationError     string `json:"titleGenerationError,omitempty"`
+	TitleGenerationRetriedAt int64  `json:"titleGenerationRetriedAt,omitempty"` // unix ms of the last failed retry
 
 	// --- Immutable after creation ---
 	AgentID                string           `json:"agentId"`

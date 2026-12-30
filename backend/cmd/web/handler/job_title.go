@@ -2,17 +2,26 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"strings"
 	"time"
 
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/safe"
 	"github.com/fanlv/sophia/backend/pkg/strutil"
+	"github.com/fanlv/sophia/backend/services/environments"
 	graphsvc "github.com/fanlv/sophia/backend/services/graph"
+	jobsvc "github.com/fanlv/sophia/backend/services/job"
+	"github.com/fanlv/sophia/backend/services/session"
+	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/consts"
 	"github.com/fanlv/sophia/backend/types/model"
+	"github.com/fanlv/sophia/backend/types/msgextra"
 )
 
 const titleCreatePrompt = `你是一个标题生成器。根据用户消息和提供的附件文件名，生成一个简洁、准确的标题。
@@ -87,6 +96,8 @@ const titleCircuitBreakerThreshold = 3
 // breaker enters half-open state and allows a single probe request through.
 const titleCircuitBreakerCooldown = 5 * time.Minute
 
+const titleRetryCooldown = time.Minute
+
 type jobTitleInput struct {
 	systemPrompt  string
 	userMessage   string
@@ -105,13 +116,15 @@ func (h *Handler) updateAcceptedJobTitle(ctx context.Context, jobID, currentTitl
 
 	input, pendingTitle := interactiveJobTitleInput(messages)
 	if pendingTitle != "" {
-		if err := h.applyJobTitle(jobID, pendingTitle); err != nil {
+		if err := h.jobService.UpdateTitle(jobID, pendingTitle); errors.Is(err, jobsvc.ErrJobTitleManuallySet) || errors.Is(err, jobsvc.ErrJobDeleted) {
+			return
+		} else if err != nil {
 			logger.Errorf(ctx, "[title] apply pending title failed: jobId=%s err=%v", jobID, err)
 		} else if pendingTitle == input.fallbackTitle {
 			input.fallbackTitle = ""
 		}
 	}
-	h.asyncUpdateJobTitle(ctx, jobID, input)
+	h.asyncUpdateJobTitle(ctx, jobID, input, false)
 }
 
 func interactiveJobTitleInput(messages []model.RequestMessage) (jobTitleInput, string) {
@@ -146,18 +159,142 @@ func interactiveJobTitleInput(messages []model.RequestMessage) (jobTitleInput, s
 // graphsvc.BuildTitleInput (no longer the raw workflow JSON), and the fallback
 // is derived from the first Prompt node's opening text.
 func (h *Handler) asyncUpdateGraphJobTitle(ctx context.Context, jobID string, in graphsvc.TitleInput) {
-	h.asyncUpdateJobTitle(ctx, jobID, jobTitleInput{
+	h.asyncUpdateJobTitle(ctx, jobID, graphJobTitleInput(in), false)
+}
+
+func graphJobTitleInput(in graphsvc.TitleInput) jobTitleInput {
+	return jobTitleInput{
 		systemPrompt:  titleCreateFromGraphPrompt,
 		userMessage:   in.Summary,
 		fallbackTitle: fallbackTitleFromMessage(in.FallbackSeed),
-	})
+	}
+}
+
+func canRetryJobTitle(j *model.Job) bool {
+	return !j.Deleted && !j.TitleManuallySet && j.TitleGenerationError != "" &&
+		(j.TitleGenerationRetriedAt == 0 || time.Since(time.UnixMilli(j.TitleGenerationRetriedAt)) >= titleRetryCooldown)
+}
+
+func (h *Handler) JobRetryTitle(ctx context.Context, c *app.RequestContext) {
+	jobID := c.Param("jobId")
+	job, ok := h.jobService.Get(jobID)
+	if !ok {
+		httputil.NotFound(c, "job not found")
+		return
+	}
+	if _, generating := h.titleInFlight.Load(jobID); generating || !canRetryJobTitle(job) {
+		c.JSON(http.StatusOK, map[string]string{"status": "skipped"})
+		return
+	}
+	settings, err := h.settingsService.GetSettings()
+	if err != nil {
+		httputil.InternalError(c, err.Error())
+		return
+	}
+	environmentID := job.EnvironmentID
+	if agentID := settings.AgentRoles[model.AgentRoleTitleGeneration]; agentID != "" {
+		entry, err := h.agents.Get(agentID)
+		if err != nil {
+			httputil.BadRequest(c, fmt.Sprintf("load title Agent %q: %v", agentID, err))
+			return
+		}
+		environmentID = entry.Directory.EnvironmentID
+	} else if settings.TitleGenerationAIProvider == nil || settings.TitleGenerationAIProvider.AIProviderID == "" {
+		c.JSON(http.StatusOK, map[string]string{"status": "skipped"})
+		return
+	}
+	if !h.requireEnvironment(c, environmentID, environments.Execute) {
+		return
+	}
+	input, err := h.jobTitleInputForRetry(ctx, job)
+	if err != nil {
+		httputil.InternalError(c, err.Error())
+		return
+	}
+	if h.asyncUpdateJobTitle(h.withEnvironmentPrincipal(ctx, c), jobID, input, true) {
+		c.JSON(http.StatusAccepted, map[string]string{"status": "accepted"})
+		return
+	}
+	c.JSON(http.StatusOK, map[string]string{"status": "skipped"})
+}
+
+// jobTitleInputForRetry rebuilds the prompt input from persisted state because
+// the original request payload is no longer available after the page reload.
+func (h *Handler) jobTitleInputForRetry(ctx context.Context, job *model.Job) (jobTitleInput, error) {
+	var input jobTitleInput
+	var preview string
+	if job.Mode == model.JobModeGraph {
+		if job.GraphRunID == "" {
+			return jobTitleInput{}, nil
+		}
+		if err := h.graphService.RegisterRunLocation(ctx, job.GraphRunID, job.AgentID, job.ID); err != nil {
+			return jobTitleInput{}, err
+		}
+		in, err := h.graphService.RunTitleInput(ctx, job.GraphRunID)
+		if err != nil {
+			return jobTitleInput{}, err
+		}
+		input = graphJobTitleInput(in)
+		preview = consts.DefaultGraphJobTitle
+	} else {
+		var err error
+		input, preview, err = h.firstConversationTitleInput(ctx, job)
+		if err != nil {
+			return jobTitleInput{}, err
+		}
+	}
+	// Older Jobs lack a manual-title flag. Only replace the preview or fallback
+	// the automatic generator could have written for this input.
+	if job.Title == "" || job.Title == consts.DefaultJobTitle || job.Title == input.fallbackTitle || job.Title == preview {
+		return input, nil
+	}
+	return jobTitleInput{}, nil
+}
+
+func (h *Handler) firstConversationTitleInput(ctx context.Context, job *model.Job) (jobTitleInput, string, error) {
+	for _, sessionID := range job.SessionIDs {
+		if sessionID == "" {
+			continue
+		}
+		msgs, err := h.transcriptStore.Load(ctx, job.AgentID, job.ID, sessionID)
+		if err != nil {
+			return jobTitleInput{}, "", fmt.Errorf("load conversation for title retry: %w", err)
+		}
+		for i := 0; i < len(msgs); {
+			msg := msgs[i]
+			i++
+			if msg == nil || msg.Role != chatmessage.User {
+				continue
+			}
+			// Messages submitted together have the same server receive timestamp.
+			startedAt := session.HistoryInt64(msg.Extra[msgextra.KeyStartedAt])
+			var messages []model.RequestMessage
+			for {
+				content, _, attachments := session.HistoryMessageContent(msg)
+				messages = append(messages, model.RequestMessage{Content: content, FileAttachments: attachments})
+				if startedAt == 0 || i == len(msgs) {
+					break
+				}
+				msg = msgs[i]
+				if msg == nil || msg.Role != chatmessage.User || session.HistoryInt64(msg.Extra[msgextra.KeyStartedAt]) != startedAt {
+					break
+				}
+				i++
+			}
+			input, preview := interactiveJobTitleInput(messages)
+			if strings.TrimSpace(input.userMessage) != "" {
+				return input, preview, nil
+			}
+		}
+	}
+	return jobTitleInput{}, "", nil
 }
 
 // asyncUpdateJobTitle runs title generation in the background and applies any
 // supplied fallback after the final failed attempt.
-func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input jobTitleInput) {
+func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input jobTitleInput, retry bool) bool {
 	if input.userMessage == "" {
-		return
+		return false
 	}
 
 	// Circuit breaker: skip if recent attempts have consistently failed,
@@ -168,13 +305,13 @@ func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input j
 		if openSince > 0 && time.Since(time.Unix(openSince, 0)) < titleCircuitBreakerCooldown {
 			logger.Warnf(ctx, "[title] circuit open: skipping title generation, jobId=%s consecutiveFailures=%d openSince=%ds_ago",
 				jobID, failCount, time.Now().Unix()-openSince)
-			return
+			return false
 		}
 		// Cooldown elapsed → enter half-open state. CAS ensures only ONE
 		// goroutine probes; others are rejected until the probe completes.
 		if !h.titleProbing.CompareAndSwap(false, true) {
 			logger.Infof(ctx, "[title] circuit half-open: another probe already in-flight, skipping jobId=%s", jobID)
-			return
+			return false
 		}
 		isProbe = true
 		logger.Infof(ctx, "[title] circuit half-open: allowing probe request, jobId=%s consecutiveFailures=%d openFor=%ds",
@@ -187,18 +324,17 @@ func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input j
 			h.titleProbing.Store(false) // release probe slot since we won't actually run
 		}
 		logger.Debugf(ctx, "[title] skipped: already in-flight, jobId=%s", jobID)
-		return
+		return false
 	}
 
 	logger.Debugf(ctx, "[title] schedule: jobId=%s msgLen=%d isProbe=%v", jobID, len(input.userMessage), isProbe)
 
+	principal, hasPrincipal := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal)
 	safe.Go(ctx, func() {
 		defer h.titleInFlight.Delete(jobID)
 		if isProbe {
 			defer h.titleProbing.Store(false)
 		}
-
-		const maxRetries = 2
 
 		// Detach from the per-request ctx but still honour shutdown:
 		// h.rootCtx is cancelled by the process-level signal handler so
@@ -206,6 +342,15 @@ func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input j
 		ctx := h.rootCtx
 		if ctx == nil {
 			ctx = context.Background()
+		}
+		if retry {
+			job, ok := h.jobService.Get(jobID)
+			if !ok || !canRetryJobTitle(job) {
+				return
+			}
+			if hasPrincipal {
+				ctx = context.WithValue(ctx, environmentPrincipalKey{}, principal)
+			}
 		}
 
 		logger.Debugf(ctx, "[title] goroutine entered: jobId=%s rootCtxNil=%v rootCtxErr=%v", jobID, h.rootCtx == nil, ctx.Err())
@@ -222,7 +367,10 @@ func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input j
 
 		startAll := time.Now()
 		var lastErr error
-		const totalAttempts = maxRetries + 1
+		totalAttempts := 3
+		if retry {
+			totalAttempts = 1
+		}
 		for attempt := 1; attempt <= totalAttempts; attempt++ {
 			if attempt > 1 {
 				logger.Infof(ctx, "[title] backoff before retry: jobId=%s attempt=%d/%d", jobID, attempt, totalAttempts)
@@ -248,40 +396,45 @@ func (h *Handler) asyncUpdateJobTitle(ctx context.Context, jobID string, input j
 				logger.Infof(ctx, "[title] success: jobId=%s attempt=%d/%d elapsed=%s", jobID, attempt, totalAttempts, time.Since(startAll).Round(time.Millisecond))
 				return
 			}
+			if errors.Is(lastErr, jobsvc.ErrJobTitleManuallySet) || errors.Is(lastErr, jobsvc.ErrJobDeleted) ||
+				errors.Is(lastErr, jobsvc.ErrJobNotFound) || errors.Is(lastErr, errEnvironmentForbidden) {
+				return
+			}
 			logger.Warnf(ctx, "[title] attempt failed: jobId=%s attempt=%d/%d err=%v", jobID, attempt, totalAttempts, lastErr)
 		}
 
+		if ctx.Err() != nil {
+			return
+		}
 		newFail := h.titleFailCount.Add(1)
 		if newFail >= titleCircuitBreakerThreshold {
 			h.titleOpenSince.Store(time.Now().Unix()) // reset cooldown timer so circuit stays open
 		}
 		logger.Errorf(ctx, "[title] retries exhausted: jobId=%s attempts=%d totalElapsed=%s consecutiveFailures=%d lastErr=%v",
 			jobID, totalAttempts, time.Since(startAll).Round(time.Second), newFail, lastErr)
-		if lastErr != nil {
-			if err := h.recordTitleGenerationError(jobID, lastErr.Error()); err != nil {
-				logger.Errorf(ctx, "[title] persist final error failed: jobId=%s err=%v", jobID, err)
-			}
+		fallback, retriedAt := input.fallbackTitle, int64(0)
+		if retry {
+			fallback, retriedAt = "", time.Now().UnixMilli()
 		}
-
-		// Fallback so the user doesn't end up with an empty title.
-		if ctx.Err() != nil {
-			logger.Infof(ctx, "[title] ctx done after retries, skipping fallback: jobId=%s", jobID)
+		if err := h.jobService.UpdateTitleGenerationResult(jobID, fallback, lastErr.Error(), retriedAt); err != nil {
+			logger.Errorf(ctx, "[title] persist final error failed: jobId=%s err=%v", jobID, err)
 			return
 		}
-		if input.fallbackTitle == "" {
-			return
-		}
-		if err := h.applyJobTitle(jobID, input.fallbackTitle); err != nil {
-			logger.Warnf(ctx, "[title] apply fallback failed: jobId=%s err=%v", jobID, err)
-			return
-		}
-		logger.Infof(ctx, "[title] applied fallback after %d failed attempts: jobId=%s title=%q", totalAttempts, jobID, input.fallbackTitle)
+		h.notifyGraphJobTitleChanged(ctx, jobID)
 	})
+	return true
 }
 
 func (h *Handler) doUpdateJobTitle(ctx context.Context, jobID string, input jobTitleInput) error {
 	logger.Debugf(ctx, "[title] doUpdateJobTitle enter: jobId=%s", jobID)
 
+	job, ok := h.jobService.Get(jobID)
+	if !ok {
+		return jobsvc.ErrJobNotFound
+	}
+	if job.TitleManuallySet {
+		return jobsvc.ErrJobTitleManuallySet
+	}
 	settings, err := h.settingsService.GetSettings()
 	if err != nil {
 		return fmt.Errorf("get settings failed: %w", err)
@@ -298,10 +451,8 @@ func (h *Handler) doUpdateJobTitle(ctx context.Context, jobID string, input jobT
 
 	logger.Debugf(ctx, "[title] generating: jobId=%s agentId=%s timeout=%s", jobID, agentID, titleGenerationTimeout)
 	start := time.Now()
-	if agentID == "" && h.jobService != nil {
-		if job, ok := h.jobService.Get(jobID); ok {
-			ctx = h.withExecutionEnvironment(ctx, job.EnvironmentID)
-		}
+	if agentID == "" {
+		ctx = h.withExecutionEnvironment(ctx, job.EnvironmentID)
 	}
 	title, err := h.generateRoleText(ctx, agentID, legacy, input.systemPrompt, input.userMessage)
 	if err != nil {
@@ -310,66 +461,22 @@ func (h *Handler) doUpdateJobTitle(ctx context.Context, jobID string, input jobT
 
 	logger.Infof(ctx, "[title] generated: jobId=%s title=%q", jobID, title)
 
-	if err := h.applyJobTitle(jobID, title); err != nil {
-		logger.Warnf(ctx, "[title] apply job title failed: jobId=%s err=%v", jobID, err)
-		return err
+	if err := h.jobService.UpdateTitleGenerationResult(jobID, title, "", 0); err != nil {
+		return fmt.Errorf("save job title failed: %w", err)
 	}
-	if err := h.jobService.UpdateTitleGenerationError(jobID, ""); err != nil {
-		logger.Warnf(ctx, "[title] clear persisted error failed: jobId=%s err=%v", jobID, err)
-	} else {
-		h.jobService.Publish(jobID, &model.CustomEvent{
-			BaseEvent: model.BaseEvent{
-				Type:      model.EventTypeCustom,
-				JobID:     jobID,
-				Timestamp: time.Now().UnixMilli(),
-			},
-			Name:  "job_title_generation_error_cleared",
-			Value: map[string]any{},
-		})
-	}
+	h.notifyGraphJobTitleChanged(ctx, jobID)
 
 	logger.Infof(ctx, "[title] applied: jobId=%s title=%q", jobID, title)
 	return nil
 }
 
-func (h *Handler) recordTitleGenerationError(jobID, message string) error {
-	if err := h.jobService.UpdateTitleGenerationError(jobID, message); err != nil {
-		return err
+func (h *Handler) notifyGraphJobTitleChanged(ctx context.Context, jobID string) {
+	if h.graphService == nil {
+		return
 	}
-	h.jobService.Publish(jobID, &model.CustomEvent{
-		BaseEvent: model.BaseEvent{
-			Type:      model.EventTypeCustom,
-			JobID:     jobID,
-			Timestamp: time.Now().UnixMilli(),
-		},
-		Name: "job_title_generation_failed",
-		Value: map[string]any{
-			"error": message,
-		},
-	})
-	return nil
-}
-
-// applyJobTitle persists the title on the job and notifies SSE subscribers.
-// Shared between the LLM-generated path and the fallback path so both stay
-// in sync (in particular: both must publish so the frontend updates).
-func (h *Handler) applyJobTitle(jobID, title string) error {
-	if err := h.jobService.UpdateTitle(jobID, title); err != nil {
-		return fmt.Errorf("save job title failed: %w", err)
+	if j, ok := h.jobService.Get(jobID); ok && j.GraphRunID != "" {
+		h.graphService.NotifyJobTitleChanged(ctx, j.GraphRunID)
 	}
-
-	h.jobService.Publish(jobID, &model.CustomEvent{
-		BaseEvent: model.BaseEvent{
-			Type:      model.EventTypeCustom,
-			JobID:     jobID,
-			Timestamp: time.Now().UnixMilli(),
-		},
-		Name: "job_title_updated",
-		Value: map[string]any{
-			"title": title,
-		},
-	})
-	return nil
 }
 
 // titlePunctuation is the set of leading/trailing punctuation trimmed from a

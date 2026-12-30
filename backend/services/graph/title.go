@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -44,6 +45,20 @@ type TitleInput struct {
 	Summary string
 	// FallbackSeed 是第一个提示词节点的开头内容，模型失败时用它派生标题。
 	FallbackSeed string
+}
+
+// RunTitleInput rebuilds the input used at launch, even after workflow edits.
+func (s *serviceImpl) RunTitleInput(ctx context.Context, runID string) (TitleInput, error) {
+	run, err := s.runRepo.GetRun(ctx, runID)
+	if err != nil {
+		return TitleInput{}, graphRunLoadError(runID, err)
+	}
+	for _, version := range run.Versions {
+		if version.Version == 1 {
+			return BuildTitleInput(version.Config), nil
+		}
+	}
+	return BuildTitleInput(run.BaseSnapshot.Config), nil
 }
 
 // BuildTitleInput 从 workflow 配置中提炼标题生成输入：

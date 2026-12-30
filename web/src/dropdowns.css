@@ -382,6 +382,22 @@ button.model-dropdown-item:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.chat-model-selector:has(> #agent-model) {
+  --picker-menu-min-width: 360px;
+
+  & :is(.model-dropdown-name, .choice-picker-value) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+
+  @media (max-width: 768px), (pointer: coarse) {
+    & button.model-dropdown-item {
+      min-height: 44px;
+    }
+  }
+}
+
 .choice-picker-check:empty {
   display: none;
 }

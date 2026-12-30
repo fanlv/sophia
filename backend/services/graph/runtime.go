@@ -907,6 +907,12 @@ func (s *serviceImpl) appendEvent(ctx context.Context, runID string, typ model.G
 	}
 }
 
+// NotifyJobTitleChanged tells live Graph viewers to fetch the Job snapshot.
+// The event carries no title error details so it is safe in a shared stream.
+func (s *serviceImpl) NotifyJobTitleChanged(ctx context.Context, runID string) {
+	s.appendEvent(ctx, runID, model.GraphEventTypeJobTitleChanged, nil, "", "", "", nil)
+}
+
 // appendHookEvent publishes a node hook's execution result (§ 节点 Hook) as a
 // hookCompleted / hookFailed event. It is a sibling of appendEvent that carries a
 // populated Payload (the hook outcome) rather than appendEvent's empty one;
@@ -1040,7 +1046,7 @@ func isPersistableGraphEvent(typ model.GraphEventType) bool {
 		model.GraphEventTypeAIProviderThoughtDelta, model.GraphEventTypeAIProviderThoughtEnd,
 		model.GraphEventTypeAIProviderToolStart, model.GraphEventTypeAIProviderToolArgs,
 		model.GraphEventTypeAIProviderToolResult, model.GraphEventTypeAIProviderToolEnd,
-		model.GraphEventTypeAIProviderTokenUsage:
+		model.GraphEventTypeAIProviderTokenUsage, model.GraphEventTypeJobTitleChanged:
 		return false
 	default:
 		return true

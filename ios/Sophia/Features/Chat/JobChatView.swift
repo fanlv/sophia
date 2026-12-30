@@ -126,6 +126,7 @@ struct JobChatView<HomeActions: View>: View {
     @State private var configuredThoughtLevelSelection: ChatAIProviderModelSelection?
     @State private var thoughtLevelRequestID: UUID?
     @State private var loadedAIProviderCatalog: StreamRequest?
+    @State private var titleRetryVisit: StreamRequest?
     @State private var changingACPConfiguration = false
     @State private var showsConfiguration = false
     @State private var configurationError: PresentedError?
@@ -203,11 +204,14 @@ struct JobChatView<HomeActions: View>: View {
                 let client = try appModel.apiClient()
                 let detail = initialDetail
                 initialDetail = nil
+                let retryTitleOnOpen = titleRetryVisit != streamRequest
+                titleRetryVisit = streamRequest
                 await chat.start(
                     route: route,
                     client: client,
                     connectionRevision: streamRequest.connectionRevision,
                     initialDetail: detail,
+                    retryTitleOnOpen: retryTitleOnOpen,
                     onJobUnavailable: onJobUnavailable
                 )
             } catch {
@@ -260,6 +264,7 @@ struct JobChatView<HomeActions: View>: View {
             await loadGitBranch()
         }
         .onDisappear {
+            titleRetryVisit = nil
             cancelEarlierPageLoad()
             chat.pauseStreaming()
         }
@@ -898,19 +903,12 @@ struct JobChatView<HomeActions: View>: View {
         let uploads = draftAttachments.all
         let hasPendingAttachment = !uploads.isEmpty
         return VStack(spacing: 10) {
+            if let error = chat.titleGenerationError {
+                chatErrorButton(error, summary: "标题生成".localizedForApp)
+                    .accessibilityIdentifier("chat-title-generation-error")
+            }
             if let error = chat.errorDetail ?? aiProviderAvailabilityError ?? workdirLookup.flatMap({ resolvedWorkdirs[$0]?.error }) {
-                Button {
-                    appModel.present(APIError(summary: "对话错误", detail: error))
-                } label: {
-                    HStack {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text(error).lineLimit(2)
-                        Spacer()
-                        Text("详情")
-                    }
-                    .font(.chat(.detail))
-                    .foregroundStyle(SophiaTheme.failed)
-                }
+                chatErrorButton(error, summary: "对话错误")
             }
 
             if !chat.composerOutboxItems.isEmpty {
@@ -1089,6 +1087,21 @@ struct JobChatView<HomeActions: View>: View {
             }
         }
         .chatComposerDock()
+    }
+
+    private func chatErrorButton(_ error: String, summary: String) -> some View {
+        Button {
+            appModel.present(APIError(summary: summary, detail: error))
+        } label: {
+            HStack {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(error).lineLimit(2)
+                Spacer()
+                Text("详情")
+            }
+            .font(.chat(.detail))
+            .foregroundStyle(SophiaTheme.failed)
+        }
     }
 
     private var composerContext: some View {

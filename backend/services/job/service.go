@@ -67,9 +67,10 @@ type Service interface {
 	// shard so concurrent Save calls cannot overwrite the flag with a stale
 	// snapshot. Repeated calls are successful no-ops.
 	MarkDeleted(jobID string) error
-	// UpdateTitle updates only the title of a job, avoiding stale-copy overwrites.
+	// UpdateTitle stores the preview title before automatic generation finishes.
 	UpdateTitle(jobID string, title string) error
-	UpdateTitleGenerationError(jobID string, message string) error
+	SetManualTitle(jobID string, title string) error
+	UpdateTitleGenerationResult(jobID string, title, message string, retriedAt int64) error
 	// UpdatePinned updates only the pinned state of a job. Pinned jobs float to
 	// the top of list endpoints, ordered by the time they were pinned.
 	UpdatePinned(jobID string, pinned bool) (pinnedAt int64, err error)

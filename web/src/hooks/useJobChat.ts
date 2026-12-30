@@ -381,6 +381,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const [backendPhase, setBackendPhase] = useState<ChatPreparationPhase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [titleGenerationError, setTitleGenerationError] = useState<string | null>(null);
+  const titleRetryJobIdRef = useRef<string | null>(null);
   const [sessionWorkdir, setSessionWorkdir] = useState<string | null>(null);
   const [jobEnvironmentId, setJobEnvironmentId] = useState<string>();
   const [sessionModelId, setSessionModelId] = useState<string | null>(null);
@@ -843,6 +844,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     lastEventSeqRef.current = '';
     setJobId(existingJobId || null);
     setJobTitle('');
+    setTitleGenerationError(null);
+    if (titleRetryJobIdRef.current !== existingJobId) titleRetryJobIdRef.current = null;
     setJobAgent(undefined);
     setJobShareShowAgentName(false);
     setPublicAgentName(null);
@@ -2399,6 +2402,21 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     let lastInstanceRefreshAt = 0;
     let trailingRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let reconcileSeq = 0;
+    let titleMetadataSeq = 0;
+
+    const syncTitleMetadata = async () => {
+      const seq = ++titleMetadataSeq;
+      try {
+        const res = await fetch(apiUrl(`/job/${encodeURIComponent(jobId)}`));
+        if (!res.ok) throw new Error(await readHTTPError(res, `GET /job/${jobId}`));
+        const job = await res.json();
+        if (cancelled || seq !== titleMetadataSeq) return;
+        if (job.title) setJobTitle(job.title);
+        setTitleGenerationError(job.titleGenerationError || null);
+      } catch (err) {
+        console.warn('[useJobChat] graph title sync failed:', err);
+      }
+    };
 
     const reconcile = async () => {
       if (cancelled) return;
@@ -2512,12 +2530,17 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         reportViewerVisibility(
           typeof document === 'undefined' || document.visibilityState === 'visible',
         );
+        void syncTitleMetadata();
         return reconcile();
       },
       onError: (err) => setGraphStreamError(err.message || String(err)),
       onEvent: (raw) => {
         const evt = raw as unknown as GraphEvent;
         const t = evt.type;
+        if (t === 'jobTitleChanged') {
+          void syncTitleMetadata();
+          return;
+        }
         if (t === 'progressUpdated' || t === 'error') {
           if (t === 'error') {
             setGraphStreamError(evt.error?.message || evt.message || 'Graph run stream reported an error');
@@ -2554,9 +2577,11 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     });
     graphSseRef.current = client;
     client.connect();
+    const titleSyncTimer = setTimeout(() => { void syncTitleMetadata(); }, 10_000);
 
     return () => {
       cancelled = true;
+      clearTimeout(titleSyncTimer);
       if (trailingRefreshTimer) {
         clearTimeout(trailingRefreshTimer);
         trailingRefreshTimer = null;
@@ -2565,32 +2590,6 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       if (graphSseRef.current === client) graphSseRef.current = null;
     };
   }, [isGraph, graphRunId, jobId, graphRunLive, apiUrl, isPublic, loadHistoryPage, setGraphSessions, applyActiveSessionSelection, applyGraphRunStatusSnapshot, viewerParams, reportViewerVisibility]);
-
-  // While the job-events SSE is gated off (live graph run), the job title —
-  // generated a few seconds after the run starts — has no event channel. Poll
-  // it once on bind and once shortly after; the terminal syncJobState pass
-  // (via the re-subscribed job stream) covers everything later. Deliberately
-  // does NOT reuse syncJobState here: for a live run job.status can be a
-  // stale-terminal leftover from a previous discussion turn, and
-  // syncJobState's terminal path would finalize the streaming bubbles as
-  // interrupted.
-  const graphMetaSyncedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isGraph || !jobId || !graphRunLive || !graphRunId) return;
-    if (graphMetaSyncedRef.current === graphRunId) return;
-    graphMetaSyncedRef.current = graphRunId;
-    const syncMeta = () =>
-      fetch(apiUrl(`/job/${encodeURIComponent(jobId)}`))
-        .then(async (res) => {
-          if (!res.ok) throw new Error(await readHTTPError(res, `GET /job/${jobId}`));
-          const job = await res.json();
-          if (job.title) setJobTitle(job.title);
-        })
-        .catch((err) => console.warn('[useJobChat] graph metadata sync failed:', err));
-    void syncMeta();
-    const timer = setTimeout(() => { void syncMeta(); }, 10_000);
-    return () => clearTimeout(timer);
-  }, [isGraph, jobId, graphRunId, graphRunLive, apiUrl]);
 
   // Send interactive message.
   //
@@ -2990,6 +2989,16 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           console.debug(`[JobEvents][TRACE-SEQ0] hydration NO lastEventSeq jobId=${existingJobId} typeof=${typeof job.lastEventSeq} value=${JSON.stringify(job.lastEventSeq)}`);
         }
         setJobTitle(job.title || '');
+        setTitleGenerationError(job.titleGenerationError || null);
+        if (!isPublic && job.canRetryTitleGeneration && titleRetryJobIdRef.current !== existingJobId) {
+          titleRetryJobIdRef.current = existingJobId;
+          const retryPath = `${jobPath}/title/retry`;
+          void fetch(apiUrl(retryPath), { method: 'POST' }).then(async (res) => {
+            if (!res.ok) throw new Error(await readHTTPError(res, `POST ${retryPath}`));
+          }).catch((err) => {
+            if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+          });
+        }
         if (!isPublic) setJobAgent(job.agent);
         if (isPublic) {
           primeAIProviderDisplays(job.aiProviders);

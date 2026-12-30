@@ -421,6 +421,7 @@ const (
 	GraphEventTypeVariableWritten        GraphEventType = "variableWritten"
 	GraphEventTypeLoopIteration          GraphEventType = "loopIteration"
 	GraphEventTypeProgressUpdated        GraphEventType = "progressUpdated"
+	GraphEventTypeJobTitleChanged        GraphEventType = "jobTitleChanged"
 	GraphEventTypeAIProviderMessageStart GraphEventType = "aiProviderMessageStart"
 	GraphEventTypeAIProviderMessageDelta GraphEventType = "aiProviderMessageDelta"
 	GraphEventTypeAIProviderMessageEnd   GraphEventType = "aiProviderMessageEnd"

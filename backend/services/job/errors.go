@@ -7,6 +7,7 @@ import "errors"
 var (
 	ErrJobNotFound             = errors.New("job not found")
 	ErrJobDeleted              = errors.New("job is deleted")
+	ErrJobTitleManuallySet     = errors.New("job title was set manually")
 	ErrJobRunning              = errors.New("job is already running")
 	ErrJobNotRunning           = errors.New("job is not running")
 	ErrJobNotRunnable          = errors.New("job is not in a runnable state")

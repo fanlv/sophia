@@ -1527,6 +1527,10 @@ struct APIClient: @unchecked Sendable {
         )
     }
 
+    func retryJobTitle(id: String) async throws {
+        let _: StatusResponse = try await request(path: "api/v1/job/\(id)/title/retry", method: "POST")
+    }
+
     func setJobPinned(id: String, pinned: Bool) async throws {
         let _: JobPinResponse = try await request(
             path: "api/v1/job/\(id)/pin", method: "PUT", body: JobPinRequest(pinned: pinned)

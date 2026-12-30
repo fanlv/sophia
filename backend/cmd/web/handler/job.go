@@ -426,9 +426,10 @@ func (h *Handler) JobGet(ctx context.Context, c *app.RequestContext) {
 	// initial Last-Event-ID for the SSE subscription so resume after
 	// page refresh / reconnect lands at the right point in the buffer.
 	envelope := jobGetEnvelope{
-		Job:          job,
-		LastEventSeq: lastSeq,
-		ServerTime:   time.Now().UnixMilli(),
+		Job:                     job,
+		LastEventSeq:            lastSeq,
+		ServerTime:              time.Now().UnixMilli(),
+		CanRetryTitleGeneration: canRetryJobTitle(job) && h.authService.HasPermission(principal, auth.PermissionJobManage),
 	}
 	c.JSON(http.StatusOK, envelope)
 }
@@ -439,8 +440,9 @@ func (h *Handler) JobGet(ctx context.Context, c *app.RequestContext) {
 // root) while adding lastEventSeq alongside.
 type jobGetEnvelope struct {
 	*model.Job
-	LastEventSeq uint64 `json:"lastEventSeq"`
-	ServerTime   int64  `json:"serverTime"`
+	LastEventSeq            uint64 `json:"lastEventSeq"`
+	ServerTime              int64  `json:"serverTime"`
+	CanRetryTitleGeneration bool   `json:"canRetryTitleGeneration,omitempty"`
 }
 
 func (h *Handler) collectJobAIProviderRefs(ctx context.Context, job *model.Job) []string {
@@ -697,8 +699,8 @@ func (h *Handler) JobUpdateTitle(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	if err := h.jobService.UpdateTitle(jobID, title); err != nil {
-		if errors.Is(err, jobsvc.ErrJobNotFound) {
+	if err := h.jobService.SetManualTitle(jobID, title); err != nil {
+		if errors.Is(err, jobsvc.ErrJobNotFound) || errors.Is(err, jobsvc.ErrJobDeleted) {
 			httputil.NotFound(c, "job not found")
 			return
 		}
@@ -707,21 +709,7 @@ func (h *Handler) JobUpdateTitle(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	// Broadcast the same event the async auto-generator emits so every
-	// subscriber (other tabs, the read-only share page) refreshes without
-	// waiting on a poll.
-	h.jobService.Publish(jobID, &model.CustomEvent{
-		BaseEvent: model.BaseEvent{
-			Type:      model.EventTypeCustom,
-			JobID:     jobID,
-			Timestamp: time.Now().UnixMilli(),
-		},
-		Name: "job_title_updated",
-		Value: map[string]any{
-			"title": title,
-		},
-	})
-
+	h.notifyGraphJobTitleChanged(ctx, jobID)
 	c.JSON(http.StatusOK, map[string]string{"title": title})
 }
 

@@ -579,7 +579,9 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 					projected.EnvironmentID, projected.Workdir, projected.EnvironmentHandoff = "", "", nil
 					entry.Event = &projected
 				case *model.CustomEvent:
-					if event.Name == model.CustomNameRoundUsage || event.Name == model.CustomNameTokenUsage {
+					switch event.Name {
+					case model.CustomNameRoundUsage, model.CustomNameTokenUsage,
+						model.CustomNameJobTitleGenerationFailed, model.CustomNameJobTitleGenerationErrorCleared:
 						if entry.Seq > 0 {
 							reader.Ack(entry.Seq)
 						}

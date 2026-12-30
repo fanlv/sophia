@@ -2026,6 +2026,8 @@ struct JobShareResponse: Decodable, Sendable {
 struct JobDetail: Decodable, Identifiable, Sendable {
     let id: String
     let title: String
+    let titleGenerationError: String?
+    let canRetryTitleGeneration: Bool
     let status: String
     let mode: String
     let groupChat: Bool
@@ -2078,6 +2080,7 @@ struct JobDetail: Decodable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, status, mode, groupChat, agentId, workdir, scheduleId, environmentId, agentBindingVersion
+        case titleGenerationError, canRetryTitleGeneration
         case createdAt, updatedAt, startedAt, finishedAt, totalTurnDurationMs, serverTime, graphRunId
         case sessionIds, graphSessionIds, progress, lastRunOutcome, firstModelId
         case initialAIProviderId, initialAcpMode, initialAcpThoughtLevel, lastEventSeq, agent
@@ -2087,6 +2090,8 @@ struct JobDetail: Decodable, Identifiable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
         title = try values.decode(String.self, forKey: .title)
+        titleGenerationError = try values.decodeIfPresent(String.self, forKey: .titleGenerationError)
+        canRetryTitleGeneration = try values.decodeIfPresent(Bool.self, forKey: .canRetryTitleGeneration) ?? false
         status = try values.decode(String.self, forKey: .status)
         mode = try values.decode(String.self, forKey: .mode)
         groupChat = try values.decodeIfPresent(Bool.self, forKey: .groupChat) ?? false

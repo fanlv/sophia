@@ -37,7 +37,18 @@ private struct MessagePresetConfigurationFields: View {
     }
 
     var body: some View {
-        field(.aiProvider, title: "提供商", value: $row.aiProviderID)
+        field(.aiProvider, title: "提供商", value: providerSelection)
+            .onChange(of: row.aiProviderID) { _, _ in
+                if let provider, canLinkThoughtLevels {
+                    linkedThoughtLevels.load(
+                        aiProviderType: provider.type,
+                        modelID: modelID,
+                        fallback: nil,
+                        refresh: true,
+                        using: model
+                    )
+                }
+            }
         field(.model, title: "模型", value: $row.modelID)
         field(.thoughtLevel, title: "思考等级", value: $row.thoughtLevelID)
             .sheet(item: $picker) { picker in
@@ -121,9 +132,23 @@ private struct MessagePresetConfigurationFields: View {
         return options.filter { seen.insert($0.id).inserted }
     }
 
+    private var providerSelection: Binding<String> {
+        Binding(
+            get: { row.aiProviderID },
+            set: { value in
+                var updated = row
+                guard updated.aiProviderID != value else { return }
+                updated.aiProviderID = value
+                updated.modelID = ""
+                updated.thoughtLevelID = ""
+                row = updated
+            }
+        )
+    }
+
     private func selection(for picker: ChatLaunchConfigurationPicker) -> Binding<String> {
         switch picker {
-        case .aiProvider: $row.aiProviderID
+        case .aiProvider: providerSelection
         case .model: $row.modelID
         case .thoughtLevel: $row.thoughtLevelID
         }

@@ -23,6 +23,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/usagestats"
 	"github.com/fanlv/sophia/backend/types/agui"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
+	"github.com/fanlv/sophia/backend/types/consts"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -69,6 +70,8 @@ type Service interface {
 	StartRun(ctx context.Context, req *model.StartGraphRunRequest, runner Runner, jobs JobStateSink) (*model.GraphRun, error)
 	RegisterRunLocation(ctx context.Context, runID, agentID, jobID string) error
 	GetRunStatus(ctx context.Context, runID string) (*model.GraphRunStatusResponse, error)
+	RunTitleInput(ctx context.Context, runID string) (TitleInput, error)
+	NotifyJobTitleChanged(ctx context.Context, runID string)
 	ListRunEvents(ctx context.Context, runID string, startLine int, count *int) (*model.GraphRunEventsResponse, error)
 	// ListReplayEvents reads at most limit persistable structural events from
 	// startLine for SSE disk-replay (a run with no live buffer in this process).
@@ -915,7 +918,7 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 		}
 	}
 	j.Mode = model.JobModeGraph
-	j.Title = "Graph Run"
+	j.Title = consts.DefaultGraphJobTitle
 	duplicate := false
 	if req.ClientMessageID == "" {
 		if err := jobs.Create(j); err != nil {

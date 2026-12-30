@@ -13,6 +13,7 @@ const (
 const (
 	DefaultSessionTitle    = "New Chat"
 	DefaultJobTitle        = "New Job"
+	DefaultGraphJobTitle   = "Graph Run"
 	ScheduleJobTitlePrefix = "⏰ "
 )
 

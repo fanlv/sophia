@@ -170,6 +170,7 @@ export type GraphEventType =
   | 'variableWritten'
   | 'loopIteration'
   | 'progressUpdated'
+  | 'jobTitleChanged'
   | 'aiProviderMessageStart'
   | 'aiProviderMessageDelta'
   | 'aiProviderMessageEnd'

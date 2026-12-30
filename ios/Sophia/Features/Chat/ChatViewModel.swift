@@ -172,6 +172,7 @@ final class ChatViewModel: ObservableObject {
     @Published var serverQueue = MessageQueueSnapshot(jobId: "", version: 0, paused: false, pauseReason: nil, willContinue: false, active: nil, items: [])
     @Published var deletingQueueIDs: Set<String> = []
     @Published var title = ""
+    @Published private(set) var titleGenerationError: String?
     @Published private(set) var jobAgent: JobAgentIdentity?
     @Published private(set) var jobWorkdir: String?
     @Published private(set) var environmentID: String?
@@ -361,6 +362,7 @@ final class ChatViewModel: ObservableObject {
         client: APIClient,
         connectionRevision: UInt64,
         initialDetail: JobDetail? = nil,
+        retryTitleOnOpen: Bool = false,
         onJobUnavailable: ((APIError) -> Void)? = nil
     ) async {
         guard !Task.isCancelled else { return }
@@ -371,8 +373,9 @@ final class ChatViewModel: ObservableObject {
            preferredSessionID == (isGraph ? route.targetSessionID : nil), self.client?.baseURL == client.baseURL {
             self.client = client
             errorDetail = nil
+            var snapshot: JobDetail?
             do {
-                try await refreshSnapshotAndHistory(reloadUnchangedHistory: false)
+                snapshot = try await refreshSnapshotAndHistory(reloadUnchangedHistory: false)
                 guard generation == streamGeneration, !Task.isCancelled else { return }
                 lastGraphEventID = 0
             } catch {
@@ -384,6 +387,7 @@ final class ChatViewModel: ObservableObject {
                 errorDetail = errorText(error)
             }
             finishStarting(route)
+            if retryTitleOnOpen, let snapshot { await retryTitleIfNeeded(snapshot, client: client) }
             return
         }
         loadedConnectionRevision = nil
@@ -428,6 +432,7 @@ final class ChatViewModel: ObservableObject {
         jobWorkdir = route.summary.workdir
         sessionWorkdir = nil
         title = route.summary.displayTitle
+        titleGenerationError = nil
         status = route.summary.status
         preferredSessionID = nil
         modelID = route.modelID ?? route.summary.modelId
@@ -458,6 +463,7 @@ final class ChatViewModel: ObservableObject {
             let queueJobID = isGraph ? nil : jobID
             async let queue = Self.fetchQueue(client: client, jobID: queueJobID)
             applyAuthoritativeTitle(detail.title)
+            titleGenerationError = detail.titleGenerationError
             environmentID = detail.environmentId
             jobWorkdir = detail.workdir
             status = detail.status
@@ -522,6 +528,7 @@ final class ChatViewModel: ObservableObject {
             loadedConnectionRevision = connectionRevision
             lastJobSnapshotUpdatedAt = detail.updatedAt
             finishStarting(route)
+            if retryTitleOnOpen { await retryTitleIfNeeded(detail, client: client) }
         } catch {
             guard generation == streamGeneration, !Task.isCancelled else { return }
             loading = false
@@ -532,7 +539,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     private func finishStarting(_ route: ChatRoute) {
-        if isTurnRunning || sessionID != nil || route.initialMessage != nil || !(route.initialAttachments ?? []).isEmpty
+        if isTurnRunning || sessionID != nil || titleGenerationError != nil || route.initialMessage != nil || !(route.initialAttachments ?? []).isEmpty
             || route.initialImagePaths != nil || route.initialFileAttachments != nil {
             startStreaming()
         }
@@ -1189,10 +1196,14 @@ final class ChatViewModel: ObservableObject {
                                 guard self.streamGeneration == generation, !Task.isCancelled else { return }
                                 self.streamState = .live
                                 self.errorDetail = nil
+                                await self.refreshGraphJobTitle(client: client, jobID: jobID, generation: generation)
                             },
                             onEvent: { event, id in
                                 guard self.streamGeneration == generation, !Task.isCancelled else { return }
                                 self.applyGraph(event, id: id)
+                                if event.type == "jobTitleChanged" {
+                                    await self.refreshGraphJobTitle(client: client, jobID: jobID, generation: generation)
+                                }
                             }
                         )
                     } else {
@@ -1535,12 +1546,13 @@ final class ChatViewModel: ObservableObject {
         bumpScrollAnchor()
     }
 
-    private func refreshSnapshotAndHistory(reloadUnchangedHistory: Bool = true) async throws {
-        guard let client else { return }
+    @discardableResult
+    private func refreshSnapshotAndHistory(reloadUnchangedHistory: Bool = true) async throws -> JobDetail? {
+        guard let client else { return nil }
         let generation = streamGeneration
         let previousEventID = lastEventID
         let snapshot = try await client.job(id: jobID)
-        guard generation == streamGeneration, !Task.isCancelled else { return }
+        guard generation == streamGeneration, !Task.isCancelled else { return nil }
         let sameTimeline = !isGraph && snapshot.updatedAt == lastJobSnapshotUpdatedAt && snapshot.sessionIds?.last == sessionID
         // 运行中的快照可能给出本轮起点。当前时间线已收到的片段从原有游标之后续接。
         let resumesActiveRound = !reloadUnchangedHistory && sameTimeline && snapshot.status == "running"
@@ -1551,6 +1563,7 @@ final class ChatViewModel: ObservableObject {
         let queueJobID = isGraph ? nil : jobID
         async let queue = Self.fetchQueue(client: client, jobID: queueJobID)
         applyAuthoritativeTitle(snapshot.title)
+        titleGenerationError = snapshot.titleGenerationError
         jobAgent = snapshot.agent
         environmentID = snapshot.environmentId
         jobWorkdir = snapshot.workdir
@@ -1562,7 +1575,7 @@ final class ChatViewModel: ObservableObject {
         var graphDefaultSessionID: String?
         if isGraph {
             let graphSnapshot = try await client.graphRunStatus(jobID: jobID)
-            guard generation == streamGeneration, !Task.isCancelled else { return }
+            guard generation == streamGeneration, !Task.isCancelled else { return nil }
             let graphStatus = graphSnapshot.run?.status
             graphRunLive = graphStatus.map(isLiveGraphStatus) ?? false
             applyGraphDuration(graphSnapshot)
@@ -1571,7 +1584,7 @@ final class ChatViewModel: ObservableObject {
                 status = graphStatus
             }
         }
-        guard generation == streamGeneration, !Task.isCancelled else { return }
+        guard generation == streamGeneration, !Task.isCancelled else { return nil }
         finishMessages(from: snapshot)
         let interactiveSessions = snapshot.sessionIds ?? []
         let fallbackSession = interactiveSessions.last ?? snapshot.graphSessionIds?.last
@@ -1590,16 +1603,40 @@ final class ChatViewModel: ObservableObject {
                 try await loadHistory(sessionID: sessionID)
             }
         }
-        guard generation == streamGeneration, !Task.isCancelled else { return }
+        guard generation == streamGeneration, !Task.isCancelled else { return nil }
         lastJobSnapshotUpdatedAt = snapshot.updatedAt
         if !resumesActiveRound, lastEventID == previousEventID { lastEventID = snapshot.lastEventSeq }
         applyQueueRequest(await queue, generation: generation)
-        guard generation == streamGeneration, !Task.isCancelled else { return }
+        guard generation == streamGeneration, !Task.isCancelled else { return nil }
         if !needsHistory, let reference = displayValue(aiProviderType) { requestProviderDisplayInfo([reference]) }
         isTurnRunning = graphRunLive
             || snapshot.status == "running"
             || (snapshot.status == "pending" && hasPriorConversation(snapshot))
             || serverQueue.willContinue
+        return snapshot
+    }
+
+    private func retryTitleIfNeeded(_ detail: JobDetail, client: APIClient) async {
+        guard detail.canRetryTitleGeneration, !Task.isCancelled else { return }
+        let generation = streamGeneration
+        do {
+            try await client.retryJobTitle(id: detail.id)
+        } catch {
+            guard generation == streamGeneration, !Task.isCancelled else { return }
+            errorDetail = errorText(error)
+        }
+    }
+
+    private func refreshGraphJobTitle(client: APIClient, jobID: String, generation: UInt64) async {
+        do {
+            let detail = try await client.job(id: jobID)
+            guard generation == streamGeneration, !Task.isCancelled else { return }
+            applyAuthoritativeTitle(detail.title)
+            titleGenerationError = detail.titleGenerationError
+        } catch {
+            guard generation == streamGeneration, !Task.isCancelled else { return }
+            errorDetail = errorText(error)
+        }
     }
 
     private func applyGraph(_ event: GraphStreamEvent, id: UInt64?) {
@@ -2099,6 +2136,10 @@ final class ChatViewModel: ObservableObject {
             if let updatedTitle = event.value?.title, !updatedTitle.isEmpty {
                 applyAuthoritativeTitle(updatedTitle)
             }
+        case "job_title_generation_failed":
+            titleGenerationError = event.value?.error
+        case "job_title_generation_error_cleared":
+            titleGenerationError = nil
         case "message_queue_changed":
             if let version = event.value?.version, version > serverQueue.version, let client {
                 Task { [weak self] in

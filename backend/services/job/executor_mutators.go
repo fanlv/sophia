@@ -21,8 +21,8 @@ import (
 // Progress and SessionIDs); see the ownership
 // model on serviceImpl.
 //
-// UpdateTitle / UpdatePinned / SetFirstModelID share the simple "snapshot →
-// save → mirror" shape and are routed through updateJobField. MarkDeleted is
+// Title and pin updates share the simple "snapshot → save → mirror" shape
+// and are routed through updateJobField. MarkDeleted is
 // deliberately separate: it is the one mutator allowed to observe an existing
 // tombstone and return success. ConfigureShare
 // and ClearShareToken are NOT eligible: the former runs a caller-supplied
@@ -31,17 +31,16 @@ import (
 // They keep their bespoke implementations.
 
 // updateJobField is the shared backbone for targeted mutators that only need
-// "snapshot under s.mu → save outside it → mirror under s.mu". mutate runs on
-// the deep-copied snapshot before the disk write; mirror reapplies the same
-// change to the live in-memory pointer once disk has committed, gated on the
-// pointer not having been swapped by a concurrent reload. UpdatedAt is bumped
-// by this helper.
+// "snapshot under s.mu → save outside it → mirror under s.mu". apply runs on
+// the snapshot before saving and again on the live pointer after it commits.
+// Events publish under the same per-job lock so concurrent edits are observed
+// in commit order.
 //
 // Save failure leaves the in-memory job untouched, so callers do not need to
 // implement rollback. Mutators that touch externally-visible state and DO
 // need rollback (ConfigureShare / ClearShareToken) use a different shape
 // and are not routed through here.
-func (s *serviceImpl) updateJobField(jobID string, mutate, mirror func(j *model.Job)) error {
+func (s *serviceImpl) updateJobField(jobID string, check func(*model.Job) error, apply func(*model.Job), events ...*model.CustomEvent) error {
 	lock := s.persistLock(jobID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -56,10 +55,16 @@ func (s *serviceImpl) updateJobField(jobID string, mutate, mirror func(j *model.
 		s.mu.Unlock()
 		return ErrJobDeleted
 	}
+	if check != nil {
+		if err := check(existing); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+	}
 	cp := existing.DeepCopy()
 	s.mu.Unlock()
 
-	mutate(cp)
+	apply(cp)
 	cp.UpdatedAt = time.Now()
 
 	repo, err := s.getRepo()
@@ -74,12 +79,20 @@ func (s *serviceImpl) updateJobField(jobID string, mutate, mirror func(j *model.
 	// pointer hasn't been swapped (a concurrent reload could have replaced it).
 	s.mu.Lock()
 	if cur, ok := s.jobs[jobID]; ok && cur == existing {
-		mirror(existing)
+		apply(existing)
 		existing.UpdatedAt = cp.UpdatedAt
 	}
 	s.mu.Unlock()
 
 	s.bumpListVersion(cp.AgentID)
+	for _, event := range events {
+		event.BaseEvent = model.BaseEvent{
+			Type:      model.EventTypeCustom,
+			JobID:     jobID,
+			Timestamp: cp.UpdatedAt.UnixMilli(),
+		}
+		s.Publish(jobID, event)
+	}
 	return nil
 }
 
@@ -142,17 +155,48 @@ func (s *serviceImpl) markDeleted(jobID string, eligible func(*model.Job) bool) 
 }
 
 func (s *serviceImpl) UpdateTitle(jobID string, title string) error {
-	apply := func(j *model.Job) {
-		j.Title = title
-	}
-	return s.updateJobField(jobID, apply, apply)
+	return s.updateJobField(jobID, checkAutomaticTitle, func(j *model.Job) { j.Title = title }, jobTitleEvent(title))
 }
 
-func (s *serviceImpl) UpdateTitleGenerationError(jobID string, message string) error {
-	apply := func(j *model.Job) {
-		j.TitleGenerationError = message
+func (s *serviceImpl) SetManualTitle(jobID string, title string) error {
+	return s.updateJobField(jobID, nil, func(j *model.Job) {
+		j.Title = title
+		j.TitleManuallySet = true
+		j.TitleGenerationError = ""
+		j.TitleGenerationRetriedAt = 0
+	}, jobTitleEvent(title), titleGenerationErrorEvent(""))
+}
+
+func (s *serviceImpl) UpdateTitleGenerationResult(jobID string, title, message string, retriedAt int64) error {
+	events := []*model.CustomEvent{titleGenerationErrorEvent(message)}
+	if title != "" {
+		events = append(events, jobTitleEvent(title))
 	}
-	return s.updateJobField(jobID, apply, apply)
+	return s.updateJobField(jobID, checkAutomaticTitle, func(j *model.Job) {
+		if title != "" {
+			j.Title = title
+		}
+		j.TitleGenerationError = message
+		j.TitleGenerationRetriedAt = retriedAt
+	}, events...)
+}
+
+func checkAutomaticTitle(j *model.Job) error {
+	if j.TitleManuallySet {
+		return ErrJobTitleManuallySet
+	}
+	return nil
+}
+
+func jobTitleEvent(title string) *model.CustomEvent {
+	return &model.CustomEvent{Name: model.CustomNameJobTitleUpdated, Value: map[string]any{"title": title}}
+}
+
+func titleGenerationErrorEvent(message string) *model.CustomEvent {
+	if message == "" {
+		return &model.CustomEvent{Name: model.CustomNameJobTitleGenerationErrorCleared, Value: map[string]any{}}
+	}
+	return &model.CustomEvent{Name: model.CustomNameJobTitleGenerationFailed, Value: map[string]any{"error": message}}
 }
 
 func (s *serviceImpl) UpdatePinned(jobID string, pinned bool) (int64, error) {
@@ -161,7 +205,7 @@ func (s *serviceImpl) UpdatePinned(jobID string, pinned bool) (int64, error) {
 		pinnedAt = time.Now().UnixMilli()
 	}
 	apply := func(j *model.Job) { j.PinnedAt = pinnedAt }
-	return pinnedAt, s.updateJobField(jobID, apply, apply)
+	return pinnedAt, s.updateJobField(jobID, nil, apply)
 }
 
 // SetFirstModelID denormalizes the first session's ModelID onto the Job. See
