@@ -656,6 +656,55 @@ async function selectText(page: Page, selector: string, needle: string) {
   }, needle)
 }
 
+test('Reader adds a comment from a right-click selection with the selected source lines', async ({ page, request }) => {
+  const file = path.join(await fixture('comment-selection'), '选区.md')
+  await writeFile(file, [
+    '---', 'owner: Example', '---', '', '# 选区', '',
+    '第一行无需评论。',
+    '第二行 **选区 &amp; 起点**。  ',
+    '第三行经过 [链接](https://example.com) 到达终点。',
+    '第四行无需评论。',
+    '',
+    '> ```js', '> const skipped = 0;', '> const first = 1;', '> const last = 2;', '> ```',
+  ].join('\r\n'))
+  await page.goto(pageForFile(file))
+  const selection = page.locator('.comment-selection-bar')
+  const composer = page.getByRole('dialog', { name: '添加评论' })
+  const quote = '选区 & 起点。\n第三行经过 链接 到达终点。'
+  await selectText(page, '.prose p', quote)
+  await expect(selection).toContainText('第 8-9 行')
+
+  const point = await page.evaluate(() => {
+    const rect = [...window.getSelection()!.getRangeAt(0).getClientRects()].find(item => item.width > 0)!
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  })
+  await page.mouse.click(point.x, point.y, { button: 'right' })
+  await page.getByRole('button', { name: '添加评论 · 第 8-9 行' }).click()
+  await expect(composer.locator('.line-chip')).toHaveText('第 8-9 行')
+  await composer.locator('textarea').fill('核对这两行')
+  await composer.getByRole('button', { name: '保存评论' }).click()
+  await expect(composer).toHaveCount(0)
+  const response = await request.get(readerApi('comments', { path: file }))
+  expect(response.ok()).toBe(true)
+  expect((await response.json()).comments).toEqual([
+    expect.objectContaining({ startLine: 8, endLine: 9, quote, content: '核对这两行' }),
+  ])
+
+  await selectText(page, '.code-block pre code', 'const first = 1;\nconst last = 2;')
+  await expect(selection).toContainText('第 14-15 行')
+
+  await button(page, '更多').click()
+  await button(page, '查看原文').click()
+  await page.locator('.literal').evaluate(root => {
+    const start = root.querySelector('[data-line-start="8"]')!.firstChild!
+    const after = root.querySelector('[data-line-start="10"]')!
+    window.getSelection()!.setBaseAndExtent(after, 0, start, 0)
+  })
+  await expect(selection).toContainText('第 8-9 行')
+  await selection.click()
+  await expect(composer.locator('.line-chip')).toHaveText('第 8-9 行')
+})
+
 test('Reader anchors comments to source lines and supports editing, export, and undo', async ({ page }) => {
   await clipboardFixture(page)
   const dir = await fixture('comments')

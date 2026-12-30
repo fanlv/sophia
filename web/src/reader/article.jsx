@@ -5,7 +5,7 @@ import { AlignLeft, CalendarDays, Check, Clock3, Copy, ImageOff, X } from 'lucid
 import { ReaderMarkdown } from '../components/ReaderMarkdown';
 import { Dialog, IconButton } from './controls.jsx';
 import { localTarget, query, useReaderScope } from './data.js';
-import { computeMarkdownLayout } from './comments-core.js';
+import { computeMarkdownLayout, rehypeSourceLines } from './comments-core.js';
 import { MermaidBlock } from './mermaid.jsx';
 import './prose.css';
 
@@ -14,11 +14,11 @@ class ParseBoundary extends Component {
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
     if (!this.state.failed) return this.props.children;
-    return <><p className="notice">排版失败，已切换为纯文本。</p><pre className="literal">{this.props.text}</pre></>;
+    return <><p className="notice">排版失败，已切换为纯文本。</p><pre className="literal" data-source-line="1">{this.props.text}</pre></>;
   }
 }
 
-function CodeBlock({ children, notify, lineStart, lineEnd }) {
+function CodeBlock({ children, notify, lineStart, lineEnd, codeStart }) {
   const [copied, setCopied] = useState(false);
   const text = String(children?.props?.children ?? '').replace(/\n$/, '');
   const language = children?.props?.className?.match(/language-([\w+.-]+)/)?.[1] || '';
@@ -34,8 +34,8 @@ function CodeBlock({ children, notify, lineStart, lineEnd }) {
   return <div className="code-block" data-line-start={lineStart} data-line-end={lineEnd} data-comment-block={lineStart ? '1' : undefined}>
     <div><span>{language || 'code'}</span><IconButton label={copied ? '已复制' : '复制代码'} onClick={copy}>{copied ? <Check/> : <Copy/>}</IconButton></div>
     <pre>{canColor
-      ? <code dangerouslySetInnerHTML={{ __html: hljs.highlight(text, { language, ignoreIllegals: true }).value }}/>
-      : <code>{text}</code>}</pre>
+      ? <code data-source-line={codeStart} dangerouslySetInnerHTML={{ __html: hljs.highlight(text, { language, ignoreIllegals: true }).value }}/>
+      : <code data-source-line={codeStart}>{text}</code>}</pre>
   </div>;
 }
 
@@ -73,11 +73,11 @@ function LiteralView({ text, source, sourceRange, wrapSource }) {
   const className = 'literal' + (source ? ' code-view' : '') + (source && !wrapSource ? ' unwrapped' : '');
   const lines = text.split('\n');
   if (lines.length > 5000) {
-    if (!sourceRange || sourceRange.start > lines.length) return <pre className={className} data-literal-raw="1">{text}</pre>;
+    if (!sourceRange || sourceRange.start > lines.length) return <pre className={className} data-source-line="1">{text}</pre>;
     const before = lines.slice(0, sourceRange.start - 1).join('\n');
     const selected = lines.slice(sourceRange.start - 1, sourceRange.end).join('\n');
     const after = lines.slice(sourceRange.end).join('\n');
-    return <pre className={className} data-literal-raw="1">
+    return <pre className={className} data-source-line="1">
       {sourceRange.start > 1 && before + '\n'}
       <span className="literal-line" data-line-start={sourceRange.start} data-line-target="1">{selected}</span>
       {sourceRange.end < lines.length && '\n' + after}
@@ -178,7 +178,9 @@ export const Article = memo(function Article({ file, documentTitle, data, source
       const pos = node?.position;
       const lineStart = pos ? pos.start.line + contentLineOffset : undefined;
       const lineEnd = pos ? pos.end.line + contentLineOffset : undefined;
-      return <CodeBlock notify={notify} lineStart={lineStart} lineEnd={lineEnd}>{children}</CodeBlock>;
+      const fence = pos && content.slice(pos.start.offset, pos.start.offset + 3);
+      const codeStart = fence === '```' || fence === '~~~' ? lineStart + 1 : lineStart;
+      return <CodeBlock notify={notify} lineStart={lineStart} lineEnd={lineEnd} codeStart={codeStart}>{children}</CodeBlock>;
     },
     table: ({ node, children }) => <div className="table-wrap" {...lineProps(node, false)}><table>{children}</table></div>,
   };
@@ -190,13 +192,13 @@ export const Article = memo(function Article({ file, documentTitle, data, source
       <Meta data={data} text={body} file={file}/>
       {front && <details className="front" data-line-start={layout.frontStartLine} data-line-end={layout.frontEndLine}>
         <summary>文档属性</summary>
-        <pre data-front-start={layout.frontStartLine} data-line-start={layout.frontStartLine} data-line-end={layout.frontEndLine}>{front[1]}</pre>
+        <pre data-source-line={layout.frontStartLine} data-line-start={layout.frontStartLine} data-line-end={layout.frontEndLine}>{front[1]}</pre>
       </details>}
       {!text && <p className="notice">这是一个空文件。</p>}
       {large && !source && <p className="notice">这份文档超过 1 MB，已用纯文本打开。</p>}
       <div className="prose">
         {literal ? <LiteralView text={text} source={source} sourceRange={sourceRange} wrapSource={wrapSource}/>
-          : <ReaderMarkdown components={components}>{content}</ReaderMarkdown>}
+          : <ReaderMarkdown components={components} rehypePlugins={[[rehypeSourceLines, contentLineOffset]]}>{content}</ReaderMarkdown>}
       </div>
     </ParseBoundary>
     {zoomed && <Dialog label="图片预览" className="lightbox" close={() => setZoomed(null)}>

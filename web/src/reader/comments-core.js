@@ -44,10 +44,25 @@ export function computeMarkdownLayout(text, fallbackTitle) {
   };
 }
 
-export function resolveCodeBlockFirstLine(rawLines, blockStartLine) {
-  const first = rawLines[blockStartLine - 1] ?? '';
-  if (/^\s*(?:`{3,}|~{3,})/.test(first)) return blockStartLine + 1;
-  return blockStartLine;
+export function rehypeSourceLines(lineOffset) {
+  return function annotate(parent) {
+    parent.children = parent.children.map(node => {
+      if (node.type === 'element' && node.tagName !== 'pre') annotate(node);
+      if (node.type !== 'text' || !node.position || !node.value.trim()) return node;
+
+      // Keep the parser's source position on the rendered text through inline formatting.
+      const { start, end } = node.position;
+      return {
+        type: 'element',
+        tagName: 'span',
+        properties: {
+          dataSourceLine: start.line + lineOffset,
+          dataSourceEndLine: end.line + lineOffset,
+        },
+        children: [node],
+      };
+    });
+  };
 }
 
 export function extractLineText(rawLines, startLine, endLine, maxChars = 600) {
@@ -80,103 +95,6 @@ function stripInlineMarkdown(line) {
 
 function compactText(str) {
   return String(str || '').replace(/\s+/g, '');
-}
-
-function buildCompactLineMap(rawLines, blockStartLine, blockEndLine, stripMd) {
-  let chars = '';
-  const lines = [];
-  const from = Math.max(1, blockStartLine);
-  const to = Math.min(rawLines.length, blockEndLine);
-  for (let lineNum = from; lineNum <= to; lineNum++) {
-    const raw = rawLines[lineNum - 1] ?? '';
-    const cleaned = compactText(stripMd ? stripInlineMarkdown(raw) : raw);
-    for (let i = 0; i < cleaned.length; i++) {
-      chars += cleaned[i];
-      lines.push(lineNum);
-    }
-  }
-  return { chars, lines };
-}
-
-function findAllOccurrences(haystack, needle) {
-  const hits = [];
-  if (!haystack || !needle) return hits;
-  let pos = 0;
-  while (pos <= haystack.length - needle.length) {
-    const idx = haystack.indexOf(needle, pos);
-    if (idx < 0) break;
-    hits.push(idx);
-    pos = idx + 1;
-  }
-  return hits;
-}
-
-function scoreHit(haystack, idx, needleLen, beforeCompact, afterCompact, ratioHint) {
-  let score = 0;
-  if (beforeCompact) {
-    const actualBefore = haystack.slice(Math.max(0, idx - beforeCompact.length), idx);
-    let matched = 0;
-    for (let i = 1; i <= Math.min(actualBefore.length, beforeCompact.length); i++) {
-      if (actualBefore[actualBefore.length - i] === beforeCompact[beforeCompact.length - i]) matched++;
-      else break;
-    }
-    score += matched * 4;
-  }
-  if (afterCompact) {
-    const afterStart = idx + needleLen;
-    const actualAfter = haystack.slice(afterStart, afterStart + afterCompact.length);
-    let matched = 0;
-    for (let i = 0; i < Math.min(actualAfter.length, afterCompact.length); i++) {
-      if (actualAfter[i] === afterCompact[i]) matched++;
-      else break;
-    }
-    score += matched * 4;
-  }
-  if (typeof ratioHint === 'number' && haystack.length > 0) {
-    const hitRatio = idx / haystack.length;
-    score -= Math.abs(hitRatio - ratioHint) * 10;
-  }
-  return score;
-}
-
-export function narrowLineRange(
-  rawLines,
-  blockStartLine,
-  blockEndLine,
-  selectedText,
-  { contextBefore = '', contextAfter = '', ratioHint = null } = {},
-) {
-  const start = Math.max(1, blockStartLine || 1);
-  const end = Math.max(start, blockEndLine || start);
-  if (start >= end || !selectedText) return { startLine: start, endLine: end };
-  const needle = compactText(selectedText);
-  if (!needle) return { startLine: start, endLine: end };
-
-  const beforeCompact = compactText(contextBefore).slice(-24);
-  const afterCompact = compactText(contextAfter).slice(0, 24);
-
-  for (const stripMd of [true, false]) {
-    const { chars, lines } = buildCompactLineMap(rawLines, start, end, stripMd);
-    const hits = findAllOccurrences(chars, needle);
-    if (!hits.length) continue;
-    let best = hits[0];
-    if (hits.length > 1) {
-      let bestScore = -Infinity;
-      for (const idx of hits) {
-        const score = scoreHit(chars, idx, needle.length, beforeCompact, afterCompact, ratioHint);
-        if (score > bestScore) {
-          bestScore = score;
-          best = idx;
-        }
-      }
-    }
-    const sLine = lines[best];
-    const eLine = lines[best + needle.length - 1];
-    if (sLine && eLine && sLine <= eLine) {
-      return { startLine: sLine, endLine: eLine };
-    }
-  }
-  return { startLine: start, endLine: end };
 }
 
 export function sortComments(list) {

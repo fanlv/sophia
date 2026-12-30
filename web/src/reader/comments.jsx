@@ -5,8 +5,6 @@ import {
   countNewlines,
   extractLineText,
   formatLineLabel,
-  narrowLineRange,
-  resolveCodeBlockFirstLine,
   splitFileLines,
 } from './comments-core.js';
 
@@ -17,178 +15,92 @@ function elementOf(node) {
   return node.nodeType === 1 ? node : node.parentElement;
 }
 
-function textBeforePoint(container, targetNode, targetOffset) {
-  try {
-    const r = document.createRange();
-    r.setStart(container, 0);
-    r.setEnd(targetNode, targetOffset);
-    return r.toString();
-  } catch {
-    return '';
-  }
+const nonDocumentText = '.meta, .notice, .front:not([open]), .front summary, .code-block > div, .mermaid-head, .mermaid-alert, button, input, textarea, dialog';
+
+function textBeforePoint(container, node, offset) {
+  const range = document.createRange();
+  range.setStart(container, 0);
+  range.setEnd(node, offset);
+  return range.toString();
 }
 
-function textAfterPoint(container, targetNode, targetOffset) {
-  try {
-    const r = document.createRange();
-    r.setStart(targetNode, targetOffset);
-    r.selectNodeContents(container);
-    r.setStart(targetNode, targetOffset);
-    return r.toString();
-  } catch {
-    return '';
-  }
+function textAfterPoint(container, node, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(container);
+  range.setStart(node, offset);
+  return range.toString();
 }
 
-function resolveDirectContainerLine(node, offset, article, rawLines, isEnd) {
-  const el = elementOf(node);
-  if (!el || !article.contains(el)) return null;
+function trimSelectionRange(range) {
+  const root = elementOf(range.commonAncestorContainer);
+  if (!root || root.closest(nonDocumentText)) return null;
 
-  const rawLiteral = el.closest('.literal[data-literal-raw="1"]');
-  if (rawLiteral && article.contains(rawLiteral)) {
-    const before = textBeforePoint(rawLiteral, node, offset);
-    let line = 1 + countNewlines(before);
-    if (isEnd && before.endsWith('\n') && line > 1) line -= 1;
-    return {
-      container: rawLiteral,
-      line: Math.max(1, Math.min(rawLines.length, line)),
-      exact: true,
-    };
-  }
-
-  const frontPre = el.closest('.front pre[data-front-start]');
-  if (frontPre && article.contains(frontPre)) {
-    const base = Number(frontPre.dataset.frontStart) || 2;
-    const maxLine = Number(frontPre.dataset.lineEnd) || rawLines.length;
-    const before = textBeforePoint(frontPre, node, offset);
-    let line = base + countNewlines(before);
-    if (isEnd && before.endsWith('\n') && line > base) line -= 1;
-    return {
-      container: frontPre,
-      line: Math.max(base, Math.min(maxLine, line)),
-      exact: true,
-    };
-  }
-
-  const codeEl = el.closest('.code-block pre code');
-  const codeBlock = codeEl?.closest('.code-block[data-line-start]');
-  if (codeEl && codeBlock && article.contains(codeBlock)) {
-    const bStart = Number(codeBlock.dataset.lineStart) || 1;
-    const bEnd = Number(codeBlock.dataset.lineEnd) || bStart;
-    const firstLine = resolveCodeBlockFirstLine(rawLines, bStart);
-    const before = textBeforePoint(codeEl, node, offset);
-    let line = firstLine + countNewlines(before);
-    if (isEnd && before.endsWith('\n') && line > firstLine) line -= 1;
-    return {
-      container: codeEl,
-      line: Math.max(bStart, Math.min(bEnd, line)),
-      exact: true,
-    };
-  }
-
-  const lineEl = el.closest('[data-line-start]');
-  if (lineEl && article.contains(lineEl)) {
-    const bStart = Number(lineEl.dataset.lineStart) || 1;
-    const bEnd = Number(lineEl.dataset.lineEnd) || bStart;
-    return { container: lineEl, bStart, bEnd, exact: false };
-  }
-  return null;
-}
-
-function getRangeRect(range) {
-  const rects = [...range.getClientRects()].filter(r => r.width > 0 || r.height > 0);
-  if (rects.length) return rects[0];
-  const rect = range.getBoundingClientRect();
-  return (rect.width > 0 || rect.height > 0) ? rect : null;
-}
-
-function resolveSelectionAnchor(range, article, rawLines) {
-  const rawQuote = range.toString();
-  const quote = rawQuote.replace(/\r/g, '').trim();
-  if (!quote) return null;
-
-  const startInfo = resolveDirectContainerLine(range.startContainer, range.startOffset, article, rawLines, false);
-  const endInfo = resolveDirectContainerLine(range.endContainer, range.endOffset, article, rawLines, true);
-  if (!startInfo && !endInfo) return null;
-
-  let startLine = 1;
-  let endLine = 1;
-  let contextBefore = '';
-  let contextAfter = '';
-
-  if (startInfo?.exact && endInfo?.exact && startInfo.container === endInfo.container) {
-    startLine = startInfo.line;
-    endLine = endInfo.line;
-    contextBefore = textBeforePoint(startInfo.container, range.startContainer, range.startOffset).slice(-32);
-    contextAfter = textAfterPoint(endInfo.container, range.endContainer, range.endOffset).slice(0, 32);
-  } else if (startInfo && endInfo && !startInfo.exact && !endInfo.exact && startInfo.container === endInfo.container) {
-    const container = startInfo.container;
-    const beforeText = textBeforePoint(container, range.startContainer, range.startOffset);
-    const afterText = textAfterPoint(container, range.endContainer, range.endOffset);
-    contextBefore = beforeText.slice(-32);
-    contextAfter = afterText.slice(0, 32);
-    const total = beforeText.length + rawQuote.length + afterText.length;
-    const ratioHint = total > 0 ? beforeText.length / total : null;
-    const narrowed = narrowLineRange(rawLines, startInfo.bStart, startInfo.bEnd, quote, {
-      contextBefore,
-      contextAfter,
-      ratioHint,
-    });
-    startLine = narrowed.startLine;
-    endLine = narrowed.endLine;
-  } else {
-    if (startInfo) {
-      if (startInfo.exact) {
-        startLine = startInfo.line;
-        contextBefore = textBeforePoint(startInfo.container, range.startContainer, range.startOffset).slice(-32);
-      } else {
-        const beforeText = textBeforePoint(startInfo.container, range.startContainer, range.startOffset);
-        const partial = textAfterPoint(startInfo.container, range.startContainer, range.startOffset).trim();
-        contextBefore = beforeText.slice(-32);
-        const total = beforeText.length + partial.length;
-        const narrowed = narrowLineRange(rawLines, startInfo.bStart, startInfo.bEnd, partial || quote, {
-          contextBefore,
-          ratioHint: total > 0 ? beforeText.length / total : null,
-        });
-        startLine = narrowed.startLine;
+  const startOffset = node => node === range.startContainer ? range.startOffset : 0;
+  const selectedText = node => node.data.slice(
+    startOffset(node), node === range.endContainer ? range.endOffset : node.length,
+  );
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        return node.matches(nonDocumentText) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
       }
-    }
-    if (endInfo) {
-      if (endInfo.exact) {
-        endLine = endInfo.line;
-        contextAfter = textAfterPoint(endInfo.container, range.endContainer, range.endOffset).slice(0, 32);
-      } else {
-        const partial = textBeforePoint(endInfo.container, range.endContainer, range.endOffset).trim();
-        const afterText = textAfterPoint(endInfo.container, range.endContainer, range.endOffset);
-        contextAfter = afterText.slice(0, 32);
-        const total = partial.length + afterText.length;
-        const narrowed = narrowLineRange(rawLines, endInfo.bStart, endInfo.bEnd, partial || quote, {
-          contextAfter,
-          ratioHint: total > 0 ? Math.max(0, (partial.length - 12) / total) : null,
-        });
-        endLine = narrowed.endLine;
-      }
-    } else {
-      endLine = startLine;
-    }
-    if (!startInfo) startLine = endLine;
+      return selectedText(node).trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  // An element boundary or the start of the next line can lie outside the selected text.
+  const first = walker.firstChild();
+  walker.currentNode = root;
+  const last = walker.lastChild();
+  if (!first || !last) return null;
+
+  const trimmed = range.cloneRange();
+  const head = selectedText(first);
+  trimmed.setStart(first, startOffset(first) + head.length - head.trimStart().length);
+  trimmed.setEnd(last, startOffset(last) + selectedText(last).trimEnd().length);
+  return trimmed;
+}
+
+function selectionBoundary(node, offset, end) {
+  const element = node.parentElement;
+  const source = element.closest('[data-source-line]');
+  const block = element.closest('[data-line-start]');
+  const container = element.closest('.code-block pre code, .literal, [data-line-start]') || source;
+  let line = Number(end ? block?.dataset.lineEnd : block?.dataset.lineStart);
+  if (source) {
+    line = Number(source.dataset.sourceLine) + countNewlines(textBeforePoint(source, node, offset));
+    line = Math.min(line, Number(source.dataset.sourceEndLine) || Infinity);
   }
+  const context = !container ? '' : end
+    ? textAfterPoint(container, node, offset).slice(0, 32)
+    : textBeforePoint(container, node, offset).slice(-32);
+  return { line, context };
+}
 
-  if (endLine < startLine) [startLine, endLine] = [endLine, startLine];
-  startLine = Math.max(1, Math.min(rawLines.length, startLine));
-  endLine = Math.max(startLine, Math.min(rawLines.length, endLine));
-
-  const rect = getRangeRect(range);
+function resolveSelectionAnchor(selectionRange, rawLines, pointer) {
+  const range = trimSelectionRange(selectionRange);
+  if (!range) return null;
+  const rect = [...range.getClientRects()].find(rect => rect.width > 0 && rect.height > 0 && (!pointer || (
+    pointer.clientX >= rect.left && pointer.clientX <= rect.right
+    && pointer.clientY >= rect.top && pointer.clientY <= rect.bottom
+  )));
   if (!rect) return null;
 
+  const start = selectionBoundary(range.startContainer, range.startOffset, false);
+  const end = selectionBoundary(range.endContainer, range.endOffset, true);
+  if (!start.line && !end.line) return null;
+  const first = start.line || end.line;
+  const last = end.line || start.line;
+  const startLine = Math.max(1, Math.min(rawLines.length, first, last));
+  const endLine = Math.min(rawLines.length, Math.max(first, last));
   return {
     kind: 'selection',
     startLine,
     endLine,
-    quote: quote.slice(0, 1200),
+    quote: range.toString().replace(/\r/g, '').slice(0, 1200),
     lineText: extractLineText(rawLines, startLine, endLine, 800),
-    contextBefore,
-    contextAfter,
+    contextBefore: start.context,
+    contextAfter: end.context,
     rect,
   };
 }
@@ -1162,27 +1074,20 @@ export function ArticleCommentsOverlay({
     const box = viewRef.current;
     if (!box || !data || data.error) return;
 
-    function updateSelection() {
-      if (!canAdd || composerRef.current || popoverRef.current) return;
+    function readSelection(pointer) {
+      if (!canAdd || composerRef.current || popoverRef.current) return null;
       const article = box.querySelector('.article');
-      if (!article) { setSelectionAnchor(null); return; }
       const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
-        setSelectionAnchor(null);
-        return;
-      }
+      if (!article || !sel?.rangeCount || sel.isCollapsed) return null;
       const range = sel.getRangeAt(0);
-      const startEl = elementOf(range.startContainer);
-      const endEl = elementOf(range.endContainer);
-      if (!startEl || !endEl || !article.contains(startEl) || !article.contains(endEl)) {
-        setSelectionAnchor(null);
-        return;
-      }
-      if (startEl.closest('.meta, .code-block > div, .mermaid-head, button, input, textarea')) {
-        setSelectionAnchor(null);
-        return;
-      }
-      const anchor = resolveSelectionAnchor(range, article, rawLinesRef.current);
+      if (!article.contains(range.commonAncestorContainer)) return null;
+      if (pointer && (!article.contains(pointer.target) || pointer.target.closest?.(nonDocumentText))) return null;
+      return resolveSelectionAnchor(range, rawLinesRef.current, pointer);
+    }
+
+    function updateSelection() {
+      if (composerRef.current || popoverRef.current || selectionRef.current?.atPointer) return;
+      const anchor = readSelection();
       if (!anchor) {
         setSelectionAnchor(null);
         return;
@@ -1196,8 +1101,26 @@ export function ArticleCommentsOverlay({
       setSelectionAnchor({ ...anchor, barTop: Math.round(top), barLeft: Math.round(clampedX) });
     }
 
+    function onContextMenu(e) {
+      if (e.pointerType === 'touch') return;
+      const anchor = readSelection(e);
+      if (!anchor) return;
+      e.preventDefault();
+      clearTimeout(selTimer);
+      const next = {
+        ...anchor,
+        atPointer: true,
+        barTop: Math.min(e.clientY + 6, window.innerHeight - 40),
+        barLeft: Math.max(100, Math.min(e.clientX, window.innerWidth - 100)),
+      };
+      selectionRef.current = next;
+      setSelectionAnchor(next);
+      setHoverInfo(null);
+    }
+
     function onPointerDown(e) {
-      if (box.contains(e.target)) pointerDownInReading.current = true;
+      if (selectionRef.current?.atPointer && !e.target.closest?.('.comment-selection-bar')) setSelectionAnchor(null);
+      if (e.button === 0 && box.contains(e.target)) pointerDownInReading.current = true;
     }
     function onPointerUp() {
       if (!pointerDownInReading.current) return;
@@ -1205,12 +1128,14 @@ export function ArticleCommentsOverlay({
       requestAnimationFrame(updateSelection);
     }
     function onKeyUp(e) {
-      if (e.shiftKey || ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a'].includes(e.key)) {
+      if (e.key === 'Escape' && selectionRef.current?.atPointer) {
+        setSelectionAnchor(null);
+      } else if (e.shiftKey || ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a'].includes(e.key)) {
         requestAnimationFrame(updateSelection);
       }
     }
     function onSelectionChange() {
-      if (pointerDownInReading.current || composerRef.current || popoverRef.current) return;
+      if (pointerDownInReading.current || composerRef.current || popoverRef.current || selectionRef.current?.atPointer) return;
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) setSelectionAnchor(null);
       else {
@@ -1286,6 +1211,7 @@ export function ArticleCommentsOverlay({
     box.addEventListener('pointermove', onPointerMove);
     box.addEventListener('pointerleave', onPointerLeave);
     box.addEventListener('click', onClick);
+    box.addEventListener('contextmenu', onContextMenu);
     return () => {
       clearTimeout(selTimer);
       document.removeEventListener('pointerdown', onPointerDown);
@@ -1295,6 +1221,7 @@ export function ArticleCommentsOverlay({
       box.removeEventListener('pointermove', onPointerMove);
       box.removeEventListener('pointerleave', onPointerLeave);
       box.removeEventListener('click', onClick);
+      box.removeEventListener('contextmenu', onContextMenu);
     };
   }, [viewRef, filePath, data, source, computeHoverPos, openPopover, canAdd]);
 
@@ -1383,13 +1310,13 @@ export function ArticleCommentsOverlay({
     {canAdd && selectionAnchor && !composer && !popover && (
       <button
         type="button"
-        className="comment-selection-bar"
+        className={'comment-selection-bar' + (selectionAnchor.atPointer ? ' at-pointer' : '')}
         style={{ top: `${selectionAnchor.barTop}px`, left: `${selectionAnchor.barLeft}px` }}
         onMouseDown={e => e.preventDefault()}
         onClick={startSelectionComment}
       >
         <MessageSquarePlus/>
-        <span>评论 · {formatLineLabel(selectionAnchor.startLine, selectionAnchor.endLine)}</span>
+        <span>{selectionAnchor.atPointer ? '添加评论' : '评论'} · {formatLineLabel(selectionAnchor.startLine, selectionAnchor.endLine)}</span>
       </button>
     )}
     {canAdd && composer && (

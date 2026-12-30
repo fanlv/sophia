@@ -249,6 +249,8 @@
 :where(.reader-app) .comment-hover-trigger svg { width: 13px; height: 13px; }
 :where(.reader-app) .comment-selection-bar { position: fixed; z-index: 10; translate: -50% 0; height: 34px; padding: 0 12px; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--shadow); font-size: 12.5px; font-weight: 540; gap: 6px; animation: reader-float .12s ease; white-space: nowrap; }
 :where(.reader-app) .comment-selection-bar:hover:not(:disabled) { background: var(--strong-mark); color: #fff; }
+:where(.reader-app) .comment-selection-bar.at-pointer { border-radius: 8px; border: 1px solid var(--line); background: var(--dialog); color: var(--ink); }
+:where(.reader-app) .comment-selection-bar.at-pointer:hover:not(:disabled) { background: var(--subtle); color: var(--strong-mark); }
 :where(.reader-app) .comment-selection-bar svg { width: 14px; height: 14px; }
 :where(.reader-app) .comment-composer-backdrop { position: fixed; inset: 0; z-index: 17; background: #12233d42; backdrop-filter: blur(2px); }
 :where(.reader-app) .comment-composer, :where(.reader-app) .comment-popover { position: fixed; z-index: 18; background: var(--dialog); color: var(--ink); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); padding: 13px 15px 14px; animation: reader-float .14s ease; }
