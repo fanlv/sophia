@@ -24,6 +24,8 @@ type PushMessagePage struct {
 	Code       int                  `json:"code"`
 	Messages   []PushMessageSummary `json:"messages"`
 	NextCursor string               `json:"nextCursor,omitempty"`
+	Revision   string               `json:"revision,omitempty"`
+	Unchanged  bool                 `json:"unchanged,omitempty"`
 }
 
 type PushMessageReadRequest struct {

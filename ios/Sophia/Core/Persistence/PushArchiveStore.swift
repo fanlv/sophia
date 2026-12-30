@@ -16,6 +16,10 @@ struct PushArchiveSnapshot: Codable, Equatable, Sendable {
     var pendingReads: [String: PushMessageReadRequest] = [:]
     var hasFullList = false
     var revision: UInt64 = 0
+    var remoteRevision: String?
+    var summaryRevision: UInt64?
+
+    var listRevision: UInt64 { summaryRevision ?? revision }
 
     func isRead(_ message: PushMessageSummary) -> Bool {
         message.readAt != nil || pendingReads[message.id]?.createdAt == message.createdAt
@@ -23,6 +27,11 @@ struct PushArchiveSnapshot: Codable, Equatable, Sendable {
 }
 
 actor PushArchiveStore {
+    struct DownloadedArticle: Sendable {
+        let article: PushMessage
+        let body: PushArchiveSnapshot.Body
+    }
+
     private let directory: URL
     private var loaded: (account: PushArchiveAccount, snapshot: PushArchiveSnapshot)?
 
@@ -60,19 +69,35 @@ actor PushArchiveStore {
     }
 
     func saveArticle(_ article: PushMessage, body: PushArchiveSnapshot.Body, account: PushArchiveAccount) throws -> PushArchiveSnapshot {
+        try saveArticles([DownloadedArticle(article: article, body: body)], account: account)
+    }
+
+    // Make the text readable before images finish downloading. The batch records
+    // the final body state in the index, and a later sync can resume from this file.
+    func cacheArticleText(_ article: PushMessage, account: PushArchiveAccount) throws {
+        try Task.checkCancellation()
+        guard try snapshot(for: account).messages[article.id]?.createdAt == article.createdAt else { return }
+        let url = articleURL(article.summary, account: account)
+        if !FileManager.default.fileExists(atPath: url.path) { try write(article, to: url) }
+    }
+
+    func saveArticles(_ articles: [DownloadedArticle], account: PushArchiveAccount) throws -> PushArchiveSnapshot {
         try update(account) { snapshot in
-            if let current = snapshot.messages[article.id], current.createdAt > article.createdAt { return }
-            merge(article.summary, into: &snapshot)
-            let url = articleURL(article.summary, account: account)
-            if snapshot.bodies[article.id] == .complete, body == .text,
-               FileManager.default.fileExists(atPath: url.path) { return }
-            var updated = article
-            if updated.markdownSource == nil {
-                let previous: PushMessage? = try read(url)
-                updated.markdownSource = previous?.markdownSource
+            for item in articles {
+                let article = item.article
+                if let current = snapshot.messages[article.id], current.createdAt > article.createdAt { continue }
+                merge(article.summary, into: &snapshot)
+                let url = articleURL(article.summary, account: account)
+                if snapshot.bodies[article.id] == .complete, item.body == .text,
+                   FileManager.default.fileExists(atPath: url.path) { continue }
+                var updated = article
+                if updated.markdownSource == nil {
+                    let previous: PushMessage? = try read(url)
+                    updated.markdownSource = previous?.markdownSource
+                }
+                try write(updated, to: url)
+                snapshot.bodies[article.id] = item.body
             }
-            try write(updated, to: url)
-            snapshot.bodies[article.id] = body
         }
     }
 
@@ -108,14 +133,17 @@ actor PushArchiveStore {
     }
 
     func finishList(account: PushArchiveAccount, startedWith: [String: PushMessageSummary],
-                    remote: [String: Int64]) throws -> PushArchiveSnapshot {
+                    messages: [PushMessageSummary], revision: String?) throws -> PushArchiveSnapshot {
+        let remote = Dictionary(messages.map { ($0.id, $0.createdAt) }, uniquingKeysWith: max)
         let snapshot = try update(account) { snapshot in
+            for message in messages { merge(message, into: &snapshot) }
             for (id, message) in startedWith where remote[id] != message.createdAt {
                 guard snapshot.messages[id]?.createdAt == message.createdAt else { continue }
                 snapshot.messages.removeValue(forKey: id)
                 snapshot.bodies.removeValue(forKey: id)
             }
             snapshot.hasFullList = true
+            snapshot.remoteRevision = revision
         }
         // Drop obsolete files only after the complete list has been reconciled.
         let directory = directory(for: account)
@@ -145,7 +173,7 @@ actor PushArchiveStore {
                 message.readAt = min(message.readAt ?? readAt, readAt)
             }
         }
-        snapshot.messages[message.id] = message
+        if snapshot.messages[message.id] != message { snapshot.messages[message.id] = message }
     }
 
     private func update(_ account: PushArchiveAccount,
@@ -155,6 +183,11 @@ actor PushArchiveStore {
         var updated = previous
         try change(&updated)
         guard updated != previous else { return previous }
+        if updated.messages != previous.messages || updated.pendingReads != previous.pendingReads {
+            updated.summaryRevision = previous.listRevision &+ 1
+        } else {
+            updated.summaryRevision = previous.listRevision
+        }
         updated.revision &+= 1
         try write(updated, to: directory(for: account).appending(path: "index.json"))
         loaded = (account, updated)

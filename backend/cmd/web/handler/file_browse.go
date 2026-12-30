@@ -63,15 +63,20 @@ func (h *Handler) ListDir(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
+	showFiles := strings.EqualFold(strings.TrimSpace(c.Query("showFiles")), "true")
 	if environmentID != model.LocalEnvironmentID {
+		query := ""
+		if !showFiles {
+			query = daemon.ListDirectoriesOnly
+		}
 		var listing daemon.Listing
 		if err := h.environments.Call(ctx, environmentID, daemon.Request{
-			Operation: daemon.OpList, Path: string(c.Query("path")),
+			Operation: daemon.OpList, Path: string(c.Query("path")), Query: query,
 		}, &listing); err != nil {
 			writeRemoteFileError(c, err)
 			return
 		}
-		if !strings.EqualFold(string(c.Query("showFiles")), "true") {
+		if !showFiles {
 			listing.Files = []daemon.FileInfo{}
 		}
 		c.JSON(http.StatusOK, listing)
@@ -120,13 +125,11 @@ func (h *Handler) ListDir(ctx context.Context, c *app.RequestContext) {
 		sb = fileserver.GetFileManager()
 	}
 
-	listResult, err := sb.FileList(&fsmodel.FileListRequest{Path: dirPath})
+	listResult, err := sb.FileList(&fsmodel.FileListRequest{Path: dirPath, DirectoriesOnly: !showFiles && canReadContents})
 	if err != nil {
 		reportFileReadError(ctx, c, "ListDir", err)
 		return
 	}
-
-	showFiles := strings.ToLower(strings.TrimSpace(string(c.Query("showFiles")))) == "true"
 
 	dirs := make([]string, 0)
 	type fileInfo struct {

@@ -352,6 +352,8 @@ struct PushMessageHeading: Codable, Sendable {
 struct PushMessagePage: Decodable, Sendable {
     let messages: [PushMessageSummary]
     let nextCursor: String?
+    let revision: String?
+    let unchanged: Bool?
 }
 
 struct PushMessageReadRequest: Codable, Equatable, Sendable {
@@ -971,6 +973,8 @@ struct DirectoryListingResponse: Decodable, Sendable {
     let parent: String?
     let dirs: [String]
     let files: [DirectoryFileEntry]
+    let visibleDirs: [String]
+    let visibleFiles: [DirectoryFileEntry]
 
     private enum CodingKeys: String, CodingKey {
         case code
@@ -985,8 +989,12 @@ struct DirectoryListingResponse: Decodable, Sendable {
         code = try values.decode(Int.self, forKey: .code)
         current = try values.decode(String.self, forKey: .current)
         parent = try values.decodeIfPresent(String.self, forKey: .parent)
-        dirs = try values.decodeIfPresent([String].self, forKey: .dirs) ?? []
-        files = try values.decodeIfPresent([DirectoryFileEntry].self, forKey: .files) ?? []
+        let directories = try values.decodeIfPresent([String].self, forKey: .dirs) ?? []
+        let entries = try values.decodeIfPresent([DirectoryFileEntry].self, forKey: .files) ?? []
+        dirs = directories.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        files = entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        visibleDirs = dirs.contains { $0.hasPrefix(".") } ? dirs.filter { !$0.hasPrefix(".") } : dirs
+        visibleFiles = files.contains { $0.name.hasPrefix(".") } ? files.filter { !$0.name.hasPrefix(".") } : files
     }
 }
 
@@ -1868,6 +1876,7 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
     let acpMode: String?
     let acpThoughtLevel: String?
     let status: String
+    let graphStatus: String?
     let mode: String?
     let agentId: String?
     let workdir: String?
@@ -1898,7 +1907,8 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
         acpMode: String? = nil,
         acpThoughtLevel: String? = nil,
         environmentId: String? = nil,
-        agentBindingVersion: UInt64? = nil
+        agentBindingVersion: UInt64? = nil,
+        graphStatus: String? = nil
     ) {
         self.environmentId = environmentId
         self.agentBindingVersion = agentBindingVersion
@@ -1909,6 +1919,7 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
         self.acpMode = acpMode
         self.acpThoughtLevel = acpThoughtLevel
         self.status = status
+        self.graphStatus = graphStatus
         self.mode = mode
         self.agentId = agentId
         self.workdir = workdir
@@ -1921,7 +1932,7 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, modelId, aiProviderId, acpMode, acpThoughtLevel, status, mode
+        case id, title, modelId, aiProviderId, acpMode, acpThoughtLevel, status, graphStatus, mode
         case agentId, workdir, createdAt, updatedAt, pinnedAt, sessionCount
         case scheduleId, shareToken, environmentId, agentBindingVersion
     }
@@ -1935,6 +1946,7 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
         acpMode = try values.decodeIfPresent(String.self, forKey: .acpMode)
         acpThoughtLevel = try values.decodeIfPresent(String.self, forKey: .acpThoughtLevel)
         status = try values.decode(String.self, forKey: .status)
+        graphStatus = try values.decodeIfPresent(String.self, forKey: .graphStatus)
         mode = try values.decodeIfPresent(String.self, forKey: .mode)
         agentId = try values.decodeIfPresent(String.self, forKey: .agentId)
         workdir = try values.decodeIfPresent(String.self, forKey: .workdir)
@@ -1991,7 +2003,10 @@ struct JobSummary: Decodable, Identifiable, Hashable, Sendable {
             shareToken: shareToken,
             aiProviderId: aiProviderId,
             acpMode: acpMode,
-            acpThoughtLevel: acpThoughtLevel
+            acpThoughtLevel: acpThoughtLevel,
+            environmentId: environmentId,
+            agentBindingVersion: agentBindingVersion,
+            graphStatus: graphStatus
         )
     }
 }
@@ -2001,6 +2016,7 @@ struct JobsPage: Decodable, Sendable {
     let nextCursor: String?
     let hasMore: Bool
     let version: Int64?
+    var activeJobs: [JobSummary]? = nil
 }
 
 struct JobShareResponse: Decodable, Sendable {
@@ -2605,12 +2621,25 @@ struct SessionFavoriteRequest: Encodable, Sendable {
 }
 
 struct GroupChatPage: Decodable, Sendable {
+    struct Change: Decodable, Sendable {
+        struct Row: Decodable, Sendable {
+            let sessionId: String
+            let id: String
+        }
+
+        let replace: Bool?
+        let removed: [Row]?
+    }
+
     let messages: [GroupChatMessage]
     let nextCursor: String
     let revision: String
     let unchanged: Bool?
     let runningSessions: [RunningChatSession]?
     let serverTime: Int64?
+    var jobVersions: [String: String]? = nil
+    var jobChanges: [String: Change]? = nil
+    var deletedJobs: [String]? = nil
 }
 
 struct RunningChatSession: Decodable, Identifiable, Sendable {
@@ -2618,11 +2647,13 @@ struct RunningChatSession: Decodable, Identifiable, Sendable {
     let mode: String?
     let sessionId: String
     let scheduleId: String?
+    let status: String?
     let title: String
     let agent: JobAgentIdentity
     let startedAt: Int64
 
     var id: String { jobId }
+    var isPending: Bool { status == "pending" }
 }
 
 struct GroupChatActivity: Decodable, Equatable, Sendable {

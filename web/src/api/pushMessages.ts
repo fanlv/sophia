@@ -16,15 +16,18 @@ export interface PushMessage extends PushMessageSummary {
 export interface PushMessagePage {
   messages: PushMessageSummary[];
   nextCursor?: string;
+  revision?: string;
+  unchanged?: boolean;
 }
 
 export type PushMessageFilter = 'all' | 'read' | 'unread';
 
 const endpoint = '/api/v1/push/messages';
 
-export async function loadPushMessages(cursor: string | undefined, status: PushMessageFilter, signal: AbortSignal) {
+export async function loadPushMessages(cursor: string | undefined, status: PushMessageFilter, signal: AbortSignal, revision?: string) {
   const query = new URLSearchParams({ status });
   if (cursor) query.set('cursor', cursor);
+  if (revision) query.set('revision', revision);
   return requestPreviewJSON<PushMessagePage>(`${endpoint}?${query}`, { cache: 'no-store', signal });
 }
 

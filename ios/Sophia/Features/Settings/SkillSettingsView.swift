@@ -282,7 +282,8 @@ struct SkillSettingsView: View {
 
     @ViewBuilder
     private var skillList: some View {
-        if filteredSkills.isEmpty {
+        let matches = filteredSkills
+        if matches.isEmpty {
             AIProviderSettingsCard {
                 if !filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     aiProviderSettingsHint("没有匹配的技能")
@@ -294,11 +295,11 @@ struct SkillSettingsView: View {
                 }
             }
         } else {
-            ForEach(filteredSkills) { skill in
+            ForEach(matches) { skill in
                 skillCard(skill)
             }
             AIProviderSettingsCard {
-                aiProviderSettingsHint(AppLanguage.localizedFormat("共 %d 个技能", filteredSkills.count))
+                aiProviderSettingsHint(AppLanguage.localizedFormat("共 %d 个技能", matches.count))
             }
         }
     }

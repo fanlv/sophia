@@ -316,8 +316,8 @@ struct DirectoryPathPickerView: View {
         } else {
             parentPath = nil
         }
-        directories = listing.dirs.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        files = listing.files.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        directories = listing.dirs
+        files = listing.files
         error = nil
         loading = false
     }

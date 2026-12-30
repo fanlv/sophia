@@ -211,8 +211,9 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/push/registrations/\(installationID)", timeout: 8)
     }
 
-    func pushMessages(cursor: String?) async throws -> PushMessagePage {
-        let query = cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? []
+    func pushMessages(cursor: String?, revision: String? = nil) async throws -> PushMessagePage {
+        var query = cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? []
+        if let revision { query.append(URLQueryItem(name: "revision", value: revision)) }
         return try await request(path: "api/v1/push/messages", query: query) { page in
             guard page.messages.allSatisfy({ UUID(uuidString: $0.id) != nil && $0.createdAt > 0 }) else {
                 return "push message list contains an invalid ID or creation timestamp"
@@ -1149,7 +1150,8 @@ struct APIClient: @unchecked Sendable {
         agentID: String?,
         cursor: String? = nil,
         limit: Int = 50,
-        excludeScheduled: Bool = false
+        excludeScheduled: Bool = false,
+        includeActive: Bool = true
     ) async throws -> JobsPage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let agentID, !agentID.isEmpty {
@@ -1161,6 +1163,9 @@ struct APIClient: @unchecked Sendable {
         if excludeScheduled {
             query.append(URLQueryItem(name: "excludeScheduled", value: "true"))
         }
+        if cursor == nil, includeActive {
+            query.append(URLQueryItem(name: "includeActive", value: "true"))
+        }
         return try await request(path: "api/v1/job/list", query: query)
     }
 
@@ -1170,7 +1175,10 @@ struct APIClient: @unchecked Sendable {
         excludeScheduled: Bool = false,
         etag: String?
     ) async throws -> ConditionalJobsPage {
-        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        var query = [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "includeActive", value: "true")
+        ]
         if let agentID, !agentID.isEmpty {
             query.append(URLQueryItem(name: "agentId", value: agentID))
         }
@@ -1181,6 +1189,8 @@ struct APIClient: @unchecked Sendable {
         let endpoint = endpointURL(path: "api/v1/job/list", query: query)
         var request = URLRequest(url: endpoint)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("ios", forHTTPHeaderField: "X-Sophia-Client")
+        request.setValue("ios", forHTTPHeaderField: "X-Quartet-Client")
         if let etag, !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
@@ -1389,11 +1399,16 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/job/\(jobID)/message", method: "POST", body: body)
     }
 
-    func groupChat(before: String? = nil, revision: String? = nil, runningJobID: String? = nil) async throws -> GroupChatPage {
+    func groupChat(before: String? = nil, revision: String? = nil, runningJobID: String? = nil,
+                   knownJobs: [String: String]? = nil) async throws -> GroupChatPage {
         var query: [URLQueryItem] = []
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
         if let revision { query.append(URLQueryItem(name: "revision", value: revision)) }
         if let runningJobID { query.append(URLQueryItem(name: "runningJobId", value: runningJobID)) }
+        if let knownJobs {
+            let versions = try JSONEncoder().encode(knownJobs)
+            query.append(URLQueryItem(name: "knownJobs", value: String(decoding: versions, as: UTF8.self)))
+        }
         return try await request(path: "api/v1/job/group-chat", query: query)
     }
 

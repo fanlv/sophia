@@ -164,3 +164,30 @@ export function projectChatTimeline(
   const { phase, messageIds } = appendProcessRows(turn, rows, openProcesses, mayStartMidTurn, isRunning, activeRoundStartedAt);
   return { rows, phase, hasLiveProcess: phase !== undefined && messageIds.length > 0 };
 }
+
+export function createChatTimelineProjector() {
+  let completed: {
+    messages: Message[]; processes: ReadonlySet<string>;
+    sessionId?: string; hasUnloadedEarlier?: boolean; rows: ChatTimelineRow[];
+  } | undefined;
+  return (messages: Message[], processes: ReadonlySet<string>, options: NonNullable<Parameters<typeof projectChatTimeline>[2]>) => {
+    let boundary = messages.length - 1;
+    while (boundary > 0 && messages[boundary].role !== MessageRoleEnum.USER) boundary--;
+    if (boundary <= 0 || messages[boundary].roundHeadPinned) {
+      completed = undefined;
+      return projectChatTimeline(messages, processes, options);
+    }
+    const { defaultSessionId, hasUnloadedEarlier } = options;
+    if (completed?.processes !== processes || completed.sessionId !== defaultSessionId ||
+        completed.hasUnloadedEarlier !== hasUnloadedEarlier || completed.messages.length !== boundary ||
+        completed.messages.some((message, index) => message !== messages[index])) {
+      const prefix = messages.slice(0, boundary);
+      completed = {
+        messages: prefix, processes, sessionId: defaultSessionId, hasUnloadedEarlier,
+        rows: projectChatTimeline(prefix, processes, { defaultSessionId, hasUnloadedEarlier }).rows,
+      };
+    }
+    const tail = projectChatTimeline(messages.slice(boundary), processes, { ...options, hasUnloadedEarlier: false });
+    return { ...tail, rows: [...completed.rows, ...tail.rows] };
+  };
+}

@@ -11,10 +11,13 @@ export interface GroupChatPage {
   unchanged?: boolean;
   runningSessions?: RunningChatSession[];
   serverTime?: number;
+  jobVersions?: Record<string, string>;
+  jobChanges?: Record<string, { replace?: boolean; removed?: Array<{ sessionId: string; id: string }> }>;
+  deletedJobs?: string[];
 }
 
 type ReadPage = (options: {
-  before?: string; revision?: string; runningJobId?: string; signal: AbortSignal;
+  before?: string; revision?: string; runningJobId?: string; knownJobs?: Record<string, string>; signal: AbortSignal;
 }) => Promise<GroupChatPage>;
 type History = { live: GroupChatPage[]; browsing?: GroupChatPage[]; locatedReply?: GroupMessage };
 type WindowStart = { id: string; earlierRows: number };
@@ -25,12 +28,46 @@ const INITIAL_EDGES = { top: false, bottom: true, scrollable: undefined as boole
 
 export const groupChatRowID = (row: GroupMessage) => `group-${row.jobId}:${row.sessionId}:${row.id}`;
 
+function compareRows(a: GroupMessage, b: GroupMessage) {
+  return a.timestamp - b.timestamp ||
+    Number(a.role === MessageRoleEnum.ASSISTANT) - Number(b.role === MessageRoleEnum.ASSISTANT) ||
+    a.id.localeCompare(b.id) || groupChatRowID(a).localeCompare(groupChatRowID(b));
+}
+
+function pageJobIDs(page: GroupChatPage) {
+  return new Set(page.jobVersions ? Object.keys(page.jobVersions) : page.messages.map(row => row.jobId));
+}
+
+function mergeHead(previous: GroupChatPage | undefined, update: GroupChatPage): GroupChatPage {
+  const versions = update.jobVersions;
+  if (!previous || !versions) return update;
+  const changed = new Set(update.messages.map(groupChatRowID));
+  for (const [jobId, change] of Object.entries(update.jobChanges ?? {})) {
+    for (const row of change.removed ?? []) changed.add(`group-${jobId}:${row.sessionId}:${row.id}`);
+  }
+  const retained = previous.messages.filter(row =>
+    Object.hasOwn(versions, row.jobId) && !update.jobChanges?.[row.jobId]?.replace && !changed.has(groupChatRowID(row)));
+  return { ...update, messages: [...retained, ...update.messages].sort(compareRows) };
+}
+
+function removeJobs(page: GroupChatPage, ids: ReadonlySet<string>): GroupChatPage {
+  return {
+    ...page,
+    messages: page.messages.filter(row => !ids.has(row.jobId)),
+    runningSessions: page.runningSessions?.filter(session => !ids.has(session.jobId)),
+  };
+}
+
 function replaceHead(pages: GroupChatPage[], head: GroupChatPage): GroupChatPage[] {
+  if (head.deletedJobs?.length) {
+    const deleted = new Set(head.deletedJobs);
+    pages = pages.map(page => removeJobs(page, deleted));
+  }
   const [previous, firstOlder, ...rest] = pages;
   if (!previous || !head.nextCursor) return [head];
   if (head.nextCursor === previous.nextCursor) return [head, ...pages.slice(1)];
 
-  const jobs = new Set(head.messages.map(row => row.jobId));
+  const jobs = pageJobIDs(head);
   const overflow = previous.messages.filter(row => !jobs.has(row.jobId));
   // Without an overlapping job we cannot establish continuity across the new cursor.
   if (previous.messages.length > 0 && overflow.length === previous.messages.length) return [head];
@@ -51,17 +88,15 @@ function projectRows(pages: GroupChatPage[], locatedReply?: GroupMessage) {
     for (const row of page.messages) {
       if (!seenJobs.has(row.jobId)) messages.set(groupChatRowID(row), row);
     }
-    for (const row of page.messages) seenJobs.add(row.jobId);
+    for (const jobId of pageJobIDs(page)) seenJobs.add(jobId);
   }
   if (locatedReply) messages.set(groupChatRowID(locatedReply), locatedReply);
-  return [...messages.values()].sort((a, b) => a.timestamp - b.timestamp ||
-    Number(a.role === MessageRoleEnum.ASSISTANT) - Number(b.role === MessageRoleEnum.ASSISTANT) ||
-    a.id.localeCompare(b.id) || groupChatRowID(a).localeCompare(groupChatRowID(b)));
+  return [...messages.values()].sort(compareRows);
 }
 
 function reconcileActiveRows(rows: GroupMessage[], head: GroupChatPage) {
   const currentRows = new Map(head.messages.map(row => [groupChatRowID(row), row]));
-  const jobs = new Set(head.messages.map(row => row.jobId));
+  const jobs = pageJobIDs(head);
   const running = new Map(head.runningSessions?.map(session => [session.jobId, session]));
   return rows.map(row => {
     if (row.state !== 'streaming' && row.state !== 'processing') return row;
@@ -75,7 +110,8 @@ function reconcileActiveRows(rows: GroupMessage[], head: GroupChatPage) {
       if (!jobs.has(row.jobId)) return row;
     } else {
       const session = running.get(row.jobId);
-      if (session?.sessionId === row.sessionId && session.startedAt <= (row.startedAt ?? row.timestamp)) return row;
+      if (session?.sessionId === row.sessionId && session.status !== 'pending' &&
+          session.startedAt <= (row.startedAt ?? row.timestamp)) return row;
     }
     return { ...row, state: undefined };
   });
@@ -141,7 +177,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   const pendingJump = useRef<string>(undefined);
   const connection = useRef<AbortController>(null);
   const earlierRequest = useRef<AbortController>(null);
-  const revision = useRef<string>(undefined);
+  const polledHead = useRef<GroupChatPage>(undefined);
   const refreshGeneration = useRef(0);
   const locateGeneration = useRef(0);
   const serverClock = useRef<{ serverTime: number; receivedAt: number }>(undefined);
@@ -191,7 +227,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       setEarlierFailure(undefined);
       setLoadError('');
       serverClock.current = undefined;
-      revision.current = undefined;
+      polledHead.current = undefined;
       reading.current = false;
       scrollTop.current = 0;
       return;
@@ -214,13 +250,15 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     if (!signal) return;
     const generation = ++refreshGeneration.current;
     try {
-      const page = await readPage({ revision: revision.current, signal });
+      const previous = polledHead.current;
+      const page = await readPage({ revision: previous?.revision, knownJobs: previous?.jobVersions ?? {}, signal });
       if (signal.aborted || generation !== refreshGeneration.current) return;
       if (page.serverTime) serverClock.current = { serverTime: page.serverTime, receivedAt: performance.now() };
       setLoadError('');
       if (page.unchanged) return;
-      revision.current = page.revision;
-      setHistory(previous => ({ ...previous, live: replaceHead(previous.live, page) }));
+      const head = mergeHead(previous, page);
+      polledHead.current = head;
+      setHistory(previous => ({ ...previous, live: replaceHead(previous.live, head) }));
     } catch (error) {
       if (!signal.aborted && generation === refreshGeneration.current) setLoadError(String(error));
     }
@@ -239,11 +277,9 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       setWindowStart(firstRemainingRow ? { id: firstRemainingRow.id, earlierRows: 0 } : undefined);
       pendingAnchor.current = viewportAnchor(node, rowsNode, jobId);
     }
-    const withoutJob = (page: GroupChatPage): GroupChatPage => ({
-      ...page,
-      messages: page.messages.filter(row => row.jobId !== jobId),
-      runningSessions: page.runningSessions?.filter(session => session.jobId !== jobId),
-    });
+    const ids = new Set([jobId]);
+    const withoutJob = (page: GroupChatPage) => removeJobs(page, ids);
+    if (polledHead.current) polledHead.current = withoutJob(polledHead.current);
     setHistory(previous => ({
       live: previous.live.map(withoutJob),
       browsing: previous.browsing?.map(withoutJob),
@@ -263,7 +299,10 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       refreshing = true;
       await refresh();
       refreshing = false;
-      if (!cancelled && !document.hidden) timer = window.setTimeout(tick, 1200);
+      if (!cancelled && !document.hidden) {
+        const hasRunning = polledHead.current?.runningSessions?.some(session => session.status !== 'pending');
+        timer = window.setTimeout(tick, hasRunning ? 1200 : 5000);
+      }
     }
     document.addEventListener('visibilitychange', tick);
     void tick();
@@ -289,7 +328,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     locateGeneration.current++;
     pendingJump.current = undefined;
     if (reading.current) {
-      setFollowingRowCount(Math.max(PAGE_ROWS, visibleRows.length));
+      setFollowingRowCount(PAGE_ROWS);
       setWindowStart(undefined);
     }
     reading.current = false;
@@ -299,7 +338,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     node.scrollTop = node.scrollHeight;
     scrollTop.current = node.scrollTop;
     measure(node);
-  }, [cancelEarlier, measure, visibleRows.length]);
+  }, [cancelEarlier, measure]);
 
   const beginBrowsing = useCallback((allowShortTimeline = false) => {
     const node = timeline.current;

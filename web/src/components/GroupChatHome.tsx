@@ -58,13 +58,14 @@ function sendPost<T>(url: string, body: unknown) {
   return requestJSON<T>(url, { ...post(body), signal: AbortSignal.timeout(60_000) });
 }
 
-function groupPage({ before, revision, runningJobId, signal }: {
-  before?: string; revision?: string; runningJobId?: string; signal?: AbortSignal;
+function groupPage({ before, revision, runningJobId, knownJobs, signal }: {
+  before?: string; revision?: string; runningJobId?: string; knownJobs?: Record<string, string>; signal?: AbortSignal;
 }) {
   const params = new URLSearchParams();
   if (before) params.set('before', before);
   if (revision) params.set('revision', revision);
   if (runningJobId) params.set('runningJobId', runningJobId);
+  if (knownJobs) params.set('knownJobs', JSON.stringify(knownJobs));
   return requestJSON<GroupChatPage>(`/api/v1/job/group-chat?${params}`, { signal });
 }
 
@@ -632,7 +633,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   }, [jumpToRow, onOpenConversation, rows]);
 
   async function openRunningSession(session: RunningChatSession) {
-    if (session.mode === 'graph' || session.scheduleId) {
+    if (session.status === 'pending' || session.mode === 'graph' || session.scheduleId) {
       onOpenConversation(session.jobId, session.agentId, session.mode === 'graph' ? session.sessionId || undefined : undefined);
       return;
     }

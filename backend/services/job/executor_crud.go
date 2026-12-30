@@ -256,14 +256,36 @@ func (s *serviceImpl) ListByAgent(wsID string) []*model.Job {
 	return jobs
 }
 
-func (s *serviceImpl) ListGroupChatJobs() []*model.Job {
+func (s *serviceImpl) ListGroupChatJobs(before string, limit int) []*model.Job {
+	if limit <= 0 {
+		return nil
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var jobs []*model.Job
+	jobs := make([]*model.Job, 0, min(limit, len(s.jobs)))
 	for _, job := range s.jobs {
-		if !job.Deleted && job.AppearsInGroupChat() {
-			jobs = append(jobs, job.DeepCopy())
+		if job.Deleted || !job.AppearsInGroupChat() ||
+			(len(job.SessionIDs) == 0 && len(job.MessageQueue) == 0 && job.Status == model.JobStatusPending) ||
+			(before != "" && job.GroupChatCursor() >= before) {
+			continue
 		}
+		index := sort.Search(len(jobs), func(i int) bool {
+			if order := jobs[i].UpdatedAt.Compare(job.UpdatedAt); order != 0 {
+				return order < 0
+			}
+			return jobs[i].ID < job.ID
+		})
+		if index == limit {
+			continue
+		}
+		if len(jobs) < limit {
+			jobs = append(jobs, nil)
+		}
+		copy(jobs[index+1:], jobs[index:])
+		jobs[index] = job
+	}
+	for i, job := range jobs {
+		jobs[i] = job.DeepCopy()
 	}
 	return jobs
 }
@@ -272,13 +294,31 @@ func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
 	sessions := make([]model.RunningChatSession, 0)
 	s.mu.RLock()
 	for _, job := range s.jobs {
-		if job.Deleted || job.Status != model.JobStatusRunning {
+		if job.Deleted {
 			continue
 		}
 		session := model.RunningChatSession{
 			JobID: job.ID, AgentID: job.AgentID, Mode: job.Mode, ScheduleID: job.ScheduleID,
-			Title: job.Title, Agent: job.Agent, StartedAt: job.StartedAt,
+			Status: job.Status, Title: job.Title, Agent: job.Agent,
 		}
+		if job.Status != model.JobStatusRunning {
+			if job.Mode != model.JobModeInteractive || job.MessageQueuePaused {
+				continue
+			}
+			index := firstWaitingQueueIndex(job.MessageQueue)
+			if index < 0 {
+				continue
+			}
+			item := &job.MessageQueue[index]
+			if item.State != model.QueuedMessageStateQueued || item.Wait == nil || item.Wait.Reason != model.MessageQueueWaitQuota {
+				continue
+			}
+			// A queued turn can wait for quota after a previous turn has ended.
+			session.Status = model.JobStatusPending
+			sessions = append(sessions, session)
+			continue
+		}
+		session.StartedAt = job.StartedAt
 		switch job.Mode {
 		case model.JobModeInteractive:
 			if buffer := s.bus.get(job.ID); buffer != nil {
@@ -308,6 +348,9 @@ func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
 	s.mu.RUnlock()
 	sort.Slice(sessions, func(i, j int) bool {
 		a, b := sessions[i], sessions[j]
+		if a.Status != b.Status {
+			return a.Status == model.JobStatusRunning
+		}
 		if (a.ScheduleID == "") != (b.ScheduleID == "") {
 			return a.ScheduleID != ""
 		}
@@ -392,6 +435,7 @@ func summarize(j *model.Job) model.JobSummary {
 		ACPMode:             j.InitialACPMode,
 		ACPThoughtLevel:     j.InitialACPThoughtLevel,
 		Status:              j.Status,
+		GraphStatus:         j.GraphStatus,
 		Mode:                j.Mode,
 		AgentID:             j.AgentID,
 		Workdir:             j.Workdir,
@@ -419,10 +463,11 @@ func summarize(j *model.Job) model.JobSummary {
 // before pagination so the caller's page stays full even when the agent
 // has a large tail of scheduled-task jobs.
 func (s *serviceImpl) ListByAgentPaged(wsID, cursor string, limit int, excludeScheduled bool) ([]model.JobSummary, string, bool, int64) {
-	return s.ListByEnvironmentPaged(wsID, "", cursor, limit, excludeScheduled)
+	page, next, more, version, _ := s.ListByEnvironmentPaged(wsID, "", cursor, limit, excludeScheduled, false)
+	return page, next, more, version
 }
 
-func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled bool) ([]model.JobSummary, string, bool, int64) {
+func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled, includeActive bool) ([]model.JobSummary, string, bool, int64, []model.JobSummary) {
 	start := time.Now()
 	if limit <= 0 {
 		limit = 50
@@ -527,7 +572,16 @@ func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string,
 		logger.Debugf(context.Background(), "[job.Service] ListByAgentPaged: wsID=%q totalJobs=%d orphanSkipped=%d scheduledSkipped=%d matched=%d returned=%d durMs=%d", wsID, totalJobs, orphanSkipped, scheduledSkipped, len(summaries), len(page), durMs)
 	}
 
-	return page, nextCursor, hasMore, version
+	var active []model.JobSummary
+	if includeActive {
+		active = make([]model.JobSummary, 0)
+		for _, summary := range summaries {
+			if summary.IsActive() {
+				active = append(active, summary)
+			}
+		}
+	}
+	return page, nextCursor, hasMore, version, active
 }
 
 func (s *serviceImpl) Delete(jobID string) error {

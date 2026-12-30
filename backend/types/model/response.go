@@ -337,31 +337,33 @@ type JobMessageReceipt struct {
 // stays cheap to serialize and transfer. Callers that need those fields must
 // hit the detail endpoint (GET /api/v1/job/:jobId) which returns the full Job.
 type JobSummary struct {
-	ID                  string    `json:"id"`
-	Title               string    `json:"title"`
-	AIProviderID        string    `json:"aiProviderId,omitempty"`
-	ModelID             string    `json:"modelId,omitempty"`
-	ACPMode             string    `json:"acpMode,omitempty"`
-	ACPThoughtLevel     string    `json:"acpThoughtLevel,omitempty"`
-	Status              JobStatus `json:"status"`
-	Mode                JobMode   `json:"mode"`
-	AgentID             string    `json:"agentId,omitempty"`
-	EnvironmentID       string    `json:"environmentId,omitempty"`
-	AgentBindingVersion uint64    `json:"agentBindingVersion,omitempty"`
-	Workdir             string    `json:"workdir,omitempty"`
-	CreatedAt           int64     `json:"createdAt"`
-	UpdatedAt           int64     `json:"updatedAt"`
-	PinnedAt            int64     `json:"pinnedAt,omitempty"`
-	SessionCount        int       `json:"sessionCount"`
-	ScheduleID          string    `json:"scheduleId,omitempty"`
-	ShareToken          string    `json:"shareToken,omitempty"`
+	ID                  string         `json:"id"`
+	Title               string         `json:"title"`
+	AIProviderID        string         `json:"aiProviderId,omitempty"`
+	ModelID             string         `json:"modelId,omitempty"`
+	ACPMode             string         `json:"acpMode,omitempty"`
+	ACPThoughtLevel     string         `json:"acpThoughtLevel,omitempty"`
+	Status              JobStatus      `json:"status"`
+	GraphStatus         GraphRunStatus `json:"graphStatus,omitempty"`
+	Mode                JobMode        `json:"mode"`
+	AgentID             string         `json:"agentId,omitempty"`
+	EnvironmentID       string         `json:"environmentId,omitempty"`
+	AgentBindingVersion uint64         `json:"agentBindingVersion,omitempty"`
+	Workdir             string         `json:"workdir,omitempty"`
+	CreatedAt           int64          `json:"createdAt"`
+	UpdatedAt           int64          `json:"updatedAt"`
+	PinnedAt            int64          `json:"pinnedAt,omitempty"`
+	SessionCount        int            `json:"sessionCount"`
+	ScheduleID          string         `json:"scheduleId,omitempty"`
+	ShareToken          string         `json:"shareToken,omitempty"`
 }
 
 type ListJobsResponse struct {
-	Jobs       []JobSummary `json:"jobs"`
-	NextCursor string       `json:"nextCursor,omitempty"`
-	HasMore    bool         `json:"hasMore"`
-	Version    int64        `json:"version,omitempty"`
+	Jobs       []JobSummary  `json:"jobs"`
+	NextCursor string        `json:"nextCursor,omitempty"`
+	HasMore    bool          `json:"hasMore"`
+	Version    int64         `json:"version,omitempty"`
+	ActiveJobs *[]JobSummary `json:"activeJobs,omitempty"`
 	// DailyStats is keyed by YYYY-MM-DD and carries the per-day total of
 	// duration (ms) and turn count for the agent this list belongs
 	// to. Only the days that appear in the current page are populated;
@@ -370,10 +372,22 @@ type ListJobsResponse struct {
 	DailyStats map[string]DailyStatsEntry `json:"dailyStats,omitempty"`
 }
 
+func (j JobSummary) IsActive() bool {
+	switch j.GraphStatus {
+	case "":
+		return j.Status == JobStatusPending || j.Status == JobStatusRunning
+	case GraphRunStatusPending, GraphRunStatusRunning, GraphRunStatusStepStopping, GraphRunStatusSessionStopping:
+		return true
+	default:
+		return false
+	}
+}
+
 type RunningChatSession struct {
 	JobID      string           `json:"jobId"`
 	AgentID    string           `json:"agentId"`
 	Mode       JobMode          `json:"mode"`
+	Status     JobStatus        `json:"status"`
 	SessionID  string           `json:"sessionId"`
 	ScheduleID string           `json:"scheduleId,omitempty"`
 	Title      string           `json:"title"`

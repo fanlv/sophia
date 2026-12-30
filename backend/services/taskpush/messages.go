@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
@@ -26,6 +27,24 @@ var (
 const messagePageSize = 50
 
 type MessageReadStatus string
+
+type pushMessageIndex struct {
+	mu              sync.Mutex
+	epoch           string
+	sequence        uint64
+	accountVersions map[string]uint64
+	account         string
+	records         []repository.PushMessageRecord
+}
+
+func (index *pushMessageIndex) changed(account string) {
+	index.sequence++
+	index.accountVersions[account] = index.sequence
+	if index.account == account {
+		index.account = ""
+		index.records = nil
+	}
+}
 
 const (
 	MessagesAll    MessageReadStatus = "all"
@@ -56,10 +75,16 @@ func (s *Service) SendMessage(userID string, req model.PushMessageSendRequest) (
 	if title == "" {
 		title = alert.Title
 	}
+	createdAt := time.Now().UnixMilli()
+	s.messageIndex.mu.Lock()
 	record, err := s.messages.Store(repository.PushMessageRecord{
-		PushMessageSummary: model.PushMessageSummary{ID: id.String(), Title: title, CreatedAt: time.Now().UnixMilli()},
+		PushMessageSummary: model.PushMessageSummary{ID: id.String(), Title: title, CreatedAt: createdAt},
 		UserID:             userID, Fingerprint: digest, AlertTitle: alert.Title, AlertBody: alert.Body,
 	}, req.Content)
+	if err == nil && record.CreatedAt == createdAt {
+		s.messageIndex.changed(userID)
+	}
+	s.messageIndex.mu.Unlock()
 	if err != nil {
 		return model.PushMessageSendResponse{}, err
 	}
@@ -94,7 +119,7 @@ func (s *Service) SendMessage(userID string, req model.PushMessageSendRequest) (
 	return response, nil
 }
 
-func (s *Service) ListMessages(ctx context.Context, userID, cursor string, status MessageReadStatus) (model.PushMessagePage, error) {
+func (s *Service) ListMessages(ctx context.Context, userID, cursor string, status MessageReadStatus, knownRevision string) (model.PushMessagePage, error) {
 	switch status {
 	case MessagesAll, MessagesUnread, MessagesRead:
 	default:
@@ -105,13 +130,13 @@ func (s *Service) ListMessages(ctx context.Context, userID, cursor string, statu
 	}
 	s.messagesMu.RLock()
 	defer s.messagesMu.RUnlock()
-	records, err := s.messages.List(ctx, userID)
+	records, revision, unchanged, err := s.listMessageRecords(ctx, userID, status, cursor == "", knownRevision)
 	if err != nil {
 		return model.PushMessagePage{}, err
 	}
-	slices.SortFunc(records, func(a, b repository.PushMessageRecord) int {
-		return compareMessageOrder(a.PushMessageSummary, b.PushMessageSummary)
-	})
+	if unchanged {
+		return model.PushMessagePage{Messages: []model.PushMessageSummary{}, Revision: revision, Unchanged: true}, nil
+	}
 	if timestamp, id, ok := strings.Cut(cursor, ":"); ok {
 		createdAt, parsed := strconv.ParseInt(timestamp, 10, 64)
 		messageID, idErr := uuid.Parse(id)
@@ -135,7 +160,7 @@ func (s *Service) ListMessages(ctx context.Context, userID, cursor string, statu
 		}
 		records = records[index+1:]
 	}
-	page := model.PushMessagePage{Messages: make([]model.PushMessageSummary, 0, min(messagePageSize, len(records)))}
+	page := model.PushMessagePage{Messages: make([]model.PushMessageSummary, 0, min(messagePageSize, len(records))), Revision: revision}
 	for _, record := range records {
 		if status == MessagesUnread && record.ReadAt != 0 || status == MessagesRead && record.ReadAt == 0 {
 			continue
@@ -148,6 +173,39 @@ func (s *Service) ListMessages(ctx context.Context, userID, cursor string, statu
 		page.Messages = append(page.Messages, record.PushMessageSummary)
 	}
 	return page, nil
+}
+
+func (s *Service) listMessageRecords(ctx context.Context, userID string, status MessageReadStatus, firstPage bool, known string) ([]repository.PushMessageRecord, string, bool, error) {
+	index := &s.messageIndex
+	index.mu.Lock()
+	version := index.accountVersions[userID]
+	revision := fmt.Sprintf("%s:%s:%d:%s", index.epoch, userID, version, status)
+	if firstPage && known == revision {
+		index.mu.Unlock()
+		return nil, revision, true, nil
+	}
+	if index.account == userID {
+		records := index.records
+		index.mu.Unlock()
+		return records, revision, false, nil
+	}
+	index.mu.Unlock()
+	records, err := s.messages.List(ctx, userID)
+	if err != nil {
+		return nil, "", false, err
+	}
+	slices.SortFunc(records, func(a, b repository.PushMessageRecord) int {
+		return compareMessageOrder(a.PushMessageSummary, b.PushMessageSummary)
+	})
+	// The complete sorted index also serves consecutive cursor requests.
+	if len(records) <= 20_000 {
+		index.mu.Lock()
+		if index.accountVersions[userID] == version {
+			index.account, index.records = userID, records
+		}
+		index.mu.Unlock()
+	}
+	return records, revision, false, nil
 }
 
 func compareMessageOrder(a, b model.PushMessageSummary) int {
@@ -205,7 +263,13 @@ func (s *Service) MarkMessageRead(userID, id string, read model.PushMessageReadR
 	}
 	s.messagesMu.RLock()
 	defer s.messagesMu.RUnlock()
-	return s.messages.MarkRead(userID, id, read)
+	s.messageIndex.mu.Lock()
+	defer s.messageIndex.mu.Unlock()
+	readAt, err := s.messages.MarkRead(userID, id, read)
+	if err == nil && readAt == read.ReadAt {
+		s.messageIndex.changed(userID)
+	}
+	return readAt, err
 }
 
 func (s *Service) messageArchiveError() error {

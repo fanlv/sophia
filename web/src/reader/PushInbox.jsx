@@ -27,6 +27,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
   const [listError, setListError] = useState('');
   const [listRevision, setListRevision] = useState(0);
   const listRequest = useRef(null);
+  const loadedHead = useRef(null);
   const [selectedId, setSelectedId] = useState(messageIdInURL);
   const [detail, setDetail] = useState(null);
   const [detailRevision, setDetailRevision] = useState(0);
@@ -70,8 +71,11 @@ export default function PushInbox({ canReadFiles, canShare }) {
     setLoading(true);
     setListError('');
     try {
-      const next = await loadPushMessages(cursor, filter, request.signal);
+      const known = !cursor && loadedHead.current?.filter === filter ? loadedHead.current.revision : undefined;
+      const next = await loadPushMessages(cursor, filter, request.signal, known);
       if (request.signal.aborted) return;
+      if (next.unchanged) return;
+      if (!cursor) loadedHead.current = { filter, revision: next.revision };
       setPage(previous => ({
         ...next, messages: cursor ? [...(previous?.messages ?? []), ...next.messages] : next.messages,
       }));
@@ -128,6 +132,7 @@ export default function PushInbox({ canReadFiles, canShare }) {
   function selectFilter(next) {
     if (filter === next) return;
     listRequest.current?.abort();
+    loadedHead.current = null;
     setPage(null);
     setListError('');
     setLoading(true);

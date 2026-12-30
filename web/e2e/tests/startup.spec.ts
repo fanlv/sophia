@@ -625,6 +625,34 @@ test('running sessions reveal home replies and conversation links open the Job',
   await expect(page.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
 })
 
+test('quota-waiting jobs show pedding on home and open the conversation', async ({ page }) => {
+  const session = {
+    jobId: e2ePagedHistoryJobID,
+    sessionId: '',
+    agentId: 'agent-1',
+    agent: { id: 'agent-1', name: 'Main Agent' },
+    mode: 'interactive',
+    status: 'pending',
+    title: 'Waiting for quota',
+    startedAt: 0,
+  }
+  await page.route(url => url.pathname === '/api/v1/job/group-chat', route => route.fulfill({ json: {
+    messages: [],
+    runningSessions: [session],
+    nextCursor: '',
+    revision: 'quota-waiting',
+  } }))
+
+  await openAppWithAuth(page)
+  const bar = page.getByTestId('running-chat-sessions')
+  await expect(bar.getByRole('button', { name: /Waiting for quota/ }).getByText('pedding', { exact: true })).toBeVisible()
+  await bar.getByRole('button', { name: 'View all' }).click()
+  const row = page.getByRole('dialog', { name: 'Running conversations' }).getByRole('button', { name: /Waiting for quota/ })
+  await expect(row.getByText('pedding', { exact: true })).toBeVisible()
+  await row.click()
+  await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', session.jobId)
+})
+
 test('auth gate asks for credentials when the session cookie is absent', async ({ page }) => {
   await page.context().clearCookies()
   await page.goto('/')

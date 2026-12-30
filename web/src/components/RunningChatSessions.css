@@ -118,6 +118,11 @@
   color: var(--muted);
 }
 
+.running-chat-session-pending {
+  color: var(--warn);
+  font-size: var(--text-caption);
+}
+
 .running-chat-preview .running-chat-session-title {
   display: -webkit-box;
   min-width: 0;

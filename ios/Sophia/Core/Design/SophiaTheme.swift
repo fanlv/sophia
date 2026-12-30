@@ -612,21 +612,26 @@ struct RunningBreathDot: View {
     var active = true
 
     var body: some View {
-        TimelineView(.animation(
-            minimumInterval: SophiaRunningMotion.minimumFrameInterval,
-            paused: !moves
-        )) { context in
-            let progress = moves ? SophiaRunningMotion.breathProgress(at: context.date) : 1
-            Circle()
-                .fill(color)
-                .frame(width: diameter, height: diameter)
-                .scaleEffect(moves ? 0.78 + 0.38 * progress : 1)
-                .opacity(moves ? 0.4 + 0.6 * progress : 1)
+        Group {
+            if active {
+                TimelineView(.animation(minimumInterval: SophiaRunningMotion.minimumFrameInterval)) { context in
+                    let progress = SophiaRunningMotion.breathProgress(at: context.date)
+                    dot
+                        .scaleEffect(0.78 + 0.38 * progress)
+                        .opacity(0.4 + 0.6 * progress)
+                }
+            } else {
+                dot
+            }
         }
         .accessibilityHidden(true)
     }
 
-    private var moves: Bool { active }
+    private var dot: some View {
+        Circle()
+            .fill(color)
+            .frame(width: diameter, height: diameter)
+    }
 }
 
 /// The "a run is in flight" motion for a bordered surface: the border the surface already has becomes the

@@ -2,6 +2,19 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+@ViewBuilder
+func chatTimelineStack<Rows: View>(rowCount: Int, spacing: CGFloat, @ViewBuilder rows: () -> Rows) -> some View {
+    // Measuring a short timeline keeps its offscreen anchors available during
+    // keyboard resizing. Longer histories materialize rows as they approach the viewport.
+    if rowCount <= 96 {
+        VStack(spacing: spacing, content: rows)
+            .scrollTargetLayout()
+    } else {
+        LazyVStack(spacing: spacing, content: rows)
+            .scrollTargetLayout()
+    }
+}
+
 private let chatCollapsibleHeaderMinHeight: CGFloat = 44
 private let chatStreamingPreviewCharacterLimit = 2_400
 private let chatMessageTimeFontSize: SophiaFontSize = .compact

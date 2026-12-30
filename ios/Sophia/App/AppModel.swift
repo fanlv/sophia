@@ -139,7 +139,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var totpEnabled = false
     @Published private(set) var health: HealthResponse?
     @Published private(set) var agents: [AgentSummary] = []
-    @Published private(set) var jobs: [JobSummary] = []
+    @Published private(set) var jobs: [JobSummary] = [] {
+        didSet { jobsByID = Dictionary(jobs.map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer }) }
+    }
+    @Published private var activeJobSnapshot: [JobSummary]?
+    private var jobsByID: [String: JobSummary] = [:]
     @Published private(set) var aiProviderCatalogSnapshot: [AIProviderSummary] = []
     @Published private(set) var messagePresetSnapshot = MessagePresetSnapshot()
     @Published private(set) var sessionFavorites = SessionFavoritesState()
@@ -151,7 +155,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var isLoadingMore = false
     @Published private(set) var hasMoreJobs = false
-    @Published private(set) var lastSuccessfulSyncAt: Date?
+    private(set) var lastSuccessfulSyncAt: Date? {
+        didSet { syncTimestamp.send(lastSuccessfulSyncAt) }
+    }
+    private let syncTimestamp = CurrentValueSubject<Date?, Never>(nil)
+    var syncTimestamps: AnyPublisher<Date?, Never> { syncTimestamp.eraseToAnyPublisher() }
     @Published private(set) var lastSyncFailureMessage: String?
     @Published private(set) var isDataStale = false
     @Published private(set) var hasPendingSync = false
@@ -189,6 +197,7 @@ final class AppModel: ObservableObject {
     private var hasResolvedServerAddress = false
     private var credentialCacheNamespace: String
     private var nextCursor: String?
+    private var hasLoadedAdditionalJobPages = false
     private var hasLoadedCachedDashboard = false
     private var dashboardGeneration: UInt64 = 0
     private var connectionGeneration: UInt64 = 0 {
@@ -318,10 +327,20 @@ final class AppModel: ObservableObject {
     }
 
     var activeJobs: [JobSummary] {
-        jobs.filter { job in
+        func isActive(_ job: JobSummary) -> Bool {
             let status = displayedStatus(for: job)
             return status == "running" || status == "pending" || status == "stepStopping" || status == "sessionStopping"
         }
+        guard let activeJobSnapshot else { return jobs.filter(isActive) }
+        var active = activeJobSnapshot.compactMap { snapshot -> JobSummary? in
+            let job = jobsByID[snapshot.id].flatMap { $0.updatedAt >= snapshot.updatedAt ? $0 : nil } ?? snapshot
+            return isActive(job) ? job : nil
+        }
+        let ids = Set(active.map(\.id))
+        for id in optimisticJobExecutions.keys where !ids.contains(id) {
+            if let job = jobsByID[id], isActive(job) { active.append(job) }
+        }
+        return active.sorted(by: jobComesBefore)
     }
 
     var activeJobCount: Int {
@@ -738,7 +757,8 @@ final class AppModel: ObservableObject {
         userInitiated: Bool = true,
         presentFailure: Bool = false,
         clearCachedSnapshot: Bool = false,
-        disconnectOnFailure: Bool = true
+        disconnectOnFailure: Bool = true,
+        resetJobPages: Bool = false
     ) async {
         if isRunningUITests {
             lastSuccessfulSyncAt = Date()
@@ -772,7 +792,8 @@ final class AppModel: ObservableObject {
                 agentID: agentID,
                 excludeScheduled: excludeScheduled,
                 presentFailure: userInitiated || presentFailure,
-                disconnectOnFailure: disconnectOnFailure
+                disconnectOnFailure: disconnectOnFailure,
+                resetJobPages: resetJobPages || clearCachedSnapshot
             )
         }
         dashboardRefreshTask = refreshTask
@@ -789,7 +810,8 @@ final class AppModel: ObservableObject {
         agentID: String?,
         excludeScheduled: Bool,
         presentFailure: Bool,
-        disconnectOnFailure: Bool
+        disconnectOnFailure: Bool,
+        resetJobPages: Bool
     ) async {
         var failureAgentID = agentID
         do {
@@ -806,13 +828,14 @@ final class AppModel: ObservableObject {
             )
             guard isCurrentDashboardRequest(generation: generation, agentID: agentID) else { return }
 
-            agents = agentResponse.agents
+            if agents != agentResponse.agents { agents = agentResponse.agents }
             agentsRefreshAfter = .now.advanced(by: Self.agentsRefreshInterval)
             var visibleJobsResponse = requestedVisibleJobsResponse
             if let agentID, !agents.contains(where: { $0.id == agentID }) {
                 self.selectedAgentID = nil
                 defaults.removeObject(forKey: StorageKey.selectedAgentID)
                 jobs = []
+                activeJobSnapshot = nil
                 nextCursor = nil
                 hasMoreJobs = false
                 await cacheStore.clear()
@@ -824,7 +847,11 @@ final class AppModel: ObservableObject {
                 )
                 guard isCurrentDashboardRequest(generation: generation, agentID: nil) else { return }
             }
-            applyFirstPage(visibleJobsResponse)
+            if resetJobPages || !hasLoadedAdditionalJobPages || selectedAgentID != agentID {
+                applyFirstPage(visibleJobsResponse)
+            } else {
+                applyPolledFirstPage(visibleJobsResponse)
+            }
             markSyncSucceeded()
             let cacheSnapshot = dashboardCacheSnapshot()
             await cacheStore.save(
@@ -855,6 +882,8 @@ final class AppModel: ObservableObject {
             defaults.removeObject(forKey: StorageKey.selectedAgentID)
         }
         jobs = []
+        activeJobSnapshot = nil
+        hasLoadedAdditionalJobPages = false
         nextCursor = nil
         hasMoreJobs = false
         await refreshDashboard(userInitiated: false, clearCachedSnapshot: true)
@@ -869,6 +898,8 @@ final class AppModel: ObservableObject {
             return
         }
         jobs = []
+        activeJobSnapshot = nil
+        hasLoadedAdditionalJobPages = false
         nextCursor = nil
         hasMoreJobs = false
         await refreshDashboard(userInitiated: false, clearCachedSnapshot: true)
@@ -887,9 +918,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadJobs() async {
-        guard !isRunningUITests else { return }
-        guard phase == .connected, !isRefreshing else { return }
-        await refreshDashboard(userInitiated: false)
+        await pollDashboard()
     }
 
     func pollDashboard() async {
@@ -926,14 +955,14 @@ final class AppModel: ObservableObject {
             switch result {
             case .notModified(let responseETag):
                 dashboardPollETag = responseETag
+                updateSyncStatus()
             case .updated(let response, let responseETag):
                 dashboardPollETag = responseETag
                 applyPolledFirstPage(response)
+                markSyncSucceeded()
                 let cacheSnapshot = dashboardCacheSnapshot()
                 await cacheStore.save(cacheSnapshot, generation: generation)
             }
-            guard isCurrentDashboardRequest(generation: generation, agentID: agentID), !isLeavingConnection else { return }
-            markSyncSucceeded()
         } catch {
             guard isCurrentDashboardRequest(generation: generation, agentID: agentID),
                   !Task.isCancelled else { return }
@@ -1047,6 +1076,7 @@ final class AppModel: ObservableObject {
 
             let existingIDs = Set(jobs.map(\.id))
             jobs.append(contentsOf: response.jobs.filter { !existingIDs.contains($0.id) })
+            hasLoadedAdditionalJobPages = true
             self.nextCursor = response.nextCursor
             hasMoreJobs = response.hasMore
             let cacheSnapshot = dashboardCacheSnapshot()
@@ -1081,7 +1111,7 @@ final class AppModel: ObservableObject {
 
         while true {
             try Task.checkCancellation()
-            let page = try await client.jobs(agentID: agentID, cursor: cursor, limit: 100, excludeScheduled: true)
+            let page = try await client.jobs(agentID: agentID, cursor: cursor, limit: 100, excludeScheduled: true, includeActive: false)
             for job in page.jobs where isCandidate(job) {
                 if let best = latest {
                     if isNewer(job, than: best) { latest = job }
@@ -1139,13 +1169,19 @@ final class AppModel: ObservableObject {
     }
 
     func refreshGraphStatus(jobID: String) async {
+        let generation = connectionGeneration
+        let jobRevision = jobSummary(id: jobID)?.updatedAt
+        let previousState = graphJobStates[jobID]
         do {
-            let response = try await makeClient().graphRunStatus(jobID: jobID)
-            guard let job = jobSummary(id: jobID) else { return }
+            let response = try await graphRunStatus(jobID: jobID)
+            guard !Task.isCancelled, generation == connectionGeneration,
+                  let job = jobSummary(id: jobID), job.updatedAt == jobRevision else { return }
             applyGraphStatus(job: job, response: response)
         } catch {
             // Fall back to the fresh Job status instead of allowing an older
             // detailed Graph state to override it indefinitely.
+            guard !Task.isCancelled, generation == connectionGeneration,
+                  let previousState, graphJobStates[jobID] == previousState else { return }
             graphJobStates.removeValue(forKey: jobID)
         }
     }
@@ -1154,10 +1190,9 @@ final class AppModel: ObservableObject {
         applyGraphStatus(job: job, response: response)
     }
 
-    func refreshGraphStatusIfNeeded(for job: JobSummary, force: Bool = false) async {
-        guard job.mode == "graph" else { return }
-        if !force,
-           let current = graphJobStates[job.id],
+    func refreshGraphStatusIfNeeded(for job: JobSummary) async {
+        guard job.mode == "graph", job.graphStatus == nil, job.status != "completed" else { return }
+        if let current = graphJobStates[job.id],
            current.jobUpdatedAt >= job.updatedAt,
            Date().timeIntervalSince(current.updatedAt) < 10 {
             return
@@ -1166,7 +1201,7 @@ final class AppModel: ObservableObject {
     }
 
     func jobSummary(id: String) -> JobSummary? {
-        jobs.first(where: { $0.id == id })
+        jobsByID[id] ?? activeJobSnapshot?.first { $0.id == id }
     }
 
     /// Mirrors an authoritative title observed by a Job screen into the shared dashboard state.
@@ -1200,7 +1235,7 @@ final class AppModel: ObservableObject {
         }
         guard let graphState = graphJobStates[job.id],
               graphState.jobUpdatedAt >= job.updatedAt else {
-            return job.status
+            return job.graphStatus ?? job.status
         }
         return graphState.status
     }
@@ -2126,7 +2161,8 @@ final class AppModel: ObservableObject {
         "\(resolvedServerAddress ?? serverAddress)|\(credentialCacheNamespace)"
     }
 
-    func groupChat(before: String? = nil, revision: String? = nil) async throws -> GroupChatPage {
+    func groupChat(before: String? = nil, revision: String? = nil,
+                   knownJobs: [String: String]? = nil) async throws -> GroupChatPage {
 #if DEBUG
         if seedsGroupChatUITestTimeline {
             let keyboard = uiTestScenario == "--ui-testing-group-chat-keyboard"
@@ -2162,7 +2198,7 @@ final class AppModel: ObservableObject {
             }
             let data = try JSONSerialization.data(withJSONObject: messages)
             let running = keyboard ? [RunningChatSession(
-                jobId: "job-30", mode: "interactive", sessionId: "session-30", scheduleId: nil,
+                jobId: "job-30", mode: "interactive", sessionId: "session-30", scheduleId: nil, status: "running",
                 title: "Timeline test",
                 agent: JobAgentIdentity(id: "agent-main", name: "Test Agent", avatarUrl: nil, color: nil, deleted: nil),
                 startedAt: 1_700_000_030_000
@@ -2172,7 +2208,7 @@ final class AppModel: ObservableObject {
                                  unchanged: nil, runningSessions: running, serverTime: nil)
         }
 #endif
-        return try await makeClient().groupChat(before: before, revision: revision)
+        return try await makeClient().groupChat(before: before, revision: revision, knownJobs: knownJobs)
     }
 
     func refreshSessionFavorites() async {
@@ -2403,7 +2439,7 @@ final class AppModel: ObservableObject {
     private func cancelScheduledReconnect(resetDelay: Bool = false) {
         reconnectTask?.cancel()
         reconnectTask = nil
-        isWaitingForReconnect = false
+        if isWaitingForReconnect { isWaitingForReconnect = false }
         if resetDelay { reconnectDelay = 1 }
     }
 
@@ -2460,7 +2496,7 @@ final class AppModel: ObservableObject {
         if generation == connectionGeneration, !Task.isCancelled {
             if request.target == .tasks {
                 hasPendingSync = true
-                await reloadJobs()
+                await refreshDashboard(userInitiated: false, resetJobPages: true)
             } else if request.target == .pushMessages {
                 pushArchive.refresh(afterCurrent: true)
             }
@@ -2477,6 +2513,7 @@ final class AppModel: ObservableObject {
         let changed = agents != snapshot
         if changed { agents = snapshot }
         if let selectedAgentID, !snapshot.contains(where: { $0.id == selectedAgentID }) {
+            invalidateDashboardRequests()
             self.selectedAgentID = nil
             defaults.removeObject(forKey: StorageKey.selectedAgentID)
             jobs = []
@@ -2517,6 +2554,7 @@ final class AppModel: ObservableObject {
         try await makeClient().deleteJob(id: id)
         guard generation == currentConnectionGeneration else { throw CancellationError() }
         jobs.removeAll { $0.id == id }
+        activeJobSnapshot?.removeAll { $0.id == id }
         sessionFavorites.items?.removeAll { $0.jobId == id }
         jobDeletionEvents.send(id)
         hasPendingSync = true
@@ -3349,7 +3387,9 @@ final class AppModel: ObservableObject {
         appendMissingOptimisticJobs(to: &merged)
         merged.sort(by: jobComesBefore)
         notifyAboutFinishedJobs(from: jobs, to: merged)
-        jobs = merged
+        if jobs != merged { jobs = merged }
+        if activeJobSnapshot != response.activeJobs { activeJobSnapshot = response.activeJobs }
+        hasLoadedAdditionalJobPages = false
         nextCursor = response.nextCursor
         hasMoreJobs = response.hasMore
     }
@@ -3375,10 +3415,11 @@ final class AppModel: ObservableObject {
         appendMissingOptimisticJobs(to: &merged)
         merged.sort(by: jobComesBefore)
         notifyAboutFinishedJobs(from: previousJobs, to: merged)
-        jobs = merged
+        if jobs != merged { jobs = merged }
+        if activeJobSnapshot != response.activeJobs { activeJobSnapshot = response.activeJobs }
 
-        let hadLoadedAdditionalPages = previousJobs.count > 100
-        if !hadLoadedAdditionalPages || !response.hasMore {
+        if !hasLoadedAdditionalJobPages || !response.hasMore {
+            if !response.hasMore { hasLoadedAdditionalJobPages = false }
             nextCursor = response.nextCursor
             hasMoreJobs = response.hasMore
         }
@@ -3661,6 +3702,8 @@ final class AppModel: ObservableObject {
         let generation = beginDashboardRequest()
         dashboardPollScope = nil
         dashboardPollETag = nil
+        activeJobSnapshot = nil
+        hasLoadedAdditionalJobPages = false
         agentsRefreshAfter = nil
         isRefreshing = false
         return generation
@@ -3686,7 +3729,7 @@ final class AppModel: ObservableObject {
     private func dashboardCacheSnapshot() -> DashboardCacheSnapshot {
         DashboardCacheSnapshot(
             agents: agents,
-            jobs: jobs.map { job in
+            jobs: jobs.prefix(100).map { job in
                 CachedJobSummary(optimisticJobExecutions[job.id]?.baseline ?? job)
             },
             selectedAgentID: selectedAgentID,
@@ -3725,13 +3768,19 @@ final class AppModel: ObservableObject {
     }
 
     private func markSyncSucceeded() {
-        phase = .connected
+        updateSyncStatus()
+        if let timestamp = lastSuccessfulSyncAt {
+            defaults.set(timestamp.timeIntervalSince1970, forKey: StorageKey.lastSuccessfulSyncAt)
+        }
+    }
+
+    private func updateSyncStatus() {
+        if phase != .connected { phase = .connected }
         cancelScheduledReconnect(resetDelay: true)
-        let now = Date()
-        lastSuccessfulSyncAt = now
-        defaults.set(now.timeIntervalSince1970, forKey: StorageKey.lastSuccessfulSyncAt)
-        isDataStale = false
-        hasPendingSync = !optimisticJobExecutions.isEmpty
+        lastSuccessfulSyncAt = Date()
+        if isDataStale { isDataStale = false }
+        let pending = !optimisticJobExecutions.isEmpty
+        if hasPendingSync != pending { hasPendingSync = pending }
     }
 
     private func handleSyncFailure(

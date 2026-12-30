@@ -5,6 +5,7 @@ export interface JobSummary {
   title: string;
   modelId?: string;
   status: string;
+  graphStatus?: string;
   mode?: 'interactive' | 'graph';
   agentId?: string;
   workdir?: string;
@@ -261,8 +262,15 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
           const fetchedIds = new Set(fetched.map((j) => j.id));
           const prevById = new Map(prev.map((j) => [j.id, j] as const));
           const merged: JobSummary[] = [];
-          for (const j of fetched) {
-            merged.push({ ...(prevById.get(j.id) ?? {}), ...j });
+          for (const job of fetched) {
+            const previous = prevById.get(job.id);
+            if (!previous) {
+              merged.push(job);
+              continue;
+            }
+            const keys = Object.keys(job) as (keyof JobSummary)[];
+            const changed = keys.some((key) => job[key] !== previous[key]);
+            merged.push(changed ? { ...previous, ...job } : previous);
           }
           // Backend returns the first page in canonical list order, so the
           // last fetched entry defines the page's lower bound. A prev item
@@ -289,7 +297,7 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
           }
           // Sort once to maintain backend order (pinned first, then UpdatedAt-desc).
           merged.sort(compareJobs);
-          return merged;
+          return merged.length === prev.length && merged.every((job, index) => job === prev[index]) ? prev : merged;
         });
       } catch (err) {
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
@@ -383,9 +391,8 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
       void fetchPage('', 'poll');
     };
     const pickInterval = () => {
-      const hasActive = jobsRef.current.some(
-        (j) => j.status === 'running' || j.status === 'pending'
-      );
+      const hasActive = jobsRef.current.some(job =>
+        ['running', 'pending', 'stepStopping', 'sessionStopping'].includes(job.graphStatus || job.status));
       return hasActive && activePollIntervalMs > 0 ? activePollIntervalMs : pollIntervalMs;
     };
 

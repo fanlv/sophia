@@ -34,6 +34,31 @@ private enum PushReadFilter: CaseIterable {
 }
 
 struct PushMessagesView: View {
+    @MainActor
+    private final class Sections {
+        struct Key: Equatable {
+            let account: PushArchiveAccount?
+            let revision: UInt64
+            let filter: PushReadFilter
+            let calendar: Calendar
+        }
+
+        private var key: Key?
+        private var days: [(key: Date, value: [PushMessageSummary])] = []
+
+        func resolve(_ snapshot: PushArchiveSnapshot, key: Key) -> [(key: Date, value: [PushMessageSummary])] {
+            if self.key != key {
+                let messages = snapshot.messages.values
+                    .filter { key.filter.includes(isRead: snapshot.isRead($0)) }
+                    .sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
+                days = Dictionary(grouping: messages) { key.calendar.startOfDay(for: $0.date) }
+                    .sorted { $0.key > $1.key }
+                self.key = key
+            }
+            return days
+        }
+    }
+
     @ObservedObject var archive: PushArchive
     var opensFirstUnread = true
     @Environment(\.locale) private var locale
@@ -43,6 +68,7 @@ struct PushMessagesView: View {
     @State private var initialSelectionPending = true
     @State private var selectedMessageID: String?
     @State private var presentedError: PresentedError?
+    @State private var sections = Sections()
 
     var body: some View {
         Group {
@@ -73,7 +99,7 @@ struct PushMessagesView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .accessibilityIdentifier("push-message-library")
-        .onChange(of: archive.snapshot?.revision, initial: true) { _, _ in
+        .onChange(of: archive.snapshot?.listRevision, initial: true) { _, _ in
             selectFirstUnread()
         }
         .task {
@@ -99,11 +125,8 @@ struct PushMessagesView: View {
     }
 
     private func messageList(_ snapshot: PushArchiveSnapshot) -> some View {
-        let messages = snapshot.messages.values
-            .filter { readFilter.includes(isRead: snapshot.isRead($0)) }
-            .sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
-        let days = Dictionary(grouping: messages) { calendar.startOfDay(for: $0.date) }
-            .sorted { $0.key > $1.key }
+        let days = sections.resolve(snapshot, key: .init(account: archive.account, revision: snapshot.listRevision,
+                                                        filter: readFilter, calendar: calendar))
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {

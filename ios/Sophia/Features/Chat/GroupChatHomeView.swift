@@ -100,6 +100,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private struct History {
         let pages: [GroupChatPage]
         let rows: [GroupChatMessage]
+        let userLinks: [ChatUserMessageLink]
         let locatedReply: GroupChatMessage?
 
         init(pages: [GroupChatPage] = [], locatedReply: GroupChatMessage? = nil) {
@@ -113,24 +114,73 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 for message in page.messages where !seenJobs.contains(message.jobId) {
                     unique[message.id] = message
                 }
-                seenJobs.formUnion(page.messages.lazy.map(\.jobId))
+                if let versions = page.jobVersions {
+                    seenJobs.formUnion(versions.keys)
+                } else {
+                    seenJobs.formUnion(page.messages.lazy.map(\.jobId))
+                }
             }
             if let locatedReply { unique[locatedReply.id] = locatedReply }
-            rows = unique.values.sorted { first, second in
-                if first.timestamp != second.timestamp { return first.timestamp < second.timestamp }
-                let firstIsUser = first.role == "user"
-                let secondIsUser = second.role == "user"
-                if firstIsUser != secondIsUser { return firstIsUser }
-                if first.referenceID != second.referenceID { return first.referenceID < second.referenceID }
-                return first.id < second.id
+            rows = unique.values.sorted(by: Self.precedes)
+            userLinks = Self.links(for: rows)
+        }
+
+        private init(pages: [GroupChatPage], rows: [GroupChatMessage], userLinks: [ChatUserMessageLink]) {
+            self.pages = pages
+            self.rows = rows
+            self.userLinks = userLinks
+            locatedReply = nil
+        }
+
+        private static func precedes(_ first: GroupChatMessage, _ second: GroupChatMessage) -> Bool {
+            if first.timestamp != second.timestamp { return first.timestamp < second.timestamp }
+            let firstIsUser = first.role == "user"
+            let secondIsUser = second.role == "user"
+            if firstIsUser != secondIsUser { return firstIsUser }
+            if first.referenceID != second.referenceID { return first.referenceID < second.referenceID }
+            return first.id < second.id
+        }
+
+        private static func links(for rows: [GroupChatMessage]) -> [ChatUserMessageLink] {
+            rows.compactMap { row in
+                guard row.role == "user" else { return nil }
+                return ChatUserMessageLink(id: row.id, content: row.content, timestamp: row.timestamp,
+                                           hasImages: row.imageUrls?.isEmpty == false, attachmentName: row.fileAttachments?.first?.name)
             }
         }
 
-        static func replacingHead(in pages: [GroupChatPage], with page: GroupChatPage) -> [GroupChatPage] {
+        func applying(_ update: GroupChatPage, to merged: [GroupChatPage]) -> History {
+            guard locatedReply == nil, let previous = pages.first, let oldVersions = previous.jobVersions,
+                  let versions = update.jobVersions, Set(oldVersions.keys) == Set(versions.keys),
+                  pages.count == merged.count, previous.nextCursor == update.nextCursor,
+                  update.messages.count <= 16, update.deletedJobs?.isEmpty != false else {
+                return History(pages: merged)
+            }
+            if update.jobChanges?.isEmpty != false, update.messages.isEmpty {
+                return History(pages: merged, rows: rows, userLinks: userLinks)
+            }
+            let replaced = Self.updatedRowIDs(update)
+            var usersChanged = update.messages.contains { $0.role == "user" }
+            var ordered = rows.filter { row in
+                let retain = update.jobChanges?[row.jobId]?.replace != true && !replaced.contains(row.id)
+                if !retain && row.role == "user" { usersChanged = true }
+                return retain
+            }
+            for row in update.messages {
+                let position = ordered.firstIndex { Self.precedes(row, $0) } ?? ordered.endIndex
+                ordered.insert(row, at: position)
+            }
+            return History(pages: merged, rows: ordered, userLinks: usersChanged ? Self.links(for: ordered) : userLinks)
+        }
+
+        static func replacingHead(in existing: [GroupChatPage], with update: GroupChatPage) -> [GroupChatPage] {
+            let deleted = Set(update.deletedJobs ?? [])
+            let pages = deleted.isEmpty ? existing : existing.map { removing(deleted, from: $0) }
+            let page = mergeHead(pages.first, update: update)
             guard let previous = pages.first, !page.nextCursor.isEmpty else { return [page] }
             if previous.nextCursor == page.nextCursor { return [page] + pages.dropFirst() }
 
-            let jobs = Set(page.messages.lazy.map(\.jobId))
+            let jobs = page.jobVersions.map { Set($0.keys) } ?? Set(page.messages.lazy.map(\.jobId))
             let overflow = previous.messages.filter { !jobs.contains($0.jobId) }
             // Without an overlapping job, start from the new cursor.
             if !previous.messages.isEmpty, overflow.count == previous.messages.count { return [page] }
@@ -142,6 +192,32 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 revision: firstOlder?.revision ?? previous.revision, unchanged: nil, runningSessions: nil, serverTime: nil
             )
             return [page, older] + pages.dropFirst(2)
+        }
+
+        private static func mergeHead(_ previous: GroupChatPage?, update: GroupChatPage) -> GroupChatPage {
+            guard let previous, let versions = update.jobVersions else { return update }
+            let changed = updatedRowIDs(update)
+            let retained = previous.messages.filter { row in
+                versions[row.jobId] != nil && update.jobChanges?[row.jobId]?.replace != true && !changed.contains(row.id)
+            }
+            return GroupChatPage(messages: retained + update.messages, nextCursor: update.nextCursor,
+                                 revision: update.revision, unchanged: nil, runningSessions: update.runningSessions,
+                                 serverTime: update.serverTime, jobVersions: versions)
+        }
+
+        private static func updatedRowIDs(_ update: GroupChatPage) -> Set<String> {
+            var changed = Set(update.messages.lazy.map(\.id))
+            for (jobID, change) in update.jobChanges ?? [:] {
+                for row in change.removed ?? [] { changed.insert("\(jobID):\(row.sessionId):\(row.id)") }
+            }
+            return changed
+        }
+
+        static func removing(_ jobIDs: Set<String>, from page: GroupChatPage) -> GroupChatPage {
+            GroupChatPage(messages: page.messages.filter { !jobIDs.contains($0.jobId) }, nextCursor: page.nextCursor,
+                          revision: page.revision, unchanged: page.unchanged,
+                          runningSessions: page.runningSessions?.filter { !jobIDs.contains($0.jobId) }, serverTime: page.serverTime,
+                          jobVersions: page.jobVersions)
         }
     }
 
@@ -429,10 +505,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var visibleRows: [GroupChatMessage] {
         let rows = history.rows.dropFirst(hiddenRows)
-        guard let head = livePages.first, !isFollowing || livePages.count > 1 else { return Array(rows) }
+        guard let head = livePages.first, !isFollowing || livePages.count > 1,
+              rows.contains(where: { $0.state == "streaming" || $0.state == "processing" }) else { return Array(rows) }
         // Keep the reading window fixed while syncing execution state from the latest page.
         let currentRows = Dictionary(head.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-        let jobs = Set(head.messages.map(\.jobId))
+        let jobs = head.jobVersions.map { Set($0.keys) } ?? Set(head.messages.lazy.map(\.jobId))
         let running = Dictionary(uniqueKeysWithValues: (head.runningSessions ?? []).map { ($0.jobId, $0) })
         return rows.map { row in
             guard row.state == "streaming" || row.state == "processing" else { return row }
@@ -445,7 +522,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             } else {
                 if row.state == "processing" {
                     guard jobs.contains(row.jobId) else { return row }
-                } else if let session = running[row.jobId], session.sessionId == row.sessionId,
+                } else if let session = running[row.jobId], !session.isPending, session.sessionId == row.sessionId,
                           session.startedAt <= (row.startedAt ?? row.timestamp) {
                     return row
                 }
@@ -566,7 +643,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return GeometryReader { geometry in
             let horizontalPadding = SophiaChatMetrics.timelineHorizontalPadding
             let hasNavigator = isVisible && canRead &&
-                (history.rows.contains { $0.role == "user" } || (nextCursor != nil && loadContext.connected))
+                (!history.userLinks.isEmpty || (nextCursor != nil && loadContext.connected))
             let trailingPadding = rowPresentation.compactMessages && hasNavigator
                 ? max(horizontalPadding, ChatUserMessageNavigator.buttonWidth)
                 : horizontalPadding
@@ -625,11 +702,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .overlay {
             if isVisible && canRead {
-                let entries = history.rows.compactMap { row -> ChatUserMessageLink? in
-                    guard row.role == "user" else { return nil }
-                    return ChatUserMessageLink(id: row.id, content: row.content, timestamp: row.timestamp,
-                                               hasImages: row.imageUrls?.isEmpty == false, attachmentName: row.fileAttachments?.first?.name)
-                }
+                let entries = history.userLinks
                 let canLoadEarlier = nextCursor != nil && loadContext.connected
                 if !entries.isEmpty || canLoadEarlier {
                     ChatUserMessageNavigator(
@@ -712,7 +785,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             guard context.active, context.connected, canFetchTimeline else { return }
             while !Task.isCancelled && loadContext == context {
                 await refresh(context)
-                do { try await Task.sleep(for: .milliseconds(1200)) }
+                let hasRunningSession = runningSessions.contains { !$0.isPending }
+                do { try await Task.sleep(for: .milliseconds(hasRunningSession ? 1200 : 5000)) }
                 catch { return }
             }
         }
@@ -788,8 +862,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
-                    // Eager layout keeps row anchors precise when prepending variable-height messages.
-                    VStack(spacing: compactMessages ? 8 : 12) {
+                    chatTimelineStack(rowCount: rows.count + previews.count, spacing: compactMessages ? 8 : 12) {
                         ForEach(rows) { row in
                             let expanded = expandedMessageID == row.id
                             MessageRow(message: row, width: width, presentation: presentation, expanded: expanded) {
@@ -828,7 +901,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                             }
                         }
                     }
-                    .scrollTargetLayout()
                     .padding(.leading, leadingPadding)
                     .padding(.trailing, trailingPadding)
                     .padding(.vertical, 14)
@@ -1691,13 +1763,31 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let titleLabel = Text(verbatim: title.isEmpty ? "未命名会话".localizedForApp : title)
             .font(.sophia(preview ? .detail : .regular, weight: .semibold))
             .foregroundStyle(SophiaTheme.primaryText)
+        let agentLabel = Text(verbatim: agentName)
+            .font(.sophia(.compact))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .lineLimit(1)
+        let detailLabel = Group {
+            if session.isPending {
+                Text("pedding")
+                    .foregroundStyle(SophiaTheme.statusColor("pending"))
+            } else if preview {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
+                        .monospacedDigit()
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+            }
+        }
+        .font(.sophia(.compact))
+        .fixedSize()
 
         return Button {
             if preview { hasBrowsedRunningSessions = true }
             showsRunningSessions = false
             composerFocused = false
             Task {
-                if session.mode == "graph" || session.scheduleId?.isEmpty == false {
+                if session.isPending || session.mode == "graph" || session.scheduleId?.isEmpty == false {
                     await openConversation(jobID: session.jobId, sessionID: session.sessionId.isEmpty ? nil : session.sessionId)
                 } else {
                     await revealRunningReply(session)
@@ -1710,39 +1800,30 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                 size: preview ? 18 : 24)
                 Group {
                     if preview {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            let agentLabel = Text(verbatim: agentName)
-                                .font(.sophia(.compact))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .lineLimit(1)
-                            let durationLabel = Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
-                                .font(.sophia(.compact))
-                                .monospacedDigit()
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .fixedSize()
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                titleLabel.lineLimit(1)
+                                agentLabel
+                                detailLabel
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
 
-                            ViewThatFits(in: .horizontal) {
-                                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    titleLabel.lineLimit(1)
+                            HStack(spacing: 6) {
+                                titleLabel
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                VStack(alignment: .trailing, spacing: 0) {
                                     agentLabel
-                                    durationLabel
-                                }
-                                .fixedSize(horizontal: true, vertical: false)
-
-                                HStack(spacing: 6) {
-                                    titleLabel
-                                        .lineLimit(2)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    VStack(alignment: .trailing, spacing: 0) {
-                                        agentLabel
-                                        durationLabel
-                                    }
+                                    detailLabel
                                 }
                             }
                         }
                     } else {
-                        titleLabel.fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            titleLabel.fixedSize(horizontal: false, vertical: true)
+                            detailLabel
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1820,13 +1901,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
         timelineTracking.refreshGeneration &+= 1
         let generation = timelineTracking.refreshGeneration
         do {
-            let page = try await model.groupChat(revision: livePages.first?.revision)
+            let head = livePages.first
+            let page = try await model.groupChat(revision: head?.revision, knownJobs: head?.jobVersions ?? [:])
             guard !Task.isCancelled, loadContext == context, generation == timelineTracking.refreshGeneration else { return }
             serverClock.update(page.serverTime)
             if loadError != nil { loadError = nil }
             guard page.unchanged != true else { return }
             livePages = History.replacingHead(in: livePages, with: page)
-            if isFollowing { history = History(pages: livePages) }
+            if isFollowing { history = history.applying(page, to: livePages) }
         } catch {
             if !Task.isCancelled, loadContext == context, generation == timelineTracking.refreshGeneration { loadError = error }
         }
@@ -1849,7 +1931,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         cancelEarlierPage()
         navigatorTargetID = nil
         if !isFollowing {
-            followingRowCount = max(groupChatPageRows, history.rows.count - hiddenRows)
+            followingRowCount = groupChatPageRows
             windowStart = nil
             isFollowing = true
             history = History(pages: livePages)
@@ -1959,7 +2041,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return
         }
         await withJobDetail(jobID) { detail in
-            onOpen(ChatRoute(summary: detail.summary, targetSessionID: detail.mode == "graph" ? sessionID : nil))
+            onOpen(ChatRoute(summary: detail.summary, targetSessionID: detail.mode == "graph" ? sessionID : nil,
+                             prefetchedDetail: detail))
         }
     }
 
@@ -2030,9 +2113,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
         }
         func withoutJob(_ page: GroupChatPage) -> GroupChatPage {
-            GroupChatPage(messages: page.messages.filter { $0.jobId != jobID }, nextCursor: page.nextCursor,
-                          revision: page.revision, unchanged: page.unchanged,
-                          runningSessions: page.runningSessions?.filter { $0.jobId != jobID }, serverTime: page.serverTime)
+            History.removing([jobID], from: page)
         }
         livePages = livePages.map(withoutJob)
         let locatedReply = history.locatedReply?.jobId == jobID ? nil : history.locatedReply

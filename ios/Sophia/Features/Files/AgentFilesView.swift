@@ -415,8 +415,7 @@ private struct AgentDirectoryView: View {
     @State private var listedPath: String?
     @State private var pathDraft: String?
     @State private var parentPath: String?
-    @State private var directories: [String] = []
-    @State private var files: [DirectoryFileEntry] = []
+    @State private var listing: DirectoryListingResponse?
     @State private var isLoading = true
     @State private var failure: (error: PresentedError, jump: String?)?
     @State private var requestGeneration = 0
@@ -427,10 +426,10 @@ private struct AgentDirectoryView: View {
         listedPath ?? directory
     }
 
-    private var visibleDirectories: [String] { showsHiddenItems ? directories : directories.filter { !$0.hasPrefix(".") } }
-    private var visibleFiles: [DirectoryFileEntry] { showsHiddenItems ? files : files.filter { !$0.name.hasPrefix(".") } }
+    private var visibleDirectories: [String] { (showsHiddenItems ? listing?.dirs : listing?.visibleDirs) ?? [] }
+    private var visibleFiles: [DirectoryFileEntry] { (showsHiddenItems ? listing?.files : listing?.visibleFiles) ?? [] }
     private var hasVisibleEntries: Bool { !visibleDirectories.isEmpty || !visibleFiles.isEmpty }
-    private var hasEntries: Bool { !directories.isEmpty || !files.isEmpty }
+    private var hasEntries: Bool { listing.map { !$0.dirs.isEmpty || !$0.files.isEmpty } ?? false }
 
     private var entryCountSummary: String {
         AppLanguage.localizedFormat(
@@ -716,8 +715,7 @@ private struct AgentDirectoryView: View {
     private func apply(_ listing: DirectoryListingResponse) {
         listedPath = listing.current
         parentPath = listing.parent.flatMap { $0.isEmpty || $0 == listing.current ? nil : $0 }
-        directories = listing.dirs.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        files = listing.files.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        self.listing = listing
     }
 
     /// 目录列表每一行都会用到这两个 formatter，复用同一份避免逐行重建。

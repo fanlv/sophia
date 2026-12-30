@@ -1,6 +1,12 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "pedding" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "pedding" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "pedding" } }
+      }
+    },
     "导入登录文件" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Import sign-in file" } }

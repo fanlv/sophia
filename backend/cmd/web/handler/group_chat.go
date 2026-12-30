@@ -6,15 +6,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/repository"
+	"github.com/fanlv/sophia/backend/services/session"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
@@ -54,15 +57,93 @@ type groupChatPage struct {
 	Unchanged       bool                       `json:"unchanged,omitempty"`
 	RunningSessions []model.RunningChatSession `json:"runningSessions,omitempty"`
 	ServerTime      int64                      `json:"serverTime"`
+	JobVersions     map[string]string          `json:"jobVersions,omitempty"`
+	JobChanges      map[string]groupChatChange `json:"jobChanges,omitempty"`
+	DeletedJobs     []string                   `json:"deletedJobs,omitempty"`
+}
+
+type groupChatRowKey struct {
+	SessionID string `json:"sessionId"`
+	ID        string `json:"id"`
+}
+
+type groupChatChange struct {
+	Replace bool              `json:"replace,omitempty"`
+	Removed []groupChatRowKey `json:"removed,omitempty"`
+}
+
+type groupChatSnapshotKey struct {
+	jobID, revision string
+	handoffPrompts  bool
+}
+
+// Keep fingerprints from recent responses. On eviction or restart a job is
+// sent as a complete snapshot, so clients can pick up from any revision.
+type groupChatSnapshots struct {
+	mu    sync.Mutex
+	items map[groupChatSnapshotKey]map[groupChatRowKey][sha256.Size]byte
+	order []groupChatSnapshotKey
+	rows  int
+}
+
+func (s *groupChatSnapshots) lookup(key groupChatSnapshotKey) map[groupChatRowKey][sha256.Size]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.items[key]
+}
+
+func (s *groupChatSnapshots) remember(key groupChatSnapshotKey, rows map[groupChatRowKey][sha256.Size]byte) {
+	const maxSnapshots, maxRows = 160, 32_000
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.items[key] != nil || len(rows) > maxRows {
+		return
+	}
+	for len(s.order) >= maxSnapshots || s.rows+len(rows) > maxRows {
+		oldest := s.order[0]
+		s.order = s.order[1:]
+		s.rows -= len(s.items[oldest])
+		delete(s.items, oldest)
+	}
+	if s.items == nil {
+		s.items = make(map[groupChatSnapshotKey]map[groupChatRowKey][sha256.Size]byte)
+	}
+	s.items[key] = rows
+	s.order = append(s.order, key)
+	s.rows += len(rows)
+}
+
+func (s *groupChatSnapshots) changes(key groupChatSnapshotKey, previous string, rows []groupChatMessage) ([]groupChatMessage, groupChatChange, error) {
+	old := key
+	old.revision = previous
+	prior := s.lookup(old)
+	fingerprints := make(map[groupChatRowKey][sha256.Size]byte, len(rows))
+	changed := make([]groupChatMessage, 0)
+	for _, row := range rows {
+		id := groupChatRowKey{SessionID: row.SessionID, ID: row.ID}
+		data, err := json.Marshal(row)
+		if err != nil {
+			return nil, groupChatChange{}, err
+		}
+		digest := sha256.Sum256(data)
+		fingerprints[id] = digest
+		if previous, ok := prior[id]; !ok || previous != digest {
+			changed = append(changed, row)
+		}
+	}
+	change := groupChatChange{Replace: prior == nil}
+	for id := range prior {
+		if _, found := fingerprints[id]; !found {
+			change.Removed = append(change.Removed, id)
+		}
+	}
+	s.remember(key, fingerprints)
+	return changed, change, nil
 }
 
 type groupChatQuestionKey struct {
 	sessionID string
 	messageID string
-}
-
-func groupChatKey(job *model.Job) string {
-	return fmt.Sprintf("%019d/%s", job.UpdatedAt.UnixNano(), job.ID)
 }
 
 func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
@@ -71,23 +152,24 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	before := string(c.Query("before"))
-	jobs := slices.DeleteFunc(h.jobService.ListGroupChatJobs(), func(job *model.Job) bool {
-		return (len(job.SessionIDs) == 0 && len(job.MessageQueue) == 0 && job.Status == model.JobStatusPending) ||
-			(before != "" && groupChatKey(job) >= before)
-	})
-	slices.SortFunc(jobs, func(a, b *model.Job) int {
-		if order := b.UpdatedAt.Compare(a.UpdatedAt); order != 0 {
-			return order
-		}
-		return strings.Compare(b.ID, a.ID)
-	})
 	const pageSize = 20
+	var known map[string]string
+	if raw := c.Query("knownJobs"); before == "" && raw != "" {
+		if len(raw) > 8192 || json.Unmarshal([]byte(raw), &known) != nil || len(known) > pageSize {
+			httputil.BadRequest(c, "invalid group chat job versions")
+			return
+		}
+	}
+	jobs := h.jobService.ListGroupChatJobs(before, pageSize+1)
 	next := ""
 	if len(jobs) > pageSize {
 		jobs = jobs[:pageSize]
-		next = groupChatKey(jobs[len(jobs)-1])
+		next = jobs[len(jobs)-1].GroupChatCursor()
 	}
 	page := groupChatPage{Messages: make([]groupChatMessage, 0), NextCursor: next}
+	if known != nil {
+		page.JobVersions = make(map[string]string, len(jobs))
+	}
 	showHandoffPrompts := h.canViewHandoffPrompts(ctx, c)
 	type eventRange struct{ start, tail uint64 }
 	events := make([]eventRange, len(jobs))
@@ -100,26 +182,52 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 	}
+	agentDeleted := make(map[string]bool)
 	for i, job := range jobs {
 		if h.agents != nil && job.Agent.ID != "" {
-			if entry, err := h.agents.Read(job.Agent.ID); err == nil {
-				job.Agent.Deleted = entry.Config.Deleted
+			deleted, exists := agentDeleted[job.Agent.ID]
+			if !exists {
+				if entry, err := h.agents.Read(job.Agent.ID); err == nil {
+					deleted = entry.Config.Deleted
+					agentDeleted[job.Agent.ID] = deleted
+					exists = true
+				}
+			}
+			if exists {
+				job.Agent.Deleted = deleted
 			}
 		}
 		events[i] = eventRange{h.jobService.SnapshotSeq(job.ID), h.jobService.BufferStats(job.ID).NextSeq}
-		fmt.Fprintf(revision, "%s:%s:%d:%t:%d:%d\n", groupChatKey(job), job.Status,
-			job.MessageQueueVersion, job.Agent.Deleted, events[i].start, events[i].tail)
+		version := fmt.Sprintf("%s:%s:%d:%t:%d:%d:%t\n", job.GroupChatCursor(), job.Status,
+			job.MessageQueueVersion, job.Agent.Deleted, events[i].start, events[i].tail, showHandoffPrompts)
+		revision.Write([]byte(version))
+		if known != nil {
+			sum := sha256.Sum256([]byte(version))
+			page.JobVersions[job.ID] = hex.EncodeToString(sum[:])
+		}
 	}
 	page.Revision = hex.EncodeToString(revision.Sum(nil))
 	c.Header("Cache-Control", "no-store")
-	if page.Revision == string(c.Query("revision")) {
+	if page.Revision == string(c.Query("revision")) && (known == nil || maps.Equal(known, page.JobVersions)) {
 		page.Unchanged = true
 		page.RunningSessions = nil
+		page.JobVersions = nil
 		page.ServerTime = time.Now().UnixMilli()
 		c.JSON(http.StatusOK, page)
 		return
 	}
+	for id := range known {
+		if _, inHead := page.JobVersions[id]; !inHead {
+			if job, ok := h.jobService.Get(id); !ok || job.Deleted || !job.AppearsInGroupChat() {
+				page.DeletedJobs = append(page.DeletedJobs, id)
+			}
+		}
+	}
 	for i, job := range jobs {
+		version := page.JobVersions[job.ID]
+		if known != nil && known[job.ID] == version {
+			continue
+		}
 		// Read the bounded live suffix first. If the turn finishes during the
 		// snapshot, the subsequent transcript read already contains the flush.
 		run := h.groupChatLiveRun(ctx, job.ID, events[i].start, events[i].tail)
@@ -127,6 +235,19 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 		if err != nil {
 			httputil.InternalError(c, err.Error())
 			return
+		}
+		if known != nil {
+			key := groupChatSnapshotKey{job.ID, version, showHandoffPrompts}
+			var change groupChatChange
+			rows, change, err = h.groupChatSnapshots.changes(key, known[job.ID], rows)
+			if err != nil {
+				httputil.InternalError(c, err.Error())
+				return
+			}
+			if page.JobChanges == nil {
+				page.JobChanges = make(map[string]groupChatChange)
+			}
+			page.JobChanges[job.ID] = change
 		}
 		page.Messages = append(page.Messages, rows...)
 	}
@@ -207,11 +328,19 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 	roundByQuestion := make(map[groupChatQuestionKey]*groupChatRound)
 	latestQuestion := make(map[string]string)
 	createdAt := job.CreatedAt.UnixMilli()
+	var jobSessions session.Service
+	if len(sessionIDs) > 0 {
+		jobSessions, _ = h.getOrCreateSessionService(job.AgentID, job.ID)
+	}
 	for _, sessionID := range sessionIDs {
 		sessionBase := base
 		sessionBase.SessionID = sessionID
 		var promptIndex repository.HandoffPromptIndex
-		if session, ok := h.lookupSession(sessionID); ok {
+		var session *model.Session
+		if jobSessions != nil {
+			session, _ = jobSessions.Get(sessionID)
+		}
+		if session != nil {
 			sessionBase.Workdir = firstNonEmptyString(session.Workdir, base.Workdir)
 			sessionBase.EnvironmentID = firstNonEmptyString(session.EnvironmentID, base.EnvironmentID)
 			sessionBase.AIProviderID = firstNonEmptyString(session.AIProviderID, session.Type)

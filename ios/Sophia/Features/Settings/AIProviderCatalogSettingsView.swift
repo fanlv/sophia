@@ -11,7 +11,7 @@ private struct AIProviderDirectoryGroup<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) { content }
+        LazyVStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(SophiaTheme.surface, in: shape)
             .clipShape(shape)
@@ -452,10 +452,12 @@ struct AIProviderCatalogSettingsView: View {
         let installedIDs = Set(installedItems.map(\.id))
         let visibleIDs = filter == .all ? directoryProviderIDs : filteredItems.map(\.id)
         let orderedIDs = visibleIDs.sorted { installedIDs.contains($0) && !installedIDs.contains($1) }
+        let accountsByID = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return AIProviderDirectoryGroup {
             ForEach(orderedIDs, id: \.self) { id in
                 if id != orderedIDs.first { aiProviderDirectoryDivider().padding(.horizontal, 14) }
-                directoryProviderRow(id)
+                directoryProviderRow(account: accountsByID[id], item: itemsByID[id])
             }
         }
     }
@@ -473,10 +475,10 @@ struct AIProviderCatalogSettingsView: View {
     }
 
     @ViewBuilder
-    private func directoryProviderRow(_ id: String) -> some View {
-        if let entry = accountEntry(for: id), !entry.hasRuntime {
+    private func directoryProviderRow(account: AIProviderAccountEntry?, item: AIProviderCatalogItem?) -> some View {
+        if let entry = account, !entry.hasRuntime {
             accountOnlyRow(entry)
-        } else if let item = items.first(where: { $0.id == id }) {
+        } else if let item {
             providerRow(item)
         }
     }

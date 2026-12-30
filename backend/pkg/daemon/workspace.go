@@ -42,6 +42,8 @@ type Listing struct {
 // ListRegularEntries leaves symbolic links out of a directory listing.
 const ListRegularEntries = "regular-entries"
 
+const ListDirectoriesOnly = "directories-only"
+
 type SearchResult struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
@@ -135,7 +137,7 @@ func (w *workspace) hidden(rel string) bool {
 	return private
 }
 
-func (w *workspace) list(regularEntries bool) (Listing, error) {
+func (w *workspace) list(regularEntries, directoriesOnly bool) (Listing, error) {
 	list := Listing{Current: filepath.Join(w.base, w.rel), Dirs: []string{}, Files: []FileInfo{}}
 	entries, err := fs.ReadDir(w.root.FS(), w.rel)
 	if err != nil {
@@ -145,6 +147,9 @@ func (w *workspace) list(regularEntries bool) (Listing, error) {
 		list.Parent = filepath.Dir(list.Current)
 	}
 	for _, entry := range entries {
+		if directoriesOnly && entry.Type().IsRegular() {
+			continue
+		}
 		if regularEntries && entry.Type()&os.ModeSymlink != 0 {
 			continue
 		}
@@ -158,7 +163,7 @@ func (w *workspace) list(regularEntries bool) (Listing, error) {
 		}
 		if info.IsDir() {
 			list.Dirs = append(list.Dirs, entry.Name())
-		} else if info.Mode().IsRegular() {
+		} else if !directoriesOnly && info.Mode().IsRegular() {
 			if len(list.Files) < 2048 {
 				list.Files = append(list.Files, fileInfo(filepath.Join(w.base, rel), info))
 			} else if regularEntries {
@@ -270,7 +275,7 @@ func (r *Runner) workspaceRequest(ctx context.Context, req Request, conn *websoc
 		}
 		return WriteReply(conn, info, nil)
 	case OpList:
-		result, err := w.list(req.Query == ListRegularEntries)
+		result, err := w.list(req.Query == ListRegularEntries, req.Query == ListDirectoriesOnly)
 		return WriteReply(conn, result, err)
 	case OpMkdir:
 		if w.rel == "." {

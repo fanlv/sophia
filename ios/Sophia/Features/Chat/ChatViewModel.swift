@@ -150,7 +150,24 @@ final class ChatViewModel: ObservableObject {
         let page: MessagePageInfo
     }
 
-    @Published var messages: [ChatMessage] = []
+    @Published var messages: [ChatMessage] = [] {
+        didSet { if !applyingStreamDeltas { userLinksAreStale = true } }
+    }
+    private var applyingStreamDeltas = false
+    private var userLinksAreStale = true
+    private var cachedUserLinks: [ChatUserMessageLink] = []
+
+    var userMessageLinks: [ChatUserMessageLink] {
+        if userLinksAreStale {
+            cachedUserLinks = messages.compactMap { message in
+                guard message.kind == .user else { return nil }
+                return ChatUserMessageLink(id: message.id, content: message.content, timestamp: message.timestamp,
+                                           hasImages: !message.imagePaths.isEmpty, attachmentName: message.fileAttachments.first?.name)
+            }
+            userLinksAreStale = false
+        }
+        return cachedUserLinks
+    }
     @Published var outbox: [LocalOutboxItem] = []
     @Published var serverQueue = MessageQueueSnapshot(jobId: "", version: 0, paused: false, pauseReason: nil, willContinue: false, active: nil, items: [])
     @Published var deletingQueueIDs: Set<String> = []
@@ -199,6 +216,8 @@ final class ChatViewModel: ObservableObject {
     private var didSeedInitialDraft = false
     private var knownQueuedItems: [String: QueuedJobMessage] = [:]
     @Published private var aiProviderDisplayInfoByReference: [String: AIProviderDisplayInfo] = [:]
+    private var providerInfoRequest: Task<Void, Never>?
+    private var pendingProviderReferences: Set<String> = []
     private var currentTurnIncludedInAccumulatedDuration = true
     private var interactiveAccumulatedDurationMs: Int64 = 0
     private var graphBaseDurationMs: Int64 = 0
@@ -436,16 +455,8 @@ final class ChatViewModel: ObservableObject {
             preferredSessionID = isGraph ? route.targetSessionID : nil
             jobAgent = detail.agent
             serverClock.update(detail.serverTime)
-            if !isGraph {
-                do {
-                    let queue = try await client.messageQueue(jobID: jobID)
-                    guard generation == streamGeneration, !Task.isCancelled else { return }
-                    applyServerQueue(queue)
-                } catch {
-                    guard generation == streamGeneration, !Task.isCancelled else { return }
-                    errorDetail = errorText(error)
-                }
-            }
+            let queueJobID = isGraph ? nil : jobID
+            async let queue = Self.fetchQueue(client: client, jobID: queueJobID)
             applyAuthoritativeTitle(detail.title)
             environmentID = detail.environmentId
             jobWorkdir = detail.workdir
@@ -488,15 +499,6 @@ final class ChatViewModel: ObservableObject {
                 modelID = detail.firstModelId ?? modelID
                 thoughtLevelID = detail.initialAcpThoughtLevel ?? thoughtLevelID
             }
-            if let reference = displayValue(aiProviderType) {
-                let aiProviderInfo = await resolveAIProviderDisplayInfo(reference: reference)
-                guard generation == streamGeneration, !Task.isCancelled else { return }
-                if let aiProviderInfo {
-                    aiProviderDisplayName = resolvedAIProviderName(aiProviderInfo)
-                    aiProviderIconUrl = displayValue(aiProviderInfo.iconUrl)
-                }
-            }
-
             if requestedSession?.isEmpty == false, let sessionID {
                 historySessionIDs = [sessionID]
                 oldestLoadedSessionIndex = 0
@@ -511,12 +513,14 @@ final class ChatViewModel: ObservableObject {
                 messages = []
                 loadedMessagesSessionID = nil
                 historyWindowEstablished = true
+                if let reference = displayValue(aiProviderType) { requestProviderDisplayInfo([reference]) }
             }
             guard generation == streamGeneration, !Task.isCancelled else { return }
-            if !isGraph { applyServerQueue(serverQueue) }
+            loading = false
+            applyQueueRequest(await queue, generation: generation)
+            guard generation == streamGeneration, !Task.isCancelled else { return }
             loadedConnectionRevision = connectionRevision
             lastJobSnapshotUpdatedAt = detail.updatedAt
-            loading = false
             finishStarting(route)
         } catch {
             guard generation == streamGeneration, !Task.isCancelled else { return }
@@ -739,6 +743,9 @@ final class ChatViewModel: ObservableObject {
         graphReconcileTask = nil
         graphMonitorTask?.cancel()
         graphMonitorTask = nil
+        providerInfoRequest?.cancel()
+        providerInfoRequest = nil
+        pendingProviderReferences.removeAll()
         streamState = .offline
     }
 
@@ -798,8 +805,8 @@ final class ChatViewModel: ObservableObject {
             historyPageInfoBySession[sessionID] = nil
         }
         let response = try await client.sessionMessages(id: sessionID, limit: Self.historyPageSize)
-        let aiProviderInfo = await resolveAIProviderDisplayInfo(for: response)
         guard generation == historyGeneration, !Task.isCancelled else { return }
+        let aiProviderInfo = historyProviderInfo(response)
         applySessionMetadata(response, aiProviderInfo: aiProviderInfo)
         let historyMessages = convertHistoryMessages(response, aiProviderInfo: aiProviderInfo)
         // 上面有 await，缓冲里可能又攒了新 delta；紧贴写入点 flush，别让它们在替换之后才落地。
@@ -832,8 +839,8 @@ final class ChatViewModel: ObservableObject {
             historyPageInfoBySession = [:]
         }
         let response = try await client.jobMessages(id: jobID, limit: Self.historyPageSize)
-        let aiProviderInfo = await resolveAIProviderDisplayInfo(for: response)
         guard generation == historyGeneration, expectedSessionID == sessionID, !Task.isCancelled else { return }
+        let aiProviderInfo = historyProviderInfo(response)
         let currentSessionID = response.sessionId ?? expectedSessionID
         if currentSessionID != expectedSessionID {
             sessionID = currentSessionID
@@ -1005,8 +1012,7 @@ final class ChatViewModel: ObservableObject {
         guard historyGeneration == generation else { return nil }
         let currentSessionID = response.sessionId ?? oldestSessionID
         guard let index = historySessionIDs.firstIndex(of: currentSessionID) else { return nil }
-        let aiProviderInfo = await resolveAIProviderDisplayInfo(for: response)
-        guard historyGeneration == generation else { return nil }
+        let aiProviderInfo = historyProviderInfo(response)
         // A session that was displayed live keeps its original IDs when it
         // becomes an earlier page after a provider switch.
         let isNewestInteractiveSession = !isGraph
@@ -1542,16 +1548,8 @@ final class ChatViewModel: ObservableObject {
         let needsHistory = reloadUnchangedHistory || !sameTimeline
             || (!resumesActiveRound && (snapshot.isActive || isTurnRunning || snapshot.lastEventSeq != previousEventID))
         serverClock.update(snapshot.serverTime)
-        if !isGraph {
-            do {
-                let queue = try await client.messageQueue(jobID: jobID)
-                guard generation == streamGeneration, !Task.isCancelled else { return }
-                applyServerQueue(queue)
-            } catch {
-                guard generation == streamGeneration, !Task.isCancelled else { return }
-                errorDetail = errorText(error)
-            }
-        }
+        let queueJobID = isGraph ? nil : jobID
+        async let queue = Self.fetchQueue(client: client, jobID: queueJobID)
         applyAuthoritativeTitle(snapshot.title)
         jobAgent = snapshot.agent
         environmentID = snapshot.environmentId
@@ -1595,7 +1593,9 @@ final class ChatViewModel: ObservableObject {
         guard generation == streamGeneration, !Task.isCancelled else { return }
         lastJobSnapshotUpdatedAt = snapshot.updatedAt
         if !resumesActiveRound, lastEventID == previousEventID { lastEventID = snapshot.lastEventSeq }
-        if !isGraph { applyServerQueue(serverQueue) }
+        applyQueueRequest(await queue, generation: generation)
+        guard generation == streamGeneration, !Task.isCancelled else { return }
+        if !needsHistory, let reference = displayValue(aiProviderType) { requestProviderDisplayInfo([reference]) }
         isTurnRunning = graphRunLive
             || snapshot.status == "running"
             || (snapshot.status == "pending" && hasPriorConversation(snapshot))
@@ -1978,9 +1978,7 @@ final class ChatViewModel: ObservableObject {
                     messages[index].workdir = event.workdir ?? messages[index].workdir
                 }
                 if let handoff = event.providerHandoff {
-                    Task { [weak self] in
-                        await self?.resolveAIProviderDisplayInfo(references: [handoff.fromAIProviderId, handoff.toAIProviderId])
-                    }
+                    requestProviderDisplayInfo([handoff.fromAIProviderId, handoff.toAIProviderId])
                 }
             }
         case "RUN_FINISHED":
@@ -2184,7 +2182,7 @@ final class ChatViewModel: ObservableObject {
         enqueueDelta(.text(id: id, kind: kind, text: text, timestamp: timestamp))
     }
 
-    private func applyAppend(id: String, kind: ChatMessage.Kind, text: String, timestamp: Int64?) {
+    private func applyAppend(id: String, kind: ChatMessage.Kind, text: String, timestamp: Int64?, to messages: inout [ChatMessage]) {
         if let index = messages.lastIndex(where: { $0.id == id }) {
             guard !messages[index].isFinished else { return }
             messages[index].content += text
@@ -2286,14 +2284,20 @@ final class ChatViewModel: ObservableObject {
         guard !pendingDeltas.isEmpty else { return }
         let deltas = pendingDeltas
         pendingDeltas.removeAll(keepingCapacity: true)
+        var updated = messages
+        var changesUserMessage = false
         for delta in deltas {
             switch delta {
             case .text(let id, let kind, let text, let timestamp):
-                applyAppend(id: id, kind: kind, text: text, timestamp: timestamp)
+                applyAppend(id: id, kind: kind, text: text, timestamp: timestamp, to: &updated)
+                if kind == .user { changesUserMessage = true }
             case .toolArguments(let id, let text, let replace):
-                applyToolArguments(id: id, text: text, replace: replace)
+                applyToolArguments(id: id, text: text, replace: replace, to: &updated)
             }
         }
+        applyingStreamDeltas = !changesUserMessage
+        messages = updated
+        applyingStreamDeltas = false
         bumpScrollAnchorThrottled()
     }
 
@@ -2310,7 +2314,7 @@ final class ChatViewModel: ObservableObject {
         enqueueDelta(.toolArguments(id: id, text: text, replace: replace))
     }
 
-    private func applyToolArguments(id: String, text: String, replace: Bool) {
+    private func applyToolArguments(id: String, text: String, replace: Bool, to messages: inout [ChatMessage]) {
         guard let index = messages.lastIndex(where: { $0.id == id }) else { return }
         messages[index].toolArguments = replace ? text : (messages[index].toolArguments ?? "") + text
     }
@@ -2371,8 +2375,25 @@ final class ChatViewModel: ObservableObject {
                 }
             }
         }
-        serverQueue = snapshot
+        if serverQueue != snapshot { serverQueue = snapshot }
         isTurnRunning = snapshot.willContinue || status == "running" || graphRunLive
+    }
+
+    private nonisolated static func fetchQueue(client: APIClient, jobID: String?) async -> Result<MessageQueueSnapshot, Error>? {
+        guard let jobID else { return nil }
+        do {
+            return .success(try await client.messageQueue(jobID: jobID))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func applyQueueRequest(_ result: Result<MessageQueueSnapshot, Error>?, generation: UInt64) {
+        guard let result, generation == streamGeneration, !Task.isCancelled else { return }
+        switch result {
+        case .success(let queue): applyServerQueue(queue)
+        case .failure(let error): errorDetail = errorText(error)
+        }
     }
 
     /// Places the bubble for the message the backend is running right now.
@@ -2516,20 +2537,29 @@ final class ChatViewModel: ObservableObject {
         aiProviderIconUrl = displayValue(displayInfo?.iconUrl)
     }
 
-    private func resolveAIProviderDisplayInfo(for response: SessionMessagesResponse) async -> AIProviderDisplayInfo? {
+    private func historyProviderInfo(_ response: SessionMessagesResponse) -> AIProviderDisplayInfo? {
         if let embedded = response.aiProviders {
             aiProviderDisplayInfoByReference.merge(embedded) { _, newer in newer }
         }
         let handoffs = response.messages.compactMap(\.providerHandoff)
         let references = [response.type].compactMap { displayValue($0) }
             + handoffs.flatMap { [$0.fromAIProviderId, $0.toAIProviderId] }
-        await resolveAIProviderDisplayInfo(references: references)
+        requestProviderDisplayInfo(references)
         return response.type.flatMap { aiProviderDisplayInfoByReference[$0] }
     }
 
-    private func resolveAIProviderDisplayInfo(reference: String) async -> AIProviderDisplayInfo? {
-        await resolveAIProviderDisplayInfo(references: [reference])
-        return aiProviderDisplayInfoByReference[reference]
+    private func requestProviderDisplayInfo(_ references: [String]) {
+        pendingProviderReferences.formUnion(references.filter { aiProviderDisplayInfoByReference[$0] == nil })
+        guard providerInfoRequest == nil, !pendingProviderReferences.isEmpty else { return }
+        providerInfoRequest = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled, !self.pendingProviderReferences.isEmpty {
+                let references = Array(self.pendingProviderReferences)
+                self.pendingProviderReferences.removeAll()
+                await self.resolveAIProviderDisplayInfo(references: references)
+            }
+            if !Task.isCancelled { self.providerInfoRequest = nil }
+        }
     }
 
     private func resolveAIProviderDisplayInfo(references: [String]) async {
@@ -2541,6 +2571,10 @@ final class ChatViewModel: ObservableObject {
             let providers = try await client.resolveAIProviderDisplayInfo(ids: missing.sorted()).aiProviders
             guard !Task.isCancelled, jobID == expectedJobID, self.client?.baseURL == client.baseURL else { return }
             aiProviderDisplayInfoByReference.merge(providers) { _, newer in newer }
+            if let reference = aiProviderReferenceForDisplay, let info = providers[reference] {
+                aiProviderDisplayName = resolvedAIProviderName(info)
+                aiProviderIconUrl = displayValue(info.iconUrl)
+            }
         } catch {
             guard !Task.isCancelled, jobID == expectedJobID, self.client?.baseURL == client.baseURL else { return }
             errorDetail = errorText(error)
@@ -2550,6 +2584,13 @@ final class ChatViewModel: ObservableObject {
     private func resolvedAIProviderName(_ info: AIProviderDisplayInfo?) -> String? {
         guard let info, let name = displayValue(info.displayName) else { return nil }
         return info.deleted ? "\(name)（已删除）" : name
+    }
+
+    func resolvingReplyIdentity(_ identity: ChatReplyIdentity) -> ChatReplyIdentity {
+        guard let reference = identity.aiProviderReference, let info = aiProviderDisplayInfo(for: reference) else { return identity }
+        return ChatReplyIdentity(aiProviderReference: info.aiProviderId, aiProviderName: resolvedAIProviderName(info),
+                                 iconUrl: info.iconUrl, modelID: identity.modelID,
+                                 thoughtLevelID: identity.thoughtLevelID, environmentID: identity.environmentID)
     }
 
     private func applyTerminalDuration(_ event: ServerEvent) {

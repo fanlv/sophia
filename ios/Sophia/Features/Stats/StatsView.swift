@@ -15,6 +15,7 @@ struct StatsView: View {
     let onOpenAgent: (String) -> Void
 
     @State private var loadedReport: UsageStatsReport?
+    @State private var loadedReportRevision: UInt64 = 0
     @State private var loadedSelection: String?
     @State private var isLoading = false
     @State private var errorDetail: String?
@@ -50,6 +51,7 @@ struct StatsView: View {
                         } else {
                             StatsActivityDashboard(
                                 report: report, activity: activity, mode: mode,
+                                reportRevision: loadedReportRevision,
                                 agentMetric: $agentMetric,
                                 showIcons: model.can("ai-provider.read"), onOpenAgent: onOpenAgent
                             )
@@ -270,6 +272,7 @@ struct StatsView: View {
             )
             guard !Task.isCancelled, sequence == requestSequence, selection == selectionKey else { return }
             loadedReport = loaded
+            loadedReportRevision = sequence
             loadedSelection = selection
         } catch is CancellationError {
             return
@@ -415,6 +418,44 @@ private extension StatsDisplayMode {
 }
 
 private struct StatsActivityDashboard: View {
+    @MainActor
+    private final class Projections {
+        struct Trend: Equatable {
+            let revision: UInt64
+            let mode: StatsDisplayMode
+            let metric: StatsDisplayMode
+            let byProvider: Bool
+            let locale: Locale
+            let agents: [AgentSummary]
+        }
+
+        struct Detail: Equatable {
+            let revision: UInt64
+            let mode: StatsDisplayMode
+            let metric: StatsDisplayMode
+            let group: StatsActivityGroup
+            let period: Int64?
+            let locale: Locale
+        }
+
+        private var trend: (Trend, [StatsActivitySeries])?
+        private var detail: (Detail, [StatsActivityRow])?
+
+        func series(_ key: Trend, make: () -> [StatsActivitySeries]) -> [StatsActivitySeries] {
+            if let trend, trend.0 == key { return trend.1 }
+            let rows = make()
+            trend = (key, rows)
+            return rows
+        }
+
+        func rows(_ key: Detail, make: () -> [StatsActivityRow]) -> [StatsActivityRow] {
+            if let detail, detail.0 == key { return detail.1 }
+            let rows = make()
+            detail = (key, rows)
+            return rows
+        }
+    }
+
     private static let tokenColors = [SophiaTheme.chartBlue, SophiaTheme.chartOrange, SophiaTheme.chartViolet,
                                       SophiaTheme.chartRose, SophiaTheme.chartCyan, SophiaTheme.chartAmber]
     private static let groupedColors = tokenColors + [SophiaTheme.chartGraphite, SophiaTheme.accentDeep,
@@ -430,10 +471,12 @@ private struct StatsActivityDashboard: View {
     @State private var selectedStartAt: Int64?
     @State private var periodOnly = false
     @State private var allTools = false
+    @State private var projections = Projections()
 
     let report: UsageStatsReport
     let activity: UsageActivityReport
     let mode: StatsDisplayMode
+    let reportRevision: UInt64
     @Binding var agentMetric: StatsDisplayMode
     let showIcons: Bool
     let onOpenAgent: (String) -> Void
@@ -665,7 +708,9 @@ private struct StatsActivityDashboard: View {
     private var selectedPeriod: UsageActivityPeriod? { selectedIndex.map { activity.periods[$0] } }
 
     private var trend: some View {
-        let series = self.series.filter { $0.plot.values.contains { $0 != nil } }
+        let key = Projections.Trend(revision: reportRevision, mode: mode, metric: trendMetric,
+                                    byProvider: trendByAIProvider, locale: locale, agents: model.agents)
+        let series = projections.series(key) { self.series.filter { $0.plot.values.contains { $0 != nil } } }
         let visible = series.filter { !hiddenSeries.contains($0.id) }
         let title = mode.activityChartTitle(hourly: activity.hourly)
         return VStack(alignment: .leading, spacing: 8) {
@@ -830,7 +875,9 @@ private struct StatsActivityDashboard: View {
         let timing = period.map { $0.partial != true || $0.detailedTurns > 0 }
             ?? (activity.partial != true || activity.detailedTurns > 0)
         let total = detailValue(as: trendMetric, period: period)
-        let rows = detailRows(period: period, timing: timing)
+        let key = Projections.Detail(revision: reportRevision, mode: mode, metric: trendMetric,
+                                     group: activeGroup, period: period?.startAt, locale: locale)
+        let rows = projections.rows(key) { detailRows(period: period, timing: timing) }
         let capped = activeGroup == .tools && rows.count > 8
         return VStack(alignment: .leading, spacing: 8) {
             heading(mode == .agents ? "Agent汇总" : "明细")

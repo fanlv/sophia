@@ -35,5 +35,8 @@ func (s *Service) DeleteUserData(userID string) error {
 	if err := s.messages.DeleteUserMessages(userID); err != nil {
 		return fmt.Errorf("delete user push messages: %w", err)
 	}
+	s.messageIndex.mu.Lock()
+	s.messageIndex.changed(userID)
+	s.messageIndex.mu.Unlock()
 	return nil
 }

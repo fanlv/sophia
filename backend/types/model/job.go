@@ -258,6 +258,10 @@ func (j *Job) AppearsInGroupChat() bool {
 	return j.GroupChat || (j.Mode == JobModeInteractive && j.ScheduleID != "")
 }
 
+func (j *Job) GroupChatCursor() string {
+	return fmt.Sprintf("%019d/%s", j.UpdatedAt.UnixNano(), j.ID)
+}
+
 // HasSession checks both interactive and graph node sessions owned by the job.
 func (j *Job) HasSession(id string) bool {
 	return id != "" && (slices.Contains(j.SessionIDs, id) || slices.Contains(j.GraphSessionIDs, id))

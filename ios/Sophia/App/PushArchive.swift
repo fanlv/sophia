@@ -193,33 +193,69 @@ final class PushArchive: ObservableObject {
             failure = error
         }
 
-        var messages: [PushMessageSummary] = []
-        var remote: [String: Int64] = [:]
-        var cursor: String?
-        repeat {
-            let page = try await client.pushMessages(cursor: cursor)
-            let merged = try await store.merge(page.messages, account: account)
-            apply(merged, account: account)
-            messages.append(contentsOf: page.messages)
-            for message in page.messages { remote[message.id] = message.createdAt }
-            cursor = page.nextCursor
-        } while cursor != nil
+        let head = try await client.pushMessages(cursor: nil, revision: local.hasFullList ? local.remoteRevision : nil)
+        let updated: PushArchiveSnapshot
+        if head.unchanged == true {
+            updated = try await store.snapshot(for: account)
+        } else {
+            if !local.hasFullList, head.nextCursor != nil {
+                apply(try await store.merge(head.messages, account: account), account: account)
+            }
+            var messages = head.messages
+            var cursor = head.nextCursor
+            var consistent = true
+            while let before = cursor {
+                let page = try await client.pushMessages(cursor: before)
+                try Task.checkCancellation()
+                if page.revision != head.revision { consistent = false; break }
+                messages.append(contentsOf: page.messages)
+                cursor = page.nextCursor
+            }
+            if consistent {
+                updated = try await store.finishList(account: account, startedWith: local.messages,
+                                                     messages: messages, revision: head.revision)
+            } else {
+                // A concurrent server update moved the cursor. Retry from a new
+                // snapshot before reconciling deletions against a partial list.
+                updated = try await store.merge(messages, account: account)
+                refreshRequested = true
+            }
+            apply(updated, account: account)
+        }
 
-        let updated = try await store.finishList(account: account, startedWith: local.messages, remote: remote)
-        apply(updated, account: account)
-        for message in messages {
+        var batch: [PushArchiveStore.DownloadedArticle] = []
+        var batchBytes = 0
+        func saveBatch() async throws {
+            guard !batch.isEmpty else { return }
+            apply(try await store.saveArticles(batch, account: account), account: account)
+            batch.removeAll(keepingCapacity: true)
+            batchBytes = 0
+        }
+        let candidates = updated.messages.values.filter {
+            head.unchanged != true || updated.bodies[$0.id] != .complete
+        }.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
+        for message in candidates {
             try Task.checkCancellation()
             if updated.bodies[message.id] == .complete,
                await store.containsArticle(message, account: account) { continue }
             do {
-                let imageFailure = try await download(message, client: client, account: account)
+                let (article, imageFailure) = try await download(message, client: client, account: account)
+                if let article {
+                    batch.append(article)
+                    batchBytes += article.article.content.utf8.count
+                }
                 if failure == nil { failure = imageFailure }
             } catch {
                 try Task.checkCancellation()
-                if (error as? APIError)?.transportFailure == true { throw error }
+                if (error as? APIError)?.transportFailure == true {
+                    try await saveBatch()
+                    throw error
+                }
                 if failure == nil { failure = error }
             }
+            if batch.count >= 8 || batchBytes >= 2 * 1024 * 1024 { try await saveBatch() }
         }
+        try await saveBatch()
         if let failure { throw failure }
     }
 
@@ -237,7 +273,8 @@ final class PushArchive: ObservableObject {
         }
     }
 
-    private func download(_ message: PushMessageSummary, client: APIClient, account: PushArchiveAccount) async throws -> APIError? {
+    private func download(_ message: PushMessageSummary, client: APIClient, account: PushArchiveAccount) async throws
+        -> (PushArchiveStore.DownloadedArticle?, APIError?) {
         try Task.checkCancellation()
         let cached = try await store.article(message, account: account)
         var article: PushMessage
@@ -249,18 +286,16 @@ final class PushArchive: ObservableObject {
             } catch let error as APIError where error.httpStatusCode == 404 {
                 let updated = try await store.removeArticle(message, account: account)
                 apply(updated, account: account)
-                return nil
+                return (nil, nil)
             }
         }
         let images = PushArchiveImages.sources(in: article.content, baseURL: client.baseURL)
         if cached == nil, !images.isEmpty {
-            apply(try await store.saveArticle(article, body: .text, account: account), account: account)
+            try await store.cacheArticleText(article, account: account)
         }
         let (html, failure) = try await PushArchiveImages.embed(images, in: article.content, client: client)
         article.content = html
-        let updated = try await store.saveArticle(article, body: failure == nil ? .complete : .text, account: account)
-        apply(updated, account: account)
-        return failure
+        return (.init(article: article, body: failure == nil ? .complete : .text), failure)
     }
 
     private func apply(_ updated: PushArchiveSnapshot, account: PushArchiveAccount) {

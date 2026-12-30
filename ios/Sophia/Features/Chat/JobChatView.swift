@@ -36,6 +36,39 @@ private enum ChatTimelineWindow {
     static let earlierSentinelHeight: CGFloat = 1
 }
 
+@MainActor
+private final class ChatTimelineProjection {
+    private var prefix: ArraySlice<ChatMessage> = []
+    private var prefixRows: [ChatTimelineRow] = []
+    private var openProcesses: Set<String> = []
+    private var hasUnloadedEarlier = false
+
+    func project(
+        _ messages: [ChatMessage], openProcesses: Set<String>, hasUnloadedEarlier: Bool,
+        isRunning: Bool, activeRoundStartedAt: Int64?
+    ) -> (rows: [ChatTimelineRow], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool) {
+        guard let boundary = messages.lastIndex(where: { $0.kind == .user }),
+              boundary > 0, !messages[boundary].isRoundHeadPinned else {
+            prefix = []
+            prefixRows = []
+            return ChatTimelineRow.project(messages, openProcesses: openProcesses, hasUnloadedEarlier: hasUnloadedEarlier,
+                                           isRunning: isRunning, activeRoundStartedAt: activeRoundStartedAt)
+        }
+        let completed = messages[..<boundary]
+        if completed != prefix || self.openProcesses != openProcesses || self.hasUnloadedEarlier != hasUnloadedEarlier {
+            prefix = completed
+            self.openProcesses = openProcesses
+            self.hasUnloadedEarlier = hasUnloadedEarlier
+            prefixRows = ChatTimelineRow.project(Array(completed), openProcesses: openProcesses,
+                                                 hasUnloadedEarlier: hasUnloadedEarlier, isRunning: false,
+                                                 activeRoundStartedAt: nil).rows
+        }
+        let tail = ChatTimelineRow.project(Array(messages[boundary...]), openProcesses: openProcesses, hasUnloadedEarlier: false,
+                                           isRunning: isRunning, activeRoundStartedAt: activeRoundStartedAt)
+        return (prefixRows + tail.rows, tail.phase, tail.hasLiveProcess)
+    }
+}
+
 struct JobChatView<HomeActions: View>: View {
     private struct StreamRequest: Equatable {
         let jobID: String
@@ -100,6 +133,7 @@ struct JobChatView<HomeActions: View>: View {
     @State private var linkOpener = ChatLinkOpener()
     @State private var webDestination: ChatWebDestination?
     @State private var composerFocused = false
+    @State private var timelineProjection = ChatTimelineProjection()
 
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: appModel) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || appModel.chatFileImportCount > 0 }
@@ -117,7 +151,7 @@ struct JobChatView<HomeActions: View>: View {
         self.openHomeJobDetails = openHomeJobDetails
         self.onJobUnavailable = onJobUnavailable
         _chat = StateObject(wrappedValue: chat ?? ChatViewModel())
-        _initialDetail = State(initialValue: initialDetail)
+        _initialDetail = State(initialValue: initialDetail ?? route.prefetchedDetail?.detail)
     }
 
     var body: some View {
@@ -330,11 +364,7 @@ struct JobChatView<HomeActions: View>: View {
             composer.tracksChatComposerVisibility()
         }
         .overlay {
-            let entries = chat.messages.compactMap { message -> ChatUserMessageLink? in
-                guard message.kind == .user else { return nil }
-                return ChatUserMessageLink(id: message.id, content: message.content, timestamp: message.timestamp,
-                                           hasImages: !message.imagePaths.isEmpty, attachmentName: message.fileAttachments.first?.name)
-            }
+            let entries = chat.userMessageLinks
             if !entries.isEmpty || chat.hasMoreEarlierMessages {
                 ChatUserMessageNavigator(
                     entries: entries,
@@ -398,7 +428,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var timeline: (rows: [ChatTimelineRow], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool) {
-        ChatTimelineRow.project(
+        timelineProjection.project(
             timelineMessages,
             openProcesses: openReplyProcesses,
             hasUnloadedEarlier: chat.hasMoreEarlierMessages && hiddenTimelineMessageCount == 0,
@@ -479,6 +509,7 @@ struct JobChatView<HomeActions: View>: View {
     private func enterTimelineFollow() {
         guard !timelineMode.isFollowing else { return }
         cancelEarlierPageLoad()
+        hiddenEarlierMessageCount = nil
         timelineMode = .following
     }
 
@@ -599,8 +630,6 @@ struct JobChatView<HomeActions: View>: View {
             let timeline = self.timeline
             let rowSpacing: CGFloat = 10
             ScrollView {
-                // 聊天气泡高度会在流式输出时持续变化。这里必须使用完整测量的 VStack；
-                // LazyVStack 会估算离屏高度，工具/思考卡收起时可能把视口留在没有 cell 的空白区。
                 VStack(spacing: 0) {
                     // 顶部翻页哨兵：无条件渲染，高度恒定。
                     //
@@ -633,7 +662,7 @@ struct JobChatView<HomeActions: View>: View {
                             .accessibilityIdentifier("chat-load-earlier-button")
                         }
                         if !timeline.rows.isEmpty {
-                            VStack(spacing: 0) {
+                            chatTimelineStack(rowCount: timeline.rows.count, spacing: 0) {
                                 ForEach(timeline.rows.enumerated(), id: \.element.id) { index, row in
                                     let nextIndex = index + 1
                                     let needsSpacing = nextIndex < timeline.rows.count
@@ -685,7 +714,6 @@ struct JobChatView<HomeActions: View>: View {
                                     .padding(.bottom, needsSpacing ? rowSpacing : 0)
                                 }
                             }
-                            .scrollTargetLayout()
                         }
                         ForEach(chat.timelineOutboxItems) { item in
                             OutboxBubble(item: item, contentWidth: timelineContentWidth)
@@ -738,7 +766,7 @@ struct JobChatView<HomeActions: View>: View {
             .accessibilityIdentifier("chat-timeline")
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let visible = Set(ids)
-                if let user = chat.messages.first(where: { $0.kind == .user && visible.contains($0.id) }) {
+                if let user = chat.userMessageLinks.first(where: { visible.contains($0.id) }) {
                     visibleUserMessageID = user.id
                 }
             }
@@ -1124,7 +1152,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private func replyProvider(_ messageIdentity: ChatReplyIdentity?) -> some View {
         let current = chat.replyIdentity
-        var identity = messageIdentity ?? current
+        var identity = chat.resolvingReplyIdentity(messageIdentity ?? current)
         identity.environmentID = identity.environmentID ?? current.environmentID
         let sameModel = chat.draftAIProvider == nil
             && identity.aiProviderReference == current.aiProviderReference && identity.modelID == current.modelID

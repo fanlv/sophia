@@ -185,19 +185,25 @@ func (localStorage) FileList(req *fsmodel.FileListRequest) (*fsmodel.FileListRes
 	if err != nil {
 		return nil, fmt.Errorf("failed to list directory: %w", err)
 	}
-	return fileListResult(req.Path, entries), nil
+	return fileListResult(req, entries), nil
 }
 
-func fileListResult(path string, entries []os.DirEntry) *fsmodel.FileListResult {
+func fileListResult(req *fsmodel.FileListRequest, entries []os.DirEntry) *fsmodel.FileListResult {
 	files := make([]fsmodel.FileInfo, 0, len(entries))
 	for _, entry := range entries {
+		if req.DirectoriesOnly {
+			if entry.IsDir() {
+				files = append(files, fsmodel.FileInfo{Name: entry.Name(), Path: filepath.Join(req.Path, entry.Name()), IsDir: true})
+			}
+			continue
+		}
 		info, err := entry.Info()
 		if err != nil {
 			continue
 		}
 		files = append(files, fsmodel.FileInfo{
 			Name:        entry.Name(),
-			Path:        filepath.Join(path, entry.Name()),
+			Path:        filepath.Join(req.Path, entry.Name()),
 			Size:        info.Size(),
 			IsDir:       entry.IsDir(),
 			Mode:        info.Mode().String(),

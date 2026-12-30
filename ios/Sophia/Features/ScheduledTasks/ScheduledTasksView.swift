@@ -1377,8 +1377,10 @@ private struct TimerHistoryView: View {
     }
 
     private var executionList: some View {
+        let zones = Dictionary(schedules.compactMap { schedule in schedule.timeZone.map { (schedule.id, $0) } },
+                               uniquingKeysWith: { first, _ in first })
         let rows = visibleExecutions.map { execution in
-            let zone = execution.configuration?.timeZone ?? schedules.first { $0.id == execution.scheduleId }?.timeZone
+            let zone = execution.configuration?.timeZone ?? zones[execution.scheduleId]
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
             let day = execution.triggeredAt.flatMap(timerDateValue).map {

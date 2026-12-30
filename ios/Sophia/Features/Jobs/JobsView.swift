@@ -691,6 +691,7 @@ struct SessionFavoritesSheet: View {
             let detail = try await model.jobDetail(id: favorite.jobId)
             guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
             var route = JobsView.chatRoute(for: detail.summary)
+            route.prefetchedDetail = ChatRoute.PrefetchedDetail(detail: detail)
             if detail.mode == "graph" { route.targetSessionID = favorite.sessionId }
             onOpen(route)
         } catch {
@@ -741,12 +742,14 @@ private func agentSelector(title: String, identifier: String, action: @escaping 
 struct TaskListSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var showsOnlyActiveJobs: Bool
     let onSelectJob: (JobSummary) -> Void
     let onJobDeleted: (JobSummary) -> Void
 
     @State private var actionPresentation: JobActionPresentation?
     @State private var presentsListAgentSelector = false
+    @State private var referenceDate = Date()
 
     var body: some View {
         NavigationStack {
@@ -806,16 +809,31 @@ struct TaskListSheet: View {
     }
 
     private var taskListPage: some View {
-        ScrollView {
+        let activeJobs = model.activeJobs
+        let jobs = showsOnlyActiveJobs ? activeJobs : model.jobs
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                sectionHeader
-                jobList
+                sectionHeader(activeJobCount: activeJobs.count)
+                if jobs.isEmpty {
+                    emptyJobList
+                } else {
+                    jobRecords(jobs)
+                }
             }
             .padding(.bottom, 12)
         }
         .accessibilityIdentifier("task-list-scroll")
         .sophiaSheetRoot(Text("任务列表")) { dismiss() }
         .refreshable { await model.refreshDashboard() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            referenceDate = .now
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            referenceDate = .now
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { referenceDate = .now }
+        }
         .task(id: model.connectionState.isConnected) {
             guard model.connectionState.isConnected else { return }
             await model.refreshAIProviderCatalog()
@@ -823,11 +841,11 @@ struct TaskListSheet: View {
     }
 
     @ViewBuilder
-    private var jobList: some View {
-        if visibleJobs.isEmpty && model.isRefreshing {
+    private var emptyJobList: some View {
+        if model.isRefreshing {
             HStack { Spacer(); ProgressView(); Spacer() }
                 .padding(.top, 80)
-        } else if visibleJobs.isEmpty {
+        } else {
             ContentUnavailableView {
                 Label(
                     LocalizedStringKey(showsOnlyActiveJobs ? "暂无进行中的 Job" : "暂无 Job"),
@@ -863,78 +881,104 @@ struct TaskListSheet: View {
             // left edge instead of centering the way `ContentUnavailableView` is meant to.
             .frame(maxWidth: .infinity)
             .padding(.top, 54)
-        } else {
-            jobRecords
         }
     }
 
-    private var jobRecords: some View {
-        let jobs = visibleJobs
-        return LazyVStack(spacing: 0) {
-            ForEach(jobs) { job in
-                VStack(spacing: 0) {
-                    JobRow(
-                        job: job,
-                        agent: agent(for: job),
-                        displayedStatus: model.displayedStatus(for: job),
-                        statusLabel: model.displayedStatusLabel(for: job),
-                        aiProviderName: aiProviderName(for: job.aiProviderId),
-                        modelName: AIProviderConfigurationDisplay.modelName(
-                            job.modelId,
-                            aiProviderReference: job.aiProviderId,
-                            aiProviders: model.aiProviderCatalogSnapshot
-                        ),
-                        onOpen: { onSelectJob(job) },
-                        onShowActions: { presentActions(for: job) }
-                    )
-                    .accessibilityAction(named: (job.pinnedAt ?? 0) > 0 ? "取消置顶" : "置顶") {
-                        togglePinned(job)
-                    }
-                    .accessibilityAction(named: "重命名") {
-                        presentActions(for: job, initialContent: .rename)
-                    }
-                    .accessibilityAction(named: "删除任务") {
-                        presentActions(for: job, initialContent: .deleteConfirmation)
-                    }
-
-                    if job.id != jobs.last?.id || showsLoadMoreJobs {
-                        Rectangle()
-                            .fill(SophiaTheme.divider)
-                            .frame(height: 1)
-                    }
-                }
-                .task(id: GraphStatusRefreshKey(job: job)) {
-                    await model.refreshGraphStatusIfNeeded(for: job)
-                }
+    @ViewBuilder
+    private func jobRecords(_ jobs: [JobSummary]) -> some View {
+        let agentsByID = Dictionary(model.agents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let firstJobID = jobs.first?.id
+        let lastJobID = jobs.last?.id
+        // The server cursor applies to the full list, before the local active-only filter.
+        let showsLoadMore = model.hasMoreJobs && !showsOnlyActiveJobs
+        let showsLoadingFooter = model.isLoadingMore && !showsOnlyActiveJobs
+        ForEach(jobs) { job in
+            let isLastJob = job.id == lastJobID
+            jobRow(job, agent: job.agentId.flatMap { agentsByID[$0] })
+                .modifier(TaskListRecordSurface(isFirst: job.id == firstJobID, isLast: isLastJob && !showsLoadingFooter))
+                .padding(.horizontal, 16)
                 .onAppear {
-                    guard job.id == jobs.last?.id, showsLoadMoreJobs else { return }
+                    guard isLastJob, showsLoadMore else { return }
                     Task { await model.loadMoreJobs() }
                 }
-            }
-            if model.isLoadingMore && !showsOnlyActiveJobs {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 60)
-                    .accessibilityLabel("加载更多")
-            }
         }
-        .sophiaRecordListStyle()
-        .padding(.horizontal, 16)
+        if showsLoadingFooter {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .modifier(TaskListRecordSurface(isFirst: false, isLast: true))
+                .padding(.horizontal, 16)
+                .accessibilityLabel("加载更多")
+        }
     }
 
-    private var sectionHeader: some View {
+    private func jobRow(_ job: JobSummary, agent: AgentSummary?) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                onSelectJob(job)
+            } label: {
+                JobRowLabel(
+                    job: job,
+                    agent: agent,
+                    displayedStatus: model.displayedStatus(for: job),
+                    statusLabel: model.displayedStatusLabel(for: job),
+                    aiProviders: model.aiProviderCatalogSnapshot,
+                    referenceDate: referenceDate
+                )
+                .equatable()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("job-\(job.id)")
+
+            Button {
+                presentActions(for: job)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(job.displayTitle) 的任务操作")
+            .accessibilityIdentifier("job-more-\(job.id)")
+        }
+        .padding(.trailing, 4)
+        .accessibilityAction(named: (job.pinnedAt ?? 0) > 0 ? "取消置顶" : "置顶") {
+            togglePinned(job)
+        }
+        .accessibilityAction(named: "重命名") {
+            presentActions(for: job, initialContent: .rename)
+        }
+        .accessibilityAction(named: "删除任务") {
+            presentActions(for: job, initialContent: .deleteConfirmation)
+        }
+        .background {
+            // Completed workflows already have the same status in the Job list response.
+            if job.mode == "graph", job.graphStatus == nil, job.status != "completed", model.connectionState.isConnected {
+                Color.clear.task(id: GraphStatusRefreshKey(
+                    jobUpdatedAt: job.updatedAt,
+                    connectionRevision: model.connectionRevision
+                )) {
+                    await model.refreshGraphStatusIfNeeded(for: job)
+                }
+            }
+        }
+    }
+
+    private func sectionHeader(activeJobCount: Int) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
                 listAgentSelector
                 scheduledJobsToggle
                 Spacer(minLength: 0)
-                activeJobsFilter
+                activeJobsFilter(count: activeJobCount)
             }
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     listAgentSelector
                     Spacer(minLength: 8)
-                    activeJobsFilter
+                    activeJobsFilter(count: activeJobCount)
                 }
                 scheduledJobsToggle
             }
@@ -972,8 +1016,8 @@ struct TaskListSheet: View {
     }
 
     @ViewBuilder
-    private var activeJobsFilter: some View {
-        if model.activeJobCount > 0 || showsOnlyActiveJobs {
+    private func activeJobsFilter(count: Int) -> some View {
+        if count > 0 || showsOnlyActiveJobs {
             Button {
                 withAnimation(.snappy(duration: 0.24)) {
                     showsOnlyActiveJobs.toggle()
@@ -981,7 +1025,7 @@ struct TaskListSheet: View {
             } label: {
                 HStack(spacing: 6) {
                     RunningBreathDot(color: SophiaTheme.chartBlue)
-                    Text("\(model.activeJobCount) 个进行中")
+                    Text("\(count) 个进行中")
                     if showsOnlyActiveJobs {
                         Image(systemName: "checkmark")
                             .font(.sophia(.compact, weight: .bold))
@@ -1000,7 +1044,7 @@ struct TaskListSheet: View {
             }
             .buttonStyle(.plain)
             .frame(minHeight: 44)
-            .accessibilityLabel(Text("\(model.activeJobCount) 个进行中"))
+            .accessibilityLabel(Text("\(count) 个进行中"))
             .accessibilityValue(Text((showsOnlyActiveJobs ? "筛选已开启" : "筛选未开启").localizedForApp))
             .accessibilityHint(Text((showsOnlyActiveJobs ? "点按查看全部任务" : "点按只看进行中的任务").localizedForApp))
             .accessibilityAddTraits(showsOnlyActiveJobs ? .isSelected : [])
@@ -1010,34 +1054,6 @@ struct TaskListSheet: View {
 
     private var selectedAgentTitle: String {
         model.selectedAgent?.displayName ?? "ALL"
-    }
-
-    private var visibleJobs: [JobSummary] {
-        showsOnlyActiveJobs ? model.activeJobs : model.jobs
-    }
-
-    /// The server cursor describes the unfiltered Job list. Reusing it while the local active-only
-    /// filter is selected suggests there are more active rows even when only older terminal Jobs remain.
-    private var showsLoadMoreJobs: Bool {
-        model.hasMoreJobs && !showsOnlyActiveJobs
-    }
-
-    private func agent(for job: JobSummary) -> AgentSummary? {
-        model.agents.first { $0.id == job.agentId }
-    }
-
-    private func aiProviderName(for reference: String?) -> String? {
-        guard let reference = displayValue(reference) else { return nil }
-        if let aiProvider = model.aiProviderCatalogSnapshot.first(where: { $0.aiProviderId == reference || $0.type == reference }) {
-            return displayValue(aiProvider.displayName) ?? displayValue(aiProvider.type) ?? aiProvider.aiProviderId
-        }
-        return reference
-    }
-
-    private func displayValue(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else { return nil }
-        return trimmed
     }
 
     private func togglePinned(_ job: JobSummary) {
@@ -1053,6 +1069,32 @@ struct TaskListSheet: View {
         initialContent: JobActionSheetContent = .actions
     ) {
         actionPresentation = JobActionPresentation(job: job, initialContent: initialContent)
+    }
+}
+
+private struct TaskListRecordSurface: ViewModifier {
+    let isFirst: Bool
+    let isLast: Bool
+
+    func body(content: Content) -> some View {
+        let topRadius: CGFloat = isFirst ? 14 : 0
+        let bottomRadius: CGFloat = isLast ? 14 : 0
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: topRadius,
+            bottomLeadingRadius: bottomRadius,
+            bottomTrailingRadius: bottomRadius,
+            topTrailingRadius: topRadius
+        )
+        content
+            .padding(.bottom, isLast ? 0 : 1)
+            .background(SophiaTheme.surface, in: shape)
+            .overlay {
+                // Each shared edge is drawn by the previous row's bottom border.
+                shape.strokeBorder(SophiaTheme.divider)
+                    .padding(.top, isFirst ? 0 : -1)
+                    .clipped()
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -1137,18 +1179,9 @@ private struct TaskPushJobView: View {
     }
 }
 
-/// Identity of a row's Graph status fetch. Keyed on the Job revision as well as the id so a row
-/// refetches whenever the poll brings a newer Job record — every Graph transition rewrites the Job,
-/// and a `job.id`-only key would leave the first fetch cached for the lifetime of the row.
-/// Non-graph rows carry a constant revision so their (no-op) task is not restarted on every poll.
 private struct GraphStatusRefreshKey: Equatable {
-    let jobID: String
-    let revision: Int64
-
-    init(job: JobSummary) {
-        jobID = job.id
-        revision = job.mode == "graph" ? job.updatedAt : 0
-    }
+    let jobUpdatedAt: Int64
+    let connectionRevision: UInt64
 }
 
 private struct JobActionPresentation: Identifiable {
@@ -1435,59 +1468,45 @@ struct JobDeleteConfirmationPanel: View {
     }
 }
 
-private struct JobRow: View {
+private struct JobRowLabel: View, Equatable {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let job: JobSummary
     let agent: AgentSummary?
     let displayedStatus: String
     let statusLabel: String
-    let aiProviderName: String?
-    let modelName: String?
-    let onOpen: () -> Void
-    let onShowActions: () -> Void
+    let aiProviders: [AIProviderSummary]
+    let referenceDate: Date
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.job == rhs.job && lhs.agent == rhs.agent && lhs.displayedStatus == rhs.displayedStatus
+            && lhs.statusLabel == rhs.statusLabel && lhs.aiProviders == rhs.aiProviders
+            && lhs.referenceDate == rhs.referenceDate
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button(action: onOpen) {
-                HStack(spacing: 8) {
-                    HStack(alignment: .top, spacing: 11) {
-                        JobModeIcon(mode: job.mode, isRunning: isRunning)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text(modeText))
+        HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 11) {
+                JobModeIcon(mode: job.mode, isRunning: isRunning)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(modeText))
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            title
-                            metadata
-                            statusAndTime
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    Image(systemName: "chevron.right")
-                        .font(.sophia(.compact, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    metadata
+                    statusAndTime
                 }
-                .padding(.leading, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("job-\(job.id)")
 
-            Button(action: onShowActions) {
-                Image(systemName: "ellipsis")
-                    .font(.sophia(.control, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(job.displayTitle) 的任务操作")
-            .accessibilityIdentifier("job-more-\(job.id)")
+            Image(systemName: "chevron.right")
+                .font(.sophia(.compact, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .accessibilityHidden(true)
         }
-        .padding(.trailing, 4)
+        .padding(.leading, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var title: some View {
@@ -1528,16 +1547,21 @@ private struct JobRow: View {
     }
 
     private var statusAndTime: some View {
-        ViewThatFits(in: .horizontal) {
+        let label = updatedTimeLabel
+        let time = Text(label)
+            .font(.sophia(.compact).monospacedDigit())
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .accessibilityLabel("更新于 \(label)")
+        return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 statusBadge
-                updateTime
+                time
             }
             .fixedSize(horizontal: true, vertical: false)
 
             VStack(alignment: .leading, spacing: 3) {
                 statusBadge
-                updateTime
+                time
             }
         }
     }
@@ -1548,11 +1572,6 @@ private struct JobRow: View {
             tint: isRunning ? SophiaTheme.chartBlue : SophiaTheme.statusColor(displayedStatus),
             isRunning: isRunning
         )
-    }
-
-    private var updateTime: some View {
-        JobUpdatedTime(timestamp: job.updatedAt)
-            .foregroundStyle(SophiaTheme.secondaryText)
     }
 
     private var agentMetadata: some View {
@@ -1578,12 +1597,17 @@ private struct JobRow: View {
     }
 
     private var metadataBottomLine: some View {
-        HStack(spacing: 6) {
+        let modelName = AIProviderConfigurationDisplay.modelName(
+            job.modelId,
+            aiProviderReference: job.aiProviderId,
+            aiProviders: aiProviders
+        ) ?? fallbackModelName
+        return HStack(spacing: 6) {
             JobMetadataLabel(
-                text: modelName ?? fallbackModelName,
+                text: modelName,
                 systemImage: "cpu",
                 color: SophiaTheme.secondaryText,
-                accessibilityLabel: "模型，\(modelName ?? fallbackModelName)"
+                accessibilityLabel: "模型，\(modelName)"
             )
             .layoutPriority(1)
 
@@ -1620,27 +1644,19 @@ private struct JobRow: View {
     }
 
     private var fallbackModelName: String {
-        if let modelID = job.modelId?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !modelID.isEmpty {
-            return modelID
-        }
-        if let aiProviderID = job.aiProviderId?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !aiProviderID.isEmpty {
-            return aiProviderID
-        }
-        return job.mode == "graph" ? "按节点配置" : "未记录模型"
+        displayValue(job.aiProviderId) ?? (job.mode == "graph" ? "按节点配置" : "未记录模型")
     }
 
     private var aiProviderDisplayName: String? {
-        if let aiProviderName = aiProviderName?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !aiProviderName.isEmpty {
-            return aiProviderName
-        }
-        if let aiProviderID = job.aiProviderId?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !aiProviderID.isEmpty {
-            return aiProviderID
-        }
-        return nil
+        guard let reference = displayValue(job.aiProviderId) else { return nil }
+        let provider = aiProviders.first { $0.aiProviderId == reference || $0.type == reference }
+        return displayValue(provider?.displayName) ?? displayValue(provider?.type)
+            ?? displayValue(provider?.aiProviderId) ?? reference
+    }
+
+    private func displayValue(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 
     private var agentColor: Color {
@@ -1648,11 +1664,22 @@ private struct JobRow: View {
     }
 
     private var isRunning: Bool {
-        ["running", "stepStopping", "sessionStopping"].contains(displayedStatus)
+        displayedStatus == "running" || displayedStatus == "stepStopping" || displayedStatus == "sessionStopping"
     }
 
     private var isPinned: Bool {
         (job.pinnedAt ?? 0) > 0
+    }
+
+    private var updatedTimeLabel: String {
+        guard job.updatedAt > 0 else { return "—" }
+        let updatedAt = job.updatedAt.sophiaDate
+        let calendar = Calendar.autoupdatingCurrent
+        let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: updatedAt)
+        let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        if calendar.isDate(updatedAt, inSameDayAs: referenceDate) { return clock }
+        let date = String(format: "%02d-%02d", parts.month ?? 0, parts.day ?? 0)
+        return "\(date) \(clock)"
     }
 }
 
@@ -1768,30 +1795,6 @@ private struct JobModeGlyph: Shape {
     }
 }
 
-private struct JobUpdatedTime: View {
-    let timestamp: Int64
-
-    var body: some View {
-        TimelineView(.everyMinute) { context in
-            let label = timeLabel(relativeTo: context.date)
-            Text(label)
-                .font(.sophia(.compact).monospacedDigit())
-                .accessibilityLabel("更新于 \(label)")
-        }
-    }
-
-    private func timeLabel(relativeTo now: Date) -> String {
-        guard timestamp > 0 else { return "—" }
-        let updatedAt = timestamp.sophiaDate
-        let calendar = Calendar.autoupdatingCurrent
-        let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: updatedAt)
-        let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-        if calendar.isDate(updatedAt, inSameDayAs: now) { return clock }
-        let date = String(format: "%02d-%02d", parts.month ?? 0, parts.day ?? 0)
-        return "\(date) \(clock)"
-    }
-}
-
 private struct DashboardConnectionStatus {
     let state: AppModel.ConnectionState
     let isRefreshing: Bool
@@ -1812,6 +1815,7 @@ private struct DashboardConnectionStatus {
 
 private struct DashboardConnectionView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var lastSync: Date?
 
     var body: some View {
         NavigationStack {
@@ -1864,6 +1868,7 @@ private struct DashboardConnectionView: View {
         }
         .presentationDetents([.medium, .large])
         .sophiaSheetStyle()
+        .onReceive(model.syncTimestamps) { lastSync = $0 }
     }
 
     private var statusCard: some View {
@@ -1879,7 +1884,7 @@ private struct DashboardConnectionView: View {
                 Text(status.cacheLabel)
                     .font(.sophia(.detail))
                     .foregroundStyle(SophiaTheme.secondaryText)
-                if let date = state.lastSuccessfulSyncAt {
+                if let date = lastSync ?? state.lastSuccessfulSyncAt {
                     Text("\("最后成功同步".localizedForApp) · \(date.formatted(date: .abbreviated, time: .shortened))")
                         .font(.sophia(.detail))
                         .foregroundStyle(SophiaTheme.secondaryText)

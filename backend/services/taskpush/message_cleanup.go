@@ -25,6 +25,11 @@ func (s *Service) RemoveHistoryMessage(entry repository.PushMessageHistoryEntry,
 	s.messagesMu.Lock()
 	defer s.messagesMu.Unlock()
 	removed, err := s.messages.RemoveHistoryMessage(entry, before)
+	if removed {
+		s.messageIndex.mu.Lock()
+		s.messageIndex.changed(entry.UserID)
+		s.messageIndex.mu.Unlock()
+	}
 	if !removed || s.repo == nil {
 		return removed, err
 	}

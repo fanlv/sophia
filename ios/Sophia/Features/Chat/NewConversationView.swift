@@ -2,6 +2,21 @@ import SwiftUI
 import UIKit
 
 struct ChatRoute: Hashable {
+    struct PrefetchedDetail: Hashable {
+        let detail: JobDetail
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.detail.id == rhs.detail.id && lhs.detail.updatedAt == rhs.detail.updatedAt
+                && lhs.detail.lastEventSeq == rhs.detail.lastEventSeq
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(detail.id)
+            hasher.combine(detail.updatedAt)
+            hasher.combine(detail.lastEventSeq)
+        }
+    }
+
     let summary: JobSummary
     var initialMessage: String?
     /// Stable across SwiftUI destination/view-model reconstruction so the
@@ -14,6 +29,7 @@ struct ChatRoute: Hashable {
     var initialImagePaths: [String]?
     var initialFileAttachments: [FileAttachment]?
     var targetSessionID: String?
+    var prefetchedDetail: PrefetchedDetail?
 
     init(
         summary: JobSummary,
@@ -25,7 +41,8 @@ struct ChatRoute: Hashable {
         thoughtLevelID: String? = nil,
         initialImagePaths: [String]? = nil,
         initialFileAttachments: [FileAttachment]? = nil,
-        targetSessionID: String? = nil
+        targetSessionID: String? = nil,
+        prefetchedDetail: JobDetail? = nil
     ) {
         self.summary = summary
         self.initialMessage = initialMessage
@@ -37,6 +54,7 @@ struct ChatRoute: Hashable {
         self.initialImagePaths = initialImagePaths
         self.initialFileAttachments = initialFileAttachments
         self.targetSessionID = targetSessionID
+        self.prefetchedDetail = prefetchedDetail.map(PrefetchedDetail.init)
     }
 }
 

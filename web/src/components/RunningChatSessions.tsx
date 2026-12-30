@@ -12,6 +12,7 @@ export interface RunningChatSession {
   jobId: string;
   agentId: string;
   mode?: 'interactive' | 'graph';
+  status?: 'running' | 'pending';
   sessionId: string;
   scheduleId?: string;
   title: string;
@@ -81,6 +82,7 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
   const sessionButton = (session: RunningChatSession, preview: boolean) => {
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
     const sessionTitle = session.title.trim() || t('groupChat.runningSessions.untitled');
+    const pending = session.status === 'pending';
     return (
       <button className="running-chat-session" type="button" key={session.jobId}
         data-session-id={session.sessionId} title={preview ? `${agentName} · ${sessionTitle}` : sessionTitle}
@@ -91,10 +93,12 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
         <AgentAvatar name={agentName} avatarUrl={session.agent.avatarUrl} color={session.agent.color} size={24} />
         <span className="running-chat-session-details">
           <span className="running-chat-session-title">{sessionTitle}</span>
-          {preview && (
+          {(preview || pending) && (
             <span className="running-chat-session-meta">
-              <span className="running-chat-session-agent">{agentName}</span>
-              <DurationBadge key={session.startedAt} startedAt={session.startedAt} />
+              {preview && <span className="running-chat-session-agent">{agentName}</span>}
+              {pending
+                ? <span className="running-chat-session-pending">{t('groupChat.runningSessions.pending')}</span>
+                : <DurationBadge key={session.startedAt} startedAt={session.startedAt} />}
             </span>
           )}
         </span>

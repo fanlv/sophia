@@ -261,13 +261,14 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 		}
 	}
 	excludeScheduled := string(c.Query("excludeScheduled")) == "true"
+	includeActive := cursor == "" && c.Query("includeActive") == "true"
 
 	// Build a weak ETag from the agent-scoped job-list version only.
 	// Cursor and excludeScheduled keep different pages / filters from sharing
 	// one. Daily usage stats are intentionally not folded in, so stats writes do
 	// not cause high-frequency list cache invalidation.
 	jobsVersion := h.jobService.AgentListVersion(wsID)
-	etag := fmt.Sprintf(`W/"%x:%x:%d:%s:%d:%t"`, wsID, environmentID, jobsVersion, cursor, limit, excludeScheduled)
+	etag := fmt.Sprintf(`W/"%x:%x:%d:%s:%d:%t:%t"`, wsID, environmentID, jobsVersion, cursor, limit, excludeScheduled, includeActive)
 	c.Header("Cache-Control", "no-cache, must-revalidate")
 	c.Header("ETag", etag)
 	if ifNoneMatch := string(c.GetHeader("If-None-Match")); ifNoneMatch == etag {
@@ -275,11 +276,14 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	summaries, nextCursor, hasMore, _ := h.jobService.ListByEnvironmentPaged(wsID, environmentID, cursor, limit, excludeScheduled)
+	summaries, nextCursor, hasMore, _, active := h.jobService.ListByEnvironmentPaged(wsID, environmentID, cursor, limit, excludeScheduled, includeActive)
 	principal, _ := CurrentPrincipal(c)
 	if !h.authService.HasPermission(principal, auth.PermissionJobShare) {
 		for i := range summaries {
 			summaries[i].ShareToken = ""
+		}
+		for i := range active {
+			active[i].ShareToken = ""
 		}
 	}
 
@@ -288,13 +292,17 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 		dailyStats = h.collectDailyStats(ctx, wsID, summaries)
 	}
 
-	c.JSON(http.StatusOK, model.ListJobsResponse{
+	result := model.ListJobsResponse{
 		Jobs:       summaries,
 		NextCursor: nextCursor,
 		HasMore:    hasMore,
 		Version:    jobsVersion,
 		DailyStats: dailyStats,
-	})
+	}
+	if includeActive {
+		result.ActiveJobs = &active
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // collectDailyStats builds the per-day totals for the page returned by

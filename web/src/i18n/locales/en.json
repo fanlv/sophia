@@ -2569,6 +2569,7 @@
       "title": "Group chat",
       "runningSessions": {
         "title": "Running conversations",
+        "pending": "pedding",
         "staleCount": "Last seen running {{count}}",
         "viewAll": "View all",
         "viewAllCount": "View all ({{count}})",

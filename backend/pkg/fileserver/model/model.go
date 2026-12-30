@@ -19,7 +19,8 @@ type FileWriteRequest struct {
 }
 
 type FileListRequest struct {
-	Path string `json:"path" vd:"len($)>0"`
+	Path            string `json:"path" vd:"len($)>0"`
+	DirectoriesOnly bool   `json:"directoriesOnly,omitempty"`
 }
 
 type FileListResult struct {

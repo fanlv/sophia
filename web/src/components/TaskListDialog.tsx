@@ -18,12 +18,10 @@ function getJobTitle(job: JobSummary): string {
   return job.title?.trim() || '';
 }
 
-function formatJobTime(updatedAt: number, locale?: string): string {
+function formatJobTime(updatedAt: number, formatter: Intl.DateTimeFormat): string {
   if (!updatedAt) return '—';
-  return new Date(updatedAt).toLocaleString(locale || undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const date = new Date(updatedAt);
+  return Number.isNaN(date.getTime()) ? date.toString() : formatter.format(date);
 }
 
 function getJobDayKey(updatedAt: number): string {
@@ -135,28 +133,31 @@ interface JobHistoryRowProps {
   job: JobSummary;
   modelLabel: string | null;
   agentName?: string;
+  timeFormatter: Intl.DateTimeFormat;
   onSelect: (jobId: string, agentId?: string) => void;
   onPin?: (e: React.MouseEvent, job: JobSummary) => void;
   onDelete?: (e: React.MouseEvent, job: JobSummary) => void;
 }
 
-const JobHistoryRow = memo(function JobHistoryRow({ job, modelLabel, agentName, onSelect, onPin, onDelete }: JobHistoryRowProps) {
-  const { t, i18n } = useTranslation();
+const JobHistoryRow = memo(function JobHistoryRow({ job, modelLabel, agentName, timeFormatter, onSelect, onPin, onDelete }: JobHistoryRowProps) {
+  const { t } = useTranslation();
   const titleId = useId();
   const title = getJobTitle(job) || t('home.untitledJob');
   const modeLabel = t(job.mode === 'graph' ? 'home.graphJob' : 'home.chatJob');
-  const statusLabel = t([`timers.status.${job.status}`, `graph.status.${job.status}`], { defaultValue: job.status });
+  const status = job.graphStatus || job.status;
+  const statusLabel = t([`timers.status.${status}`, `graph.status.${status}`], { defaultValue: status });
+  const running = status === 'running' || status === 'stepStopping' || status === 'sessionStopping';
   const wsColor = job.agentId ? agentColor(job.agentId) : undefined;
   const isPinned = (job.pinnedAt ?? 0) > 0;
   const pinLabel = t(isPinned ? 'home.unpinJob' : 'home.pinJob');
 
   return (
     <article
-      className={`home-job-history-row${job.status === 'running' ? ' running' : ''}`}
+      className={`home-job-history-row${running ? ' running' : ''}`}
       data-testid="home-job-history-row"
       data-job-id={job.id}
       data-job-mode={job.mode || 'interactive'}
-      data-job-status={job.status}
+      data-job-status={status}
       data-pinned={isPinned ? 'true' : 'false'}
     >
       <a
@@ -174,7 +175,7 @@ const JobHistoryRow = memo(function JobHistoryRow({ job, modelLabel, agentName, 
           {getJobIcon(job)}
         </span>
         <span className="home-job-history-row-status-icon" id={`${titleId}-status`} role="img" aria-label={statusLabel} title={statusLabel}>
-          {getJobStatusIcon(job.status)}
+          {getJobStatusIcon(status)}
         </span>
         <span className="home-job-history-row-title" id={titleId} title={title}>{title}</span>
         <span className="home-job-history-row-meta" id={`${titleId}-metadata`}>
@@ -198,7 +199,7 @@ const JobHistoryRow = memo(function JobHistoryRow({ job, modelLabel, agentName, 
           {modelLabel && <span className="home-job-history-row-model" title={modelLabel}>{modelLabel}</span>}
           <span className="home-job-history-row-time">
             <ClockIcon className="home-job-history-row-time-icon" />
-            {formatJobTime(job.updatedAt, i18n.resolvedLanguage || i18n.language)}
+            {formatJobTime(job.updatedAt, timeFormatter)}
           </span>
         </span>
       </a>
@@ -272,6 +273,11 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
     return () => observer.disconnect();
   }, [hasMoreJobs, isLoadingMoreJobs, loadMoreJobs]);
 
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const timeFormatter = useMemo(() => new Intl.DateTimeFormat(locale || undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  }), [locale]);
   const wsNameById = useMemo(() => new Map(agents.map((ws) => [ws.id, ws.title])), [agents]);
 
   // modelId -> human-readable name map; rebuilt only when AI Providers change.
@@ -400,7 +406,7 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
               return (
                 <section key={group.dayKey} className="home-job-day-group">
                   <div className="home-job-day-divider">
-                    <span className="home-job-day-divider-text">{formatJobDayLabel(group.dayKey, i18n.resolvedLanguage || i18n.language)}</span>
+                    <span className="home-job-day-divider-text">{formatJobDayLabel(group.dayKey, locale)}</span>
                     {dayStatsLabel && <span className="home-job-day-divider-stats" title={dayStatsLabel}>{dayStatsLabel}</span>}
                     <span className="home-job-day-divider-count">{group.items.length}</span>
                   </div>
@@ -411,6 +417,7 @@ export function TaskListDialog({ taskList, agents, aiProviders, currentJobId, on
                         job={job}
                         modelLabel={getJobModelLabel(job)}
                         agentName={job.agentId ? wsNameById.get(job.agentId) || job.agentId : undefined}
+                        timeFormatter={timeFormatter}
                         onSelect={handleJobSelect}
                         onPin={canManageJobs ? handleJobPinClick : undefined}
                         onDelete={canManageJobs ? handleJobDeleteClick : undefined}

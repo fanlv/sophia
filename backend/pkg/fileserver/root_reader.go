@@ -66,7 +66,7 @@ func (r rootFileReader) FileList(req *fsmodel.FileListRequest) (*fsmodel.FileLis
 	entries = slices.DeleteFunc(entries, func(entry fs.DirEntry) bool {
 		return !entry.IsDir() && !entry.Type().IsRegular()
 	})
-	return fileListResult(req.Path, entries), nil
+	return fileListResult(req, entries), nil
 }
 
 func (r rootFileReader) FileDownload(path string) (*os.File, error) {

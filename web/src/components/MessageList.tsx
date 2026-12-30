@@ -4,7 +4,7 @@ import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
 import type { SessionMessageTarget } from '../types/message';
-import { projectChatTimeline, timelineTurnStart } from '../utils/chatTimeline';
+import { createChatTimelineProjector, timelineTurnStart } from '../utils/chatTimeline';
 import { focusTimelineRow } from '../utils/chatTimelineScroll';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
@@ -179,6 +179,7 @@ export function MessageList({
   const [openToolGroups, setOpenToolGroups] = useState(() => new Set<string>());
   const [openToolCalls, setOpenToolCalls] = useState(() => new Set<string>());
   const [openProcesses, setOpenProcesses] = useState(() => new Set<string>());
+  const [projectTimeline] = useState(createChatTimelineProjector);
   const pendingJumpRef = useRef<MessageJump | null>(null);
   const revealedTargetRef = useRef<SessionMessageTarget | undefined>(undefined);
   const [seekResult, setSeekResult] = useState<{ target: SessionMessageTarget; error?: string }>();
@@ -197,8 +198,7 @@ export function MessageList({
   let pinnedHeadCount = 0;
   while (pinnedHeadCount < messages.length && messages[pinnedHeadCount].roundHeadPinned === true) pinnedHeadCount++;
   const bodyMessageCount = messages.length - pinnedHeadCount;
-  // Once history is revealed, keep its starting point when new rows arrive
-  // and when the reader returns to the bottom.
+  // While reading revealed history, hold the start across streaming updates.
   const currentWindow = timelineWindow.contextKey === scrollContextKey ? timelineWindow : undefined;
   const anchoredIndex = currentWindow?.firstMessageId
     ? messages.findIndex((message) => message.id === currentWindow.firstMessageId)
@@ -235,7 +235,7 @@ export function MessageList({
     return () => observer.disconnect();
   }, [canScrollTimeline, hasTimelineContent]);
 
-  const { rows: timelineRows, phase, hasLiveProcess } = useMemo(() => projectChatTimeline([
+  const { rows: timelineRows, phase, hasLiveProcess } = useMemo(() => projectTimeline([
     ...messages.slice(0, pinnedHeadCount),
     ...messages.slice(firstVisibleMessageIndex),
   ], openProcesses, {
@@ -243,7 +243,7 @@ export function MessageList({
     hasUnloadedEarlier: hasMoreEarlier && firstVisibleMessageIndex === pinnedHeadCount,
     isRunning: isLoading,
     activeRoundStartedAt,
-  }), [activeRoundStartedAt, firstVisibleMessageIndex, hasMoreEarlier, isLoading, messages, openProcesses, pinnedHeadCount, timelineSessionId]);
+  }), [activeRoundStartedAt, firstVisibleMessageIndex, hasMoreEarlier, isLoading, messages, openProcesses, pinnedHeadCount, projectTimeline, timelineSessionId]);
   const userMessages = useMemo(() => messages.filter((message) => message.role === MessageRoleEnum.USER), [messages]);
   const shareInfo = useMemo(() => shareToken && jobId ? { shareToken, jobId } : null, [jobId, shareToken]);
 
@@ -270,13 +270,14 @@ export function MessageList({
   }, [messages]);
 
   const markFollowing = useCallback(() => {
+    if (userScrolledUpRef.current) setTimelineWindow({ contextKey: scrollContextKey });
     userScrolledUpRef.current = false;
     browsingFingerprintRef.current = null;
     hasPendingNewMessagesRef.current = false;
     pendingPrependAnchorRef.current = null;
     if (earlierPageRequestRef.current) earlierPageRequestRef.current.anchor = null;
     setScrollUiVersion((v) => v + 1);
-  }, []);
+  }, [scrollContextKey]);
 
   const beginBrowsing = useCallback(() => {
     if (userScrolledUpRef.current) return;

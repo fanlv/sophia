@@ -139,6 +139,7 @@ type Handler struct {
 	recentDirsService        agent.RecentDirsService
 	userInputService         userinput.Service
 	transcriptStore          session.TranscriptStore
+	groupChatSnapshots       groupChatSnapshots
 	sessionFavorites         *session.Favorites
 	agentService             agent.Catalog
 	environments             *environments.Service

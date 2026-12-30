@@ -32,6 +32,7 @@ type Service struct {
 	messages     *repository.PushMessageRepo
 	messagesErr  error
 	messagesMu   sync.RWMutex
+	messageIndex pushMessageIndex
 	authorize    func(sessionHash, userID string) (bool, error)
 	userIsActive func(userID string) bool
 	lookupJob    func(jobID string) (*model.Job, bool)
@@ -56,7 +57,8 @@ func NewService(authorize func(string, string) (bool, error), userIsActive func(
 	service := &Service{
 		repo: repo, repoErr: repoErr,
 		messages: messages, messagesErr: messagesErr,
-		authorize: authorize, userIsActive: userIsActive, lookupJob: lookupJob,
+		messageIndex: pushMessageIndex{epoch: uuid.NewString(), accountVersions: make(map[string]uint64)},
+		authorize:    authorize, userIsActive: userIsActive, lookupJob: lookupJob,
 		observed: make(map[string]model.TaskPushEvent), wake: make(chan struct{}, 1),
 	}
 	service.initializeKeys()
