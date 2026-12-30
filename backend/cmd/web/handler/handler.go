@@ -140,6 +140,7 @@ type Handler struct {
 	userInputService         userinput.Service
 	transcriptStore          session.TranscriptStore
 	groupChatSnapshots       groupChatSnapshots
+	homeChatConfirmations    *repository.HomeChatConfirmationsRepo
 	sessionFavorites         *session.Favorites
 	agentService             agent.Catalog
 	environments             *environments.Service
@@ -304,6 +305,10 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize session favorites: %w", err)
 	}
+	homeChatConfirmations, err := repository.NewHomeChatConfirmationsRepo()
+	if err != nil {
+		return nil, fmt.Errorf("initialize home chat confirmations: %w", err)
+	}
 
 	messagePresetSvc, err := messagepreset.NewService()
 	if err != nil {
@@ -392,6 +397,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		recentDirsService:     recentDirs,
 		userInputService:      userinput.NewService(),
 		transcriptStore:       session.NewTranscriptStore(),
+		homeChatConfirmations: homeChatConfirmations,
 		sessionFavorites:      sessionFavorites,
 		agentService:          agents,
 		agents:                agents,

@@ -10,6 +10,7 @@ export interface GroupChatPage {
   revision: string;
   unchanged?: boolean;
   runningSessions?: RunningChatSession[];
+  endedSessions?: RunningChatSession[];
   serverTime?: number;
   jobVersions?: Record<string, string>;
   jobChanges?: Record<string, { replace?: boolean; removed?: Array<{ sessionId: string; id: string }> }>;
@@ -55,6 +56,7 @@ function removeJobs(page: GroupChatPage, ids: ReadonlySet<string>): GroupChatPag
     ...page,
     messages: page.messages.filter(row => !ids.has(row.jobId)),
     runningSessions: page.runningSessions?.filter(session => !ids.has(session.jobId)),
+    endedSessions: page.endedSessions?.filter(session => !ids.has(session.jobId)),
   };
 }
 
@@ -257,7 +259,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       if (page.serverTime) serverClock.current = { serverTime: page.serverTime, receivedAt: performance.now() };
       setLoadError('');
       if (page.unchanged) return;
-      syncSessionCards(page.runningSessions ?? [], page.deletedJobs ?? [], page.serverTime);
+      syncSessionCards(page.runningSessions ?? [], page.endedSessions ?? []);
       const head = mergeHead(previous, page);
       polledHead.current = head;
       setHistory(previous => ({ ...previous, live: replaceHead(previous.live, head) }));

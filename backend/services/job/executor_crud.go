@@ -290,8 +290,7 @@ func (s *serviceImpl) ListGroupChatJobs(before string, limit int) []*model.Job {
 	return jobs
 }
 
-func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
-	sessions := make([]model.RunningChatSession, 0)
+func (s *serviceImpl) ListHomeChatSessions(confirmed map[string]int64) (running, ended []model.RunningChatSession) {
 	s.mu.RLock()
 	for _, job := range s.jobs {
 		if job.Deleted {
@@ -301,53 +300,71 @@ func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
 			JobID: job.ID, AgentID: job.AgentID, Mode: job.Mode, ScheduleID: job.ScheduleID,
 			Status: job.Status, Title: job.Title, Agent: job.Agent,
 		}
-		if job.Status != model.JobStatusRunning {
-			if job.Mode != model.JobModeInteractive || job.MessageQueuePaused {
-				continue
-			}
-			index := firstWaitingQueueIndex(job.MessageQueue)
-			if index < 0 {
-				continue
-			}
-			item := &job.MessageQueue[index]
-			if item.State != model.QueuedMessageStateQueued || item.Wait == nil {
-				continue
-			}
-			switch item.Wait.Reason {
-			case model.MessageQueueWaitQuota, model.MessageQueueWaitAccount, model.MessageQueueWaitDispatch:
-			default:
-				continue
-			}
-			// The queue can still own the next turn after the last run ends.
-			session.Status = model.JobStatusPending
-			session.WaitReason = item.Wait.Reason
-			sessions = append(sessions, session)
+		if s.activeHomeChatSession(job, &session) {
+			running = append(running, session)
 			continue
 		}
+		completion := job.HomeChatCompletion
+		if completion.Version <= confirmed[job.ID] || job.ScheduleID != "" ||
+			(job.Mode == model.JobModeGraph && job.GraphRunID == "") {
+			continue
+		}
+		session.Status = ""
+		session.StartedAt = completion.StartedAt
+		session.SessionID = completion.SessionID
+		session.CompletionVersion = completion.Version
+		ended = append(ended, session)
+	}
+	s.mu.RUnlock()
+	sortHomeChatSessions(running)
+	sortHomeChatSessions(ended)
+	return running, ended
+}
+
+func (s *serviceImpl) activeHomeChatSession(job *model.Job, session *model.RunningChatSession) bool {
+	if job.Status == model.JobStatusRunning {
 		session.StartedAt = job.StartedAt
 		switch job.Mode {
 		case model.JobModeInteractive:
-			if buffer := s.bus.get(job.ID); buffer != nil {
-				session.SessionID = buffer.roundSession(job.StartedAt)
-			}
-			if session.SessionID == "" && job.ScheduleID == "" {
-				continue
-			}
+			session.SessionID = s.runningChatSessionID(job)
+			return session.SessionID != "" || job.ScheduleID != ""
 		case model.JobModeGraph:
-			if job.GraphRunID == "" {
-				continue
-			}
 			switch job.GraphStatus {
 			case model.GraphRunStatusRunning, model.GraphRunStatusStepStopping, model.GraphRunStatusSessionStopping:
-			default:
-				continue
+				return job.GraphRunID != ""
 			}
-		default:
-			continue
 		}
-		sessions = append(sessions, session)
+		return false
 	}
-	s.mu.RUnlock()
+	if job.Mode != model.JobModeInteractive || job.MessageQueuePaused {
+		return false
+	}
+	index := firstWaitingQueueIndex(job.MessageQueue)
+	if index < 0 {
+		return false
+	}
+	item := &job.MessageQueue[index]
+	if item.State != model.QueuedMessageStateQueued || item.Wait == nil {
+		return false
+	}
+	switch item.Wait.Reason {
+	case model.MessageQueueWaitQuota, model.MessageQueueWaitAccount, model.MessageQueueWaitDispatch:
+		// The queue can still own the next turn after the last run ends.
+		session.Status = model.JobStatusPending
+		session.WaitReason = item.Wait.Reason
+		return true
+	}
+	return false
+}
+
+func (s *serviceImpl) runningChatSessionID(job *model.Job) string {
+	if buffer := s.bus.get(job.ID); buffer != nil {
+		return buffer.roundSession(job.StartedAt)
+	}
+	return ""
+}
+
+func sortHomeChatSessions(sessions []model.RunningChatSession) {
 	sort.Slice(sessions, func(i, j int) bool {
 		a, b := sessions[i], sessions[j]
 		if a.Status != b.Status {
@@ -367,7 +384,6 @@ func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
 		}
 		return a.JobID < b.JobID
 	})
-	return sessions
 }
 
 type jobCursor struct {

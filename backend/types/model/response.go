@@ -384,16 +384,17 @@ func (j JobSummary) IsActive() bool {
 }
 
 type RunningChatSession struct {
-	JobID      string           `json:"jobId"`
-	AgentID    string           `json:"agentId"`
-	Mode       JobMode          `json:"mode"`
-	Status     JobStatus        `json:"status"`
-	WaitReason string           `json:"waitReason,omitempty"`
-	SessionID  string           `json:"sessionId"`
-	ScheduleID string           `json:"scheduleId,omitempty"`
-	Title      string           `json:"title"`
-	Agent      JobAgentIdentity `json:"agent"`
-	StartedAt  int64            `json:"startedAt"`
+	JobID             string           `json:"jobId"`
+	AgentID           string           `json:"agentId"`
+	Mode              JobMode          `json:"mode"`
+	Status            JobStatus        `json:"status,omitempty"`
+	WaitReason        string           `json:"waitReason,omitempty"`
+	SessionID         string           `json:"sessionId"`
+	ScheduleID        string           `json:"scheduleId,omitempty"`
+	Title             string           `json:"title"`
+	Agent             JobAgentIdentity `json:"agent"`
+	StartedAt         int64            `json:"startedAt"`
+	CompletionVersion int64            `json:"completionVersion,omitempty"`
 }
 
 // DailyStatsEntry is the per-day total exposed alongside the job list.

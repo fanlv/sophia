@@ -2632,6 +2632,10 @@ struct SessionFavoriteRequest: Encodable, Sendable {
     let favorite: Bool
 }
 
+struct HomeChatConfirmationRequest: Encodable, Sendable {
+    let version: Int64
+}
+
 struct GroupChatPage: Decodable, Sendable {
     struct Change: Decodable, Sendable {
         struct Row: Decodable, Sendable {
@@ -2649,6 +2653,7 @@ struct GroupChatPage: Decodable, Sendable {
     let unchanged: Bool?
     let runningSessions: [RunningChatSession]?
     let serverTime: Int64?
+    var endedSessions: [RunningChatSession]? = nil
     var jobVersions: [String: String]? = nil
     var jobChanges: [String: Change]? = nil
     var deletedJobs: [String]? = nil
@@ -2664,6 +2669,7 @@ struct RunningChatSession: Codable, Equatable, Identifiable, Sendable {
     let title: String
     let agent: JobAgentIdentity
     let startedAt: Int64
+    var completionVersion: Int64? = nil
 
     var id: String { jobId }
     var isPending: Bool { status == "pending" }
@@ -2674,7 +2680,8 @@ struct ChatSessionCard: Codable, Equatable, Identifiable, Sendable {
     var ended = false
 
     var id: String {
-        "\(session.jobId):\(session.isPending ? "pending" : String(session.startedAt))"
+        if ended, let version = session.completionVersion { return "\(session.jobId):ended:\(version)" }
+        return "\(session.jobId):\(session.isPending ? "pending" : String(session.startedAt))"
     }
 
     static func latestPerJob(_ cards: [Self]) -> [Self] {
@@ -2683,7 +2690,9 @@ struct ChatSessionCard: Codable, Equatable, Identifiable, Sendable {
             let jobID = card.session.jobId
             if let previous = byJob[jobID] {
                 let keepsPrevious = previous.ended == card.ended
-                    ? previous.session.startedAt >= card.session.startedAt : !previous.ended
+                    ? (previous.session.completionVersion ?? previous.session.startedAt) >=
+                        (card.session.completionVersion ?? card.session.startedAt)
+                    : !previous.ended
                 if keepsPrevious { continue }
             }
             byJob[jobID] = card

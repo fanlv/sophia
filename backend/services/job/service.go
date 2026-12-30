@@ -30,7 +30,7 @@ type Service interface {
 	GetWithSnapshotSeq(jobID string) (*model.Job, uint64, bool)
 	List() []*model.Job
 	ListGroupChatJobs(before string, limit int) []*model.Job
-	ListRunningChatSessions() []model.RunningChatSession
+	ListHomeChatSessions(confirmed map[string]int64) (running, ended []model.RunningChatSession)
 	ListByAgent(wsID string) []*model.Job
 	// HistoryCleanupCandidates returns old, idle records and the number of
 	// matching records still running or holding queued messages. An empty

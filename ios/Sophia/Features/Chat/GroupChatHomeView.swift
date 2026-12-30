@@ -212,7 +212,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             return GroupChatPage(messages: retained + update.messages, nextCursor: update.nextCursor,
                                  revision: update.revision, unchanged: nil, runningSessions: update.runningSessions,
-                                 serverTime: update.serverTime, jobVersions: versions)
+                                 serverTime: update.serverTime, endedSessions: update.endedSessions, jobVersions: versions)
         }
 
         private static func updatedRowIDs(_ update: GroupChatPage) -> Set<String> {
@@ -227,6 +227,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             GroupChatPage(messages: page.messages.filter { !jobIDs.contains($0.jobId) }, nextCursor: page.nextCursor,
                           revision: page.revision, unchanged: page.unchanged,
                           runningSessions: page.runningSessions?.filter { !jobIDs.contains($0.jobId) }, serverTime: page.serverTime,
+                          endedSessions: page.endedSessions?.filter { !jobIDs.contains($0.jobId) },
                           jobVersions: page.jobVersions)
         }
     }
@@ -1908,13 +1909,27 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func hideSessionCard(_ card: ChatSessionCard) {
-        guard !hidingSessionCards.contains(where: { $0.card.id == card.id }),
+        guard let version = card.session.completionVersion,
+              !hidingSessionCards.contains(where: { $0.card.id == card.id }),
               let index = visibleSessionCards.firstIndex(where: { $0.id == card.id && $0.ended }) else { return }
         hasBrowsedRunningSessions = true
         let item = HidingSessionCard(card: card, index: index)
         hidingSessionCards.append(item)
-        updateSessionCards(sessionCards.filter { $0.id != card.id || !$0.ended })
+        let generation = model.currentConnectionGeneration
         Task {
+            do {
+                try await model.apiClient().confirmHomeChatSession(jobID: card.session.jobId, version: version)
+            } catch {
+                guard model.currentConnectionGeneration == generation else { return }
+                hidingSessionCards.removeAll { $0.id == item.id }
+                model.present(error)
+                await refresh(loadContext)
+                return
+            }
+            guard model.currentConnectionGeneration == generation else { return }
+            // Discard any poll that started before this confirmation was saved.
+            timelineTracking.refreshGeneration &+= 1
+            updateSessionCards(sessionCards.filter { $0.id != card.id })
             try? await Task.sleep(for: .milliseconds(95))
             guard let index = hidingSessionCards.firstIndex(where: { $0.id == item.id }) else { return }
             withAnimation(.easeOut(duration: 0.075)) {
@@ -1924,6 +1939,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             withAnimation(.easeIn(duration: 0.13)) {
                 hidingSessionCards.removeAll { $0.id == item.id }
             }
+            if model.currentConnectionGeneration == generation { await refresh(loadContext) }
         }
     }
 
@@ -2006,20 +2022,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func syncSessionCards(_ page: GroupChatPage) {
-        let previous = sessionCardsAccount == model.conversationHomeAccount
-            ? storedSessionCards : model.restoreHomeSessionCards()
-        let deleted = Set(page.deletedJobs ?? [])
-        let sessions = (page.runningSessions ?? []).filter { !deleted.contains($0.jobId) }
-        var cards = ChatSessionCard.latestPerJob(sessions.map { ChatSessionCard(session: $0) })
-        let activeJobs = Set(cards.map(\.session.jobId))
-        // 已结束的卡片留在原来的位置，运行中的卡片沿用服务端顺序。
-        for (index, card) in previous.enumerated() {
-            let session = card.session
-            guard !session.isPending, session.scheduleId?.isEmpty != false,
-                  !activeJobs.contains(session.jobId), !deleted.contains(session.jobId) else { continue }
-            cards.insert(ChatSessionCard(session: card.session, ended: true), at: min(index, cards.count))
-        }
-        updateSessionCards(cards)
+        let sessions = (page.runningSessions ?? []) + (page.endedSessions ?? [])
+        updateSessionCards(sessions.map { ChatSessionCard(session: $0, ended: $0.completionVersion != nil) })
     }
 
     private func updateSessionCards(_ cards: [ChatSessionCard]) {

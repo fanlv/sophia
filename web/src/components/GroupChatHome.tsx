@@ -645,6 +645,23 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     }
   }
 
+  async function confirmSessionCard({ id, session }: ChatSessionCard) {
+    if (!session.completionVersion) return false;
+    setError('');
+    try {
+      await requestJSON(`/api/v1/job/${encodeURIComponent(session.jobId)}/home-chat-confirmation`, {
+        ...post({ version: session.completionVersion }), method: 'PUT', signal: AbortSignal.timeout(60_000),
+      });
+      removeSessionCards(card => card.id === id);
+      return true;
+    } catch (error) {
+      setError(String(error));
+      return false;
+    } finally {
+      void refresh();
+    }
+  }
+
   const handleJobDeleted = (jobId: string) => {
     const messageIds = new Set(rows.filter(row => row.jobId === jobId && row.role === MessageRoleEnum.USER).map(row => row.id));
     removeTimelineJob(jobId);
@@ -834,7 +851,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         <ServerClockProvider getServerNow={getServerNow}>
           <RunningChatSessions cards={sessionCards} stale={!!loadError || !head}
             onSelect={card => void openSessionCard(card)}
-            onConfirm={id => removeSessionCards(card => card.id === id && card.ended)} />
+            onConfirm={confirmSessionCard} />
         </ServerClockProvider>
       )}
       <div className="chatbot-main">

@@ -263,6 +263,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	jobGroup.PUT("/:jobId/title", permit(auth.PermissionJobManage), h.JobUpdateTitle)
 	jobGroup.POST("/:jobId/title/retry", permit(auth.PermissionJobManage), h.JobRetryTitle)
 	jobGroup.PUT("/:jobId/pin", permit(auth.PermissionJobManage), h.JobUpdatePin)
+	jobGroup.PUT("/:jobId/home-chat-confirmation", permit(auth.PermissionJobRead), h.ConfirmHomeChatSession)
 	jobGroup.PUT("/:jobId/sessions/:sessionId/favorite", permit(auth.PermissionJobRead), h.SetSessionFavorite)
 	jobGroup.POST("/:jobId/message", permit(auth.PermissionJobExecute), h.JobMessage)
 	jobGroup.GET("/:jobId/message/:messageId", permit(auth.PermissionJobRead), h.JobGetMessageReceipt)

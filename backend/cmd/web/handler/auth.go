@@ -191,6 +191,9 @@ func (h *Handler) UserDelete(ctx context.Context, c *app.RequestContext) {
 		if err := h.sessionFavorites.DeleteUserData(id); err != nil {
 			return fmt.Errorf("delete session favorites: %w", err)
 		}
+		if err := h.homeChatConfirmations.DeleteUserData(id); err != nil {
+			return fmt.Errorf("delete home chat confirmations: %w", err)
+		}
 		if err := h.readerLibrary.DeleteUserData(id); err != nil {
 			return fmt.Errorf("delete Reader data: %w", err)
 		}

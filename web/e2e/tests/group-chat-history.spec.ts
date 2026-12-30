@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { devices } from '@playwright/test'
 import { expect, test, type Page } from '../fixtures/test'
 import { e2eFrontendURL, installE2EAuthCookie } from '../fixtures/e2e-environment'
+import { graphFixtureProvider } from '../fixtures/graph'
 
 const isGroupChat = (url: URL) => url.pathname === '/api/v1/job/group-chat'
 
@@ -203,16 +205,22 @@ for (const outsideHead of [false, true]) {
       }],
     }
     let stopped = false
+    let confirmed = false
     await page.route(`**/api/v1/job/${session.jobId}/stop`, route => {
       stopped = true
       return route.fulfill({ json: { code: 0, status: 'stopped' } })
+    })
+    await page.route(`**/api/v1/job/${session.jobId}/home-chat-confirmation`, route => {
+      expect(route.request().postDataJSON()).toEqual({ version: 1 })
+      confirmed = true
+      return route.fulfill({ json: { code: 0 } })
     })
     await page.route(isGroupChat, route => {
       const query = new URL(route.request().url()).searchParams
       if (query.get('runningJobId') === session.jobId) {
         return route.fulfill({ json: { messages: [reply], nextCursor: '', revision: '' } })
       }
-      const revision = stopped ? 'stopped' : 'running'
+      const revision = confirmed ? 'confirmed' : stopped ? 'stopped' : 'running'
       const currentReply = stopped ? {
         ...reply, state: undefined, replying: undefined, finishedAt: session.startedAt + 1200,
         activity: [{ ...reply.activity[0], toolCallStatus: 'Placeholder' }],
@@ -222,6 +230,7 @@ for (const outsideHead of [false, true]) {
         : {
           messages: outsideHead ? recent : [{ ...question, state: stopped ? undefined : 'processing' }, currentReply, ...recent],
           runningSessions: stopped ? undefined : [session],
+          endedSessions: stopped && !confirmed ? [{ ...session, completionVersion: 1 }] : undefined,
           nextCursor: '', revision,
         } })
     })
@@ -274,21 +283,30 @@ for (const outsideHead of [false, true]) {
 
 test('home shows only the latest card for a job across runs', async ({ page }) => {
   const [question] = messages(1, 1)
-  const first = { ...question, title: 'Repeated job', startedAt: question.timestamp }
-  const second = { ...first, sessionId: 'second-session', startedAt: first.startedAt + 1000 }
-  const third = { ...first, sessionId: 'third-session', startedAt: second.startedAt + 1000 }
+  const first = { ...question, title: 'Repeated job', startedAt: question.timestamp, completionVersion: 1 }
+  const second = { ...first, sessionId: 'second-session', startedAt: first.startedAt + 1000, completionVersion: 2 }
+  const third = { ...first, sessionId: 'third-session', startedAt: second.startedAt + 1000, completionVersion: undefined }
   const { user } = await (await page.request.get('/api/v1/auth/me')).json()
   await page.addInitScript(({ userId, sessions }) => {
-    const cards = sessions.map(session => ({ id: `${session.jobId}:${session.startedAt}`, session, ended: true }))
+    const cards = sessions.map(session => ({ id: `${session.jobId}:ended:${session.completionVersion}`, session, ended: true }))
     localStorage.setItem(`sophia:home-session-cards:${userId}`, JSON.stringify({ cards }))
   }, { userId: user.id, sessions: [first, second] })
 
   const firstPoll = Promise.withResolvers<void>()
   let running = true
+  let attempts = 0
+  await page.route(`**/api/v1/job/${third.jobId}/home-chat-confirmation`, route => {
+    expect(route.request().postDataJSON()).toEqual({ version: 3 })
+    attempts++
+    if (attempts === 1) return route.fulfill({ status: 503, body: 'Confirmation storage unavailable' })
+    return route.fulfill({ json: { code: 0 } })
+  })
   await page.route(isGroupChat, async route => {
     await firstPoll.promise
     await route.fulfill({ json: {
-      messages: [], nextCursor: '', revision: running ? 'running' : 'ended', runningSessions: running ? [third] : [],
+      messages: [], nextCursor: '', revision: running ? 'running' : 'ended',
+      runningSessions: running ? [third] : [],
+      endedSessions: !running && attempts < 2 ? [{ ...third, completionVersion: 3 }] : [],
     } })
   })
 
@@ -309,8 +327,74 @@ test('home shows only the latest card for a job across runs', async ({ page }) =
   running = false
   await expect(preview.getByText('Ended', { exact: true })).toBeVisible()
   await expect(cards).toHaveCount(1)
-  await preview.getByRole('checkbox', { name: 'Mark “Repeated job” as seen' }).check()
+  const confirm = preview.getByRole('checkbox', { name: 'Mark “Repeated job” as seen' })
+  await confirm.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Confirmation storage unavailable' })).toContainText('HTTP 503')
+  await expect(confirm).not.toBeChecked()
+  await confirm.check()
   await expect(preview).toHaveCount(0)
+})
+
+test('home shares confirmations with an iOS client across turns', async ({ page, request }) => {
+  const provider = await graphFixtureProvider(request)
+  const created = await request.post('/api/v1/job/create', {
+    data: { agentId: 'agent-1', mode: 'interactive', aiProviderType: provider, groupChat: true },
+  })
+  expect(created.ok(), await created.text()).toBeTruthy()
+  const { jobId } = await created.json() as { jobId: string }
+  const jobPath = `/api/v1/job/${jobId}`
+  const title = 'Shared home confirmation'
+  const named = await request.put(`${jobPath}/title`, { data: { title } })
+  expect(named.ok(), await named.text()).toBeTruthy()
+
+  const iosHeaders = { 'X-Sophia-Client': 'ios' }
+  const iosHome = async (revision?: string) => {
+    const result = await request.get('/api/v1/job/group-chat', { headers: iosHeaders, params: { revision: revision ?? '' } })
+    expect(result.ok(), await result.text()).toBeTruthy()
+    const snapshot = await result.json()
+    const completion = snapshot.endedSessions?.find((session: { jobId: string }) => session.jobId === jobId)
+    return { revision: snapshot.revision as string, version: completion?.completionVersion as number | undefined }
+  }
+  const sendTurn = async (content: string) => {
+    const clientMessageId = randomUUID()
+    const result = await request.post(`${jobPath}/message`, {
+      data: { clientMessageId, messages: [{ id: clientMessageId, role: 'user', type: 'text', content }] },
+    })
+    expect(result.ok(), await result.text()).toBeTruthy()
+  }
+  const confirmFromIOS = async (version: number) => {
+    const result = await request.put(`${jobPath}/home-chat-confirmation`, { headers: iosHeaders, data: { version } })
+    expect(result.ok(), await result.text()).toBeTruthy()
+  }
+
+  await sendTurn('First confirmation turn')
+  await expect.poll(async () => (await iosHome()).version ?? 0).toBeGreaterThan(0)
+  await openGroupChat(page)
+  const preview = page.getByTestId('running-chat-sessions')
+  const confirm = preview.getByRole('checkbox', { name: `Mark “${title}” as seen` })
+  await expect(confirm).toBeVisible()
+  const first = await iosHome()
+  const firstVersion = first.version!
+  await confirm.check()
+  await expect(confirm).toHaveCount(0)
+  const afterWeb = await iosHome(first.revision)
+  expect(afterWeb.revision).not.toBe(first.revision)
+  expect(afterWeb.version).toBeUndefined()
+
+  await sendTurn('Second confirmation turn')
+  await expect.poll(async () => (await iosHome()).version ?? 0).toBeGreaterThan(firstVersion)
+  const secondVersion = (await iosHome()).version!
+  await confirmFromIOS(firstVersion)
+  expect((await iosHome()).version).toBe(secondVersion)
+  await expect(confirm).toBeVisible({ timeout: 8000 })
+  await confirmFromIOS(secondVersion)
+  await confirmFromIOS(firstVersion)
+  await expect(confirm).toHaveCount(0, { timeout: 8000 })
+  await expect(page.getByText('Second confirmation turn', { exact: true })).toBeVisible()
+  const reloaded = page.waitForResponse(response => isGroupChat(new URL(response.url())))
+  await page.reload()
+  await reloaded
+  await expect(confirm).toHaveCount(0)
 })
 
 test('scrolling to the top pages once and keeps the visible row across a head refresh', async ({ page }) => {

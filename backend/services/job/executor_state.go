@@ -44,7 +44,7 @@ func (s *serviceImpl) finishJob(ctx context.Context, job *model.Job) terminalSna
 	defer lock.Unlock()
 	s.mu.Lock()
 	resolution := s.applyTerminalStatusLocked(job, model.JobStatusCompleted)
-	snap := captureTerminalSnapshotLocked(job, model.RunOutcomeCompleted, "", s.nowMillis)
+	snap := s.captureTerminalSnapshotLocked(job, model.RunOutcomeCompleted, "")
 	s.mu.Unlock()
 	s.persistAndPublishTerminalUnderPersistLock(ctx, job, snap, jobRunActionFinish)
 	logLifecycleTerminal(ctx, job.ID, jobRunActionFinish, snap.finalStatus, snap.runOutcome, resolution, snap.failMessage)
@@ -73,7 +73,7 @@ func (s *serviceImpl) stopJob(ctx context.Context, job *model.Job) terminalSnaps
 	defer lock.Unlock()
 	s.mu.Lock()
 	resolution := s.applyTerminalStatusLocked(job, model.JobStatusStopped)
-	snap := captureTerminalSnapshotLocked(job, model.RunOutcomeStopped, "", s.nowMillis)
+	snap := s.captureTerminalSnapshotLocked(job, model.RunOutcomeStopped, "")
 	// A run deadline is recorded as stopped, but still requires confirmation before dispatch.
 	snap.messageQueueChanged = ctx.Err() == context.DeadlineExceeded && pauseMessageQueueAfterFailureLocked(job)
 	s.mu.Unlock()
@@ -106,7 +106,7 @@ func (s *serviceImpl) failJobWithQueueUpdate(ctx context.Context, job *model.Job
 		job.Progress.LastError = message
 	}
 	queueUpdated := updateQueue != nil && updateQueue()
-	snap := captureTerminalSnapshotLocked(job, model.RunOutcomeFailed, message, s.nowMillis)
+	snap := s.captureTerminalSnapshotLocked(job, model.RunOutcomeFailed, message)
 	snap.messageQueueChanged = queueUpdated || pauseMessageQueueAfterFailureLocked(job)
 	s.mu.Unlock()
 	s.persistAndPublishTerminalUnderPersistLock(ctx, job, snap, jobRunActionFail)
@@ -214,7 +214,7 @@ type terminalSnapshot struct {
 // concurrent locked readers (Get / DeepCopy / saveJobWithRetry) that share the
 // same Job pointer — persistAndPublishTerminal runs after s.mu is released and
 // must not touch the field itself. Caller MUST hold s.mu.
-func captureTerminalSnapshotLocked(job *model.Job, runOutcome model.RunOutcome, failMessage string, nowMillis func() int64) terminalSnapshot {
+func (s *serviceImpl) captureTerminalSnapshotLocked(job *model.Job, runOutcome model.RunOutcome, failMessage string) terminalSnapshot {
 	// Defensive: a malformed Job (e.g. loaded from disk with a corrupted
 	// payload) could reach a terminal transition with nil Progress. Avoid a
 	// nil-pointer panic here so finishJob / stopJob / failJob can still
@@ -226,8 +226,15 @@ func captureTerminalSnapshotLocked(job *model.Job, runOutcome model.RunOutcome, 
 	job.LastRunOutcome = runOutcome
 	terminalAt := job.FinishedAt
 	if terminalAt <= 0 {
-		terminalAt = nowMillis()
+		terminalAt = s.nowMillis()
 		job.FinishedAt = terminalAt
+	}
+	if job.Mode == model.JobModeInteractive && job.ScheduleID == "" {
+		if sessionID := s.runningChatSessionID(job); sessionID != "" {
+			job.HomeChatCompletion = model.HomeChatCompletion{
+				Version: max(terminalAt, job.HomeChatCompletion.Version+1), StartedAt: job.StartedAt, SessionID: sessionID,
+			}
+		}
 	}
 	accumulateTurnDuration(job, terminalAt)
 	finishActiveClientMessageLocked(job, runOutcome, failMessage, terminalAt)

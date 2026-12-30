@@ -229,6 +229,8 @@ type Job struct {
 	// the workflow. Clients use LastRunOutcome to recover missed turn events.
 	LastRunOutcome RunOutcome `json:"lastRunOutcome,omitempty"`
 
+	HomeChatCompletion HomeChatCompletion `json:"-"`
+
 	// Idempotency metadata is persisted by repository.JobRepo but hidden from
 	// ordinary/public Job JSON responses. Message receipts provide durable
 	// at-most-once AI Provider execution; command receipts replay synchronous command
@@ -253,6 +255,14 @@ type Job struct {
 	// on the list endpoint). An empty value means "not cached yet" — the
 	// lister may lazily fill it and persist.
 	FirstModelID string `json:"firstModelId,omitempty"`
+}
+
+// HomeChatCompletion identifies the latest finished run shown on the conversation home.
+// The version advances on each completion, including when a workflow resumes with the same start time.
+type HomeChatCompletion struct {
+	Version   int64  `json:"version"`
+	StartedAt int64  `json:"startedAt"`
+	SessionID string `json:"sessionId,omitempty"`
 }
 
 // AppearsInGroupChat includes Prompt timer runs in the shared home timeline.

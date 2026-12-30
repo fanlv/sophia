@@ -374,6 +374,12 @@ func (s *serviceImpl) SetGraphRunState(_ context.Context, jobID, graphRunID stri
 	if finishedAt > 0 {
 		cp.FinishedAt = finishedAt
 	}
+	if cp.ScheduleID == "" && graphRunID != "" && startedAt > 0 && finishedAt > 0 && isTerminalJobStatus(status) &&
+		(existing.GraphRunID != graphRunID || !isTerminalJobStatus(existing.Status) || existing.FinishedAt != finishedAt) {
+		cp.HomeChatCompletion = model.HomeChatCompletion{
+			Version: max(finishedAt, existing.HomeChatCompletion.Version+1), StartedAt: startedAt,
+		}
+	}
 	cp.UpdatedAt = time.Now()
 	s.mu.Unlock()
 
@@ -401,6 +407,7 @@ func (s *serviceImpl) SetGraphRunState(_ context.Context, jobID, graphRunID stri
 		existing.Status = cp.Status
 		existing.StartedAt = cp.StartedAt
 		existing.FinishedAt = cp.FinishedAt
+		existing.HomeChatCompletion = cp.HomeChatCompletion
 		existing.UpdatedAt = cp.UpdatedAt
 		// A discussion may still be finishing when the workflow resumes.
 		// Its terminal write must preserve the newest workflow status.

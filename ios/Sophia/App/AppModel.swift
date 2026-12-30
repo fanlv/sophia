@@ -1746,7 +1746,7 @@ final class AppModel: ObservableObject {
         guard let account = conversationHomeAccount,
               let data = defaults.data(forKey: "\(StorageKey.conversationHome(for: account)).sessionCards"),
               let cards = try? JSONDecoder().decode([ChatSessionCard].self, from: data) else { return [] }
-        return ChatSessionCard.latestPerJob(cards.filter { !$0.ended || $0.session.scheduleId?.isEmpty != false })
+        return ChatSessionCard.latestPerJob(cards.filter { !$0.ended || $0.session.completionVersion != nil })
     }
 
     func saveHomeSessionCards(_ cards: [ChatSessionCard]) {

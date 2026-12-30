@@ -56,6 +56,7 @@ type groupChatPage struct {
 	Revision        string                     `json:"revision"`
 	Unchanged       bool                       `json:"unchanged,omitempty"`
 	RunningSessions []model.RunningChatSession `json:"runningSessions,omitempty"`
+	EndedSessions   []model.RunningChatSession `json:"endedSessions,omitempty"`
 	ServerTime      int64                      `json:"serverTime"`
 	JobVersions     map[string]string          `json:"jobVersions,omitempty"`
 	JobChanges      map[string]groupChatChange `json:"jobChanges,omitempty"`
@@ -176,8 +177,15 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 	revision := sha256.New()
 	fmt.Fprintf(revision, "%s:%t\n", next, showHandoffPrompts)
 	if before == "" {
-		page.RunningSessions = h.runningChatSessions()
-		if err := json.NewEncoder(revision).Encode(page.RunningSessions); err != nil {
+		confirmed, err := h.homeChatConfirmations.List(currentUserID(c))
+		if err != nil {
+			httputil.InternalError(c, err.Error())
+			return
+		}
+		page.RunningSessions, page.EndedSessions = h.jobService.ListHomeChatSessions(confirmed)
+		h.populateChatSessionAgents(page.RunningSessions)
+		h.populateChatSessionAgents(page.EndedSessions)
+		if err := json.NewEncoder(revision).Encode([2][]model.RunningChatSession{page.RunningSessions, page.EndedSessions}); err != nil {
 			httputil.InternalError(c, err.Error())
 			return
 		}
@@ -211,6 +219,7 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 	if page.Revision == string(c.Query("revision")) && (known == nil || maps.Equal(known, page.JobVersions)) {
 		page.Unchanged = true
 		page.RunningSessions = nil
+		page.EndedSessions = nil
 		page.JobVersions = nil
 		page.ServerTime = time.Now().UnixMilli()
 		c.JSON(http.StatusOK, page)
@@ -295,8 +304,7 @@ func (h *Handler) groupChatRunningReply(ctx context.Context, c *app.RequestConte
 	c.JSON(http.StatusOK, page)
 }
 
-func (h *Handler) runningChatSessions() []model.RunningChatSession {
-	sessions := h.jobService.ListRunningChatSessions()
+func (h *Handler) populateChatSessionAgents(sessions []model.RunningChatSession) {
 	for i := range sessions {
 		run := &sessions[i]
 		if h.agents != nil && run.Agent.Name == "" {
@@ -305,7 +313,40 @@ func (h *Handler) runningChatSessions() []model.RunningChatSession {
 			}
 		}
 	}
-	return sessions
+}
+
+func (h *Handler) ConfirmHomeChatSession(_ context.Context, c *app.RequestContext) {
+	var req struct {
+		Version int64 `json:"version"`
+	}
+	if err := c.BindJSON(&req); err != nil {
+		httputil.BadRequest(c, err.Error())
+		return
+	}
+	if req.Version <= 0 {
+		httputil.BadRequest(c, "a positive completion version is required")
+		return
+	}
+	jobID := c.Param("jobId")
+	job, ok := h.jobService.Get(jobID)
+	if !ok || job.Deleted {
+		httputil.NotFound(c, "job not found")
+		return
+	}
+	if req.Version > job.HomeChatCompletion.Version {
+		httputil.BadRequest(c, "home chat completion version does not exist")
+		return
+	}
+	userID := currentUserID(c)
+	if !h.lockUserData(c, userID) {
+		return
+	}
+	defer h.userDataMu.RUnlock()
+	if err := h.homeChatConfirmations.Confirm(userID, jobID, req.Version); err != nil {
+		httputil.InternalError(c, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, map[string]int{"code": 0})
 }
 
 func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run *groupChatRun, showHandoffPrompts bool) ([]groupChatMessage, error) {

@@ -1412,6 +1412,13 @@ struct APIClient: @unchecked Sendable {
         return try await request(path: "api/v1/job/group-chat", query: query)
     }
 
+    func confirmHomeChatSession(jobID: String, version: Int64) async throws {
+        let _: StatusResponse = try await request(
+            path: "api/v1/job/\(jobID)/home-chat-confirmation", method: "PUT",
+            body: HomeChatConfirmationRequest(version: version)
+        )
+    }
+
     func sessionFavorites() async throws -> [SessionFavorite] {
         let response: SessionFavoritesResponse = try await request(path: "api/v1/sessions/favorites")
         return response.favorites

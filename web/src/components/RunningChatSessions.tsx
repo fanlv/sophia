@@ -28,17 +28,17 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   cards: ChatSessionCard[];
   stale: boolean;
   onSelect: (card: ChatSessionCard) => void;
-  onConfirm: (id: string) => void;
+  onConfirm: (card: ChatSessionCard) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
-  const [hidingCards, setHidingCards] = useState<{ card: ChatSessionCard; index: number }[]>([]);
-  const hideTimers = useRef(new Set<number>());
+  const [confirmations, setConfirmations] = useState<{ card: ChatSessionCard; index: number; saved: boolean }[]>([]);
+  const hideTimers = useRef<Set<number> | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const hasBrowsedPreview = useRef(false);
   const [{ canScrollBack, canScrollForward }, setScrollEdges] = useState({ canScrollBack: false, canScrollForward: false });
   const visibleCards = [...cards];
-  for (const { card, index } of [...hidingCards].sort((a, b) => a.index - b.index)) {
+  for (const { card, index } of [...confirmations].sort((a, b) => a.index - b.index)) {
     if (!visibleCards.some(current => current.session.jobId === card.session.jobId)) visibleCards.splice(index, 0, card);
   }
   const cardCount = visibleCards.length;
@@ -47,8 +47,12 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
     ? t('groupChat.runningSessions.staleCount', { count: cardCount }) : t('groupChat.runningSessions.title');
 
   useEffect(() => {
-    const timers = hideTimers.current;
-    return () => timers.forEach(timer => window.clearTimeout(timer));
+    const timers = new Set<number>();
+    hideTimers.current = timers;
+    return () => {
+      hideTimers.current = null;
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
   }, []);
 
   useEffect(() => {
@@ -86,20 +90,29 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
 
   const stopAutoPreview = () => { hasBrowsedPreview.current = true; };
 
-  const hideCard = (card: ChatSessionCard, index: number) => {
+  const hideCard = async (card: ChatSessionCard, index: number) => {
     stopAutoPreview();
-    setHidingCards(previous => [...previous, { card, index }]);
-    onConfirm(card.id);
+    setConfirmations(previous => [...previous, { card, index, saved: false }]);
+    const saved = await onConfirm(card);
+    const timers = hideTimers.current;
+    if (!timers) return;
+    const clearConfirmation = () => setConfirmations(previous => previous.filter(item => item.card.id !== card.id));
+    if (!saved) {
+      clearConfirmation();
+      return;
+    }
+    setConfirmations(previous => previous.map(item => item.card.id === card.id ? { ...item, saved } : item));
     const timer = window.setTimeout(() => {
-      hideTimers.current.delete(timer);
-      setHidingCards(previous => previous.filter(item => item.card.id !== card.id));
+      timers.delete(timer);
+      clearConfirmation();
     }, 380);
-    hideTimers.current.add(timer);
+    timers.add(timer);
   };
 
   const sessionCard = (card: ChatSessionCard, index: number, preview: boolean) => {
     const { session, ended } = card;
-    const hiding = ended && hidingCards.some(item => item.card.id === card.id);
+    const confirmation = ended ? confirmations.find(item => item.card.id === card.id) : undefined;
+    const hiding = confirmation?.saved === true;
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
     const sessionTitle = session.title.trim() || t('groupChat.runningSessions.untitled');
     const pending = session.status === 'pending';
@@ -107,7 +120,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
     const confirmLabel = t('groupChat.runningSessions.confirm', { title: sessionTitle });
     return (
       <div className="running-chat-card" key={card.id} data-hiding={hiding || undefined}>
-        <button className="running-chat-session" type="button" disabled={hiding}
+        <button className="running-chat-session" type="button" disabled={!!confirmation}
           data-session-id={session.sessionId} title={preview ? `${agentName} · ${sessionTitle}` : sessionTitle}
           onClick={() => {
             setShowAll(false);
@@ -128,8 +141,8 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
         </button>
         {ended && (
           <label className="group-chat-button running-chat-confirm" title={confirmLabel}>
-            <input type="checkbox" aria-label={confirmLabel} checked={hiding}
-              onChange={event => { if (event.target.checked && !hiding) hideCard(card, index); }} />
+            <input type="checkbox" aria-label={confirmLabel} checked={!!confirmation} disabled={!!confirmation}
+              onChange={event => { if (event.target.checked) void hideCard(card, index); }} />
             {hiding && <EyeOff size={16} className="running-chat-hidden-icon" aria-hidden="true" />}
           </label>
         )}
