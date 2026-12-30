@@ -6,6 +6,7 @@ import { useChatSessionCards, type RunningChatSession } from './useChatSessionCa
 
 export interface GroupChatPage {
   messages: GroupMessage[];
+  locatedMessage?: GroupMessage;
   nextCursor: string;
   revision: string;
   unchanged?: boolean;
@@ -17,10 +18,16 @@ export interface GroupChatPage {
   deletedJobs?: string[];
 }
 
-type ReadPage = (options: {
-  before?: string; revision?: string; runningJobId?: string; knownJobs?: Record<string, string>; signal: AbortSignal;
-}) => Promise<GroupChatPage>;
-type History = { live: GroupChatPage[]; browsing?: GroupChatPage[]; locatedReply?: GroupMessage };
+export interface GroupChatReadOptions {
+  before?: string;
+  revision?: string;
+  session?: RunningChatSession;
+  knownJobs?: Record<string, string>;
+  signal: AbortSignal;
+}
+
+type ReadPage = (options: GroupChatReadOptions) => Promise<GroupChatPage>;
+type History = { live: GroupChatPage[]; browsing?: GroupChatPage[]; locatedMessage?: GroupMessage };
 type WindowStart = { id: string; earlierRows: number };
 
 const PAGE_ROWS = 80;
@@ -81,7 +88,7 @@ function replaceHead(pages: GroupChatPage[], head: GroupChatPage): GroupChatPage
   }, ...rest];
 }
 
-function projectRows(pages: GroupChatPage[], locatedReply?: GroupMessage) {
+function projectRows(pages: GroupChatPage[], locatedMessage?: GroupMessage) {
   const messages = new Map<string, GroupMessage>();
   const seenJobs = new Set<string>();
   for (const page of pages) {
@@ -92,7 +99,7 @@ function projectRows(pages: GroupChatPage[], locatedReply?: GroupMessage) {
     }
     for (const jobId of pageJobIDs(page)) seenJobs.add(jobId);
   }
-  if (locatedReply) messages.set(groupChatRowID(locatedReply), locatedReply);
+  if (locatedMessage) messages.set(groupChatRowID(locatedMessage), locatedMessage);
   return [...messages.values()].sort(compareRows);
 }
 
@@ -194,7 +201,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   }, [history.live, pages]);
   const head = history.live[0];
   const nextCursor = pages.at(-1)?.nextCursor || '';
-  const rows = useMemo(() => projectRows(pages, history.locatedReply), [pages, history.locatedReply]);
+  const rows = useMemo(() => projectRows(pages, history.locatedMessage), [pages, history.locatedMessage]);
   const hidden = useMemo(() => {
     const index = windowStart ? rows.findIndex(row => groupChatRowID(row) === windowStart.id) : -1;
     return index >= 0
@@ -204,9 +211,9 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   const visibleRows = useMemo(() => {
     const visible = rows.slice(hidden);
     // Keep the reading window fixed while syncing execution state from the latest page.
-    return head && (pages.length > 1 || pages[0] !== head || history.locatedReply)
+    return head && (pages.length > 1 || pages[0] !== head || history.locatedMessage)
       ? reconcileActiveRows(visible, head) : visible;
-  }, [rows, hidden, head, pages, history.locatedReply]);
+  }, [rows, hidden, head, pages, history.locatedMessage]);
   const browsingHead = history.browsing?.[0];
   const hasPendingUpdates = useMemo(() => !!browsingHead && messagesChanged(browsingHead, head), [browsingHead, head]);
   const getServerNow = useCallback(() => {
@@ -288,7 +295,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     setHistory(previous => ({
       live: previous.live.map(withoutJob),
       browsing: previous.browsing?.map(withoutJob),
-      locatedReply: previous.locatedReply?.jobId === jobId ? undefined : previous.locatedReply,
+      locatedMessage: previous.locatedMessage?.jobId === jobId ? undefined : previous.locatedMessage,
     }));
     void refresh();
   }, [cancelEarlier, refresh, removeSessionCards]);
@@ -435,14 +442,14 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     measure(node, next);
   }, [beginBrowsing, follow, measure, reconcileResize]);
 
-  const jumpToRow = useCallback((row: GroupMessage, snapshot?: GroupChatPage[], locatedReply?: GroupMessage) => {
+  const jumpToRow = useCallback((row: GroupMessage, snapshot?: GroupChatPage[], locatedMessage?: GroupMessage) => {
     locateGeneration.current++;
     cancelEarlier();
     const id = groupChatRowID(row);
     if (snapshot) {
       reading.current = true;
       pendingJump.current = id;
-      setHistory(previous => ({ ...previous, browsing: snapshot, locatedReply }));
+      setHistory(previous => ({ ...previous, browsing: snapshot, locatedMessage }));
       setWindowStart({ id, earlierRows: PAGE_ROWS - 1 });
       return;
     }
@@ -457,13 +464,14 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     }
   }, [beginBrowsing, cancelEarlier, centerRow]);
 
-  const jumpToRunningReply = useCallback(async (session: RunningChatSession) => {
+  const jumpToSessionMessage = useCallback(async (session: RunningChatSession) => {
     const signal = connection.current?.signal;
     if (!signal) return;
     const generation = ++locateGeneration.current;
     const matches = (row: GroupMessage) => row.jobId === session.jobId && row.sessionId === session.sessionId
       && row.role === MessageRoleEnum.ASSISTANT && row.state === 'streaming';
-    const liveReply = () => livePages.current.find(page => page.messages.some(row => row.jobId === session.jobId))
+    const liveReply = () => session.completionVersion ? undefined
+      : livePages.current.find(page => page.messages.some(row => row.jobId === session.jobId))
       ?.messages.find(matches);
     try {
       const row = liveReply();
@@ -471,13 +479,13 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
         jumpToRow(row, livePages.current);
         return true;
       }
-      const page = await readPage({ runningJobId: session.jobId, signal });
+      const page = await readPage({ session, signal });
       if (signal.aborted || generation !== locateGeneration.current) return;
       const latest = liveReply();
-      const located = latest ? undefined : page.messages.find(matches);
+      const located = session.completionVersion ? page.locatedMessage : page.messages.find(matches);
       const target = latest ?? located;
       if (!target) return false;
-      jumpToRow(target, livePages.current, located);
+      jumpToRow(target, livePages.current, latest ? undefined : located);
       return true;
     } catch (error) {
       if (!signal.aborted && generation === locateGeneration.current) throw error;
@@ -550,8 +558,8 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
 
   return {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage: !!nextCursor, loadError, earlierFailure, loadingEarlier, showEarlierButton,
-    showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedReply), hasPendingUpdates,
+    showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedMessage), hasPendingUpdates,
     sessionCards, removeSessionCards,
-    getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, preserveLayoutPosition, jumpToRow, jumpToRunningReply, loadEarlier,
+    getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, preserveLayoutPosition, jumpToRow, jumpToSessionMessage, loadEarlier,
   };
 }

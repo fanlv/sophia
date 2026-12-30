@@ -111,11 +111,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let pages: [GroupChatPage]
         let rows: [GroupChatMessage]
         let userLinks: [ChatUserMessageLink]
-        let locatedReply: GroupChatMessage?
+        let locatedMessage: GroupChatMessage?
 
-        init(pages: [GroupChatPage] = [], locatedReply: GroupChatMessage? = nil) {
+        init(pages: [GroupChatPage] = [], locatedMessage: GroupChatMessage? = nil) {
             self.pages = pages
-            self.locatedReply = locatedReply
+            self.locatedMessage = locatedMessage
             var unique: [String: GroupChatMessage] = [:]
             var seenJobs: Set<String> = []
             for page in pages {
@@ -130,7 +130,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     seenJobs.formUnion(page.messages.lazy.map(\.jobId))
                 }
             }
-            if let locatedReply { unique[locatedReply.id] = locatedReply }
+            if let locatedMessage { unique[locatedMessage.id] = locatedMessage }
             rows = unique.values.sorted(by: Self.precedes)
             userLinks = Self.links(for: rows)
         }
@@ -139,7 +139,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             self.pages = pages
             self.rows = rows
             self.userLinks = userLinks
-            locatedReply = nil
+            locatedMessage = nil
         }
 
         private static func precedes(_ first: GroupChatMessage, _ second: GroupChatMessage) -> Bool {
@@ -160,7 +160,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
 
         func applying(_ update: GroupChatPage, to merged: [GroupChatPage]) -> History {
-            guard locatedReply == nil, let previous = pages.first, let oldVersions = previous.jobVersions,
+            guard locatedMessage == nil, let previous = pages.first, let oldVersions = previous.jobVersions,
                   let versions = update.jobVersions, Set(oldVersions.keys) == Set(versions.keys),
                   pages.count == merged.count, previous.nextCursor == update.nextCursor,
                   update.messages.count <= 16, update.deletedJobs?.isEmpty != false else {
@@ -994,7 +994,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .overlay(alignment: .top) { earlierHistoryControl }
             .overlay(alignment: .bottom) {
                 let hasPending = livePages.first?.messages != history.pages.first?.messages
-                if !isFollowing, !timelineEdges.atBottom || hasPending || history.locatedReply != nil {
+                if !isFollowing, !timelineEdges.atBottom || hasPending || history.locatedMessage != nil {
                     ChatBackToBottomButton(
                         hasPending: hasPending,
                         accessibilityID: "group-chat-back-to-bottom"
@@ -1831,10 +1831,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
             showsRunningSessions = false
             composerFocused = false
             Task {
-                if card.ended || session.isPending || session.mode == "graph" || session.scheduleId?.isEmpty == false {
+                let opensConversation = card.ended
+                    ? session.mode == "interactive" && session.sessionId.isEmpty
+                    : session.isPending || session.mode == "graph" || session.scheduleId?.isEmpty == false
+                if opensConversation {
                     await openConversation(jobID: session.jobId, sessionID: session.sessionId.isEmpty ? nil : session.sessionId)
                 } else {
-                    await revealRunningReply(session)
+                    await revealSessionMessage(session)
                 }
             }
         } label: {
@@ -1943,34 +1946,38 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func revealRunningReply(_ session: RunningChatSession) async {
+    private func revealSessionMessage(_ session: RunningChatSession) async {
         let context = loadContext
         guard context.active, model.can("job.read") else { return }
         timelineTracking.locateGeneration &+= 1
         let generation = timelineTracking.locateGeneration
+        let ended = session.completionVersion != nil
         func matches(_ row: GroupChatMessage) -> Bool {
             row.jobId == session.jobId && row.sessionId == session.sessionId &&
                 row.role == "assistant" && row.state == "streaming"
         }
         func liveReply() -> GroupChatMessage? {
-            livePages.first { $0.messages.contains { $0.jobId == session.jobId } }?.messages.first(where: matches)
+            guard !ended else { return nil }
+            return livePages.first { $0.messages.contains { $0.jobId == session.jobId } }?.messages.first(where: matches)
         }
         do {
-            var locatedReply: GroupChatMessage?
+            var locatedMessage: GroupChatMessage?
             if liveReply() == nil {
-                let page = try await model.apiClient().groupChat(runningJobID: session.jobId)
+                let page = try await model.apiClient().groupChat(locating: session)
                 guard !Task.isCancelled, loadContext == context, generation == timelineTracking.locateGeneration else { return }
-                locatedReply = page.messages.first(where: matches)
+                locatedMessage = ended ? page.locatedMessage : page.messages.first(where: matches)
             }
             let latest = liveReply()
-            guard let row = latest ?? locatedReply else {
-                model.present(APIError(summary: "正在回复", detail: "当前没有可定位的回复。".localizedForApp))
+            guard let row = latest ?? locatedMessage else {
+                let summary = ended ? "会话状态" : "正在回复"
+                let detail = ended ? "首页没有这条会话的消息。" : "当前没有可定位的回复。"
+                model.present(APIError(summary: summary.localizedForApp, detail: detail.localizedForApp))
                 return
             }
             cancelEarlierPage()
             navigatorTargetID = nil
             isFollowing = false
-            history = History(pages: livePages, locatedReply: latest == nil ? locatedReply : nil)
+            history = History(pages: livePages, locatedMessage: latest == nil ? locatedMessage : nil)
             windowStart = WindowStart(id: row.id, earlierRows: groupChatPageRows - 1)
             requestTimelineScroll(.row(row.id, .top))
         } catch {
@@ -2137,7 +2144,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     windowStart = WindowStart(id: first.id, earlierRows: fromNavigator ? 0 : groupChatPageRows)
                 }
                 if livePages.last?.nextCursor == before { livePages.append(page) }
-                history = History(pages: history.pages + [page], locatedReply: history.locatedReply)
+                history = History(pages: history.pages + [page], locatedMessage: history.locatedMessage)
                 if let anchor {
                     let rowsAbove = previousWindow.prefix { $0.id != anchor }.count
                     let updatedRowsAbove = history.rows.dropFirst(hiddenRows).prefix { $0.id != anchor }.count
@@ -2239,8 +2246,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             History.removing([jobID], from: page)
         }
         livePages = livePages.map(withoutJob)
-        let locatedReply = history.locatedReply?.jobId == jobID ? nil : history.locatedReply
-        history = History(pages: isFollowing ? livePages : history.pages.map(withoutJob), locatedReply: locatedReply)
+        let locatedMessage = history.locatedMessage?.jobId == jobID ? nil : history.locatedMessage
+        history = History(pages: isFollowing ? livePages : history.pages.map(withoutJob), locatedMessage: locatedMessage)
         let context = loadContext
         Task { await refresh(context) }
     }

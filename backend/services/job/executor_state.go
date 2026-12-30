@@ -229,13 +229,7 @@ func (s *serviceImpl) captureTerminalSnapshotLocked(job *model.Job, runOutcome m
 		terminalAt = s.nowMillis()
 		job.FinishedAt = terminalAt
 	}
-	if job.Mode == model.JobModeInteractive && job.ScheduleID == "" {
-		if sessionID := s.runningChatSessionID(job); sessionID != "" {
-			job.HomeChatCompletion = model.HomeChatCompletion{
-				Version: max(terminalAt, job.HomeChatCompletion.Version+1), StartedAt: job.StartedAt, SessionID: sessionID,
-			}
-		}
-	}
+	s.recordInteractiveHomeChatCompletion(job, "")
 	accumulateTurnDuration(job, terminalAt)
 	finishActiveClientMessageLocked(job, runOutcome, failMessage, terminalAt)
 	completeTaskPushLocked(job, runOutcome, terminalAt)
@@ -245,6 +239,24 @@ func (s *serviceImpl) captureTerminalSnapshotLocked(job *model.Job, runOutcome m
 		runOutcome:          runOutcome,
 		failMessage:         failMessage,
 		totalTurnDurationMs: job.TotalTurnDurationMs,
+	}
+}
+
+// A turn can fail before it creates a session or publishes RUN_STARTED.
+// The caller owns the Job during startup or holds s.mu during a live turn.
+func (s *serviceImpl) recordInteractiveHomeChatCompletion(job *model.Job, sessionID string) {
+	if job.Mode != model.JobModeInteractive || job.ScheduleID != "" || job.StartedAt <= 0 || job.FinishedAt <= 0 {
+		return
+	}
+	if sessionID == "" {
+		if receipt, ok := job.ClientMessageReceipts[job.ActiveClientMessageID]; ok {
+			sessionID = receipt.SessionID
+		} else {
+			sessionID = s.runningChatSessionID(job)
+		}
+	}
+	job.HomeChatCompletion = model.HomeChatCompletion{
+		Version: max(job.FinishedAt, job.HomeChatCompletion.Version+1), StartedAt: job.StartedAt, SessionID: sessionID,
 	}
 }
 

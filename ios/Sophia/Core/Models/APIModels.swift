@@ -2657,6 +2657,7 @@ struct GroupChatPage: Decodable, Sendable {
     var jobVersions: [String: String]? = nil
     var jobChanges: [String: Change]? = nil
     var deletedJobs: [String]? = nil
+    var locatedMessage: GroupChatMessage? = nil
 }
 
 struct RunningChatSession: Codable, Equatable, Identifiable, Sendable {

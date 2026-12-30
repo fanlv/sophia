@@ -1399,12 +1399,19 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/job/\(jobID)/message", method: "POST", body: body)
     }
 
-    func groupChat(before: String? = nil, revision: String? = nil, runningJobID: String? = nil,
+    func groupChat(before: String? = nil, revision: String? = nil, locating session: RunningChatSession? = nil,
                    knownJobs: [String: String]? = nil) async throws -> GroupChatPage {
         var query: [URLQueryItem] = []
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
         if let revision { query.append(URLQueryItem(name: "revision", value: revision)) }
-        if let runningJobID { query.append(URLQueryItem(name: "runningJobId", value: runningJobID)) }
+        if let session {
+            if let version = session.completionVersion {
+                query.append(URLQueryItem(name: "completedJobId", value: session.jobId))
+                query.append(URLQueryItem(name: "completionVersion", value: String(version)))
+            } else {
+                query.append(URLQueryItem(name: "runningJobId", value: session.jobId))
+            }
+        }
         if let knownJobs {
             let versions = try JSONEncoder().encode(knownJobs)
             query.append(URLQueryItem(name: "knownJobs", value: String(decoding: versions, as: UTF8.self)))

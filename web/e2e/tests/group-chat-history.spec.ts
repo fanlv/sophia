@@ -225,6 +225,9 @@ for (const outsideHead of [false, true]) {
         ...reply, state: undefined, replying: undefined, finishedAt: session.startedAt + 1200,
         activity: [{ ...reply.activity[0], toolCallStatus: 'Placeholder' }],
       } : reply
+      if (query.get('completedJobId') === session.jobId && query.get('completionVersion') === '1') {
+        return route.fulfill({ json: { messages: [], locatedMessage: currentReply, nextCursor: '', revision: '' } })
+      }
       return route.fulfill({ json: query.get('revision') === revision
         ? { unchanged: true, messages: [], nextCursor: '', revision }
         : {
@@ -236,6 +239,7 @@ for (const outsideHead of [false, true]) {
     })
 
     const list = await openGroupChat(page)
+    const homeUrl = page.url()
     const running = page.getByTestId('running-chat-sessions')
     const confirmName = `Mark “${session.title}” as seen`
     await running.getByRole('button', { name: session.title }).click()
@@ -260,17 +264,30 @@ for (const outsideHead of [false, true]) {
     await expect(page.getByTestId('timeline-back-to-bottom')).toBeVisible()
     if (!outsideHead) await expect(list.getByText('Working', { exact: true })).toHaveCount(0)
 
+    await page.reload()
+    await expect(running.getByText('Ended', { exact: true })).toBeVisible()
+    const allSessions = running.getByRole('button', { name: 'View all' })
+    const dialog = page.getByRole('dialog', { name: 'Conversation activity' })
     if (outsideHead) {
-      await running.getByRole('button', { name: 'View all' }).click()
-      const dialog = page.getByRole('dialog', { name: 'Conversation activity' })
+      await expect(card).toHaveCount(0)
+      await allSessions.click()
+    }
+    const sessionCards = outsideHead ? dialog : running
+    await sessionCards.getByRole('button', { name: new RegExp(session.title) }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page).toHaveURL(homeUrl)
+    await expect(card).toBeInViewport()
+    await expect(card).toBeFocused()
+    await expect(process).toHaveAttribute('data-active', 'false')
+
+    if (outsideHead) {
+      await allSessions.click()
       const checkbox = dialog.getByRole('checkbox', { name: confirmName })
       await checkbox.check()
       await expect(checkbox).toBeChecked()
       await expect(dialog.locator('.running-chat-hidden-icon')).toBeVisible()
       await expect(dialog.getByText(session.title, { exact: true })).toHaveCount(0)
     } else {
-      await page.reload()
-      await expect(running.getByText('Ended', { exact: true })).toBeVisible()
       await running.getByRole('checkbox', { name: confirmName }).check()
     }
     await expect(running).toHaveCount(0)
@@ -369,12 +386,17 @@ test('home shares confirmations with an iOS client across turns', async ({ page,
 
   await sendTurn('First confirmation turn')
   await expect.poll(async () => (await iosHome()).version ?? 0).toBeGreaterThan(0)
-  await openGroupChat(page)
+  const timeline = await openGroupChat(page)
+  const homeUrl = page.url()
   const preview = page.getByTestId('running-chat-sessions')
+  const sessionCard = preview.getByRole('button', { name: new RegExp(title) })
   const confirm = preview.getByRole('checkbox', { name: `Mark “${title}” as seen` })
   await expect(confirm).toBeVisible()
   const first = await iosHome()
   const firstVersion = first.version!
+  await sessionCard.click()
+  await expect(page).toHaveURL(homeUrl)
+  await expect(timeline.getByRole('article').filter({ hasText: 'Timer received: First confirmation turn' })).toBeFocused()
   await confirm.check()
   await expect(confirm).toHaveCount(0)
   const afterWeb = await iosHome(first.revision)
@@ -387,6 +409,8 @@ test('home shares confirmations with an iOS client across turns', async ({ page,
   await confirmFromIOS(firstVersion)
   expect((await iosHome()).version).toBe(secondVersion)
   await expect(confirm).toBeVisible({ timeout: 8000 })
+  await sessionCard.click()
+  await expect(timeline.getByRole('article').filter({ hasText: 'Timer received: Second confirmation turn' })).toBeFocused()
   await confirmFromIOS(secondVersion)
   await confirmFromIOS(firstVersion)
   await expect(confirm).toHaveCount(0, { timeout: 8000 })

@@ -2583,6 +2583,7 @@
         "next": "Next conversation",
         "empty": "No conversations are running",
         "replyUnavailable": "No active reply is available to jump to.",
+        "messageUnavailable": "No message from this conversation is available on the home timeline.",
         "agent": "Agent",
         "untitled": "Untitled conversation"
       },

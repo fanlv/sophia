@@ -14,7 +14,7 @@ import type { ChatSessionCard } from '../hooks/useChatSessionCards';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
 import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useComposerMention } from '../hooks/useComposerMention';
-import { groupChatRowID, useGroupChatTimeline, type GroupChatPage } from '../hooks/useGroupChatTimeline';
+import { groupChatRowID, useGroupChatTimeline, type GroupChatPage, type GroupChatReadOptions } from '../hooks/useGroupChatTimeline';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { usePendingAttachments, uploadChatAttachment } from '../hooks/usePendingAttachments';
@@ -59,13 +59,16 @@ function sendPost<T>(url: string, body: unknown) {
   return requestJSON<T>(url, { ...post(body), signal: AbortSignal.timeout(60_000) });
 }
 
-function groupPage({ before, revision, runningJobId, knownJobs, signal }: {
-  before?: string; revision?: string; runningJobId?: string; knownJobs?: Record<string, string>; signal?: AbortSignal;
-}) {
+function groupPage({ before, revision, session, knownJobs, signal }: GroupChatReadOptions) {
   const params = new URLSearchParams();
   if (before) params.set('before', before);
   if (revision) params.set('revision', revision);
-  if (runningJobId) params.set('runningJobId', runningJobId);
+  if (session?.completionVersion) {
+    params.set('completedJobId', session.jobId);
+    params.set('completionVersion', String(session.completionVersion));
+  } else if (session) {
+    params.set('runningJobId', session.jobId);
+  }
   if (knownJobs) params.set('knownJobs', JSON.stringify(knownJobs));
   return requestJSON<GroupChatPage>(`/api/v1/job/group-chat?${params}`, { signal });
 }
@@ -188,7 +191,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, preserveLayoutPosition,
-    jumpToRow, jumpToRunningReply, loadEarlier, removeJob: removeTimelineJob, sessionCards, removeSessionCards,
+    jumpToRow, jumpToSessionMessage, loadEarlier, removeJob: removeTimelineJob, sessionCards, removeSessionCards,
   } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full', principal?.user.id);
   const toggleMessageDetails = useCallback((id: string) => {
     const expanding = expandedMessage !== id;
@@ -634,12 +637,18 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   }, [jumpToRow, onOpenConversation, rows]);
 
   async function openSessionCard({ session, ended }: ChatSessionCard) {
-    if (ended || session.status === 'pending' || session.mode === 'graph' || session.scheduleId) {
+    const opensConversation = ended
+      ? session.mode === 'interactive' && !session.sessionId
+      : session.status === 'pending' || session.mode === 'graph' || !!session.scheduleId;
+    if (opensConversation) {
       onOpenConversation(session.jobId, session.agentId, session.mode === 'graph' ? session.sessionId || undefined : undefined);
       return;
     }
+    setError('');
     try {
-      if (await jumpToRunningReply(session) === false) setError(t('groupChat.runningSessions.replyUnavailable'));
+      if (await jumpToSessionMessage(session) === false) {
+        setError(t(ended ? 'groupChat.runningSessions.messageUnavailable' : 'groupChat.runningSessions.replyUnavailable'));
+      }
     } catch (err) {
       setError(String(err));
     }

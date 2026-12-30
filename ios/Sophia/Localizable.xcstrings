@@ -16717,6 +16717,22 @@
         }
       }
     },
+    "首页没有这条会话的消息。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No message from this conversation is available on the home timeline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首页没有这条会话的消息。"
+          }
+        }
+      }
+    },
     "暂无运行中的会话" : {
       "localizations" : {
         "en" : {

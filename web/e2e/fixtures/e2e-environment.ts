@@ -359,7 +359,7 @@ function seedPagedHistoryJobFixture(localMemory: string) {
 }
 
 function seedInterruptedRunningJobFixture(localMemory: string) {
-  const now = new Date().toISOString()
+  const now = new Date()
   const jobMetaDir = path.join(localMemory, 'quartet', 'data', 'workspaces', 'ws-1', 'jobs', e2eInterruptedRunningJobID, '.meta')
   fs.mkdirSync(jobMetaDir, { recursive: true })
   fs.writeFileSync(path.join(jobMetaDir, 'job.json'), `${JSON.stringify({
@@ -370,6 +370,8 @@ function seedInterruptedRunningJobFixture(localMemory: string) {
     mode: 'interactive',
     workspaceId: 'ws-1',
     status: 'running',
+    groupChat: true,
+    startedAt: now.getTime(),
     sessionIds: [],
     // Deliberately omit progress to exercise startup reconciliation of
     // interrupted in-flight jobs.

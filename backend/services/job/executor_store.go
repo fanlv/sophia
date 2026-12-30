@@ -384,6 +384,7 @@ func (s *serviceImpl) reconcileLoadedJob(ctx context.Context, repo repository.Jo
 			j.LastRunOutcome = model.RunOutcomeFailed
 		}
 		j.FinishedAt = interruptedAt
+		s.recordInteractiveHomeChatCompletion(j, "")
 		// The process crash time is unknown. Do not count the server's offline
 		// interval as turn execution time when repairing the stale run.
 		j.TurnDurationPending = false
@@ -405,13 +406,17 @@ func (s *serviceImpl) reconcileLoadedJob(ctx context.Context, repo repository.Jo
 			logger.Errorf(ctx, "[job.Service] persist interrupted job state failed: agent=%s jobId=%s status=%s err=%v", j.AgentID, j.ID, j.Status, err)
 		}
 	} else if j.Mode == model.JobModeInteractive && isTerminalJobStatus(j.Status) {
+		previousStatus, previousCompletion := j.Status, j.HomeChatCompletion
 		// Older versions kept the first terminal status. The recorded turn
 		// outcome can recover the latest status without changing its timestamp.
 		latestStatus := model.JobStatus(j.LastRunOutcome)
-		if isTerminalJobStatus(latestStatus) && latestStatus != j.Status {
+		if isTerminalJobStatus(latestStatus) {
 			j.Status = latestStatus
+		}
+		s.restoreFailedHomeChatCompletion(j)
+		if j.Status != previousStatus || j.HomeChatCompletion != previousCompletion {
 			if err := repo.Save(j.ID, j); err != nil {
-				logger.Errorf(ctx, "[job.Service] persist latest turn status failed: agent=%s jobId=%s err=%v", j.AgentID, j.ID, err)
+				logger.Errorf(ctx, "[job.Service] persist latest turn repair failed: agent=%s jobId=%s status=%s err=%v", j.AgentID, j.ID, j.Status, err)
 			}
 		}
 	}
@@ -424,6 +429,22 @@ func (s *serviceImpl) reconcileLoadedJob(ctx context.Context, repo repository.Jo
 		s.prefillLoadedFirstModelID(ctx, repo, j)
 	}
 	return true
+}
+
+func (s *serviceImpl) restoreFailedHomeChatCompletion(job *model.Job) {
+	completion := job.HomeChatCompletion
+	if job.Status != model.JobStatusFailed || (!job.GroupChat && completion.Version == 0) ||
+		(completion.StartedAt == job.StartedAt && completion.Version >= job.FinishedAt) {
+		return
+	}
+	// The receipt identifies the failed turn and its session even across a restart.
+	for _, receipt := range job.ClientMessageReceipts {
+		if receipt.FinishedAt == job.FinishedAt &&
+			(receipt.State == model.ClientMessageStateFailed || receipt.State == model.ClientMessageStateInterrupted) {
+			s.recordInteractiveHomeChatCompletion(job, receipt.SessionID)
+			return
+		}
+	}
 }
 
 func (s *serviceImpl) prefillLoadedFirstModelID(ctx context.Context, repo repository.JobRepo, j *model.Job) {

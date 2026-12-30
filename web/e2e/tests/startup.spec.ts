@@ -1328,7 +1328,7 @@ test('startup load backfills legacy job FirstModelID into job list summaries', a
   expect(summary?.sessionCount).toBe(2)
 })
 
-test('startup load reconciles interrupted running jobs and persists the repair', async ({ request }) => {
+test('startup recovers interrupted jobs and allows confirming their home cards', async ({ page, request }) => {
   const headers = e2eAuthHeaders()
 
   const detail = await getJobSnapshot(request, e2eInterruptedRunningJobID, headers)
@@ -1344,6 +1344,23 @@ test('startup load reconciles interrupted running jobs and persists the repair',
   const persisted = JSON.parse(raw)
   expect(persisted.status).toBe('failed')
   expect(persisted.progress?.lastError).toBe('interrupted: process restarted while running')
+  expect(persisted.homeChatCompletion?.version).toBeGreaterThan(0)
+
+  await openAppWithAuth(page)
+  const cards = page.getByTestId('running-chat-sessions')
+  const confirm = cards.getByRole('checkbox', { name: `Mark “${detail.title}” as seen` })
+  await expect(confirm).toBeVisible()
+  await cards.getByRole('button', { name: new RegExp(detail.title) }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('jobId') === e2eInterruptedRunningJobID)
+  await page.goBack()
+  await confirm.check()
+  await expect(confirm).toHaveCount(0)
+
+  const reloaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/job/group-chat')
+  await page.reload()
+  expect((await reloaded).ok()).toBeTruthy()
+  await expect(confirm).toHaveCount(0)
+  expect((await getJobSnapshot(request, e2eInterruptedRunningJobID, headers)).status).toBe('failed')
 })
 
 test('home job history rename persists through the real API', async ({ page, request }) => {

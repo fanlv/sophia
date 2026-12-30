@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,7 @@ type groupChatMessage struct {
 
 type groupChatPage struct {
 	Messages        []groupChatMessage         `json:"messages"`
+	LocatedMessage  *groupChatMessage          `json:"locatedMessage,omitempty"`
 	NextCursor      string                     `json:"nextCursor"`
 	Revision        string                     `json:"revision"`
 	Unchanged       bool                       `json:"unchanged,omitempty"`
@@ -148,6 +150,10 @@ type groupChatQuestionKey struct {
 }
 
 func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
+	if jobID := string(c.Query("completedJobId")); jobID != "" {
+		h.groupChatCompletedMessage(ctx, c, jobID)
+		return
+	}
 	if jobID := string(c.Query("runningJobId")); jobID != "" {
 		h.groupChatRunningReply(ctx, c, jobID)
 		return
@@ -302,6 +308,71 @@ func (h *Handler) groupChatRunningReply(ctx context.Context, c *app.RequestConte
 	}
 	page.ServerTime = time.Now().UnixMilli()
 	c.JSON(http.StatusOK, page)
+}
+
+func (h *Handler) groupChatCompletedMessage(ctx context.Context, c *app.RequestContext, jobID string) {
+	c.Header("Cache-Control", "no-store")
+	version, err := strconv.ParseInt(c.Query("completionVersion"), 10, 64)
+	if err != nil || version <= 0 {
+		httputil.BadRequest(c, "a positive completion version is required")
+		return
+	}
+	page := groupChatPage{Messages: make([]groupChatMessage, 0), ServerTime: time.Now().UnixMilli()}
+	job, ok := h.jobService.Get(jobID)
+	if !ok || job.Deleted || !job.AppearsInGroupChat() || job.HomeChatCompletion.Version != version || job.HomeChatCompletion.SessionID == "" {
+		c.JSON(http.StatusOK, page)
+		return
+	}
+	job.SessionIDs = []string{job.HomeChatCompletion.SessionID}
+	rows, err := h.groupChatJobMessages(ctx, job, nil, h.canViewHandoffPrompts(ctx, c))
+	if err != nil {
+		httputil.InternalError(c, err.Error())
+		return
+	}
+	page.LocatedMessage = completedGroupChatMessage(job, rows)
+	c.JSON(http.StatusOK, page)
+}
+
+func completedGroupChatMessage(job *model.Job, rows []groupChatMessage) *groupChatMessage {
+	completion := job.HomeChatCompletion
+	var questionID string
+	var finishedAt int64
+	for id, receipt := range job.ClientMessageReceipts {
+		if receipt.SessionID != completion.SessionID || receipt.FinishedAt < completion.StartedAt ||
+			receipt.FinishedAt > completion.Version || receipt.FinishedAt <= finishedAt {
+			continue
+		}
+		switch receipt.State {
+		case model.ClientMessageStateCompleted, model.ClientMessageStateFailed, model.ClientMessageStateStopped, model.ClientMessageStateInterrupted:
+			questionID, finishedAt = id, receipt.FinishedAt
+		}
+	}
+	var question, reply *groupChatMessage
+	for i := range rows {
+		row := &rows[i]
+		if row.SessionID != completion.SessionID {
+			continue
+		}
+		switch row.Role {
+		case model.MessageRoleAssistant:
+			if questionID != "" && row.QuestionID == questionID {
+				return row
+			}
+			// Older turns and runs without a client receipt still carry reply timing.
+			if startedAt := firstChatTime(row.StartedAt, row.Timestamp); startedAt >= completion.StartedAt && startedAt <= completion.Version {
+				reply = row
+			}
+		case model.MessageRoleUser:
+			if row.ID == questionID || (questionID == "" && row.Timestamp <= completion.Version &&
+				(row.State == "" || row.State == "failed")) {
+				question = row
+			}
+		}
+	}
+	if reply != nil {
+		return reply
+	}
+	return question
 }
 
 func (h *Handler) populateChatSessionAgents(sessions []model.RunningChatSession) {
