@@ -5208,6 +5208,16 @@
         }
       }
     },
+    "会话状态" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation activity"
+          }
+        }
+      }
+    },
     "更新存储缓存失败" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5305,6 +5315,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirm and enable"
+          }
+        }
+      }
+    },
+    "确认已阅「%@」" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark “%@” as seen"
           }
         }
       }

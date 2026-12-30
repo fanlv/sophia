@@ -228,7 +228,9 @@ for (const outsideHead of [false, true]) {
 
     const list = await openGroupChat(page)
     const running = page.getByTestId('running-chat-sessions')
+    const confirmName = `Mark “${session.title}” as seen`
     await running.getByRole('button', { name: session.title }).click()
+    await expect(running.getByRole('button', { name: confirmName })).toHaveCount(0)
     const card = list.getByRole('article').filter({ hasText: reply.content })
     const process = card.getByTestId('reply-process-header')
     const stop = card.getByRole('button', { name: 'Stop', exact: true })
@@ -238,7 +240,8 @@ for (const outsideHead of [false, true]) {
     await expect(card.locator('[data-tool-status="processing"]')).toHaveCount(1)
 
     await stop.click()
-    await expect(running).toHaveCount(0)
+    await expect(running.getByText('Ended', { exact: true })).toBeVisible()
+    await expect(running.locator('.duration-badge--running')).toHaveCount(0)
     await expect(process).toHaveAttribute('data-active', 'false')
     await expect(process).toContainText('Execution ended')
     await expect(card.locator('[data-tool-status="processing"]')).toHaveCount(0)
@@ -247,6 +250,22 @@ for (const outsideHead of [false, true]) {
     await expect(card).toBeInViewport()
     await expect(page.getByTestId('timeline-back-to-bottom')).toBeVisible()
     if (!outsideHead) await expect(list.getByText('Working', { exact: true })).toHaveCount(0)
+
+    if (outsideHead) {
+      await running.getByRole('button', { name: 'View all' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Conversation activity' })
+      await dialog.getByRole('button', { name: confirmName }).click()
+      await expect(dialog.getByText(session.title, { exact: true })).toHaveCount(0)
+    } else {
+      await page.reload()
+      await expect(running.getByText('Ended', { exact: true })).toBeVisible()
+      await running.getByRole('button', { name: confirmName }).click()
+    }
+    await expect(running).toHaveCount(0)
+    const refreshed = page.waitForResponse(response => isGroupChat(new URL(response.url())))
+    await page.reload()
+    await refreshed
+    await expect(running).toHaveCount(0)
   })
 }
 

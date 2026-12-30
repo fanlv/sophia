@@ -2647,7 +2647,7 @@ struct GroupChatPage: Decodable, Sendable {
     var deletedJobs: [String]? = nil
 }
 
-struct RunningChatSession: Decodable, Identifiable, Sendable {
+struct RunningChatSession: Codable, Equatable, Identifiable, Sendable {
     let jobId: String
     let mode: String?
     let sessionId: String
@@ -2659,6 +2659,15 @@ struct RunningChatSession: Decodable, Identifiable, Sendable {
 
     var id: String { jobId }
     var isPending: Bool { status == "pending" }
+}
+
+struct ChatSessionCard: Codable, Equatable, Identifiable, Sendable {
+    let session: RunningChatSession
+    var ended = false
+
+    var id: String {
+        "\(session.jobId):\(session.isPending ? "pending" : String(session.startedAt))"
+    }
 }
 
 struct GroupChatActivity: Decodable, Equatable, Sendable {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import type { GroupMessage } from '../components/GroupChatReply';
-import type { RunningChatSession } from '../components/RunningChatSessions';
 import { MessageRoleEnum } from '../types';
 import { focusTimelineRow } from '../utils/chatTimelineScroll';
+import { useChatSessionCards, type RunningChatSession } from './useChatSessionCards';
 
 export interface GroupChatPage {
   messages: GroupMessage[];
@@ -158,7 +158,8 @@ function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excluded
   }
 }
 
-export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage: ReadPage, layoutKey: string) {
+export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage: ReadPage, layoutKey: string, userId: string | undefined) {
+  const { sessionCards, syncSessionCards, removeSessionCards } = useChatSessionCards(userId);
   const [history, setHistory] = useState<History>({ live: [] });
   const [windowStart, setWindowStart] = useState<WindowStart>();
   const [followingRowCount, setFollowingRowCount] = useState(PAGE_ROWS);
@@ -256,17 +257,19 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       if (page.serverTime) serverClock.current = { serverTime: page.serverTime, receivedAt: performance.now() };
       setLoadError('');
       if (page.unchanged) return;
+      syncSessionCards(page.runningSessions ?? [], page.deletedJobs ?? [], page.serverTime);
       const head = mergeHead(previous, page);
       polledHead.current = head;
       setHistory(previous => ({ ...previous, live: replaceHead(previous.live, head) }));
     } catch (error) {
       if (!signal.aborted && generation === refreshGeneration.current) setLoadError(String(error));
     }
-  }, [readPage]);
+  }, [readPage, syncSessionCards]);
 
   const removeJob = useCallback((jobId: string) => {
     cancelEarlier();
     locateGeneration.current++;
+    removeSessionCards(card => card.session.jobId === jobId);
     const node = timeline.current;
     const rowsNode = content.current;
     if (reading.current && node && rowsNode) {
@@ -286,7 +289,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       locatedReply: previous.locatedReply?.jobId === jobId ? undefined : previous.locatedReply,
     }));
     void refresh();
-  }, [cancelEarlier, refresh]);
+  }, [cancelEarlier, refresh, removeSessionCards]);
 
   useEffect(() => {
     if (!active || !canRead) return;
@@ -546,6 +549,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   return {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage: !!nextCursor, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedReply), hasPendingUpdates,
+    sessionCards, removeSessionCards,
     getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, preserveLayoutPosition, jumpToRow, jumpToRunningReply, loadEarlier,
   };
 }

@@ -10,6 +10,7 @@ import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useACPThoughtLevels } from '../hooks/useACPThoughtLevels';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
+import type { ChatSessionCard } from '../hooks/useChatSessionCards';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
 import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useComposerMention } from '../hooks/useComposerMention';
@@ -41,7 +42,7 @@ import { GroupChatReply, type GroupMessage } from './GroupChatReply';
 import { HomeHeader } from './HomeHeader';
 import { MessageItem } from './MessageItem';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
-import { RunningChatSessions, type RunningChatSession } from './RunningChatSessions';
+import { RunningChatSessions } from './RunningChatSessions';
 import { SidebarIcon } from './SidebarControls';
 import { SophiaLogo } from './SophiaLogo';
 import { TaskListDialog } from './TaskListDialog';
@@ -187,8 +188,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, preserveLayoutPosition,
-    jumpToRow, jumpToRunningReply, loadEarlier, removeJob: removeTimelineJob,
-  } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full');
+    jumpToRow, jumpToRunningReply, loadEarlier, removeJob: removeTimelineJob, sessionCards, removeSessionCards,
+  } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full', principal?.user.id);
   const toggleMessageDetails = useCallback((id: string) => {
     const expanding = expandedMessage !== id;
     preserveLayoutPosition({ id, reveal: expanding });
@@ -632,8 +633,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     else onOpenConversation(row.jobId, row.agentId);
   }, [jumpToRow, onOpenConversation, rows]);
 
-  async function openRunningSession(session: RunningChatSession) {
-    if (session.status === 'pending' || session.mode === 'graph' || session.scheduleId) {
+  async function openSessionCard({ session, ended }: ChatSessionCard) {
+    if (ended || session.status === 'pending' || session.mode === 'graph' || session.scheduleId) {
       onOpenConversation(session.jobId, session.agentId, session.mode === 'graph' ? session.sessionId || undefined : undefined);
       return;
     }
@@ -831,8 +832,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       )}
       {canRead && (
         <ServerClockProvider getServerNow={getServerNow}>
-          <RunningChatSessions sessions={head?.runningSessions ?? []} stale={!!loadError}
-            onSelect={session => void openRunningSession(session)} />
+          <RunningChatSessions cards={sessionCards} stale={!!loadError || !head}
+            onSelect={card => void openSessionCard(card)}
+            onConfirm={id => removeSessionCards(card => card.id === id && card.ended)} />
         </ServerClockProvider>
       )}
       <div className="chatbot-main">

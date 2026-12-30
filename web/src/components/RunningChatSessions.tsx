@@ -1,24 +1,13 @@
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import type { JobAgentIdentity } from '../types';
+import type { ChatSessionCard } from '../hooks/useChatSessionCards';
 import { AgentAvatar } from './AgentAvatar';
 import { DurationBadge } from './DurationBadge';
 import { PanelDialog } from './PanelDialog';
 import './RecordList.css';
 import './RunningChatSessions.css';
-
-export interface RunningChatSession {
-  jobId: string;
-  agentId: string;
-  mode?: 'interactive' | 'graph';
-  status?: 'running' | 'pending';
-  sessionId: string;
-  scheduleId?: string;
-  title: string;
-  agent: JobAgentIdentity;
-  startedAt: number;
-}
 
 function scrollPreview(preview: HTMLDivElement | null, direction: -1 | 1) {
   const firstCard = preview?.firstElementChild;
@@ -29,20 +18,20 @@ function scrollPreview(preview: HTMLDivElement | null, direction: -1 | 1) {
   }
 }
 
-export function RunningChatSessions({ sessions, stale, onSelect }: {
-  sessions: RunningChatSession[];
+export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
+  cards: ChatSessionCard[];
   stale: boolean;
-  onSelect: (session: RunningChatSession) => void;
+  onSelect: (card: ChatSessionCard) => void;
+  onConfirm: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const hasBrowsedPreview = useRef(false);
   const [{ canScrollBack, canScrollForward }, setScrollEdges] = useState({ canScrollBack: false, canScrollForward: false });
-  const hasOverflow = sessions.length > 1 && (canScrollBack || canScrollForward);
-  const title = stale
-    ? t('groupChat.runningSessions.staleCount', { count: sessions.length })
-    : t('groupChat.runningSessions.title');
+  const hasOverflow = cards.length > 1 && (canScrollBack || canScrollForward);
+  const title = cards.some(card => card.ended) ? t('groupChat.runningSessions.activity') : stale
+    ? t('groupChat.runningSessions.staleCount', { count: cards.length }) : t('groupChat.runningSessions.title');
 
   useEffect(() => {
     const preview = previewRef.current;
@@ -62,7 +51,7 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
       observer.disconnect();
       preview.removeEventListener('scroll', updateScrollEdges);
     };
-  }, [sessions.length]);
+  }, [cards.length]);
 
   useEffect(() => {
     const preview = previewRef.current;
@@ -79,40 +68,50 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
 
   const stopAutoPreview = () => { hasBrowsedPreview.current = true; };
 
-  const sessionButton = (session: RunningChatSession, preview: boolean) => {
+  const sessionCard = (card: ChatSessionCard, preview: boolean) => {
+    const { session, ended } = card;
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
     const sessionTitle = session.title.trim() || t('groupChat.runningSessions.untitled');
     const pending = session.status === 'pending';
+    const confirmLabel = t('groupChat.runningSessions.confirm', { title: sessionTitle });
     return (
-      <button className="running-chat-session" type="button" key={session.jobId}
-        data-session-id={session.sessionId} title={preview ? `${agentName} · ${sessionTitle}` : sessionTitle}
-        onClick={() => {
-          setShowAll(false);
-          onSelect(session);
-        }}>
-        <AgentAvatar name={agentName} avatarUrl={session.agent.avatarUrl} color={session.agent.color} size={24} />
-        <span className="running-chat-session-details">
-          <span className="running-chat-session-title">{sessionTitle}</span>
-          {(preview || pending) && (
-            <span className="running-chat-session-meta">
-              {preview && <span className="running-chat-session-agent">{agentName}</span>}
-              {pending
-                ? <span className="running-chat-session-pending">{t('groupChat.runningSessions.pending')}</span>
-                : <DurationBadge key={session.startedAt} startedAt={session.startedAt} />}
-            </span>
-          )}
-        </span>
-      </button>
+      <div className="running-chat-card" key={card.id}>
+        <button className="running-chat-session" type="button"
+          data-session-id={session.sessionId} title={preview ? `${agentName} · ${sessionTitle}` : sessionTitle}
+          onClick={() => {
+            setShowAll(false);
+            onSelect(card);
+          }}>
+          <AgentAvatar name={agentName} avatarUrl={session.agent.avatarUrl} color={session.agent.color} size={24} />
+          <span className="running-chat-session-details">
+            <span className="running-chat-session-title">{sessionTitle}</span>
+            {(preview || pending || ended) && (
+              <span className="running-chat-session-meta">
+                {preview && <span className="running-chat-session-agent">{agentName}</span>}
+                {ended ? <span className="running-chat-session-ended">{t('groupChat.runningSessions.ended')}</span>
+                  : pending ? <span className="running-chat-session-pending">{t('groupChat.runningSessions.pending')}</span>
+                    : <DurationBadge startedAt={session.startedAt} />}
+              </span>
+            )}
+          </span>
+        </button>
+        {ended && (
+          <button type="button" className="group-chat-button running-chat-confirm" aria-label={confirmLabel} title={confirmLabel}
+            onClick={() => onConfirm(card.id)}>
+            <Check size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
     );
   };
 
   return (
     <>
-      {sessions.length > 0 && (
+      {cards.length > 0 && (
         <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions"
           onFocus={stopAutoPreview} onPointerDown={stopAutoPreview}>
           <div className="running-chat-preview" ref={previewRef} onWheel={stopAutoPreview}>
-            {sessions.map(session => sessionButton(session, true))}
+            {cards.map(card => sessionCard(card, true))}
           </div>
           <div className="running-chat-actions">
             {hasOverflow && ([-1, 1] as const).map(direction => {
@@ -131,7 +130,7 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
             })}
             <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
               onClick={() => setShowAll(true)}>
-              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: sessions.length }) : t('groupChat.runningSessions.viewAll')}
+              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: cards.length }) : t('groupChat.runningSessions.viewAll')}
             </button>
           </div>
         </section>
@@ -139,10 +138,10 @@ export function RunningChatSessions({ sessions, stale, onSelect }: {
       {showAll && createPortal(
         <PanelDialog title={title} onClose={() => setShowAll(false)}
           className="running-chat-dialog" testId="running-chat-sessions-list">
-          {sessions.length > 0 ? (
+          {cards.length > 0 ? (
             <div className="running-chat-list-scroll">
               <ul className="record-list-surface running-chat-list" role="list">
-                {sessions.map(session => <li key={session.jobId}>{sessionButton(session, false)}</li>)}
+                {cards.map(card => <li key={card.id}>{sessionCard(card, false)}</li>)}
               </ul>
             </div>
           ) : (

@@ -1031,7 +1031,7 @@ function AgentApp() {
     >
       <div className={groupChatVisible ? 'app-main' : undefined} hidden={!groupChatVisible}>
         <Suspense fallback={chatFallback}>
-          <GroupChatHome active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey}
+          <GroupChatHome key={userId} active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey}
             logoUrl={logoUrl} sessionFavorites={sessionFavorites} />
         </Suspense>
       </div>

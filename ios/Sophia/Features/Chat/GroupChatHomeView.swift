@@ -62,6 +62,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var visibleUserMessageID: String?
     @State private var webDestination: ChatWebDestination?
     @State private var serverClock = ChatServerClock()
+    @State private var storedSessionCards: [ChatSessionCard] = []
+    @State private var sessionCardsAccount: AppModel.ConversationHomeAccount?
     @State private var showsRunningSessions = false
     @State private var previewedRunningSessionID: String?
     @State private var hasBrowsedRunningSessions = false
@@ -548,17 +550,18 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return automaticHistoryPages
     }
 
-    private var runningSessions: [RunningChatSession] {
-        guard model.can("job.read") else { return [] }
-        return livePages.first?.runningSessions ?? []
+    private var sessionCards: [ChatSessionCard] {
+        guard model.can("job.read"), model.conversationHomeAccount == sessionCardsAccount else { return [] }
+        return storedSessionCards
     }
 
     private var runningSessionsStale: Bool {
-        loadError != nil || !model.connectionState.isConnected
+        livePages.isEmpty || loadError != nil || !model.connectionState.isConnected
     }
 
     private var runningSessionsTitle: Text {
-        runningSessionsStale ? Text("上次运行中 \(runningSessions.count)") : Text("运行中的会话")
+        if sessionCards.contains(where: \.ended) { return Text("会话状态") }
+        return runningSessionsStale ? Text("上次运行中 \(sessionCards.count)") : Text("运行中的会话")
     }
 
     var body: some View {
@@ -628,7 +631,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var chatContent: some View {
         let connection = model.connectionState
-        let sessions = runningSessions
+        let cards = sessionCards
         let localIDs = Set(localMessages.map(\.id))
         let confirmedIDs = localIDs.isEmpty ? [] : Set(history.rows.lazy.compactMap { row in
             row.role == "user" && localIDs.contains(row.referenceID) ? row.referenceID : nil
@@ -650,8 +653,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let contentWidth = max(0, geometry.size.width - horizontalPadding - trailingPadding)
             let compact = geometry.size.height < 400
             VStack(spacing: 0) {
-                if !sessions.isEmpty {
-                    runningSessionsBar(sessions)
+                if !cards.isEmpty {
+                    runningSessionsBar(cards)
                 }
                 GeometryReader { viewport in
                     timelineView(width: contentWidth, viewportHeight: viewport.size.height,
@@ -785,7 +788,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             guard context.active, context.connected, canFetchTimeline else { return }
             while !Task.isCancelled && loadContext == context {
                 await refresh(context)
-                let hasRunningSession = runningSessions.contains { !$0.isPending }
+                let hasRunningSession = livePages.first?.runningSessions?.contains { !$0.isPending } == true
                 do { try await Task.sleep(for: .milliseconds(hasRunningSession ? 1200 : 5000)) }
                 catch { return }
             }
@@ -800,6 +803,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .onDisappear {
             timelineTracking.locateGeneration &+= 1
             cancelEarlierPage()
+        }
+        .onChange(of: model.conversationHomeAccount, initial: true) { _, account in
+            guard account != sessionCardsAccount else { return }
+            sessionCardsAccount = account
+            storedSessionCards = model.restoreHomeSessionCards()
         }
         .onChange(of: loadContext.generation) { _, _ in
             cancelEarlierPage()
@@ -829,7 +837,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             previewedRunningSessionID = nil
             hasBrowsedRunningSessions = false
         }
-        .onChange(of: sessions.map(\.id)) { previousIDs, sessionIDs in
+        .onChange(of: cards.map(\.id)) { previousIDs, sessionIDs in
             if let previewedRunningSessionID,
                previewedRunningSessionID == previousIDs.first || !sessionIDs.contains(previewedRunningSessionID) {
                 self.previewedRunningSessionID = sessionIDs.first
@@ -1611,13 +1619,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func runningSessionsBar(_ sessions: [RunningChatSession]) -> some View {
+    private func runningSessionsBar(_ cards: [ChatSessionCard]) -> some View {
         let viewAll = Button {
             sophiaDismissKeyboard()
             hasBrowsedRunningSessions = true
             showsRunningSessions = true
         } label: {
-            (sessions.count > 1 ? Text("查看全部（\(sessions.count)）") : Text("查看全部"))
+            (cards.count > 1 ? Text("查看全部（\(cards.count)）") : Text("查看全部"))
                 .font(.sophia(.detail, weight: .semibold))
                 .foregroundStyle(SophiaTheme.accentDeep)
                 .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -1625,7 +1633,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("running-chat-sessions-view-all")
-        let preview = runningSessionsPreview(sessions)
+        let preview = runningSessionsPreview(cards)
 
         return Group {
             if dynamicTypeSize.isAccessibilitySize {
@@ -1649,20 +1657,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     @ViewBuilder
-    private func runningSessionsPreview(_ sessions: [RunningChatSession]) -> some View {
-        if sessions.count == 1, let session = sessions.first {
-            runningSessionButton(session, preview: true)
+    private func runningSessionsPreview(_ cards: [ChatSessionCard]) -> some View {
+        if cards.count == 1, let card = cards.first {
+            runningSessionCard(card, preview: true)
         } else {
             let canAutoPreview = isVisible && scenePhase == .active && !voiceOverEnabled &&
                 !runningSessionsStale && !showsRunningSessions && !hasBrowsedRunningSessions
-            let autoPreviewID = canAutoPreview ? sessions.dropFirst().first?.id : nil
+            let autoPreviewID = canAutoPreview ? cards.dropFirst().first?.id : nil
             VStack(spacing: 2) {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
-                        ForEach(sessions) { session in
-                            runningSessionButton(session, preview: true)
+                        ForEach(cards) { card in
+                            runningSessionCard(card, preview: true)
                                 .containerRelativeFrame(.horizontal)
-                                .id(session.id)
+                                .id(card.id)
                         }
                     }
                     .scrollTargetLayout()
@@ -1679,7 +1687,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("running-chat-sessions-preview")
 
-                runningSessionsPageIndicator(sessions)
+                runningSessionsPageIndicator(cards)
             }
             .padding(.bottom, 4)
             .task(id: autoPreviewID) {
@@ -1698,11 +1706,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func runningSessionsPageIndicator(_ sessions: [RunningChatSession]) -> some View {
-        let page = sessions.firstIndex { $0.id == previewedRunningSessionID } ?? 0
+    private func runningSessionsPageIndicator(_ cards: [ChatSessionCard]) -> some View {
+        let page = cards.firstIndex { $0.id == previewedRunningSessionID } ?? 0
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
-                ForEach(sessions.indices, id: \.self) { index in
+                ForEach(cards.indices, id: \.self) { index in
                     let isCurrent = index == page
                     Circle()
                         .fill(isCurrent ? SophiaTheme.accentDeep : SophiaTheme.secondaryText.opacity(0.55))
@@ -1710,19 +1718,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         .scaleEffect(isCurrent ? 1 : 0.7)
                 }
             }
-            Text(verbatim: "\(page + 1) / \(sessions.count)")
+            Text(verbatim: "\(page + 1) / \(cards.count)")
                 .font(.sophia(.compact))
                 .foregroundStyle(SophiaTheme.secondaryText)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("第 \(page + 1) 页，共 \(sessions.count) 页"))
+        .accessibilityLabel(Text("第 \(page + 1) 页，共 \(cards.count) 页"))
         .accessibilityIdentifier("running-chat-sessions-page-indicator")
     }
 
     private var runningSessionsSheet: some View {
-        NavigationStack {
+        let cards = sessionCards
+        return NavigationStack {
             ScrollView {
-                if runningSessions.isEmpty {
+                if cards.isEmpty {
                     Text("暂无运行中的会话")
                         .font(.sophia(.detail))
                         .foregroundStyle(SophiaTheme.secondaryText)
@@ -1730,14 +1739,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         .padding(16)
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(runningSessions) { session in
-                            if session.id != runningSessions.first?.id {
+                        ForEach(cards) { card in
+                            if card.id != cards.first?.id {
                                 Divider()
                                     .overlay(SophiaTheme.divider)
                                     .padding(.leading, 48)
                                     .padding(.trailing, 14)
                             }
-                            runningSessionButton(session, preview: false)
+                            runningSessionCard(card, preview: false)
                         }
                     }
                     .sophiaRecordListStyle()
@@ -1757,10 +1766,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .sophiaSheetStyle()
     }
 
-    private func runningSessionButton(_ session: RunningChatSession, preview: Bool) -> some View {
-        let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func runningSessionCard(_ card: ChatSessionCard, preview: Bool) -> some View {
+        let session = card.session
+        let trimmedTitle = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmedTitle.isEmpty ? "未命名会话".localizedForApp : trimmedTitle
         let agentName = session.agent.name.isEmpty ? "Agent" : session.agent.name
-        let titleLabel = Text(verbatim: title.isEmpty ? "未命名会话".localizedForApp : title)
+        let titleLabel = Text(verbatim: title)
             .font(.sophia(preview ? .detail : .regular, weight: .semibold))
             .foregroundStyle(SophiaTheme.primaryText)
         let agentLabel = Text(verbatim: agentName)
@@ -1768,7 +1779,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .foregroundStyle(SophiaTheme.secondaryText)
             .lineLimit(1)
         let detailLabel = Group {
-            if session.isPending {
+            if card.ended {
+                Text("已结束")
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            } else if session.isPending {
                 Text("pedding")
                     .foregroundStyle(SophiaTheme.statusColor("pending"))
             } else if preview {
@@ -1782,12 +1796,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .font(.sophia(.compact))
         .fixedSize()
 
-        return Button {
+        let open = Button {
             if preview { hasBrowsedRunningSessions = true }
             showsRunningSessions = false
             composerFocused = false
             Task {
-                if session.isPending || session.mode == "graph" || session.scheduleId?.isEmpty == false {
+                if card.ended || session.isPending || session.mode == "graph" || session.scheduleId?.isEmpty == false {
                     await openConversation(jobID: session.jobId, sessionID: session.sessionId.isEmpty ? nil : session.sessionId)
                 } else {
                     await revealRunningReply(session)
@@ -1835,6 +1849,25 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("running-chat-session-\(session.sessionId.isEmpty ? session.jobId : session.sessionId)")
+
+        return HStack(spacing: 0) {
+            open
+            if card.ended {
+                Button {
+                    hasBrowsedRunningSessions = true
+                    updateSessionCards(sessionCards.filter { $0.id != card.id || !$0.ended })
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: AppLanguage.localizedFormat("确认已阅「%@」", title)))
+                .accessibilityIdentifier("running-chat-confirm-\(card.id)")
+            }
+        }
     }
 
     private func revealRunningReply(_ session: RunningChatSession) async {
@@ -1907,11 +1940,34 @@ struct GroupChatHomeView<HomeActions: View>: View {
             serverClock.update(page.serverTime)
             if loadError != nil { loadError = nil }
             guard page.unchanged != true else { return }
+            syncSessionCards(page)
             livePages = History.replacingHead(in: livePages, with: page)
             if isFollowing { history = history.applying(page, to: livePages) }
         } catch {
             if !Task.isCancelled, loadContext == context, generation == timelineTracking.refreshGeneration { loadError = error }
         }
+    }
+
+    private func syncSessionCards(_ page: GroupChatPage) {
+        let previous = sessionCardsAccount == model.conversationHomeAccount
+            ? storedSessionCards : model.restoreHomeSessionCards()
+        let deleted = Set(page.deletedJobs ?? [])
+        var cards = (page.runningSessions ?? []).filter { !deleted.contains($0.jobId) }.map { ChatSessionCard(session: $0) }
+        let active = Set(cards.map(\.id))
+        // 已结束的卡片留在原来的位置，运行中的卡片沿用服务端顺序。
+        for (index, card) in previous.enumerated()
+            where !card.session.isPending && !active.contains(card.id) && !deleted.contains(card.session.jobId) {
+            cards.insert(ChatSessionCard(session: card.session, ended: true), at: min(index, cards.count))
+        }
+        updateSessionCards(cards)
+    }
+
+    private func updateSessionCards(_ cards: [ChatSessionCard]) {
+        let account = model.conversationHomeAccount
+        guard sessionCardsAccount != account || storedSessionCards != cards else { return }
+        sessionCardsAccount = account
+        storedSessionCards = cards
+        model.saveHomeSessionCards(cards)
     }
 
     private func toggleMessageDetails(_ id: String) {
@@ -2099,6 +2155,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         timelineTracking.refreshGeneration &+= 1
         timelineTracking.locateGeneration &+= 1
         cancelEarlierPage()
+        if sessionCards.contains(where: { $0.session.jobId == jobID }) {
+            updateSessionCards(sessionCards.filter { $0.session.jobId != jobID })
+        }
         let removedIDs = Set(history.rows.lazy.filter { $0.jobId == jobID && $0.role == "user" }.map(\.referenceID))
         localMessages.removeAll { $0.intent.payload.jobID == jobID || removedIDs.contains($0.id) }
         intents.removeValue(forKey: "job:\(jobID)")

@@ -1742,6 +1742,17 @@ final class AppModel: ObservableObject {
         return ConversationHomeAccount(serverAddress: server, userID: userID)
     }
 
+    func restoreHomeSessionCards() -> [ChatSessionCard] {
+        guard let account = conversationHomeAccount,
+              let data = defaults.data(forKey: "\(StorageKey.conversationHome(for: account)).sessionCards") else { return [] }
+        return (try? JSONDecoder().decode([ChatSessionCard].self, from: data)) ?? []
+    }
+
+    func saveHomeSessionCards(_ cards: [ChatSessionCard]) {
+        guard let account = conversationHomeAccount, let data = try? JSONEncoder().encode(cards) else { return }
+        defaults.set(data, forKey: "\(StorageKey.conversationHome(for: account)).sessionCards")
+    }
+
     // 已有的首页偏好以解析后的地址存储。
     private var conversationHomePreferencesAccount: ConversationHomeAccount? {
         guard let userID = signedInUserID, let server = resolvedServerAddress else { return nil }
