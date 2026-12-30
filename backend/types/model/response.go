@@ -388,6 +388,7 @@ type RunningChatSession struct {
 	AgentID    string           `json:"agentId"`
 	Mode       JobMode          `json:"mode"`
 	Status     JobStatus        `json:"status"`
+	WaitReason string           `json:"waitReason,omitempty"`
 	SessionID  string           `json:"sessionId"`
 	ScheduleID string           `json:"scheduleId,omitempty"`
 	Title      string           `json:"title"`

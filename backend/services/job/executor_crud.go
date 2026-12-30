@@ -310,11 +310,17 @@ func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
 				continue
 			}
 			item := &job.MessageQueue[index]
-			if item.State != model.QueuedMessageStateQueued || item.Wait == nil || item.Wait.Reason != model.MessageQueueWaitQuota {
+			if item.State != model.QueuedMessageStateQueued || item.Wait == nil {
 				continue
 			}
-			// A queued turn can wait for quota after a previous turn has ended.
+			switch item.Wait.Reason {
+			case model.MessageQueueWaitQuota, model.MessageQueueWaitAccount, model.MessageQueueWaitDispatch:
+			default:
+				continue
+			}
+			// The queue can still own the next turn after the last run ends.
 			session.Status = model.JobStatusPending
+			session.WaitReason = item.Wait.Reason
 			sessions = append(sessions, session)
 			continue
 		}
@@ -322,11 +328,7 @@ func (s *serviceImpl) ListRunningChatSessions() []model.RunningChatSession {
 		switch job.Mode {
 		case model.JobModeInteractive:
 			if buffer := s.bus.get(job.ID); buffer != nil {
-				sessionID, startedAt := buffer.openRoundSession()
-				session.SessionID = sessionID
-				if job.ScheduleID == "" {
-					session.StartedAt = startedAt
-				}
+				session.SessionID = buffer.roundSession(job.StartedAt)
 			}
 			if session.SessionID == "" && job.ScheduleID == "" {
 				continue

@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { EyeOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,12 @@ import { DurationBadge } from './DurationBadge';
 import { PanelDialog } from './PanelDialog';
 import './RecordList.css';
 import './RunningChatSessions.css';
+
+const pendingLabels = {
+  quota_waiting: 'groupChat.runningSessions.quotaWaiting',
+  quota_account_waiting: 'groupChat.runningSessions.quotaAccountWaiting',
+  quota_dispatch_waiting: 'groupChat.runningSessions.quotaDispatchWaiting',
+} as const;
 
 function scrollPreview(preview: HTMLDivElement | null, direction: -1 | 1) {
   const firstCard = preview?.firstElementChild;
@@ -26,12 +32,24 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
 }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
+  const [hidingCards, setHidingCards] = useState<{ card: ChatSessionCard; index: number }[]>([]);
+  const hideTimers = useRef(new Set<number>());
   const previewRef = useRef<HTMLDivElement>(null);
   const hasBrowsedPreview = useRef(false);
   const [{ canScrollBack, canScrollForward }, setScrollEdges] = useState({ canScrollBack: false, canScrollForward: false });
-  const hasOverflow = cards.length > 1 && (canScrollBack || canScrollForward);
-  const title = cards.some(card => card.ended) ? t('groupChat.runningSessions.activity') : stale
-    ? t('groupChat.runningSessions.staleCount', { count: cards.length }) : t('groupChat.runningSessions.title');
+  const visibleCards = [...cards];
+  for (const { card, index } of [...hidingCards].sort((a, b) => a.index - b.index)) {
+    if (!visibleCards.some(current => current.session.jobId === card.session.jobId)) visibleCards.splice(index, 0, card);
+  }
+  const cardCount = visibleCards.length;
+  const hasOverflow = cardCount > 1 && (canScrollBack || canScrollForward);
+  const title = visibleCards.some(card => card.ended) ? t('groupChat.runningSessions.activity') : stale
+    ? t('groupChat.runningSessions.staleCount', { count: cardCount }) : t('groupChat.runningSessions.title');
+
+  useEffect(() => {
+    const timers = hideTimers.current;
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, []);
 
   useEffect(() => {
     const preview = previewRef.current;
@@ -51,7 +69,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
       observer.disconnect();
       preview.removeEventListener('scroll', updateScrollEdges);
     };
-  }, [cards.length]);
+  }, [cardCount]);
 
   useEffect(() => {
     const preview = previewRef.current;
@@ -68,15 +86,28 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
 
   const stopAutoPreview = () => { hasBrowsedPreview.current = true; };
 
-  const sessionCard = (card: ChatSessionCard, preview: boolean) => {
+  const hideCard = (card: ChatSessionCard, index: number) => {
+    stopAutoPreview();
+    setHidingCards(previous => [...previous, { card, index }]);
+    onConfirm(card.id);
+    const timer = window.setTimeout(() => {
+      hideTimers.current.delete(timer);
+      setHidingCards(previous => previous.filter(item => item.card.id !== card.id));
+    }, 380);
+    hideTimers.current.add(timer);
+  };
+
+  const sessionCard = (card: ChatSessionCard, index: number, preview: boolean) => {
     const { session, ended } = card;
+    const hiding = ended && hidingCards.some(item => item.card.id === card.id);
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
     const sessionTitle = session.title.trim() || t('groupChat.runningSessions.untitled');
     const pending = session.status === 'pending';
+    const pendingLabel = session.waitReason && pendingLabels[session.waitReason];
     const confirmLabel = t('groupChat.runningSessions.confirm', { title: sessionTitle });
     return (
-      <div className="running-chat-card" key={card.id}>
-        <button className="running-chat-session" type="button"
+      <div className="running-chat-card" key={card.id} data-hiding={hiding || undefined}>
+        <button className="running-chat-session" type="button" disabled={hiding}
           data-session-id={session.sessionId} title={preview ? `${agentName} · ${sessionTitle}` : sessionTitle}
           onClick={() => {
             setShowAll(false);
@@ -89,17 +120,18 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
               <span className="running-chat-session-meta">
                 {preview && <span className="running-chat-session-agent">{agentName}</span>}
                 {ended ? <span className="running-chat-session-ended">{t('groupChat.runningSessions.ended')}</span>
-                  : pending ? <span className="running-chat-session-pending">{t('groupChat.runningSessions.pending')}</span>
+                  : pending ? <span className="running-chat-session-pending">{t(pendingLabel || 'groupChat.runningSessions.pending')}</span>
                     : <DurationBadge startedAt={session.startedAt} />}
               </span>
             )}
           </span>
         </button>
         {ended && (
-          <button type="button" className="group-chat-button running-chat-confirm" aria-label={confirmLabel} title={confirmLabel}
-            onClick={() => onConfirm(card.id)}>
-            <Check size={16} aria-hidden="true" />
-          </button>
+          <label className="group-chat-button running-chat-confirm" title={confirmLabel}>
+            <input type="checkbox" aria-label={confirmLabel} checked={hiding}
+              onChange={event => { if (event.target.checked && !hiding) hideCard(card, index); }} />
+            {hiding && <EyeOff size={16} className="running-chat-hidden-icon" aria-hidden="true" />}
+          </label>
         )}
       </div>
     );
@@ -107,11 +139,11 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
 
   return (
     <>
-      {cards.length > 0 && (
+      {cardCount > 0 && (
         <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions"
           onFocus={stopAutoPreview} onPointerDown={stopAutoPreview}>
           <div className="running-chat-preview" ref={previewRef} onWheel={stopAutoPreview}>
-            {cards.map(card => sessionCard(card, true))}
+            {visibleCards.map((card, index) => sessionCard(card, index, true))}
           </div>
           <div className="running-chat-actions">
             {hasOverflow && ([-1, 1] as const).map(direction => {
@@ -130,7 +162,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
             })}
             <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
               onClick={() => setShowAll(true)}>
-              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: cards.length }) : t('groupChat.runningSessions.viewAll')}
+              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: cardCount }) : t('groupChat.runningSessions.viewAll')}
             </button>
           </div>
         </section>
@@ -138,10 +170,10 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
       {showAll && createPortal(
         <PanelDialog title={title} onClose={() => setShowAll(false)}
           className="running-chat-dialog" testId="running-chat-sessions-list">
-          {cards.length > 0 ? (
+          {cardCount > 0 ? (
             <div className="running-chat-list-scroll">
               <ul className="record-list-surface running-chat-list" role="list">
-                {cards.map(card => <li key={card.id}>{sessionCard(card, false)}</li>)}
+                {visibleCards.map((card, index) => <li key={card.id}>{sessionCard(card, index, false)}</li>)}
               </ul>
             </div>
           ) : (

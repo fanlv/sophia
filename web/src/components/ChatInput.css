@@ -804,6 +804,13 @@
   gap: 6px;
 }
 
+.chat-queued-status.waiting {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
 .chat-queued-clock {
   flex-shrink: 0;
   width: 14px;
@@ -812,11 +819,10 @@
 
 .chat-queued-times {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 12px;
-  padding: 0 6px 3px 26px;
-  color: var(--muted);
-  font-size: var(--text-caption);
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-queued-header button {

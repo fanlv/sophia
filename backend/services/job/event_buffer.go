@@ -24,8 +24,6 @@ type roundInfo struct {
 	startSeq   uint64
 	endSeq     uint64 // 0 while open
 	closed     bool
-	sessionID  string
-	startedAt  int64
 	tokenUsage readEntry
 }
 
@@ -57,6 +55,9 @@ type jobEventBuffer struct {
 	rounds      map[string]*roundInfo
 	roundOrder  []string
 	openRoundID string
+
+	latestRoundSessionID string
+	latestRoundStartedAt int64
 
 	readers map[*bufferReader]struct{}
 
@@ -146,9 +147,8 @@ func (b *jobEventBuffer) appendClassified(event any, cls eventClassification) ui
 		roundID = roundIDFor(seq)
 		b.openRoundID = roundID
 		start := event.(*model.RunStartedEvent)
-		b.rounds[roundID] = &roundInfo{
-			id: roundID, startSeq: seq, sessionID: start.SessionID, startedAt: start.Timestamp,
-		}
+		b.latestRoundSessionID, b.latestRoundStartedAt = start.SessionID, start.Timestamp
+		b.rounds[roundID] = &roundInfo{id: roundID, startSeq: seq}
 		b.roundOrder = append(b.roundOrder, roundID)
 	}
 
@@ -301,13 +301,15 @@ func (b *jobEventBuffer) HasOpenRound() bool {
 	return b.openRoundID != ""
 }
 
-func (b *jobEventBuffer) openRoundSession() (string, int64) {
+// roundSession also covers the interval after RUN_ERROR or RUN_FINISHED while
+// the Job is still resolving its final status and message queue.
+func (b *jobEventBuffer) roundSession(startedAt int64) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if round := b.rounds[b.openRoundID]; round != nil && !b.terminal && !b.closed {
-		return round.sessionID, round.startedAt
+	if !b.terminal && !b.closed && startedAt == b.latestRoundStartedAt {
+		return b.latestRoundSessionID
 	}
-	return "", 0
+	return ""
 }
 
 // ResumeGC flips a previously terminal buffer back into "GC active" mode.

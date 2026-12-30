@@ -230,7 +230,7 @@ for (const outsideHead of [false, true]) {
     const running = page.getByTestId('running-chat-sessions')
     const confirmName = `Mark “${session.title}” as seen`
     await running.getByRole('button', { name: session.title }).click()
-    await expect(running.getByRole('button', { name: confirmName })).toHaveCount(0)
+    await expect(running.getByRole('checkbox', { name: confirmName })).toHaveCount(0)
     const card = list.getByRole('article').filter({ hasText: reply.content })
     const process = card.getByTestId('reply-process-header')
     const stop = card.getByRole('button', { name: 'Stop', exact: true })
@@ -254,12 +254,15 @@ for (const outsideHead of [false, true]) {
     if (outsideHead) {
       await running.getByRole('button', { name: 'View all' }).click()
       const dialog = page.getByRole('dialog', { name: 'Conversation activity' })
-      await dialog.getByRole('button', { name: confirmName }).click()
+      const checkbox = dialog.getByRole('checkbox', { name: confirmName })
+      await checkbox.check()
+      await expect(checkbox).toBeChecked()
+      await expect(dialog.locator('.running-chat-hidden-icon')).toBeVisible()
       await expect(dialog.getByText(session.title, { exact: true })).toHaveCount(0)
     } else {
       await page.reload()
       await expect(running.getByText('Ended', { exact: true })).toBeVisible()
-      await running.getByRole('button', { name: confirmName }).click()
+      await running.getByRole('checkbox', { name: confirmName }).check()
     }
     await expect(running).toHaveCount(0)
     const refreshed = page.waitForResponse(response => isGroupChat(new URL(response.url())))
@@ -268,6 +271,47 @@ for (const outsideHead of [false, true]) {
     await expect(running).toHaveCount(0)
   })
 }
+
+test('home shows only the latest card for a job across runs', async ({ page }) => {
+  const [question] = messages(1, 1)
+  const first = { ...question, title: 'Repeated job', startedAt: question.timestamp }
+  const second = { ...first, sessionId: 'second-session', startedAt: first.startedAt + 1000 }
+  const third = { ...first, sessionId: 'third-session', startedAt: second.startedAt + 1000 }
+  const { user } = await (await page.request.get('/api/v1/auth/me')).json()
+  await page.addInitScript(({ userId, sessions }) => {
+    const cards = sessions.map(session => ({ id: `${session.jobId}:${session.startedAt}`, session, ended: true }))
+    localStorage.setItem(`sophia:home-session-cards:${userId}`, JSON.stringify({ cards }))
+  }, { userId: user.id, sessions: [first, second] })
+
+  const firstPoll = Promise.withResolvers<void>()
+  let running = true
+  await page.route(isGroupChat, async route => {
+    await firstPoll.promise
+    await route.fulfill({ json: {
+      messages: [], nextCursor: '', revision: running ? 'running' : 'ended', runningSessions: running ? [third] : [],
+    } })
+  })
+
+  const preview = page.getByTestId('running-chat-sessions')
+  const cards = preview.locator('.running-chat-card')
+  try {
+    await openGroupChat(page)
+    await expect(cards).toHaveCount(1)
+    await expect(cards.locator('[data-session-id="second-session"]')).toBeVisible()
+  } finally {
+    firstPoll.resolve()
+  }
+
+  await expect(cards.locator('[data-session-id="third-session"]')).toBeVisible()
+  await expect(cards).toHaveCount(1)
+  await expect(preview.getByText('Ended', { exact: true })).toHaveCount(0)
+
+  running = false
+  await expect(preview.getByText('Ended', { exact: true })).toBeVisible()
+  await expect(cards).toHaveCount(1)
+  await preview.getByRole('checkbox', { name: 'Mark “Repeated job” as seen' }).check()
+  await expect(preview).toHaveCount(0)
+})
 
 test('scrolling to the top pages once and keeps the visible row across a head refresh', async ({ page }) => {
   const recent = messages(21, 20)

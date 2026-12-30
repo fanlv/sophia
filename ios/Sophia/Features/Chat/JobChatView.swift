@@ -899,6 +899,38 @@ struct JobChatView<HomeActions: View>: View {
         return Calendar.current.isDateInToday(date) ? chatTimeLabel(timestamp) : date.formatted(date: .abbreviated, time: .shortened)
     }
 
+    private func queueWaitHeader(_ wait: QueuedMessageWait) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock")
+                    .font(.chat(.detail))
+                    .accessibilityHidden(true)
+                Text(queueWaitTitle(wait))
+                    .font(.chat(.detail, weight: .semibold))
+                if wait.reason != "quota_dispatch_waiting" {
+                    Text(verbatim: "·").accessibilityHidden(true)
+                    Text(AppLanguage.localizedFormat("下次检查 %@", queueWaitTime(wait.nextCheckAt)))
+                        .monospacedDigit()
+                    if let resetAt = wait.resetAt {
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Text(AppLanguage.localizedFormat("预计额度刷新 %@", queueWaitTime(resetAt)))
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .font(.chat(.compact))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat-queue-wait")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
     private var composer: some View {
         let uploads = draftAttachments.all
         let hasPendingAttachment = !uploads.isEmpty
@@ -944,23 +976,7 @@ struct JobChatView<HomeActions: View>: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
                     } else if let wait = chat.serverQueue.items.first?.wait {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(queueWaitTitle(wait))
-                                .font(.chat(.detail, weight: .semibold))
-                            if wait.reason != "quota_dispatch_waiting" {
-                                Text(AppLanguage.localizedFormat("下次检查 %@", queueWaitTime(wait.nextCheckAt)))
-                                    .font(.chat(.compact))
-                                if let resetAt = wait.resetAt {
-                                    Text(AppLanguage.localizedFormat("预计额度刷新 %@", queueWaitTime(resetAt)))
-                                        .font(.chat(.compact))
-                                }
-                            }
-                        }
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .accessibilityIdentifier("chat-queue-wait")
+                        queueWaitHeader(wait)
                     }
                     ScrollView {
                         VStack(spacing: 0) {
@@ -1077,13 +1093,6 @@ struct JobChatView<HomeActions: View>: View {
                     .accessibilityIdentifier("chat-send")
                 }
                 .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
-            }
-
-            if !chat.isRunning && (!chat.serverQueue.items.isEmpty || chat.hasQueuedMessages) {
-                Text(chat.serverQueue.paused ? "服务端队列已暂停，继续后会按顺序发送。" : "队列中的消息会由服务端依次发送，可在执行前删除。")
-                    .font(.chat(.detail))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .chatComposerDock()

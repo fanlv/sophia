@@ -263,9 +263,6 @@ final class ChatViewModel: ObservableObject {
             }
         }
     }
-    var hasQueuedMessages: Bool {
-        outbox.contains { if case .queued = $0.state { return true } else { return false } }
-    }
     var timelineOutboxItems: [LocalOutboxItem] {
         // 常态下 outbox 是空的，先短路掉全量 ID Set 的构造 —— 这两个属性都在 body 里读。
         guard !outbox.isEmpty else { return [] }

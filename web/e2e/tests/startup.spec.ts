@@ -625,30 +625,49 @@ test('running sessions reveal home replies and conversation links open the Job',
   await expect(page.getByText(e2ePagedHistoryLastAnswer, { exact: true })).toBeVisible()
 })
 
-test('quota-waiting jobs show pedding on home and open the conversation', async ({ page }) => {
+test('Codex queue status replaces the running card and opens the conversation', async ({ page }) => {
   const session = {
     jobId: e2ePagedHistoryJobID,
-    sessionId: '',
+    sessionId: e2ePagedHistorySessionID,
     agentId: 'agent-1',
     agent: { id: 'agent-1', name: 'Main Agent' },
     mode: 'interactive',
-    status: 'pending',
-    title: 'Waiting for quota',
-    startedAt: 0,
+    status: 'running',
+    title: 'Codex conversation',
+    startedAt: Date.now() - 1000,
   }
+  const scheduled = { ...session, jobId: 'scheduled-job', scheduleId: 'test-schedule', title: 'Scheduled conversation' }
+  let waitReason: 'quota_waiting' | 'quota_account_waiting' | 'quota_dispatch_waiting' | undefined
   await page.route(url => url.pathname === '/api/v1/job/group-chat', route => route.fulfill({ json: {
     messages: [],
-    runningSessions: [session],
+    runningSessions: waitReason
+      ? [{ ...session, sessionId: '', status: 'pending', startedAt: 0, waitReason }]
+      : [scheduled, session],
     nextCursor: '',
-    revision: 'quota-waiting',
+    revision: waitReason ?? 'running',
   } }))
 
   await openAppWithAuth(page)
   const bar = page.getByTestId('running-chat-sessions')
-  await expect(bar.getByRole('button', { name: /Waiting for quota/ }).getByText('pedding', { exact: true })).toBeVisible()
+  const card = bar.getByRole('button', { name: /Codex conversation/ })
+  await expect(card).toBeVisible()
+  await expect(bar.getByText(scheduled.title, { exact: true })).toBeVisible()
+
+  waitReason = 'quota_waiting'
+  await expect(card.getByText('Queued for Codex quota', { exact: true })).toBeVisible()
+  await expect(card).toHaveCount(1)
+  await expect(bar.getByRole('checkbox')).toHaveCount(0)
+  await expect(bar.getByText('Ended', { exact: true })).toHaveCount(0)
+  await expect(bar.getByText(scheduled.title, { exact: true })).toHaveCount(0)
+
+  waitReason = 'quota_account_waiting'
+  await expect(card.getByText('Queued for original Codex account', { exact: true })).toBeVisible({ timeout: 8000 })
+  waitReason = 'quota_dispatch_waiting'
+  await expect(card.getByText('Queued for dispatch', { exact: true })).toBeVisible({ timeout: 8000 })
+
   await bar.getByRole('button', { name: 'View all' }).click()
-  const row = page.getByRole('dialog', { name: 'Running conversations' }).getByRole('button', { name: /Waiting for quota/ })
-  await expect(row.getByText('pedding', { exact: true })).toBeVisible()
+  const row = page.getByRole('dialog', { name: 'Running conversations' }).getByRole('button', { name: /Codex conversation/ })
+  await expect(row.getByText('Queued for dispatch', { exact: true })).toBeVisible()
   await row.click()
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', session.jobId)
 })

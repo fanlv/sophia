@@ -2534,7 +2534,10 @@
       "runningSessions": {
         "title": "运行中的会话",
         "activity": "会话状态",
-        "pending": "pedding",
+        "pending": "排队中",
+        "quotaWaiting": "排队等待 Codex 额度",
+        "quotaAccountWaiting": "排队等待原 Codex 账号",
+        "quotaDispatchWaiting": "排队等待发送",
         "ended": "已结束",
         "confirm": "确认已阅「{{title}}」",
         "staleCount": "上次运行中 {{count}}",

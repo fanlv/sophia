@@ -1744,8 +1744,9 @@ final class AppModel: ObservableObject {
 
     func restoreHomeSessionCards() -> [ChatSessionCard] {
         guard let account = conversationHomeAccount,
-              let data = defaults.data(forKey: "\(StorageKey.conversationHome(for: account)).sessionCards") else { return [] }
-        return (try? JSONDecoder().decode([ChatSessionCard].self, from: data)) ?? []
+              let data = defaults.data(forKey: "\(StorageKey.conversationHome(for: account)).sessionCards"),
+              let cards = try? JSONDecoder().decode([ChatSessionCard].self, from: data) else { return [] }
+        return ChatSessionCard.latestPerJob(cards.filter { !$0.ended || $0.session.scheduleId?.isEmpty != false })
     }
 
     func saveHomeSessionCards(_ cards: [ChatSessionCard]) {
@@ -2210,7 +2211,7 @@ final class AppModel: ObservableObject {
             let data = try JSONSerialization.data(withJSONObject: messages)
             let running = keyboard ? [RunningChatSession(
                 jobId: "job-30", mode: "interactive", sessionId: "session-30", scheduleId: nil, status: "running",
-                title: "Timeline test",
+                waitReason: nil, title: "Timeline test",
                 agent: JobAgentIdentity(id: "agent-main", name: "Test Agent", avatarUrl: nil, color: nil, deleted: nil),
                 startedAt: 1_700_000_030_000
             )] : nil

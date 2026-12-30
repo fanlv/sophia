@@ -401,11 +401,23 @@ export function ChatInput({
       {hasQueued && (
         <div className="chat-queued-panel" data-testid="chat-queued-list">
           <div className={`chat-queued-header${messageQueuePaused && queueBlocked ? ' blocked' : ''}`}>
-            <div className="chat-queued-status">
+            <div className={`chat-queued-status${queueWait ? ' waiting' : ''}`}>
               <ClockIcon className="chat-queued-clock" />
               <span>{messageQueuePaused
                 ? t(queuePauseLabel)
                 : queueWait ? t(queueWaitLabel) : t('chat.queuedCount', { count: queuedCount })}</span>
+              {queueWait && queueWait.reason !== 'quota_dispatch_waiting' && (
+                <div className="chat-queued-times">
+                  <span aria-hidden="true">·</span>
+                  <span>{t('chat.queueNextCheck', { time: formatMessageTime(queueWait.nextCheckAt) })}</span>
+                  {!!queueWait.resetAt && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{t('chat.queueQuotaResetAt', { time: formatMessageTime(queueWait.resetAt) })}</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
             {messageQueuePaused && !queueBlocked && !environmentWaiting && onContinueMessageQueue && (
               <button
@@ -414,14 +426,6 @@ export function ChatInput({
               >{t('chat.continueQueue')}</button>
             )}
           </div>
-          {queueWait && queueWait.reason !== 'quota_dispatch_waiting' && (
-            <div className="chat-queued-times">
-              <span>{t('chat.queueNextCheck', { time: formatMessageTime(queueWait.nextCheckAt) })}</span>
-              {!!queueWait.resetAt && (
-                <span>{t('chat.queueQuotaResetAt', { time: formatMessageTime(queueWait.resetAt) })}</span>
-              )}
-            </div>
-          )}
           {queuedCount > 0 && (
             <ol className="chat-queued-list" role="list" aria-label={t('chat.waitingToSend')}>
               {queuedMessages?.map(({ id, content, imageUrls, fileAttachments, aiProviderType, state, error }, index) => {

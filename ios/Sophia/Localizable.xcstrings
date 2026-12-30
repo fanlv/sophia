@@ -1,10 +1,22 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "pedding" : {
+    "排队等待 Codex 额度" : {
+      "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "pedding" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "pedding" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued for Codex quota" } }
+      }
+    },
+    "排队等待原 Codex 账号" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued for original Codex account" } }
+      }
+    },
+    "排队等待发送" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued for dispatch" } }
       }
     },
     "导入登录文件" : {
@@ -17102,22 +17114,6 @@
         }
       }
     },
-    "服务端队列已暂停，继续后会按顺序发送。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The server queue is paused. Messages will be sent in order after resuming."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务端队列已暂停，继续后会按顺序发送。"
-          }
-        }
-      }
-    },
     "服务连接" : {
       "localizations" : {
         "en" : {
@@ -20720,7 +20716,7 @@
     },
     "预计额度刷新 %@" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Estimated quota reset %@" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Est. reset %@" } }
       }
     },
     "等待发送" : {
@@ -24088,22 +24084,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重连"
-          }
-        }
-      }
-    },
-    "队列中的消息会由服务端依次发送，可在执行前删除。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Queued messages are sent by the server in order and can be deleted before execution."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "队列中的消息会由服务端依次发送，可在执行前删除。"
           }
         }
       }

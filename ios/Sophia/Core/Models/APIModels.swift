@@ -2653,6 +2653,7 @@ struct RunningChatSession: Codable, Equatable, Identifiable, Sendable {
     let sessionId: String
     let scheduleId: String?
     let status: String?
+    let waitReason: String?
     let title: String
     let agent: JobAgentIdentity
     let startedAt: Int64
@@ -2667,6 +2668,20 @@ struct ChatSessionCard: Codable, Equatable, Identifiable, Sendable {
 
     var id: String {
         "\(session.jobId):\(session.isPending ? "pending" : String(session.startedAt))"
+    }
+
+    static func latestPerJob(_ cards: [Self]) -> [Self] {
+        var byJob: [String: Self] = [:]
+        for card in cards {
+            let jobID = card.session.jobId
+            if let previous = byJob[jobID] {
+                let keepsPrevious = previous.ended == card.ended
+                    ? previous.session.startedAt >= card.session.startedAt : !previous.ended
+                if keepsPrevious { continue }
+            }
+            byJob[jobID] = card
+        }
+        return cards.compactMap { byJob.removeValue(forKey: $0.session.jobId) }
     }
 }
 

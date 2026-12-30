@@ -74,7 +74,7 @@
 }
 
 .running-chat-session:focus-visible,
-.running-chat-confirm:focus-visible {
+.running-chat-confirm:has(input:focus-visible) {
   outline: 2px solid var(--accent-deep);
   outline-offset: -2px;
 }
@@ -138,12 +138,63 @@
 }
 
 .running-chat-confirm.group-chat-button {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 32px;
   min-height: 32px;
   margin-inline-end: 6px;
   padding: 0;
   color: var(--accent-deep);
+}
+
+.running-chat-confirm input,
+.running-chat-hidden-icon {
+  grid-area: 1 / 1;
+}
+
+.running-chat-confirm input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  outline: none;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.running-chat-card[data-hiding] {
+  --hide-offset: -4px;
+  animation: running-chat-hide 360ms ease-in forwards;
+  pointer-events: none;
+}
+
+.running-chat-card[data-hiding] .running-chat-confirm input {
+  animation: running-chat-check 360ms ease-out forwards;
+}
+
+.running-chat-hidden-icon {
+  animation: running-chat-hide-icon 360ms ease-out forwards;
+}
+
+@keyframes running-chat-hide {
+  0%, 63% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(var(--hide-offset)); }
+}
+
+@keyframes running-chat-check {
+  0%, 24% { opacity: 1; }
+  44%, 100% { opacity: 0; }
+}
+
+@keyframes running-chat-hide-icon {
+  0%, 24% { opacity: 0; }
+  44%, 100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .running-chat-card[data-hiding] {
+    --hide-offset: 0px;
+  }
 }
 
 .running-chat-preview .running-chat-session-title {

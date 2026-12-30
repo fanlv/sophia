@@ -6,6 +6,7 @@ export interface RunningChatSession {
   agentId: string;
   mode?: 'interactive' | 'graph';
   status?: 'running' | 'pending';
+  waitReason?: 'quota_waiting' | 'quota_account_waiting' | 'quota_dispatch_waiting';
   sessionId: string;
   scheduleId?: string;
   title: string;
@@ -24,11 +25,25 @@ interface SessionCardsSnapshot {
   serverTime?: number;
 }
 
+function latestCardPerJob(cards: ChatSessionCard[]): ChatSessionCard[] {
+  const byJob = new Map<string, ChatSessionCard>();
+  for (const card of cards) {
+    const jobId = card.session.jobId;
+    const previous = byJob.get(jobId);
+    if (previous && (previous.ended === card.ended
+      ? previous.session.startedAt >= card.session.startedAt : !previous.ended)) continue;
+    byJob.set(jobId, card);
+  }
+  return [...byJob.values()];
+}
+
 function readSessionCards(key: string | undefined): SessionCardsSnapshot | undefined {
   if (!key) return;
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? 'null') as SessionCardsSnapshot | null;
-    if (Array.isArray(value?.cards)) return value;
+    if (Array.isArray(value?.cards)) {
+      return { ...value, cards: latestCardPerJob(value.cards.filter(card => !card.ended || !card.session.scheduleId)) };
+    }
   } catch { /* storage unavailable */ }
 }
 
@@ -71,15 +86,16 @@ export function useChatSessionCards(userId: string | undefined) {
       // A slower poll in another tab can return a snapshot from before a card was confirmed.
       if (serverTime !== undefined && previous.serverTime !== undefined && serverTime < previous.serverTime) return previous;
       const deleted = new Set(deletedJobs);
-      const cards = sessions.filter(session => !deleted.has(session.jobId)).map(session => ({
+      const cards = latestCardPerJob(sessions.filter(session => !deleted.has(session.jobId)).map(session => ({
         id: `${session.jobId}:${session.status === 'pending' ? 'pending' : session.startedAt}`,
         session,
         ended: false,
-      }));
-      const active = new Set(cards.map(card => card.id));
+      })));
+      const activeJobs = new Set(cards.map(card => card.session.jobId));
       // Keep ended cards in their previous slots, and preserve the server's order for active cards.
       previous.cards.forEach((card, index) => {
-        if (card.session.status !== 'pending' && !active.has(card.id) && !deleted.has(card.session.jobId)) {
+        const { jobId, status, scheduleId } = card.session;
+        if (status !== 'pending' && !scheduleId && !activeJobs.has(jobId) && !deleted.has(jobId)) {
           cards.splice(index, 0, card.ended ? card : { ...card, ended: true });
         }
       });

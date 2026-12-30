@@ -63,6 +63,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var webDestination: ChatWebDestination?
     @State private var serverClock = ChatServerClock()
     @State private var storedSessionCards: [ChatSessionCard] = []
+    @State private var hidingSessionCards: [HidingSessionCard] = []
     @State private var sessionCardsAccount: AppModel.ConversationHomeAccount?
     @State private var showsRunningSessions = false
     @State private var previewedRunningSessionID: String?
@@ -73,6 +74,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let generation: UInt64
         let active: Bool
         let connected: Bool
+    }
+
+    private struct HidingSessionCard {
+        let id = UUID()
+        let card: ChatSessionCard
+        let index: Int
+        var showsIcon = false
     }
 
     private enum TimelineCardStatus {
@@ -555,13 +563,24 @@ struct GroupChatHomeView<HomeActions: View>: View {
         return storedSessionCards
     }
 
+    private var visibleSessionCards: [ChatSessionCard] {
+        guard model.can("job.read"), model.conversationHomeAccount == sessionCardsAccount else { return [] }
+        var cards = sessionCards
+        for item in hidingSessionCards.sorted(by: { $0.index < $1.index })
+            where !cards.contains(where: { $0.session.jobId == item.card.session.jobId }) {
+            cards.insert(item.card, at: min(item.index, cards.count))
+        }
+        return cards
+    }
+
     private var runningSessionsStale: Bool {
         livePages.isEmpty || loadError != nil || !model.connectionState.isConnected
     }
 
     private var runningSessionsTitle: Text {
-        if sessionCards.contains(where: \.ended) { return Text("会话状态") }
-        return runningSessionsStale ? Text("上次运行中 \(sessionCards.count)") : Text("运行中的会话")
+        let cards = visibleSessionCards
+        if cards.contains(where: \.ended) { return Text("会话状态") }
+        return runningSessionsStale ? Text("上次运行中 \(cards.count)") : Text("运行中的会话")
     }
 
     var body: some View {
@@ -631,7 +650,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var chatContent: some View {
         let connection = model.connectionState
-        let cards = sessionCards
+        let cards = visibleSessionCards
         let localIDs = Set(localMessages.map(\.id))
         let confirmedIDs = localIDs.isEmpty ? [] : Set(history.rows.lazy.compactMap { row in
             row.role == "user" && localIDs.contains(row.referenceID) ? row.referenceID : nil
@@ -836,6 +855,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             showsRunningSessions = false
             previewedRunningSessionID = nil
             hasBrowsedRunningSessions = false
+            hidingSessionCards = []
         }
         .onChange(of: cards.map(\.id)) { previousIDs, sessionIDs in
             if let previewedRunningSessionID,
@@ -1728,7 +1748,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var runningSessionsSheet: some View {
-        let cards = sessionCards
+        let cards = visibleSessionCards
         return NavigationStack {
             ScrollView {
                 if cards.isEmpty {
@@ -1768,6 +1788,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func runningSessionCard(_ card: ChatSessionCard, preview: Bool) -> some View {
         let session = card.session
+        let hiding = card.ended ? hidingSessionCards.first { $0.card.id == card.id } : nil
         let trimmedTitle = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmedTitle.isEmpty ? "未命名会话".localizedForApp : trimmedTitle
         let agentName = session.agent.name.isEmpty ? "Agent" : session.agent.name
@@ -1783,7 +1804,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 Text("已结束")
                     .foregroundStyle(SophiaTheme.secondaryText)
             } else if session.isPending {
-                Text("pedding")
+                let label = switch session.waitReason {
+                case "quota_waiting": "排队等待 Codex 额度"
+                case "quota_account_waiting": "排队等待原 Codex 账号"
+                case "quota_dispatch_waiting": "排队等待发送"
+                default: "排队中"
+                }
+                Text(label.localizedForApp)
                     .foregroundStyle(SophiaTheme.statusColor("pending"))
             } else if preview {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
@@ -1794,7 +1821,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
         }
         .font(.sophia(.compact))
-        .fixedSize()
+        .multilineTextAlignment(.trailing)
+        .fixedSize(horizontal: false, vertical: true)
 
         let open = Button {
             if preview { hasBrowsedRunningSessions = true }
@@ -1851,21 +1879,49 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .accessibilityIdentifier("running-chat-session-\(session.sessionId.isEmpty ? session.jobId : session.sessionId)")
 
         return HStack(spacing: 0) {
-            open
+            open.disabled(hiding != nil)
             if card.ended {
-                Button {
-                    hasBrowsedRunningSessions = true
-                    updateSessionCards(sessionCards.filter { $0.id != card.id || !$0.ended })
-                } label: {
-                    Image(systemName: "checkmark")
-                        .font(.sophia(.detail, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.accentDeep)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                let confirmLabel = AppLanguage.localizedFormat("确认已阅「%@」", title)
+                Toggle(isOn: Binding(get: { hiding != nil }, set: { checked in
+                    if checked { hideSessionCard(card) }
+                })) {
+                    Text(verbatim: confirmLabel)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: AppLanguage.localizedFormat("确认已阅「%@」", title)))
+                .toggleStyle(SophiaCheckmarkToggleStyle(layout: .bare))
+                .opacity(hiding?.showsIcon == true ? 0 : 1)
+                .allowsHitTesting(hiding == nil)
+                .overlay {
+                    if hiding?.showsIcon == true {
+                        Image(systemName: "eye.slash")
+                            .font(.sophia(.detail, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                            .accessibilityHidden(true)
+                            .transition(.opacity)
+                    }
+                }
+                .accessibilityLabel(Text(verbatim: confirmLabel))
                 .accessibilityIdentifier("running-chat-confirm-\(card.id)")
+            }
+        }
+        .transition(.opacity.combined(with: .offset(y: -4)))
+    }
+
+    private func hideSessionCard(_ card: ChatSessionCard) {
+        guard !hidingSessionCards.contains(where: { $0.card.id == card.id }),
+              let index = visibleSessionCards.firstIndex(where: { $0.id == card.id && $0.ended }) else { return }
+        hasBrowsedRunningSessions = true
+        let item = HidingSessionCard(card: card, index: index)
+        hidingSessionCards.append(item)
+        updateSessionCards(sessionCards.filter { $0.id != card.id || !$0.ended })
+        Task {
+            try? await Task.sleep(for: .milliseconds(95))
+            guard let index = hidingSessionCards.firstIndex(where: { $0.id == item.id }) else { return }
+            withAnimation(.easeOut(duration: 0.075)) {
+                hidingSessionCards[index].showsIcon = true
+            }
+            try? await Task.sleep(for: .milliseconds(135))
+            withAnimation(.easeIn(duration: 0.13)) {
+                hidingSessionCards.removeAll { $0.id == item.id }
             }
         }
     }
@@ -1952,11 +2008,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let previous = sessionCardsAccount == model.conversationHomeAccount
             ? storedSessionCards : model.restoreHomeSessionCards()
         let deleted = Set(page.deletedJobs ?? [])
-        var cards = (page.runningSessions ?? []).filter { !deleted.contains($0.jobId) }.map { ChatSessionCard(session: $0) }
-        let active = Set(cards.map(\.id))
+        let sessions = (page.runningSessions ?? []).filter { !deleted.contains($0.jobId) }
+        var cards = ChatSessionCard.latestPerJob(sessions.map { ChatSessionCard(session: $0) })
+        let activeJobs = Set(cards.map(\.session.jobId))
         // 已结束的卡片留在原来的位置，运行中的卡片沿用服务端顺序。
-        for (index, card) in previous.enumerated()
-            where !card.session.isPending && !active.contains(card.id) && !deleted.contains(card.session.jobId) {
+        for (index, card) in previous.enumerated() {
+            let session = card.session
+            guard !session.isPending, session.scheduleId?.isEmpty != false,
+                  !activeJobs.contains(session.jobId), !deleted.contains(session.jobId) else { continue }
             cards.insert(ChatSessionCard(session: card.session, ended: true), at: min(index, cards.count))
         }
         updateSessionCards(cards)
