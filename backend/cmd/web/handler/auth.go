@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 func (h *Handler) AuthStatus() (auth.State, string) { return h.authService.Status() }
 
-func (h *Handler) AuthInit(_ context.Context, c *app.RequestContext) {
+func (h *Handler) AuthInit(ctx context.Context, c *app.RequestContext) {
 	var req model.InitAdminRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
@@ -29,6 +30,7 @@ func (h *Handler) AuthInit(_ context.Context, c *app.RequestContext) {
 		writeAuthError(c, err)
 		return
 	}
+	claimSingleUserJobs(ctx, h.jobService, h.authService)
 	setSessionCookie(c, token, principal.SessionCreatedAt)
 	c.Set("authPrincipal", principal)
 	c.JSON(http.StatusOK, principal)
@@ -141,6 +143,9 @@ func (h *Handler) UserCreate(_ context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
+	if !h.validateAssignedAgents(c, req.ChatAgentIDs) {
+		return
+	}
 	user, err := h.authService.CreateUser(req, currentUserID(c))
 	if err != nil {
 		logger.Warnf(context.Background(), "[auth.audit] actor=%s action=user.create target=%q result=failure err=%v", currentUserID(c), req.Username, err)
@@ -150,11 +155,24 @@ func (h *Handler) UserCreate(_ context.Context, c *app.RequestContext) {
 	logger.Infof(context.Background(), "[auth.audit] actor=%s action=user.create target=%s result=success", currentUserID(c), user.ID)
 	c.JSON(http.StatusCreated, map[string]any{"user": user})
 }
-func (h *Handler) UserUpdate(_ context.Context, c *app.RequestContext) {
+func (h *Handler) UserUpdate(ctx context.Context, c *app.RequestContext) {
 	var req model.UpdateUserRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
+	}
+	if len(req.ChatAgentIDs) != 0 {
+		previous, err := h.authService.GetUser(c.Param("userId"))
+		if err != nil {
+			writeAuthError(c, err)
+			return
+		}
+		added := slices.DeleteFunc(slices.Clone(req.ChatAgentIDs), func(id string) bool {
+			return slices.Contains(previous.ChatAgentIDs, id)
+		})
+		if !h.validateAssignedAgents(c, added) {
+			return
+		}
 	}
 	user, err := h.authService.UpdateUser(c.Param("userId"), req, currentUserID(c))
 	if err != nil {
@@ -163,7 +181,24 @@ func (h *Handler) UserUpdate(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	logger.Infof(context.Background(), "[auth.audit] actor=%s action=user.update target=%s result=success", currentUserID(c), user.ID)
+	if req.Status != nil || req.RoleIDs != nil || req.ChatAgentIDs != nil {
+		h.stopUnauthorizedJobs(ctx, user.ID)
+	}
 	c.JSON(http.StatusOK, map[string]any{"user": user})
+}
+
+func (h *Handler) validateAssignedAgents(c *app.RequestContext, ids []string) bool {
+	if len(ids) > 0 && h.agents == nil {
+		httputil.InternalError(c, "Agent service is unavailable")
+		return false
+	}
+	for _, id := range ids {
+		if _, err := h.agents.Get(id); err != nil {
+			httputil.BadRequest(c, err.Error())
+			return false
+		}
+	}
+	return true
 }
 func (h *Handler) UserDelete(ctx context.Context, c *app.RequestContext) {
 	var req model.DeleteAuthRecordRequest
@@ -207,6 +242,7 @@ func (h *Handler) UserDelete(ctx context.Context, c *app.RequestContext) {
 	if actor == id {
 		clearSessionCookie(c)
 	}
+	h.stopUnauthorizedJobs(ctx, id)
 	logger.Infof(ctx, "[auth.audit] actor=%s action=user.delete result=success", actor)
 	c.JSON(http.StatusOK, map[string]int{"code": 0})
 }

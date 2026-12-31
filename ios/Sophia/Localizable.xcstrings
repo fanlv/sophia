@@ -1,6 +1,51 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "此账号还没有分配 Agent。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No Agent is assigned to this account." } }
+      }
+    },
+    "输入消息" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Type a message" } }
+      }
+    },
+    "继续发送" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Resume sending" } }
+      }
+    },
+    "修改临时密码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Change your temporary password" } }
+      }
+    },
+    "新密码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "New password" } }
+      }
+    },
+    "确认新密码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Confirm new password" } }
+      }
+    },
+    "两次输入的新密码不一致。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The new passwords must match." } }
+      }
+    },
+    "保存并登录" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save and sign in" } }
+      }
+    },
+    "更改密码后服务返回了意外的账号状态。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sophia returned an unexpected account state after changing the password." } }
+      }
+    },
     "一键确认所有" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark all as seen" } }
@@ -529,6 +574,41 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Project Conventions" } }
       }
     },
+    "显示模式" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View mode" } }
+      }
+    },
+    "预览" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Preview" } }
+      }
+    },
+    "源码" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Source" } }
+      }
+    },
+    "文件为空。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The file is empty." } }
+      }
+    },
+    "%lld 行" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Lines: %lld" } }
+      }
+    },
+    "有未保存的修改" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unsaved changes" } }
+      }
+    },
+    "切换工作目录会丢弃当前的修改。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switching the working directory will discard your changes." } }
+      }
+    },
     "正在读取项目目录…" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading project directories…" } }
@@ -779,9 +859,49 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Paste a new API key" } }
       }
     },
-    "密钥保存在所选执行环境。保存后，请重新发送刚才的消息。" : {
+    "密钥保存在所选执行环境。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "The key is stored in the selected execution environment. Resend your message after saving." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The key is stored in the selected environment." } }
+      }
+    },
+    "正在读取密钥状态…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Checking key status…" } }
+      }
+    },
+    "密钥操作" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Key actions" } }
+      }
+    },
+    "刷新密钥状态" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh key status" } }
+      }
+    },
+    "添加密钥" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add key" } }
+      }
+    },
+    "更换密钥" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace key" } }
+      }
+    },
+    "保存密钥" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save key" } }
+      }
+    },
+    "密钥已保存，可以返回对话重新发送消息。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Key saved. You can return to the chat and resend your message." } }
+      }
+    },
+    "环境变量优先级" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Environment variable precedence" } }
       }
     },
     "如果设置了 MANUS_API_KEY_FILE 或 MANUS_API_KEY，Manus 会优先使用它们。" : {
@@ -3997,6 +4117,11 @@
     "Tokens: %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tokens: %@"}}}},
     "toks: %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "toks: %@"}}}},
     "当前会话 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens in the current session"}}}},
+    "积分" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "credits"}}}},
+    "任务累计 %@ %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Task total %@ %@"}}}},
+    "本轮 %@ · 任务累计 %@ %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "This turn %@ · Task total %@ %@"}}}},
+    "Manus 执行设备" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manus device"}}}},
+    "最近的积分变动" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Recent credit changes"}}}},
     "本轮 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens this turn"}}}},
     "正在刷新模型价格表…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Refreshing model prices…"}}}},
     "模型价格表刷新失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model price list refresh failed"}}}},

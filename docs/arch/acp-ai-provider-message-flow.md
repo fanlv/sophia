@@ -16,12 +16,32 @@
 
 Sophia 在本机启动 ACP 子进程。远端环境由 `withExecutionEnvironment` 提供 ACP 传输，daemon 在目标目录启动
 对应工具并转发其标准输入输出。ACP 初始化、Session 恢复、prompt 发送和事件解析仍由后端复用。
-远端发送所需的上传附件先在目标机准备，再将可用的路径写入 prompt。 [远端 ACP](../../backend/services/environments/acp.go) · [目标环境接线](../../backend/cmd/web/handler/environments.go)
+[远端 ACP](../../backend/services/environments/acp.go) · [目标环境接线](../../backend/cmd/web/handler/environments.go)
 
 ACP 实例缓存以 Agent、Job 和 Session 为键。lease 在使用过程中保护实例，容量受 `SOPHIA_MAX_ACP_AI_PROVIDERS`
 约束。Sophia 的 Session ID 用于读取历史与识别 SSE 事件。ACP Session ID
 由工具产生并保存在 Session 元数据中。连接中断后优先用 `session/resume` 或 `session/load` 恢复工具上下文。
 [ACP 实例缓存](../../backend/services/aiprovider/acp/manager.go) · [ACP 会话](../../backend/services/aiprovider/acp/ai_provider.go)
+
+## 本轮附件
+
+Web 和 iOS 先将附件上传到 Sophia，再随消息发送附件元数据。后端保留原始记录用于历史展示和幂等校验。
+发送 `session/prompt` 时，后端把本轮上传的文件和图片转为 [ACP 文件引用](https://agentclientprotocol.com/protocol/v1/content)。
+正文里手写的路径仍是文字。
+
+- 本机工具收到指向上传文件的 `resource_link`。远端工具收到目标机器上的文件引用，daemon 先按内容摘要暂存文件，单文件上限为 64 MiB。
+- `manus-acp` 只从指定的附件目录读取文件，上传到 Manus 后用文件 ID 提交任务。切换到 Manus 时，引用的历史消息只列出旧附件名称。
+- 若 `manus-acp` 或远端 daemon 尚不支持指定附件目录，Sophia 使用 ACP 内嵌资源传送本轮附件，单文件最多 20 MiB，每轮最多 40 MiB。超限时发送失败。
+
+[附件处理](../../backend/cmd/web/handler/environment_attachments.go) · [ACP 内容块](../../backend/pkg/acp/attachments.go)
+
+## Manus 设备、产物与积分
+
+新建对话时，模型配置中的设备选项对应 ACP 的 `execution_device`。Sophia 将设备标识存入会话的 `acpMode`，首次发送前由适配器核验目标。任务创建后更换设备需另建会话。
+
+Manus 输出的 HTTPS 文件引用由后端保存到任务的会话目录。文件沿用任务的查看权限，远端任务的产物也从 Sophia 主机读取。单文件自动保存上限 64 MiB，每轮累计 256 MiB。下载失败时保留临时链接。
+
+回复页脚显示适配器上报的累计积分及可计算的本轮变化。手动刷新账号用量时，由所选执行环境的 `manus-acp` 查询身份、可用积分和最近十条积分变动。
 
 ## 单轮执行与恢复
 

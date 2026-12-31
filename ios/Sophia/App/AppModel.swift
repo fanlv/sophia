@@ -28,6 +28,13 @@ struct PushArchivePresentation: Identifiable {
 
 @MainActor
 final class AppModel: ObservableObject {
+    private struct RequiredPasswordChange {
+        let server: URL
+        let userID: String
+        let username: String
+        let csrfToken: String
+    }
+
     struct LoginVerification {
         let required: TOTPLoginRequired
         let username: String
@@ -119,9 +126,12 @@ final class AppModel: ObservableObject {
             csrfToken = ""
             permissions = []
             signedInUserID = nil
+            cachedDashboardAccount = nil
+            isOriginalAccount = false
             totpEnabled = false
             loginVerification = nil
             loginRecoveryCodes = []
+            requiredPasswordChange = nil
             lastSyncFailureMessage = nil
             if taskPushDestination?.serverAddress != StorageKey.connectionIdentity(for: serverAddress) {
                 taskPushDestination = nil
@@ -136,6 +146,7 @@ final class AppModel: ObservableObject {
     @Published var password: String = ""
     @Published private(set) var loginVerification: LoginVerification?
     @Published private(set) var loginRecoveryCodes: [String] = []
+    @Published private var requiredPasswordChange: RequiredPasswordChange?
     @Published private(set) var totpEnabled = false
     @Published private(set) var health: HealthResponse?
     @Published private(set) var agents: [AgentSummary] = []
@@ -193,6 +204,8 @@ final class AppModel: ObservableObject {
     private let uiTestScenario: String?
     private var csrfToken: String = ""
     private var signedInUserID: String?
+    private var cachedDashboardAccount: (userID: String, isChatOnly: Bool)?
+    private var isOriginalAccount = false
     private var resolvedServerAddress: String?
     private var hasResolvedServerAddress = false
     private var credentialCacheNamespace: String
@@ -357,10 +370,12 @@ final class AppModel: ObservableObject {
     }
 
     var canPresentDashboard: Bool {
-        guard loginVerification == nil, loginRecoveryCodes.isEmpty else { return false }
+        guard loginVerification == nil, loginRecoveryCodes.isEmpty, !requiresPasswordChange else { return false }
         return phase == .connected || (phase != .booting && hasValidatedConnection)
             || hasDashboardContent || hasPushArchiveAccess || taskPushDestination != nil
     }
+
+    var requiresPasswordChange: Bool { requiredPasswordChange != nil }
 
     var canBrowsePushArchive: Bool { isRunningUITests || hasPushArchiveAccess }
 
@@ -459,7 +474,7 @@ final class AppModel: ObservableObject {
         verificationCode: String? = nil,
         useRecoveryCode: Bool = false
     ) async {
-        guard phase != .connecting, !isLeavingConnection else { return }
+        guard phase != .connecting, !isLeavingConnection, !requiresPasswordChange else { return }
         let requestedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let verification = loginVerification
         if verificationCode != nil {
@@ -480,7 +495,9 @@ final class AppModel: ObservableObject {
         let requestedServerAddress = serverAddress
         let hadRequestedCredentials = !requestedUsername.isEmpty && !password.isEmpty
         let isSigningIn = hadRequestedCredentials || verification != nil
-        let previousUserID = signedInUserID ?? messagePresetCacheAccount?.userID ?? pushArchive.account?.userID
+        let previousUserID = signedInUserID ?? cachedDashboardAccount?.userID
+            ?? messagePresetCacheAccount?.userID ?? pushArchive.account?.userID
+        let previouslyChatOnly = isChatOnly
         let requiresHealthCheck = !hasValidatedConnection || isSigningIn
         if isSigningIn { setMessagePresetCacheAccount(nil) }
         configurePushArchive(isSigningIn ? nil : pushArchive.account)
@@ -571,13 +588,19 @@ final class AppModel: ObservableObject {
             loginVerification = nil
             password = ""
             if principal.user.mustChangePassword {
-                throw APIError(summary: "需要修改密码", detail: "该账号使用临时密码，请先在 Web 页面修改密码后再连接 iOS。")
+                requiredPasswordChange = RequiredPasswordChange(
+                    server: resolvedBaseURL, userID: principal.user.id,
+                    username: principal.user.username, csrfToken: principal.csrfToken
+                )
+                phase = .disconnected
+                return
             }
-            let changedUser = previousUserID != nil && previousUserID != principal.user.id
-            if isSigningIn || changedUser {
+            let changedAccountScope = previousUserID != nil
+                && (previousUserID != principal.user.id || previouslyChatOnly != principal.permissions.contains("chat.use"))
+            if isSigningIn || changedAccountScope {
                 lastSyncFailureMessage = nil
             }
-            if changedUser {
+            if changedAccountScope {
                 agents = []
                 jobs = []
                 aiProviderCatalogSnapshot = []
@@ -593,6 +616,8 @@ final class AppModel: ObservableObject {
             csrfToken = principal.csrfToken
             permissions = Set(principal.permissions)
             signedInUserID = principal.user.id
+            cachedDashboardAccount = nil
+            isOriginalAccount = principal.user.createdBy == "system"
             totpEnabled = principal.user.totpEnabled == true
             setMessagePresetCacheAccount(canReadMessagePresets
                 ? .init(serverAddress: client.baseURL.absoluteString, userID: principal.user.id)
@@ -701,6 +726,40 @@ final class AppModel: ObservableObject {
     func finishDisplayingLoginRecoveryCodes() async {
         loginRecoveryCodes = []
         await connect()
+    }
+
+    func changeTemporaryPassword(current: String, new: String) async {
+        guard let challenge = requiredPasswordChange else { return }
+        let generation = connectionGeneration
+        do {
+            let client = try APIClient(serverAddress: challenge.server.absoluteString, csrfToken: challenge.csrfToken)
+            let principal = try await client.changeLoginPassword(current: current, new: new)
+            guard generation == connectionGeneration, !Task.isCancelled else { return }
+            guard principal.user.id == challenge.userID, !principal.user.mustChangePassword else {
+                throw APIError(summary: "无法更改密码", detail: "更改密码后服务返回了意外的账号状态。".localizedForApp)
+            }
+            username = principal.user.username
+            requiredPasswordChange = nil
+            await connect(resolvedEntryAddress: challenge.server)
+        } catch {
+            guard generation == connectionGeneration, !Task.isCancelled else { return }
+            present(error)
+        }
+    }
+
+    func cancelTemporaryPasswordChange() async {
+        guard let challenge = requiredPasswordChange else { return }
+        let generation = connectionGeneration
+        do {
+            try await APIClient(serverAddress: challenge.server.absoluteString, csrfToken: challenge.csrfToken).logout()
+        } catch {
+            guard generation == connectionGeneration, !Task.isCancelled else { return }
+            if (error as? APIError)?.httpStatusCode != 401 { present(error) }
+        }
+        guard generation == connectionGeneration, !Task.isCancelled else { return }
+        clearSessionCookies(for: challenge.server.absoluteString)
+        username = challenge.username
+        requiredPasswordChange = nil
     }
 
     func beginTOTPEnrollment(_ credentials: TOTPManageRequest) async throws -> TOTPEnrollment {
@@ -1940,8 +1999,9 @@ final class AppModel: ObservableObject {
     }
 
     func sentMessageHistory() throws -> [SentMessageHistoryItem] {
+        guard let signedInUserID else { return [] }
         do {
-            return try sentMessageHistoryStore.items(server: sentMessageHistoryServer)
+            return try sentMessageHistoryStore.items(server: sentMessageHistoryServer, userID: signedInUserID, includesLegacy: isOriginalAccount)
         } catch {
             throw APIError(
                 summary: "无法读取发送历史",
@@ -2039,11 +2099,14 @@ final class AppModel: ObservableObject {
         attachments: [PendingUpload] = [],
         agentID: String?
     ) throws -> [SentMessageHistoryItem] {
+        guard let signedInUserID else { return [] }
         do {
             let history = try sentMessageHistoryStore.append(
                 content: content,
                 attachments: attachments,
-                server: sentMessageHistoryServer
+                server: sentMessageHistoryServer,
+                userID: signedInUserID,
+                includesLegacy: isOriginalAccount
             )
             if let agentID, !agentID.isEmpty {
                 defaults.set(
@@ -2305,6 +2368,8 @@ final class AppModel: ObservableObject {
         } else {
             defaults.removeObject(forKey: StorageKey.pushArchiveAccount)
             configurePushArchive(nil)
+            taskPush.disconnect()
+            return
         }
         taskPush.connect(
             serverAddress: serverAddress, userID: userID,
@@ -2355,7 +2420,7 @@ final class AppModel: ObservableObject {
 
     private var shouldRestoreConnection: Bool {
         !isRunningUITests && !isLeavingConnection && password.isEmpty
-            && loginVerification == nil && loginRecoveryCodes.isEmpty
+            && loginVerification == nil && loginRecoveryCodes.isEmpty && !requiresPasswordChange
             && (hasValidatedConnection || hasTaskPushForCurrentServer)
     }
 
@@ -2520,6 +2585,11 @@ final class AppModel: ObservableObject {
         isRunningUITests || permissions.contains(permission)
     }
 
+    var isChatOnly: Bool {
+        if signedInUserID == nil, let cachedDashboardAccount { return cachedDashboardAccount.isChatOnly }
+        return permissions.contains("chat.use")
+    }
+
     func applyAgentSnapshot(_ snapshot: [AgentSummary]) {
         agentsRefreshAfter = .now.advanced(by: Self.agentsRefreshInterval)
         let changed = agents != snapshot
@@ -2679,7 +2749,7 @@ final class AppModel: ObservableObject {
         configurePushArchive(nil)
         cancelScheduledReconnect(resetDelay: true)
         let pushError: APIError?
-        if clearingSessionCookies, let signedInUserID, !isRunningUITests {
+        if clearingSessionCookies, let signedInUserID, permissions.contains("job.read"), !isRunningUITests {
             pushError = await taskPush.leaveAccount(serverAddress: serverAddress, userID: signedInUserID)
         } else {
             taskPush.disconnect()
@@ -2723,9 +2793,12 @@ final class AppModel: ObservableObject {
         password = ""
         csrfToken = ""
         signedInUserID = nil
+        cachedDashboardAccount = nil
+        isOriginalAccount = false
         totpEnabled = false
         loginVerification = nil
         loginRecoveryCodes = []
+        requiredPasswordChange = nil
         if !keepingTaskPushDestination { taskPushDestination = nil }
         presentedPushArchive = nil
         permissions = []
@@ -3747,6 +3820,8 @@ final class AppModel: ObservableObject {
             selectedAgentID: selectedAgentID,
             serverAddress: serverAddress,
             credentialNamespace: credentialCacheNamespace,
+            userID: signedInUserID ?? cachedDashboardAccount?.userID,
+            isChatOnly: isChatOnly,
             savedAt: lastSuccessfulSyncAt ?? Date()
         )
     }
@@ -3767,6 +3842,11 @@ final class AppModel: ObservableObject {
             await cacheStore.clear()
             return
         }
+        guard let userID = snapshot.userID else {
+            await cacheStore.clear()
+            return
+        }
+        cachedDashboardAccount = (userID, snapshot.isChatOnly == true)
         agents = snapshot.agents
         let cachedJobs = snapshot.jobs.map(\.jobSummary)
         jobs = hideScheduledJobs

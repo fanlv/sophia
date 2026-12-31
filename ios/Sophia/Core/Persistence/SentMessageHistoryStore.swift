@@ -52,10 +52,13 @@ final class SentMessageHistoryStore {
             .appendingPathComponent("sent-message-history", isDirectory: true)
     }
 
-    func items(server: String) throws -> [SentMessageHistoryItem] {
-        let key = storageKey(server: server)
-        if defaults.data(forKey: key) != nil {
-            return try items(forKey: key)
+    func items(server: String, userID: String, includesLegacy: Bool) throws -> [SentMessageHistoryItem] {
+        let key = storageKey(scope: "account|\(userID)|\(server)")
+        if defaults.data(forKey: key) != nil || !includesLegacy { return try items(forKey: key) }
+
+        let legacyKey = storageKey(scope: server)
+        if defaults.data(forKey: legacyKey) != nil {
+            return try items(forKey: legacyKey)
         }
 
         var history: [SentMessageHistoryItem] = []
@@ -88,13 +91,14 @@ final class SentMessageHistoryStore {
     func append(
         content: String,
         attachments: [PendingUpload],
-        server: String
+        server: String,
+        userID: String,
+        includesLegacy: Bool
     ) throws -> [SentMessageHistoryItem] {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty || !attachments.isEmpty else { return try items(server: server) }
-
-        let key = storageKey(server: server)
-        var history = try items(server: server)
+        var history = try items(server: server, userID: userID, includesLegacy: includesLegacy)
+        guard !content.isEmpty || !attachments.isEmpty else { return history }
+        let key = storageKey(scope: "account|\(userID)|\(server)")
         let itemID = UUID().uuidString.lowercased()
         let storedAttachments = attachments.map { attachment in
             SentMessageHistoryAttachment(
@@ -192,9 +196,9 @@ final class SentMessageHistoryStore {
             && !value.contains("\\")
     }
 
-    private func storageKey(server: String) -> String {
-        let encodedServer = Data(server.utf8).base64EncodedString()
-        return "\(Self.keyPrefix)\(encodedServer)"
+    private func storageKey(scope: String) -> String {
+        let encodedScope = Data(scope.utf8).base64EncodedString()
+        return "\(Self.keyPrefix)\(encodedScope)"
     }
 }
 

@@ -704,10 +704,10 @@ type PhaseReporter func(phase, detail string)
 // Handoff supplies the first prompt after a provider switch and optionally records it.
 type Handoff struct {
 	ProviderAccountID string
-	// TransformPrompt prepares the current input when LoadPrompt supplies no handoff.
-	TransformPrompt func(context.Context, string, []*chatmessage.Message) (string, error)
-	LoadPrompt      func(context.Context) (string, error)
-	RecordPrompt    func(ctx context.Context, messageID, prompt string) error
+	// PrepareAttachments builds a transient copy without modifying persisted messages.
+	PrepareAttachments func(context.Context, []*chatmessage.Message, *pkgacp.Conn) ([]*chatmessage.Message, []pkgacp.PromptFile, error)
+	LoadPrompt         func(context.Context, []*chatmessage.Message) (string, error)
+	RecordPrompt       func(ctx context.Context, messageID, prompt string) error
 }
 
 func (a *ACPAIProvider) prepareInitialPrompt(
@@ -733,20 +733,13 @@ func (a *ACPAIProvider) prepareInitialPrompt(
 		prefix.WriteString("\n\n")
 	}
 	if initial && handoff.LoadPrompt != nil {
-		handoffPrompt, err := handoff.LoadPrompt(ctx)
+		handoffPrompt, err := handoff.LoadPrompt(ctx, userMessages)
 		if err != nil {
 			return "", false, err
 		}
 		if handoffPrompt != "" {
 			prefix.WriteString(handoffPrompt)
 			return prefix.String(), true, nil
-		}
-	}
-	if handoff.TransformPrompt != nil {
-		var err error
-		prompt, err = handoff.TransformPrompt(ctx, prompt, userMessages)
-		if err != nil {
-			return "", false, err
 		}
 	}
 	if prefix.Len() == 0 {
@@ -862,15 +855,9 @@ func (a *ACPAIProvider) Run(
 
 	prompt := extractTextFromMessages(userMessages)
 	if prompt == "" {
-		// ACP backends today only consume the flattened text prompt
-		// produced by extractTextFromMessages; attachment-only turns
-		// (image/audio/video/file) cannot be forwarded. A bare "empty
-		// prompt" error there is misleading — the user did supply
-		// content, it just isn't a shape this AI Provider can forward. Return a
-		// targeted error so the UI / logs make the capability gap obvious
-		// instead of looking like an empty-message bug.
+		// Raw media parts without a stored upload are distinct from web attachments.
 		if userMessagesHaveAttachment(userMessages) {
-			return fmt.Errorf("acp AI Provider only supports text input; image / audio / video / file attachments are not yet supported")
+			return fmt.Errorf("ACP media input requires a stored attachment")
 		}
 		return fmt.Errorf("empty prompt")
 	}
@@ -955,6 +942,17 @@ func (a *ACPAIProvider) Run(
 	a.runUsingSession.Store(true)
 	defer a.runUsingSession.Store(false)
 	releaseSessionSetup()
+
+	// The current turn may also be rendered inside a handoff. Prepare its
+	// attachments once, after persistence and before quoting conversation text.
+	var files []pkgacp.PromptFile
+	if handoff.PrepareAttachments != nil {
+		userMessages, files, err = handoff.PrepareAttachments(runCtx, userMessages, conn)
+		if err != nil {
+			return err
+		}
+		prompt = extractTextFromMessages(userMessages)
+	}
 
 	// Resolve the handoff against the ACP session selected after reconnect and
 	// restore. BeginRun has already persisted the user's message at this point.
@@ -1096,6 +1094,7 @@ func (a *ACPAIProvider) Run(
 	reporter, _ := handler.(agui.RoundUsageReporter)
 	var promptStartedAt, promptFinishedAt time.Time
 	var nativeGeneration agui.GenerationUsage
+	var cost *chatmessage.SessionCost
 
 	// Round close-out runs as a deferred closure so it fires on every
 	// exit path — normal return, prompt error, or runCtx cancellation.
@@ -1142,6 +1141,7 @@ func (a *ACPAIProvider) Run(
 		// the job publishes the terminal event.
 		if reporter != nil {
 			if usage := reporter.FinishRoundUsage(promptStartedAt.UnixMilli(), promptFinishedAt.UnixMilli(), nativeGeneration); usage != nil {
+				usage.Cost = cost
 				record := *usage
 				record.ProviderAccountID = handoff.ProviderAccountID
 				persistCtx, cancel := round.PersistContext(ctx)
@@ -1179,7 +1179,7 @@ func (a *ACPAIProvider) Run(
 
 	// Send the prompt on the held slot. Serialization across sessions on
 	// this subprocess and active-session tracking are the slot's job; we
-	// just send the text and wait for the turn to finish.
+	// send the text and attachments together in one request.
 	if preparedInitialPrompt && handoff.RecordPrompt != nil && len(userMessages) > 0 && userMessages[0] != nil {
 		if messageID, _ := userMessages[0].Extra[msgextra.KeyMsgID].(string); messageID != "" && runCtx.Err() == nil {
 			if err := handoff.RecordPrompt(runCtx, messageID, prompt); err != nil {
@@ -1188,8 +1188,15 @@ func (a *ACPAIProvider) Run(
 		}
 	}
 	promptStartedAt = time.Now()
-	promptResult, err := slot.SendPrompt(runCtx, prompt)
+	promptResult, err := slot.SendPrompt(runCtx, prompt, files...)
 	promptFinishedAt = time.Now()
+	output := conn.TakePromptOutput(acpSession, handlerGen)
+	cost = output.Cost
+	if len(output.Links) > 0 && runCtx.Err() == nil {
+		if text := outputLinks(runCtx, aiProviderID, jobID, a.sessionID, output.Links); text != "" {
+			a.builder.OnMessageChunk(text)
+		}
+	}
 	a.reportPromptUsage(runCtx, conn, acpSession, aiProviderID, handler, promptResult, promptStartedAt)
 	if err == nil && reporter != nil && aiProviderID == "opencode" {
 		generation, usageErr := conn.OpenCodeGeneration(runCtx, acpSession, promptResult.UserMessageID, promptStartedAt, promptFinishedAt)

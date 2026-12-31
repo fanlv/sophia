@@ -91,6 +91,7 @@
 		A10000000000000000000045 /* DirectoryPathPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000045 /* DirectoryPathPickerView.swift */; };
 		A10000000000000000000046 /* AgentFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000046 /* AgentFilesView.swift */; };
 		A1000000000000000000004C /* AgentFileEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000004C /* AgentFileEditorView.swift */; };
+		A100000000000000000000F2 /* ProjectConventionsEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000F2 /* ProjectConventionsEditorView.swift */; };
 		B10000000000000000000001 /* SophiaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* SophiaUITests.swift */; };
 /* End PBXBuildFile section */
 
@@ -181,6 +182,7 @@
 		A20000000000000000000045 /* DirectoryPathPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectoryPathPickerView.swift; sourceTree = "<group>"; };
 		A20000000000000000000046 /* AgentFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFilesView.swift; sourceTree = "<group>"; };
 		A2000000000000000000004C /* AgentFileEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFileEditorView.swift; sourceTree = "<group>"; };
+		A200000000000000000000F2 /* ProjectConventionsEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectConventionsEditorView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* Sophia.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sophia.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000D /* NewConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewConversationView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000E /* JobChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobChatView.swift; sourceTree = "<group>"; };
@@ -486,6 +488,7 @@
 				A20000000000000000000045 /* DirectoryPathPickerView.swift */,
 				A20000000000000000000046 /* AgentFilesView.swift */,
 				A2000000000000000000004C /* AgentFileEditorView.swift */,
+				A200000000000000000000F2 /* ProjectConventionsEditorView.swift */,
 			);
 			path = Files;
 			sourceTree = "<group>";
@@ -777,6 +780,7 @@
 				A10000000000000000000045 /* DirectoryPathPickerView.swift in Sources */,
 				A10000000000000000000046 /* AgentFilesView.swift in Sources */,
 				A1000000000000000000004C /* AgentFileEditorView.swift in Sources */,
+				A100000000000000000000F2 /* ProjectConventionsEditorView.swift in Sources */,
 				A10000000000000000000016 /* ScheduledTasksView.swift in Sources */,
 				A10000000000000000000011 /* DashboardCacheStore.swift in Sources */,
 				A10000000000000000000086 /* IncomingChatFiles.swift in Sources */,

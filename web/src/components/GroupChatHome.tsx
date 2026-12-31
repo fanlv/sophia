@@ -31,6 +31,7 @@ import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHisto
 import { findMainAgent } from '../utils/agent';
 import { AgentAvatar } from './AgentAvatar';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
+import { useManusDevice } from '../hooks/useManusDevice';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
 import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
@@ -280,6 +281,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   });
   const choices = choicesByAgent[primaryId];
   const { provider, models, modelId } = agentConfiguration(target, providers, choices);
+  const manusDevice = useManusDevice(reply ? undefined : provider, JSON.stringify([primaryId, targetEnvironmentId]));
   const activeReplyChoices = reply && replyConfigurationChoices?.replyId === reply.id ? replyConfigurationChoices : undefined;
   const originalReplyProvider = reply && providerCatalog.find(item =>
     providerID(item) === reply.aiProviderId || item.type === reply.aiProviderId);
@@ -488,6 +490,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         const create = agent && directory && config.provider && enabled ? {
           groupChat: true, agentId: id, mode: 'interactive', bindingVersion: agent.bindingVersion, aiProviderType: providerID(config.provider),
           modelId: config.modelId, acpThoughtLevel: config.thoughtLevel,
+          acpMode: id === target?.id ? manusDevice?.value : undefined,
           environmentId: homeEnvironment || undefined,
           workdir: environmentId !== agentEnvironment ? directory : undefined,
         } : undefined;
@@ -1009,6 +1012,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
                   defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment} />
                 {(reply || (target && provider)) && (
                   <ChatModelConfigurationPicker
+                    device={manusDevice}
                     aiProviders={providers}
                     providerId={reply ? replyProviderId ?? '' : provider ? providerID(provider) : ''}
                     providerLabel={quotaProvider?.display_name}

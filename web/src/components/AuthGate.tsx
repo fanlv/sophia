@@ -103,7 +103,7 @@ export function AuthGate({ children, allowPublicShares = true }: AuthGateProps) 
         setCanReportLogs(principal.permissions.includes('logs.report'));
         // Apply the instance language before the app paints, so a fresh
         // browser origin does not flash the fallback language first.
-        await syncLanguageFromServer();
+        if (!principal.user.roleIds.includes('chat-only')) await syncLanguageFromServer();
         hadSession.current = true;
         setStage(principal.user.mustChangePassword ? 'changePassword' : 'ready');
       } catch (error) {
@@ -172,7 +172,7 @@ export function AuthGate({ children, allowPublicShares = true }: AuthGateProps) 
     setAuthPrincipal(principal);
     hadSession.current = true;
     setCanReportLogs(principal.permissions.includes('logs.report'));
-    await syncLanguageFromServer();
+    if (!principal.user.roleIds.includes('chat-only')) await syncLanguageFromServer();
     setPassword(''); setConfirmPassword(''); setCurrentPassword('');
     setStage(principal.user.mustChangePassword ? 'changePassword' : 'ready');
   }, []);

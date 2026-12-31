@@ -270,12 +270,18 @@ struct AuthUser: Decodable, Sendable {
     let status: String
     let mustChangePassword: Bool
     let totpEnabled: Bool?
+    let createdBy: String?
 }
 
 struct AuthPrincipal: Decodable, Sendable {
     let user: AuthUser
     let permissions: [String]
     let csrfToken: String
+}
+
+struct LoginPasswordChange: Encodable, Sendable {
+    let currentPassword: String
+    let newPassword: String
 }
 
 struct TaskPushRegistration: Encodable, Sendable {
@@ -1132,6 +1138,17 @@ struct GitBranchResponse: Decodable, Sendable {
 }
 
 struct AIProviderSummary: Decodable, Identifiable, Hashable, Sendable {
+    struct Modes: Decodable, Hashable, Sendable {
+        let availableModes: [AIProviderOption]
+        let currentModeId: String
+    }
+
+    var modes: Modes? = nil
+    func manusDeviceID(_ selected: String) -> String? {
+        guard id == "manus", let modes, !modes.availableModes.isEmpty else { return nil }
+        return modes.availableModes.contains(where: { $0.id == selected }) ? selected : modes.currentModeId
+    }
+
     let aiProviderId: String
     let type: String
     let modelId: String
@@ -1176,7 +1193,7 @@ struct AIProviderSummary: Decodable, Identifiable, Hashable, Sendable {
         case available
         case refreshing
         case error
-        case models
+        case models, modes
         case thoughtLevels
         case envKey = "env_key"
         case iconUrl = "icon_url"
@@ -2156,6 +2173,12 @@ struct TokenUsage: Decodable, Equatable, Sendable {
 }
 
 struct RoundUsage: Decodable, Hashable, Sendable {
+    struct Cost: Decodable, Hashable, Sendable {
+        let amount: Double
+        let currency: String
+        let delta: Double?
+    }
+    var cost: Cost? = nil
     var providerAccountId: String? = nil
     let id: String
     let startedAt: Int64?
@@ -2504,6 +2527,7 @@ struct CreateJobResponse: Decodable, Sendable {
 }
 
 struct CreateJobRequest: Encodable, Sendable {
+    let acpMode: String?
     let modelId: String
     let aiProviderType: String
     let acpThoughtLevel: String?
@@ -2524,8 +2548,10 @@ struct CreateJobRequest: Encodable, Sendable {
         clientMessageId: String? = nil,
         groupChat: Bool? = nil,
         bindingVersion: UInt64? = nil,
-        environmentId: String? = nil
+        environmentId: String? = nil,
+        acpMode: String? = nil
     ) {
+        self.acpMode = acpMode
         self.bindingVersion = bindingVersion
         self.environmentId = environmentId
         self.modelId = modelId
@@ -3516,6 +3542,27 @@ struct AIProviderAccountMutation: Encodable, Sendable {
 }
 
 struct AIProviderAccountUsageSnapshot: Decodable, Sendable {
+    struct Manus: Decodable, Sendable {
+        struct Change: Decodable, Sendable {
+            let title: String?
+            let type: String
+            let credits: Int64
+            let createdAt: Int64
+            enum CodingKeys: String, CodingKey {
+                case title, type, credits
+                case createdAt = "created_at"
+            }
+        }
+        let userID: String?
+        let changes: [Change]?
+        let warning: String?
+        enum CodingKeys: String, CodingKey {
+            case userID = "user_id"
+            case changes, warning
+        }
+    }
+    var manus: Manus? = nil
+
     struct Window: Decodable, Sendable {
         let label: String?
         let usedPercent: Double
@@ -3565,7 +3612,7 @@ struct AIProviderAccountUsageSnapshot: Decodable, Sendable {
     let spendLimit: Spend?
     let claudeExtra: ClaudeExtra?
     enum CodingKeys: String, CodingKey {
-        case code, identity, windows, balances
+        case code, identity, windows, balances, manus
         case spendLimit = "spend_limit"
         case claudeExtra = "claude_extra"
     }

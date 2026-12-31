@@ -17,11 +17,15 @@ struct RootView: View {
             case .disconnected, .connecting:
                 ConnectionView()
             case .connected:
-                MainView(
-                    presentsTaskList: $presentsTaskList,
-                    presentsSessionFavorites: $presentsSessionFavorites,
-                    taskPushDestination: model.taskPushDestination
-                )
+                if model.isChatOnly {
+                    ChatOnlyHomeView().id(model.conversationHomeAccount)
+                } else {
+                    MainView(
+                        presentsTaskList: $presentsTaskList,
+                        presentsSessionFavorites: $presentsSessionFavorites,
+                        taskPushDestination: model.taskPushDestination
+                    )
+                }
             }
         }
         .tint(SophiaTheme.accent)
@@ -30,11 +34,12 @@ struct RootView: View {
             await model.bootstrap()
         }
         .onOpenURL { url in
+            guard !model.isChatOnly else { return }
             Task { await model.importChatFile(at: url) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.handleScenePhaseChange(phase)
-            if phase == .active {
+            if phase == .active && !model.isChatOnly {
                 Task { await model.importSharedChatFiles() }
             }
         }
@@ -60,6 +65,92 @@ struct RootView: View {
             PushArchiveSheet(messageID: archive.messageID, archive: model.pushArchive)
                 .id(archive.id)
                 .sophiaSheetStyle()
+        }
+    }
+}
+
+private struct ChatOnlyHomeView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var path: [ChatRoute] = []
+    @State private var selectedAgentID = ""
+    @State private var creationIntent: (agentID: String, messageID: String)?
+    @State private var creating = false
+
+    private var selectedAgent: AgentSummary? {
+        model.agents.first { $0.id == selectedAgentID } ?? model.mainAgent ?? model.agents.first
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                if let selectedAgent {
+                    Section {
+                        if model.agents.count > 1 {
+                            Picker("Agent", selection: Binding(
+                                get: { self.selectedAgent?.id ?? "" }, set: { selectedAgentID = $0 }
+                            )) {
+                                ForEach(model.agents) { agent in
+                                    Text(verbatim: agent.title).tag(agent.id)
+                                }
+                            }
+                        }
+                        Button("新建对话", systemImage: "square.and.pencil") {
+                            Task { await createChat(agentID: selectedAgent.id) }
+                        }
+                        .disabled(creating || model.phase != .connected)
+                        .accessibilityIdentifier("chat-only-new")
+                    }
+                } else {
+                    Text("此账号还没有分配 Agent。")
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+                ForEach(model.jobs) { job in
+                    NavigationLink(value: ChatRoute(summary: job)) { Text(verbatim: job.title) }
+                }
+                if model.hasMoreJobs {
+                    Button("加载更多") { Task { await model.loadMoreJobs() } }
+                }
+            }
+            .navigationTitle("会话")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("退出") { model.logout() }
+                        .accessibilityIdentifier("chat-only-logout")
+                }
+            }
+            .navigationDestination(for: ChatRoute.self) { route in
+                JobChatView(route: route)
+            }
+            .refreshable { await model.reloadJobs() }
+            .task(id: scenePhase == .active && path.isEmpty) {
+                guard scenePhase == .active, path.isEmpty else { return }
+                await model.reloadJobs()
+            }
+        }
+    }
+
+    private func createChat(agentID: String) async {
+        guard !creating, model.phase == .connected, let account = model.conversationHomeAccount else { return }
+        creating = true
+        defer { creating = false }
+        if creationIntent?.agentID != agentID {
+            creationIntent = (agentID, UUID().uuidString.lowercased())
+        }
+        guard let intent = creationIntent else { return }
+        do {
+            let client = try model.apiClient()
+            let job = try await client.createJob(CreateJobRequest(
+                modelId: "", aiProviderType: "", acpThoughtLevel: nil, workdir: nil,
+                agentId: intent.agentID, clientMessageId: intent.messageID, groupChat: true
+            ))
+            let detail = try await model.jobDetail(id: job.jobId)
+            guard !Task.isCancelled, model.conversationHomeAccount == account else { return }
+            creationIntent = nil
+            path.append(ChatRoute(summary: detail.summary, prefetchedDetail: detail))
+        } catch {
+            guard !Task.isCancelled, model.conversationHomeAccount == account else { return }
+            model.present(error)
         }
     }
 }

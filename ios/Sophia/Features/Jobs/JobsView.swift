@@ -13,7 +13,6 @@ struct JobsView: View {
         case settings
         case graphLaunch
         case job(ChatRoute, returningTo: JobList? = nil)
-        case jobDetail(JobSummary)
         case taskPush(TaskPushDestination)
     }
 
@@ -65,6 +64,7 @@ struct JobsView: View {
 
     @State private var homeRestoreFailure: (request: HomeRestoreRequest, error: Error)?
     @State private var presentsConnectionStatus = false
+    @State private var presentsProjectConventions = false
     @State private var directoryAgent: AgentSummary?
     @State private var terminalAgent: AgentSummary?
     @State private var scheduledTasksSelection = ScheduledTasksView.Selection()
@@ -98,8 +98,6 @@ struct JobsView: View {
                         } else {
                             JobChatView(route: route)
                         }
-                    case .jobDetail(let summary):
-                        JobDetailView(summary: summary)
                     case .taskPush(let destination):
                         TaskPushJobView(destination: destination)
                             .id(destination.id)
@@ -194,6 +192,15 @@ struct JobsView: View {
             .sheet(item: $terminalAgent) { agent in
                 TerminalView(target: .agent(id: agent.id, environmentID: agent.environmentId ?? "local"))
             }
+            .sheet(isPresented: $presentsProjectConventions) {
+                ProjectConventionsEditorView()
+            }
+            .onChange(of: model.currentConnectionGeneration) { _, _ in
+                presentsProjectConventions = false
+            }
+            .onChange(of: model.can("file.read")) { _, canRead in
+                if !canRead { presentsProjectConventions = false }
+            }
             .onChange(of: activeHomeSelection?.id) { _, _ in
                 directoryAgent = nil
                 terminalAgent = nil
@@ -223,10 +230,6 @@ struct JobsView: View {
                     sophiaDismissKeyboard()
                     path.append(.job(route))
                 },
-                onOpenJobDetails: { summary in
-                    guard path.isEmpty else { return }
-                    path.append(.jobDetail(summary))
-                },
                 homeActions: { homeActions }
             )
             .id(model.conversationHomeAccount)
@@ -239,7 +242,7 @@ struct JobsView: View {
                 route: chat.route,
                 initialDetail: chat.initialDetail,
                 chat: chat.viewModel,
-                openHomeJobDetails: { path.append(.jobDetail($0)) },
+                isHomeConversation: true,
                 onJobUnavailable: { error in
                     forgetHomeChat(jobID: chat.route.summary.id, in: selection.scope)
                     model.present(error)
@@ -480,6 +483,13 @@ struct JobsView: View {
                 }
             }
             .disabled(selection.isCreating)
+        }
+
+        if model.can("file.read") {
+            toolbarButton("项目约定", icon: "doc.text", identifier: "home-project-conventions") {
+                sophiaDismissKeyboard()
+                presentsProjectConventions = true
+            }
         }
 
         toolbarButton("定时任务", icon: "calendar.badge.clock", identifier: "home-scheduled-tasks-button") {

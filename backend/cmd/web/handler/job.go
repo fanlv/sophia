@@ -34,7 +34,25 @@ func (h *Handler) JobCreate(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	job, duplicate, err := h.createJobIdempotent(h.withEnvironmentPrincipal(ctx, c), &req)
+	ctx = h.withEnvironmentPrincipal(ctx, c)
+	principal, _ := CurrentPrincipal(c)
+	if auth.IsChatOnly(principal) {
+		if !chatAgentAllowed(principal, req.AgentID) {
+			c.JSON(http.StatusForbidden, map[string]string{"error": "the Agent is not assigned to this chat account"})
+			return
+		}
+		if req.EnvironmentID != "" || req.Workdir != "" || req.AIProviderType != "" || req.ModelID != "" || req.ACPMode != "" || req.ACPThoughtLevel != "" {
+			httputil.BadRequest(c, "use the assigned Agent's execution settings")
+			return
+		}
+		entry, err := h.agents.Get(req.AgentID)
+		if err != nil {
+			httputil.MapError(c, err, agentErrorMappings)
+			return
+		}
+		ctx = withChatEnvironment(ctx, principal.User.ID, model.ExecutionEnvironmentID(entry.Directory.EnvironmentID))
+	}
+	job, duplicate, err := h.createJobIdempotent(ctx, &req)
 	if err != nil {
 		logger.Errorf(ctx, "[job] create failed: type=%s err=%v", req.AIProviderType, err)
 		if errors.Is(err, jobsvc.ErrClientMessageIDConflict) || errors.Is(err, agent.ErrConflict) {
@@ -53,21 +71,26 @@ func (h *Handler) JobCreate(ctx context.Context, c *app.RequestContext) {
 
 	logger.Debugf(ctx, "[job] created: jobId=%s type=%s", job.ID, req.AIProviderType)
 
-	c.JSON(http.StatusOK, model.CreateJobResponse{
+	response := model.CreateJobResponse{
 		JobID:         job.ID,
 		EnvironmentID: model.ExecutionEnvironmentID(job.EnvironmentID),
 		Workdir:       job.Workdir,
 		CreatedAt:     job.CreatedAt.UnixMilli(),
 		Status:        map[bool]string{false: "created", true: "duplicate"}[duplicate],
-	})
+	}
+	if auth.IsChatOnly(principal) {
+		response.Workdir = ""
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *Handler) createJobIdempotent(ctx context.Context, req *model.CreateJobRequest) (*model.Job, bool, error) {
 	if req.Mode == "" {
 		req.Mode = model.JobModeInteractive
 	}
+	owner, _ := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal)
 	if h.agents != nil && req.ClientMessageID != "" {
-		if existing, ok := h.jobService.Get(jobsvc.IdempotentJobID(req.ClientMessageID)); ok && !existing.Deleted {
+		if existing, ok := jobsvc.FindCreatedJob(h.jobService, owner.id, req.ClientMessageID); ok {
 			if req.Workdir == "" {
 				req.Workdir = existing.Workdir
 			}
@@ -96,7 +119,7 @@ func (h *Handler) createJobIdempotent(ctx context.Context, req *model.CreateJobR
 	if err != nil {
 		return nil, false, err
 	}
-	job.ID = jobsvc.IdempotentJobID(req.ClientMessageID)
+	job.ID = jobsvc.OwnedJobID(job.OwnerID, req.ClientMessageID)
 	job.CreationClientMessageID = req.ClientMessageID
 	created, duplicate, err := h.jobService.CreateIdempotent(job)
 	if err != nil {
@@ -105,7 +128,7 @@ func (h *Handler) createJobIdempotent(ctx context.Context, req *model.CreateJobR
 		}
 		return nil, false, fmt.Errorf("%w: %v", errJobPersistFailed, err)
 	}
-	if !duplicate && job.EnvironmentID == model.LocalEnvironmentID && req.Workdir != "" && h.recentDirsService != nil {
+	if !duplicate && owner.chatEnvironment == "" && job.EnvironmentID == model.LocalEnvironmentID && req.Workdir != "" && h.recentDirsService != nil {
 		if err := h.recentDirsService.Add(ctx, req.Workdir); err != nil {
 			logger.Warnf(ctx, "[job] save recent dir failed: dir=%s err=%v", req.Workdir, err)
 		}
@@ -148,7 +171,11 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 
 	agentEnvironmentID := model.ExecutionEnvironmentID(ws.EnvironmentID)
 	environmentID := firstNonEmptyString(req.EnvironmentID, agentEnvironmentID)
-	if req.BindingVersion == nil && (agentEnvironmentID != model.LocalEnvironmentID || environmentID != agentEnvironmentID || entry.Directory.RequiresConfirmation) ||
+	owner, _ := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal)
+	if owner.chatEnvironment != "" && (environmentID != owner.chatEnvironment || environmentID != agentEnvironmentID) {
+		return nil, fmt.Errorf("%w: Agent %q execution binding changed", errEnvironmentForbidden, ws.Title)
+	}
+	if req.BindingVersion == nil && owner.chatEnvironment == "" && (agentEnvironmentID != model.LocalEnvironmentID || environmentID != agentEnvironmentID || entry.Directory.RequiresConfirmation) ||
 		req.BindingVersion != nil && *req.BindingVersion != ws.BindingVersion {
 		return nil, fmt.Errorf("%w: Agent %q execution target changed; reload and confirm the current binding", agent.ErrConflict, ws.Title)
 	}
@@ -191,6 +218,7 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 	}
 
 	job := model.NewJob(req.Workdir, req.AgentID)
+	job.OwnerID = owner.id
 	job.EnvironmentID = environmentID
 	job.AgentBindingVersion = ws.BindingVersion
 	job.GroupChat = req.GroupChat
@@ -232,7 +260,8 @@ func (h *Handler) persistCreatedJob(ctx context.Context, job *model.Job, req *mo
 	if err := h.jobService.Create(job); err != nil {
 		return fmt.Errorf("%w: %v", errJobPersistFailed, err)
 	}
-	if job.EnvironmentID == model.LocalEnvironmentID && req.Workdir != "" && h.recentDirsService != nil {
+	owner, _ := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal)
+	if owner.chatEnvironment == "" && job.EnvironmentID == model.LocalEnvironmentID && req.Workdir != "" && h.recentDirsService != nil {
 		if err := h.recentDirsService.Add(ctx, req.Workdir); err != nil {
 			logger.Warnf(ctx, "[job] save recent dir failed: dir=%s err=%v", req.Workdir, err)
 		}
@@ -262,23 +291,25 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 	}
 	excludeScheduled := string(c.Query("excludeScheduled")) == "true"
 	includeActive := cursor == "" && c.Query("includeActive") == "true"
+	scope := jobViewScope(c)
 
 	// Build a weak ETag from the agent-scoped job-list version only.
 	// Cursor and excludeScheduled keep different pages / filters from sharing
 	// one. Daily usage stats are intentionally not folded in, so stats writes do
 	// not cause high-frequency list cache invalidation.
 	jobsVersion := h.jobService.AgentListVersion(wsID)
-	etag := fmt.Sprintf(`W/"%x:%x:%d:%s:%d:%t:%t"`, wsID, environmentID, jobsVersion, cursor, limit, excludeScheduled, includeActive)
-	c.Header("Cache-Control", "no-cache, must-revalidate")
+	principal, _ := CurrentPrincipal(c)
+	canShare := h.authService.HasPermission(principal, auth.PermissionJobShare)
+	etag := fmt.Sprintf(`W/"%x:%t:%t:%x:%x:%d:%s:%d:%t:%t"`, scope.OwnerID, scope.ChatOnly, canShare, wsID, environmentID, jobsVersion, cursor, limit, excludeScheduled, includeActive)
+	c.Header("Cache-Control", "private, no-cache, must-revalidate")
 	c.Header("ETag", etag)
 	if ifNoneMatch := string(c.GetHeader("If-None-Match")); ifNoneMatch == etag {
 		c.Status(http.StatusNotModified)
 		return
 	}
 
-	summaries, nextCursor, hasMore, _, active := h.jobService.ListByEnvironmentPaged(wsID, environmentID, cursor, limit, excludeScheduled, includeActive)
-	principal, _ := CurrentPrincipal(c)
-	if !h.authService.HasPermission(principal, auth.PermissionJobShare) {
+	summaries, nextCursor, hasMore, _, active := h.jobService.ListByEnvironmentPaged(wsID, environmentID, cursor, limit, excludeScheduled, includeActive, scope)
+	if !canShare {
 		for i := range summaries {
 			summaries[i].ShareToken = ""
 		}
@@ -288,7 +319,7 @@ func (h *Handler) JobList(ctx context.Context, c *app.RequestContext) {
 	}
 
 	var dailyStats map[string]model.DailyStatsEntry
-	if environmentID == "" {
+	if environmentID == "" && h.authService.HasPermission(principal, auth.PermissionStatsRead) {
 		dailyStats = h.collectDailyStats(ctx, wsID, summaries)
 	}
 

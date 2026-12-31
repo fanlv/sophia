@@ -166,6 +166,7 @@ type CommandReceipt struct {
 type Job struct {
 	// --- Immutable after creation ---
 	ID        string    `json:"id"`
+	OwnerID   string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	GroupChat bool      `json:"groupChat,omitempty"`
 

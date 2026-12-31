@@ -192,7 +192,7 @@ struct SettingsView: View {
                     icon: "key.fill",
                     identifier: "settings-manus-api-key"
                 ) {
-                    ProviderEnvironmentPicker { environment in
+                    ProviderEnvironmentPicker(maximumContentWidth: 560) { environment in
                         ManusAPIKeySettingsView()
                             .environment(\.aiProviderSettingsEnvironment, environment)
                     }
@@ -1344,6 +1344,7 @@ private struct ExecutionEnvironmentIconSheet: View {
 
 private struct ProviderEnvironmentPicker<Content: View>: View {
     @EnvironmentObject private var model: AppModel
+    var maximumContentWidth: CGFloat = .infinity
     @ViewBuilder let content: (ExecutionEnvironmentInfo?) -> Content
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var selection = "local"
@@ -1374,6 +1375,8 @@ private struct ProviderEnvironmentPicker<Content: View>: View {
             content(environments.first { $0.id == selection && $0.id != "local" && $0.status != "revoked" })
                 .id(selection)
         }
+        .frame(maxWidth: maximumContentWidth)
+        .frame(maxWidth: .infinity)
         .task {
             do { environments = try await model.executionEnvironments() }
             catch is CancellationError { return }

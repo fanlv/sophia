@@ -585,6 +585,15 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
           })}
         </span>
       )}
+      {usage?.cost && (
+        <span className="message-round-tokens" data-testid="message-round-cost">
+          {t(usage.cost.delta == null ? 'chat.taskCost' : 'chat.taskAndTurnCost', {
+            total: usage.cost.amount.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 8 }),
+            delta: usage.cost.delta?.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 8 }),
+            unit: usage.cost.currency === 'credits' ? t('chat.credits') : usage.cost.currency,
+          })}
+        </span>
+      )}
       {usage?.tokensPerSecond != null && (
         <span
           className="message-round-tokens"

@@ -47,11 +47,11 @@ const (
 	KeyFileSize = "file_size"
 
 	// KeyFileAttachments preserves structured metadata for ordinary uploaded
-	// files while the ACP-compatible prompt carries their readable paths.
+	// files used to build ACP content blocks and render chat history.
 	KeyFileAttachments = "file_attachments"
 
 	// KeyOriginalUserContent keeps the user's text separate from the
-	// ACP-compatible attachment and quote prefixes added to Message.Content.
+	// attachment and quote prefixes added to Message.Content.
 	KeyOriginalUserContent = "original_user_content"
 	KeyInputImagePaths     = "input_image_paths"
 	KeyReplyTo             = "reply_to"

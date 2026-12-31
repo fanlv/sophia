@@ -58,6 +58,9 @@ func (s *serviceImpl) Create(job *model.Job) error {
 	if deleted {
 		return ErrJobDeleted
 	}
+	if existing != nil && existing.OwnerID != cp.OwnerID {
+		return fmt.Errorf("job %s already exists", cp.ID)
+	}
 
 	repo, err := s.getRepo()
 	if err != nil {
@@ -102,7 +105,7 @@ func (s *serviceImpl) CreateIdempotent(job *model.Job) (*model.Job, bool, error)
 		if cp.Deleted {
 			return nil, false, ErrJobDeleted
 		}
-		if cp.CreationClientMessageID != job.CreationClientMessageID || cp.CreationPayloadHash != job.CreationPayloadHash {
+		if !sameCreation(cp, job) {
 			return nil, false, fmt.Errorf("%w: %q", ErrClientMessageIDConflict, job.CreationClientMessageID)
 		}
 		return cp, true, nil
@@ -122,14 +125,14 @@ func (s *serviceImpl) CreateIdempotent(job *model.Job) (*model.Job, bool, error)
 			if persisted.Deleted {
 				return nil, false, ErrJobDeleted
 			}
-			if persisted.CreationClientMessageID != cp.CreationClientMessageID || persisted.CreationPayloadHash != cp.CreationPayloadHash {
+			if !sameCreation(persisted, cp) {
 				return nil, false, fmt.Errorf("%w: %q", ErrClientMessageIDConflict, cp.CreationClientMessageID)
 			}
 			s.mu.Lock()
 			if existing, exists := s.jobs[cp.ID]; exists {
 				existingCopy := existing.DeepCopy()
 				s.mu.Unlock()
-				if existingCopy.CreationClientMessageID != cp.CreationClientMessageID || existingCopy.CreationPayloadHash != cp.CreationPayloadHash {
+				if !sameCreation(existingCopy, cp) {
 					return nil, false, fmt.Errorf("%w: %q", ErrClientMessageIDConflict, cp.CreationClientMessageID)
 				}
 				return existingCopy, true, nil
@@ -149,7 +152,7 @@ func (s *serviceImpl) CreateIdempotent(job *model.Job) (*model.Job, bool, error)
 	if existing, exists := s.jobs[cp.ID]; exists {
 		existingCopy := existing.DeepCopy()
 		s.mu.Unlock()
-		if existingCopy.CreationClientMessageID != cp.CreationClientMessageID || existingCopy.CreationPayloadHash != cp.CreationPayloadHash {
+		if !sameCreation(existingCopy, cp) {
 			return nil, false, fmt.Errorf("%w: %q", ErrClientMessageIDConflict, cp.CreationClientMessageID)
 		}
 		return existingCopy, true, nil
@@ -161,9 +164,67 @@ func (s *serviceImpl) CreateIdempotent(job *model.Job) (*model.Job, bool, error)
 	return cp.DeepCopy(), false, nil
 }
 
+func sameCreation(existing, proposed *model.Job) bool {
+	return existing.OwnerID == proposed.OwnerID && existing.CreationClientMessageID == proposed.CreationClientMessageID &&
+		existing.CreationPayloadHash == proposed.CreationPayloadHash
+}
+
 func IdempotentJobID(clientMessageID string) string {
 	sum := sha256.Sum256([]byte(clientMessageID))
 	return "job-idem-" + hex.EncodeToString(sum[:16])
+}
+
+func OwnedJobID(ownerID, clientMessageID string) string {
+	if ownerID == "" {
+		return IdempotentJobID(clientMessageID)
+	}
+	return IdempotentJobID(ownerID + "\x00" + clientMessageID)
+}
+
+// FindCreatedJob also recognizes creation retries for owned records migrated
+// from the old unscoped ID scheme. An ID owned by anyone else is ignored.
+func FindCreatedJob(jobs Service, ownerID, messageID string) (*model.Job, bool) {
+	for _, id := range []string{OwnedJobID(ownerID, messageID), IdempotentJobID(messageID)} {
+		if current, ok := jobs.Get(id); ok && current.OwnerID == ownerID && !current.Deleted {
+			return current, true
+		}
+	}
+	return nil, false
+}
+
+// ViewScope filters Job reads before pagination. The zero scope is for
+// existing internal aggregate callers, never an authenticated HTTP request.
+type ViewScope struct {
+	OwnerID  string
+	ChatOnly bool
+}
+
+func (scope ViewScope) Allows(j *model.Job) bool {
+	return j != nil && (scope.OwnerID == "" || j.OwnerID == scope.OwnerID) &&
+		(!scope.ChatOnly || j.Mode == model.JobModeInteractive && j.ScheduleID == "")
+}
+
+func (s *serviceImpl) ClaimLegacyJob(jobID, ownerID string) (bool, error) {
+	lock := s.persistLock(jobID)
+	lock.Lock()
+	defer lock.Unlock()
+	current, ok := s.Get(jobID)
+	if !ok || current.Deleted || ownerID == "" || current.OwnerID != "" {
+		return false, nil
+	}
+	current.OwnerID = ownerID
+	repo, err := s.getRepo()
+	if err != nil {
+		return false, err
+	}
+	if err := repo.Save(jobID, current); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	s.jobs[jobID].OwnerID = ownerID
+	s.mu.Unlock()
+	s.bumpListVersion(current.AgentID)
+	return true, nil
 }
 
 func (s *serviceImpl) Get(jobID string) (*model.Job, bool) {
@@ -256,7 +317,7 @@ func (s *serviceImpl) ListByAgent(wsID string) []*model.Job {
 	return jobs
 }
 
-func (s *serviceImpl) ListGroupChatJobs(before string, limit int) []*model.Job {
+func (s *serviceImpl) ListGroupChatJobs(before string, limit int, scope ViewScope) []*model.Job {
 	if limit <= 0 {
 		return nil
 	}
@@ -264,7 +325,7 @@ func (s *serviceImpl) ListGroupChatJobs(before string, limit int) []*model.Job {
 	defer s.mu.RUnlock()
 	jobs := make([]*model.Job, 0, min(limit, len(s.jobs)))
 	for _, job := range s.jobs {
-		if job.Deleted || !job.AppearsInGroupChat() ||
+		if job.Deleted || !scope.Allows(job) || !job.AppearsInGroupChat() ||
 			(len(job.SessionIDs) == 0 && len(job.MessageQueue) == 0 && job.Status == model.JobStatusPending) ||
 			(before != "" && job.GroupChatCursor() >= before) {
 			continue
@@ -290,10 +351,10 @@ func (s *serviceImpl) ListGroupChatJobs(before string, limit int) []*model.Job {
 	return jobs
 }
 
-func (s *serviceImpl) ListHomeChatSessions(confirmed map[string]int64) (running, ended []model.RunningChatSession) {
+func (s *serviceImpl) ListHomeChatSessions(confirmed map[string]int64, scope ViewScope) (running, ended []model.RunningChatSession) {
 	s.mu.RLock()
 	for _, job := range s.jobs {
-		if job.Deleted {
+		if job.Deleted || !scope.Allows(job) {
 			continue
 		}
 		session := model.RunningChatSession{
@@ -481,11 +542,11 @@ func summarize(j *model.Job) model.JobSummary {
 // before pagination so the caller's page stays full even when the agent
 // has a large tail of scheduled-task jobs.
 func (s *serviceImpl) ListByAgentPaged(wsID, cursor string, limit int, excludeScheduled bool) ([]model.JobSummary, string, bool, int64) {
-	page, next, more, version, _ := s.ListByEnvironmentPaged(wsID, "", cursor, limit, excludeScheduled, false)
+	page, next, more, version, _ := s.ListByEnvironmentPaged(wsID, "", cursor, limit, excludeScheduled, false, ViewScope{})
 	return page, next, more, version
 }
 
-func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled, includeActive bool) ([]model.JobSummary, string, bool, int64, []model.JobSummary) {
+func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled, includeActive bool, scope ViewScope) ([]model.JobSummary, string, bool, int64, []model.JobSummary) {
 	start := time.Now()
 	if limit <= 0 {
 		limit = 50
@@ -504,7 +565,7 @@ func (s *serviceImpl) ListByEnvironmentPaged(wsID, environmentID, cursor string,
 	scheduledSkipped := 0
 	summaries := make([]model.JobSummary, 0, totalJobs)
 	for _, j := range s.jobs {
-		if j.Deleted {
+		if j.Deleted || !scope.Allows(j) {
 			continue
 		}
 		// Skip orphan jobs (no agent binding). Physical files are kept on

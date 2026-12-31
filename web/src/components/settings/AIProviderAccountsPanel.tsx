@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CircleCheck, KeyRound, LockKeyhole } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
 import { RefreshIcon } from '../RefreshButton';
@@ -46,6 +47,11 @@ interface Snapshot {
 }
 
 interface Usage {
+  manus?: {
+    user_id?: string;
+    changes?: Array<{ task_id?: string; title?: string; type: string; created_at: number; credits: number }>;
+    warning?: string;
+  };
   identity: Identity;
   windows: Array<{ label?: string; used_percent: number; reset_at: number; limit_window_seconds: number }>;
   balances?: Array<{ currency: string; total_balance: string; granted_balance?: string; topped_up_balance?: string }>;
@@ -66,6 +72,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const { t } = useTranslation();
   const confirm = useConfirmation();
   const base = '/api/v1/ai-provider/' + encodeURIComponent(provider.id) + '/account';
+  const isManus = provider.id === 'manus';
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [usageAccount, setUsageAccount] = useState('');
@@ -75,6 +82,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const [filter, setFilter] = useState('');
   const [form, setForm] = useState<{ account?: SavedAccount; name: string } | null>(null);
   const [secret, setSecret] = useState('');
+  const [didSaveManusKey, setDidSaveManusKey] = useState(false);
   const [region, setRegion] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [profileCommand, setProfileCommand] = useState<{ name: string; command: string } | null>(null);
@@ -95,6 +103,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
         setUsage(null);
         setUsageAccount('');
         setUsageError('');
+        setDidSaveManusKey(false);
       }
       lastSnapshot.current = next;
       setSnapshot(next);
@@ -145,6 +154,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
     if (!snapshot || busy) return;
     setBusy(action);
     setError('');
+    setDidSaveManusKey(false);
     try {
       await request(base, {
         method: 'POST',
@@ -158,6 +168,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       setUsageAccount('');
       setUsageError('');
       await load();
+      setDidSaveManusKey(isManus && action === 'save_credential' && lastSnapshot.current?.configured === true);
       const deletedActiveProfile = action === 'delete' && provider.profiles === 'isolated' && body.account_id === snapshot.active_id;
       const changedRuntimeKey = provider.has_runtime && provider.credential_kind === 'api_key'
         && (action === 'save_credential' || action === 'clear_credential');
@@ -204,14 +215,10 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   );
 
   const identity = snapshot?.current;
-  const isManus = provider.id === 'manus';
-  const website = isManus ? 'https://manus.im/app#settings/developers' : provider.website;
   const currentUsageIdentity = usageAccount ? undefined : usage?.identity;
   const accountName = identity?.email || identity?.username || currentUsageIdentity?.email || currentUsageIdentity?.username;
   const signedOut = identity?.status === 'signed_out' || (!identity?.status && availability === 'needs_authentication');
-  // The Manus ACP handshake works even when no API key is configured.
-  const connected = isManus ? snapshot?.configured
-    : identity?.status === 'connected' || accountName || (!signedOut && availability === 'available');
+  const connected = identity?.status === 'connected' || accountName || (!signedOut && availability === 'available');
   const shared = provider.profiles === 'shared';
   const editableProfiles = provider.profiles === 'isolated' || shared && snapshot?.shared_storage;
   const filterProfiles = (snapshot?.accounts.length ?? 0) > 4;
@@ -220,13 +227,13 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const showUnavailableUsage = !!provider.credential_kind && !snapshot?.configured && provider.id !== 'opencode';
   const identityState = t(signedOut ? 'settings.aiProviders.accounts.signedOut' : connected ? 'settings.aiProviders.accounts.connected'
     : snapshot?.configured ? 'settings.aiProviders.accounts.credentialSaved' : 'settings.aiProviders.accounts.systemAccount');
-  const accountLabel = isManus
-    ? t(snapshot?.configured ? 'settings.aiProviders.manus.saved' : 'settings.aiProviders.manus.missing')
-    : accountName || identityState;
+  const accountLabel = accountName || identityState;
   const identityDetails = [identity?.plan || currentUsageIdentity?.plan, identity?.method].filter(Boolean).join(' · ');
   const refreshLabel = t('settings.aiProviders.accounts.refresh');
   const refreshUsageLabel = t('settings.aiProviders.accounts.refreshUsage');
   const connectsLabel = t(signedOut ? 'settings.aiProviders.auth.login' : 'settings.aiProviders.auth.manage');
+  const accountError = error || snapshot?.current_error;
+  const errorOutput = accountError && <pre className="ai-provider-install-output error" role="alert">{accountError}</pre>;
   const usageSection = (usage || usageError) && (
     <div className="ai-provider-account-section ai-provider-account-usage-section">
       {usageAccount && <strong>{t('settings.aiProviders.accounts.profileUsage', { name: usageAccount })}</strong>}
@@ -254,9 +261,24 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       )}
       {usage?.balances?.map(balance => (
         <p key={balance.currency}>{t('settings.aiProviders.accounts.balance', {
-          value: balance.total_balance + ' ' + balance.currency,
+          value: isManus ? Number(balance.total_balance).toLocaleString() + ' ' + t('chat.credits') : balance.total_balance + ' ' + balance.currency,
         })}</p>
       ))}
+      {isManus && accountName && <p className="ai-provider-account-note">{accountName}</p>}
+      {usage?.manus?.user_id && <p className="ai-provider-account-note">Manus ID · {usage.manus.user_id}</p>}
+      {usage?.manus?.warning && <pre role="alert" className="ai-provider-install-output error">{usage.manus.warning}</pre>}
+      {!!usage?.manus?.changes?.length && (
+        <details className="manus-credit-history">
+          <summary>{t('settings.aiProviders.manus.history')}</summary>
+          {usage.manus.changes.map((item, index) => (
+            <div className="ai-provider-account-usage" key={index}>
+              <span>{item.title || item.type}</span>
+              <strong>{item.credits.toLocaleString(undefined, { signDisplay: 'exceptZero' })}</strong>
+              <small>{new Date(item.created_at * 1000).toLocaleString()}</small>
+            </div>
+          ))}
+        </details>
+      )}
       {usage?.spend_limit?.used !== undefined && (
         <p>{t('settings.aiProviders.accounts.spend', {
           value: [usage.spend_limit.used, usage.spend_limit.limit].filter(value => value !== undefined).join(' / '),
@@ -271,6 +293,87 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       )}
     </div>
   );
+
+  if (isManus) {
+    const configured = snapshot?.configured === true;
+    const status = snapshot ? t(configured ? 'settings.aiProviders.manus.saved' : 'settings.aiProviders.manus.missing')
+      : error ? t('common.loadFailed') : t('settings.aiProviders.manus.checking');
+    const clearLabel = t('settings.aiProviders.manus.clear');
+    return (
+      <section className="ai-provider-account-panel manus-key-settings" aria-label={t('settings.aiProviders.manus.title')}>
+        <div className="manus-key-card">
+          <div className="manus-key-status">
+            <span className="manus-key-icon" data-configured={configured}><KeyRound aria-hidden="true" /></span>
+            <div className="ai-provider-account-identity-copy" aria-busy={!snapshot && !error}>
+              <strong role="status">{status}</strong>
+              <span>{t('settings.aiProviders.manus.scope')}</span>
+            </div>
+            {(busy === 'account' || busy === 'usage') && (
+              <span className="ai-provider-check-spinner" role="status" aria-label={t('common.loading')} />
+            )}
+            <AIProviderActionMenu label={t('settings.aiProviders.manus.actions')}>
+              <button type="button" disabled={!!busy} onClick={() => void refreshAccount()}>
+                <RefreshIcon />{t('settings.aiProviders.manus.refresh')}
+              </button>
+              {provider.usage && (
+                <button type="button" disabled={!!busy} onClick={() => void refreshUsage()}>
+                  <AIProviderDirectoryIcon name="quota" />{t('settings.aiProviders.accounts.viewUsage')}
+                </button>
+              )}
+              {configured && (
+                <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={async () => {
+                  if (await confirm({ title: t('settings.aiProviders.manus.remove'), confirmLabel: clearLabel, destructive: true })) {
+                    void mutate('clear_credential');
+                  }
+                }}>{clearLabel}</button>
+              )}
+            </AIProviderActionMenu>
+          </div>
+          {errorOutput}
+          {snapshot && (
+            <form className="manus-key-form" onSubmit={event => {
+              event.preventDefault();
+              if (secret.trim()) void mutate('save_credential', { secret, region, workspace_id: workspace });
+            }}>
+              <label>
+                <span className="settings-label">{t(configured ? 'settings.aiProviders.manus.replaceLabel' : 'settings.aiProviders.manus.addLabel')}</span>
+                <span className="manus-key-input">
+                  <LockKeyhole aria-hidden="true" />
+                  <input className="settings-input" type="password" autoComplete="off" value={secret}
+                    placeholder={t(configured ? 'settings.aiProviders.manus.replace' : 'settings.aiProviders.manus.placeholder')}
+                    disabled={!!busy} autoCapitalize="none" spellCheck={false} onChange={event => {
+                      setSecret(event.target.value);
+                      setDidSaveManusKey(false);
+                    }} />
+                </span>
+              </label>
+              <button className="settings-btn settings-btn-primary" disabled={!!busy || !secret.trim()}>
+                {t(busy === 'save_credential' ? 'common.saving' : 'settings.aiProviders.manus.save')}
+              </button>
+              {didSaveManusKey && !accountError && (
+                <p className="manus-key-feedback" role="status">
+                  <CircleCheck aria-hidden="true" />{t('settings.aiProviders.manus.saveDone')}
+                </p>
+              )}
+            </form>
+          )}
+        </div>
+        {usageSection && <div className="manus-key-card">{usageSection}</div>}
+        <div className="manus-key-help">
+          <a className="manus-key-help-row" href="https://manus.im/app#settings/developers" target="_blank" rel="noopener noreferrer">
+            {t('settings.aiProviders.manus.create')}<AIProviderDirectoryIcon name="external" />
+          </a>
+          <details>
+            <summary className="manus-key-help-row">
+              {t('settings.aiProviders.manus.precedence')}<AIProviderDirectoryIcon name="chevron" />
+            </summary>
+            <p className="ai-provider-account-note">{t('settings.aiProviders.manus.override')}</p>
+          </details>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="ai-provider-account-panel" aria-label={t('settings.aiProviders.accounts.title')}>
       <div className="ai-provider-account-identity">
@@ -300,11 +403,10 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
           </button>
         </div>
       </div>
-      {(error || snapshot?.current_error) && <pre className="ai-provider-install-output error" role="alert">{error || snapshot?.current_error}</pre>}
+      {errorOutput}
       {snapshot && (
         <>
           {!usageAccount && usageSection}
-          {isManus && <p className="ai-provider-account-note">{t('settings.aiProviders.manus.scope')}</p>}
           {provider.id === 'agy' && <p className="ai-provider-account-note">{t('settings.aiProviders.auth.antigravity')}</p>}
           {shared && !snapshot.shared_storage && <p className="ai-provider-account-note">{t('settings.aiProviders.accounts.agyStorage')}</p>}
           {editableProfiles && (
@@ -409,9 +511,8 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                 </label>
               )}
               <label className="settings-form-group">
-                <span className="settings-label">{t(isManus ? 'settings.aiProviders.manus.title' : 'settings.aiProviders.accounts.' + provider.credential_kind)}</span>
+                <span className="settings-label">{t('settings.aiProviders.accounts.' + provider.credential_kind)}</span>
                 <input className="settings-input" type="password" autoComplete="off" value={secret}
-                  placeholder={isManus ? t(snapshot.configured ? 'settings.aiProviders.manus.replace' : 'settings.aiProviders.manus.placeholder') : undefined}
                   disabled={!!busy} autoCapitalize="none" spellCheck={false}
                   onChange={event => setSecret(event.target.value)} />
               </label>
@@ -431,7 +532,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                   <button type="button" className="ai-provider-quiet-button ai-provider-destructive-action" disabled={!!busy}
                     onClick={async () => {
                       if (await confirm({
-                        title: t(isManus ? 'settings.aiProviders.manus.remove' : 'settings.aiProviders.accounts.clearCredential'),
+                        title: t('settings.aiProviders.accounts.clearCredential'),
                         confirmLabel: t('common.delete'),
                         destructive: true,
                       })) void mutate('clear_credential');
@@ -441,10 +542,9 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
             </form>
           )}
           {usageAccount && usageSection}
-          {isManus && <p className="ai-provider-account-note">{t('settings.aiProviders.manus.override')}</p>}
-          {website && (
-            <a className="ai-provider-account-website" href={website} target="_blank" rel="noopener noreferrer">
-              {t(isManus ? 'settings.aiProviders.manus.create' : 'settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
+          {provider.website && (
+            <a className="ai-provider-account-website" href={provider.website} target="_blank" rel="noopener noreferrer">
+              {t('settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
             </a>
           )}
         </>

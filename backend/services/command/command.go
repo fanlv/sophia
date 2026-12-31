@@ -107,6 +107,7 @@ type ExecCtx struct {
 	Ctx          context.Context
 	AgentService agent.Catalog
 	JobService   job.Service
+	JobScope     job.ViewScope
 
 	// CurrentAgentID / CurrentJobID are the current page/chat context at
 	// the time the command was invoked. Empty means "not set".
@@ -121,6 +122,15 @@ type ExecCtx struct {
 
 func (ec *ExecCtx) isIM() bool {
 	return ec != nil && ec.Platform == PlatformIM
+}
+
+func (ec *ExecCtx) listJobs(limit int, excludeScheduled bool) ([]model.JobSummary, bool) {
+	if ec.JobScope == (job.ViewScope{}) {
+		jobs, _, more, _ := ec.JobService.ListByAgentPaged(ec.CurrentAgentID, "", limit, excludeScheduled)
+		return jobs, more
+	}
+	jobs, _, more, _, _ := ec.JobService.ListByEnvironmentPaged(ec.CurrentAgentID, "", "", limit, excludeScheduled, false, ec.JobScope)
+	return jobs, more
 }
 
 // Definitions returns the full list of built-in commands, sorted by primary
@@ -372,7 +382,7 @@ func cmdJob(args string, ec *ExecCtx) *Result {
 	case "list", "ls", "":
 		// Web 默认隐藏定时任务生成的 Job（与首页一致）；IM 保持全量。
 		excludeScheduled := !ec.isIM()
-		sums, _, hasMore, _ := ec.JobService.ListByAgentPaged(ec.CurrentAgentID, "", 10, excludeScheduled)
+		sums, hasMore := ec.listJobs(10, excludeScheduled)
 		if len(sums) == 0 {
 			if ec.isIM() {
 				return text("当前Agent暂无 Job。发送消息或使用 /new 创建新的对话。")
@@ -435,14 +445,14 @@ func cmdJob(args string, ec *ExecCtx) *Result {
 		if idx, err := strconv.Atoi(arg); err == nil {
 			// Keep the index resolution set consistent with the list output.
 			excludeScheduled := !ec.isIM()
-			sums, _, _, _ := ec.JobService.ListByAgentPaged(ec.CurrentAgentID, "", 50, excludeScheduled)
+			sums, _ := ec.listJobs(50, excludeScheduled)
 			if idx <= 0 || idx > len(sums) {
 				return text(fmt.Sprintf("Job 序号超出范围: %d", idx))
 			}
 			jobID = sums[idx-1].ID
 		}
 		j, ok := ec.JobService.Get(jobID)
-		if !ok {
+		if !ok || !ec.JobScope.Allows(j) || j.Deleted {
 			return text(fmt.Sprintf("Job 不存在: %s", arg))
 		}
 		// IM binds via IMJobMapping, which holds exactly one agent per
@@ -516,7 +526,7 @@ func cmdStatus(ec *ExecCtx) *Result {
 		}
 		return text(sb.String())
 	}
-	if j, ok := ec.JobService.Get(ec.CurrentJobID); ok {
+	if j, ok := ec.JobService.Get(ec.CurrentJobID); ok && ec.JobScope.Allows(j) {
 		fmt.Fprintf(&sb, "当前 Job: %s\n", j.ID)
 		fmt.Fprintf(&sb, "Job 状态: %s", j.Status)
 	} else {

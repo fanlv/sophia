@@ -187,14 +187,18 @@ func (h *Handler) validateTimerTarget(ctx context.Context, target *model.TimerTa
 
 func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) (*model.Job, error) {
 	t := &entry.Target.Task
+	ownerID := firstNonEmptyString(entry.ActorID, h.authService.SystemOperatorID())
+	if ownerID == "" {
+		return nil, fmt.Errorf("timer has no authorized owner")
+	}
 	id := timerJobID(entry.ID)
 	if existing, ok := h.jobService.Get(id); ok {
-		if existing.Deleted || existing.ScheduleID != entry.ScheduleID || existing.CreationClientMessageID != entry.ID {
+		if existing.OwnerID != ownerID || existing.Deleted || existing.ScheduleID != entry.ScheduleID || existing.CreationClientMessageID != entry.ID {
 			return nil, fmt.Errorf("Job %s cannot be reused for execution %s", id, entry.ID)
 		}
 		return existing, nil
 	}
-	if err := h.validateTimerTarget(model.WithTaskPushActor(ctx, entry.ActorID), entry.Target); err != nil {
+	if err := h.validateTimerTarget(model.WithTaskPushActor(ctx, ownerID), entry.Target); err != nil {
 		return nil, err
 	}
 	agent, found := h.agentService.Find(t.AgentID)
@@ -217,6 +221,7 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 		}
 	}
 	j := model.NewJob(t.Workdir, t.AgentID)
+	j.OwnerID = ownerID
 	j.EnvironmentID = model.ExecutionEnvironmentID(t.EnvironmentID)
 	j.AgentBindingVersion = entry.Target.AgentBindingVersion
 	j.AgentInstructionsAsset = entry.Target.AgentInstructionsAsset
@@ -237,7 +242,10 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 
 func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j *model.Job) error {
 	t := &entry.Target.Task
-	ctx, err := h.timerExecutionContext(ctx, j.EnvironmentID, entry.ActorID, t.Kind)
+	if j.OwnerID == "" || j.OwnerID != firstNonEmptyString(entry.ActorID, h.authService.SystemOperatorID()) {
+		return fmt.Errorf("timer Job has no matching owner")
+	}
+	ctx, err := h.timerExecutionContext(ctx, j.EnvironmentID, j.OwnerID, t.Kind)
 	if err != nil {
 		return err
 	}
@@ -246,7 +254,7 @@ func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j
 		if j.GraphRunID != "" {
 			return nil
 		}
-		_, err := h.graphService.StartRun(model.WithTaskPushActor(ctx, entry.ActorID), &model.StartGraphRunRequest{
+		_, err := h.graphService.StartRun(model.WithTaskPushActor(ctx, j.OwnerID), &model.StartGraphRunRequest{
 			JobID: j.ID, AgentID: j.AgentID, Workdir: j.Workdir, ScheduledWorkflow: entry.Target.Workflow, ApprovedAIProviders: entry.Target.WorkflowAIProviders,
 			EnvironmentID: j.EnvironmentID, AgentBindingVersion: j.AgentBindingVersion,
 		}, newJobRunner(h, j), h.jobService)
@@ -283,7 +291,7 @@ func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j
 	}
 	opts.AIProviderBinding = &binding
 	opts.TimeoutMinutes = t.Timeout
-	opts.ActorID = entry.ActorID
+	opts.ActorID = j.OwnerID
 	_, err = h.jobService.SendMessage(ctx, j.ID, runner, opts)
 	return err
 }

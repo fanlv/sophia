@@ -16,6 +16,7 @@ import (
 	hertzConsts "github.com/cloudwego/hertz/pkg/protocol/consts"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/environments"
 	graphsvc "github.com/fanlv/sophia/backend/services/graph"
 	"github.com/fanlv/sophia/backend/services/job"
@@ -91,7 +92,8 @@ func (h *Handler) JobStop(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	targetEnvironment := h.activeJobEnvironment(j)
-	if !h.requireEnvironment(c, targetEnvironment, environments.Execute) {
+	principal, _ := CurrentPrincipal(c)
+	if !auth.IsChatOnly(principal) && !h.requireEnvironment(c, targetEnvironment, environments.Execute) {
 		return
 	}
 	if j.Mode == model.JobModeInteractive {
@@ -346,7 +348,8 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 		httputil.NotFound(c, "job not found")
 		return
 	}
-	_, isPublicShare := getPublicJob(c)
+	sharedJob, isPublicShare := getPublicJob(c)
+	principal, _ := CurrentPrincipal(c)
 	// connectStatus is the job's status at SSE connect time. It only feeds
 	// the two connect-time logs below ([TRACE-SEQ0] and the subscribe
 	// Debug). DO NOT reuse it in any log emitted later in this handler —
@@ -528,6 +531,9 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 	var terminalIdleSince time.Time // zero until job becomes terminal and idle
 	for {
 		entries, status := reader.ReadWithTimeout(ctx, sseKeepAliveInterval, sseReadBatchSize)
+		if !h.canReadJobStream(principal, jobObj, sharedJob) {
+			return
+		}
 		switch status {
 		case job.ReadClosed:
 			return

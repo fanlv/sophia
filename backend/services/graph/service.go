@@ -862,6 +862,7 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 		return nil, fmt.Errorf("job service is required")
 	}
 	req.ClientMessageID = strings.TrimSpace(req.ClientMessageID)
+	ownerID := model.TaskPushActor(ctx)
 	creationPayloadHash := ""
 	if req.ClientMessageID != "" {
 		data, err := model.MarshalProviderFingerprint(struct {
@@ -877,8 +878,7 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 		}
 		sum := sha256.Sum256(data)
 		creationPayloadHash = hex.EncodeToString(sum[:])
-		idempotentJobID := jobsvc.IdempotentJobID(req.ClientMessageID)
-		if existing, ok := jobs.Get(idempotentJobID); ok {
+		if existing, ok := jobsvc.FindCreatedJob(jobs, ownerID, req.ClientMessageID); ok {
 			if existing.CreationClientMessageID != req.ClientMessageID || existing.CreationPayloadHash != creationPayloadHash {
 				return nil, fmt.Errorf("create graph job failed: %w: %q", jobsvc.ErrClientMessageIDConflict, req.ClientMessageID)
 			}
@@ -908,6 +908,7 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 		req.WorkflowUpdatedAt = &workflow.UpdatedAt
 	}
 	j := model.NewJob(workdir, entry.Config.ID)
+	j.OwnerID = ownerID
 	j.Agent = entry.Identity()
 	j.AgentInstructionsAsset = entry.Config.InstructionsAsset
 	j.EnvironmentID = model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
@@ -925,7 +926,7 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 			return nil, fmt.Errorf("create graph job failed: %w", err)
 		}
 	} else {
-		j.ID = jobsvc.IdempotentJobID(req.ClientMessageID)
+		j.ID = jobsvc.OwnedJobID(ownerID, req.ClientMessageID)
 		j.CreationClientMessageID = req.ClientMessageID
 		j.CreationPayloadHash = creationPayloadHash
 		j, duplicate, err = jobs.CreateIdempotent(j)

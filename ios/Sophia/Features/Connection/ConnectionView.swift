@@ -11,7 +11,7 @@ struct ConnectionView: View {
     }
 
     private var showsSignIn: Bool {
-        model.loginVerification == nil && model.loginRecoveryCodes.isEmpty
+        model.loginVerification == nil && model.loginRecoveryCodes.isEmpty && !model.requiresPasswordChange
     }
 
     var body: some View {
@@ -36,7 +36,9 @@ struct ConnectionView: View {
                                     .foregroundStyle(SophiaTheme.accent)
                             }
                         }
-                        if !model.loginRecoveryCodes.isEmpty {
+                        if model.requiresPasswordChange {
+                            TemporaryPasswordView()
+                        } else if !model.loginRecoveryCodes.isEmpty {
                             LoginRecoveryCodesView()
                         } else if model.loginVerification != nil {
                             TwoStepVerificationView()
@@ -203,5 +205,69 @@ struct ConnectionView: View {
         } else {
             Task { await model.connect() }
         }
+    }
+}
+
+private struct TemporaryPasswordView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var current = ""
+    @State private var newPassword = ""
+    @State private var confirmation = ""
+    @State private var submitting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("修改临时密码")
+                .font(.sophia(.large, weight: .semibold))
+                .foregroundStyle(SophiaTheme.primaryText)
+            passwordField("当前密码", text: $current, identifier: "connection-current-password")
+                .textContentType(.password)
+            passwordField("新密码", text: $newPassword, identifier: "connection-new-password")
+                .textContentType(.newPassword)
+            passwordField("确认新密码", text: $confirmation, identifier: "connection-confirm-password")
+                .textContentType(.newPassword)
+            if !confirmation.isEmpty, confirmation != newPassword {
+                Text("两次输入的新密码不一致。")
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.failed)
+            }
+            Button {
+                submitting = true
+                Task {
+                    await model.changeTemporaryPassword(current: current, new: newPassword)
+                    current = ""
+                    newPassword = ""
+                    confirmation = ""
+                    submitting = false
+                }
+            } label: {
+                Text("保存并登录").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SophiaPrimaryFormButtonStyle())
+            .disabled(current.isEmpty || newPassword.isEmpty || confirmation != newPassword)
+            .accessibilityIdentifier("connection-save-password")
+            Button("返回登录") {
+                submitting = true
+                Task {
+                    await model.cancelTemporaryPasswordChange()
+                    submitting = false
+                }
+            }
+            .accessibilityIdentifier("connection-password-back")
+        }
+        .disabled(submitting)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func passwordField(_ title: LocalizedStringKey, text: Binding<String>, identifier: String) -> some View {
+        SecureField(title, text: text)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .font(.sophia(.regular, design: .monospaced))
+            .padding(12)
+            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityIdentifier(identifier)
     }
 }

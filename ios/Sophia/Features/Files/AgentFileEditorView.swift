@@ -140,7 +140,7 @@ private struct AgentFileEditorView: View {
     @State private var justSaved = false
     @State private var saveFeedbackTask: Task<Void, Never>?
     @State private var pendingDiscard: DiscardIntent?
-    @State private var overwriteDetail: String?
+    @State private var overwriteConflict: AgentTextFile.Conflict?
     @State private var loadGeneration = 0
 
     private var fileName: String {
@@ -240,14 +240,14 @@ private struct AgentFileEditorView: View {
         .sophiaConfirmation(
             "覆盖保存？",
             isPresented: Binding(
-                get: { overwriteDetail != nil },
-                set: { if !$0 { overwriteDetail = nil } }
+                get: { overwriteConflict != nil },
+                set: { if !$0 { overwriteConflict = nil } }
             ),
-            presenting: overwriteDetail,
+            presenting: overwriteConflict,
             confirmTitle: "覆盖保存", tone: .destructive, identifier: "file-overwrite",
-            onConfirm: { _ in Task { await save(overwritingExternalChanges: true) } }
-        ) { detail in
-            Text(detail)
+            onConfirm: { conflict in Task { await save(overwriting: conflict) } }
+        ) { conflict in
+            Text(conflict.detail)
         }
     }
 
@@ -291,7 +291,7 @@ private struct AgentFileEditorView: View {
                 identifier: "file-editor-save",
                 disabled: !isDirty
             ) {
-                Task { await save(overwritingExternalChanges: false) }
+                Task { await save() }
             }
         }
     }
@@ -340,7 +340,7 @@ private struct AgentFileEditorView: View {
                 if let saveError {
                     ScrollView {
                         AgentBrowserErrorCard(error: saveError) {
-                            Task { await save(overwritingExternalChanges: false) }
+                            Task { await save() }
                         }
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
@@ -435,20 +435,20 @@ private struct AgentFileEditorView: View {
                 baseline = response.content
                 draft = response.content
                 loadedSize = response.size ?? Int64(response.content.utf8.count)
-                loadedLineCount = Self.lineCount(of: response.content)
+                loadedLineCount = AgentTextFile.lineCount(of: response.content)
                 content = .text
             }
         } catch is CancellationError {
             return
         } catch let caught {
             guard generation == loadGeneration else { return }
-            content = .failed(Self.presented(caught, fallbackTitle: "文件读取失败"))
+            content = .failed(PresentedError(fileError: caught, fallbackTitle: "文件读取失败"))
         }
     }
 
     /// 保存。默认先确认磁盘上的内容仍然是打开时读到的那份，避免把 AI 提供商刚写出来的
     /// 结果直接覆盖掉；确认不了就交给用户决定，不静默写入。
-    private func save(overwritingExternalChanges force: Bool) async {
+    private func save(overwriting conflict: AgentTextFile.Conflict? = nil) async {
         guard canEdit, !isSaving else { return }
         isSaving = true
         saveError = nil
@@ -456,50 +456,24 @@ private struct AgentFileEditorView: View {
 
         let pending = draft
         do {
-            let client = try model.apiClient()
-            if fileVersion == nil, !force, let conflict = await externalChangeDetail(client: client) {
-                overwriteDetail = conflict
+            let file = AgentTextFile(path: path, environmentID: environmentID, jobID: jobID)
+            switch try await file.save(pending, baseline: baseline, version: fileVersion,
+                                       using: model.apiClient(), overwriting: conflict) {
+            case .conflict(let conflict):
+                overwriteConflict = conflict
                 return
-            }
-            try await client.writeFileContent(path: path, content: pending, environmentID: environmentID, jobID: jobID, version: fileVersion)
-            if fileVersion != nil, let latest = try? await client.readFileContent(path: path, environmentID: environmentID, jobID: jobID),
-               latest.content == pending {
-                fileVersion = latest.version
+            case .saved:
+                fileVersion = nil
             }
             baseline = pending
             loadedSize = Int64(pending.utf8.count)
-            loadedLineCount = Self.lineCount(of: pending)
+            loadedLineCount = AgentTextFile.lineCount(of: pending)
             flashSavedFeedback()
             onSaved()
         } catch is CancellationError {
             return
         } catch let caught {
-            saveError = Self.presented(caught, fallbackTitle: "文件保存失败")
-        }
-    }
-
-    /// 返回需要用户确认覆盖的原因；`nil` 表示磁盘内容与打开时一致，可以直接写。
-    private func externalChangeDetail(client: APIClient) async -> String? {
-        do {
-            let response = try await client.readFileContent(path: path, environmentID: environmentID, jobID: jobID)
-            guard response.isCompleteText else {
-                return AppLanguage.localizedFormat(
-                    "文件现在无法按文本读取，可能已经被替换成二进制内容或超过 1MB。\n继续保存会用当前编辑器里的内容覆盖它。\n文件路径：\n%@",
-                    path
-                )
-            }
-            guard response.content != baseline else { return nil }
-            return AppLanguage.localizedFormat(
-                "打开之后这个文件已经被改动过。继续保存会丢掉那些改动。\n文件路径：\n%@",
-                path
-            )
-        } catch {
-            let detail = Self.presented(error, fallbackTitle: "无法读取文件当前内容")
-            return AppLanguage.localizedFormat(
-                "无法确认文件当前的内容，继续保存可能覆盖别处的改动。\n%@\n\n%@",
-                detail.title.localizedForApp,
-                detail.detail
-            )
+            saveError = PresentedError(fileError: caught, fallbackTitle: "文件保存失败")
         }
     }
 
@@ -513,19 +487,85 @@ private struct AgentFileEditorView: View {
             justSaved = false
         }
     }
+}
 
-    private static func presented(_ error: Error, fallbackTitle: String) -> PresentedError {
-        if let apiError = error as? APIError {
-            return PresentedError(title: apiError.summary, detail: apiError.detail)
-        }
-        return PresentedError(title: fallbackTitle, detail: String(describing: error))
+struct AgentTextFile {
+    struct Conflict {
+        let detail: String
+        var version: String? = nil
     }
 
-    private static func lineCount(of text: String) -> Int {
+    enum SaveResult {
+        case conflict(Conflict)
+        case saved
+    }
+
+    let path: String
+    let environmentID: String?
+    var jobID: String? = nil
+    var allowsCreation = false
+
+    func read(using client: APIClient) async throws -> FileContentResponse? {
+        do {
+            return try await client.readFileContent(path: path, environmentID: environmentID, jobID: jobID)
+        } catch let error as APIError where allowsCreation && error.httpStatusCode == 404 {
+            return nil
+        }
+    }
+
+    func save(
+        _ text: String, baseline: String?, version: String?, using client: APIClient,
+        overwriting conflict: Conflict?
+    ) async throws -> SaveResult {
+        var writeVersion = conflict?.version ?? version
+        // 本地文件以及刚保存过的文件需要重新读取，以当前正文和版本确认是否可以写入。
+        if writeVersion == nil, conflict == nil {
+            do {
+                let current = try await read(using: client)
+                if let current, !current.isCompleteText {
+                    let detail = AppLanguage.localizedFormat(
+                        "文件现在无法按文本读取，可能已经被替换成二进制内容或超过 1MB。\n继续保存会用当前编辑器里的内容覆盖它。\n文件路径：\n%@",
+                        path
+                    )
+                    return .conflict(Conflict(detail: detail, version: current.version))
+                }
+                if current?.content != baseline {
+                    let detail = AppLanguage.localizedFormat(
+                        "打开之后这个文件已经被改动过。继续保存会丢掉那些改动。\n文件路径：\n%@",
+                        path
+                    )
+                    return .conflict(Conflict(detail: detail, version: current?.version))
+                }
+                writeVersion = current?.version
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                let error = PresentedError(fileError: error, fallbackTitle: "无法读取文件当前内容")
+                let detail = AppLanguage.localizedFormat(
+                    "无法确认文件当前的内容，继续保存可能覆盖别处的改动。\n%@\n\n%@",
+                    error.title.localizedForApp,
+                    error.detail
+                )
+                return .conflict(Conflict(detail: detail))
+            }
+        }
+        try Task.checkCancellation()
+        try await client.writeFileContent(path: path, content: text, environmentID: environmentID, jobID: jobID, version: writeVersion)
+        return .saved
+    }
+
+    static func lineCount(of text: String) -> Int {
         guard !text.isEmpty else { return 0 }
         return text.utf8.reduce(into: 1) { count, byte in
             if byte == 0x0A { count += 1 }
         }
+    }
+}
+
+extension PresentedError {
+    init(fileError error: Error, fallbackTitle: String) {
+        let apiError = error as? APIError
+        self.init(title: apiError?.summary ?? fallbackTitle, detail: apiError?.detail ?? String(describing: error))
     }
 }
 
@@ -534,7 +574,7 @@ private struct AgentFileEditorView: View {
 /// 这里不用 `TextEditor`：SwiftUI 关不掉智能标点，输入法会把代码和配置里的直引号、
 /// 连字符换成全角形式，屏幕上几乎看不出来，保存之后文件就坏了。UITextView 能逐项关掉
 /// 自动大写、拼写检查和全部智能替换。
-private struct AgentPlainTextEditor: UIViewRepresentable {
+struct AgentPlainTextEditor: UIViewRepresentable {
     @Binding var text: String
     let isEditable: Bool
     let accessibilityLabel: String

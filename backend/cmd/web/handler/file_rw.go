@@ -81,11 +81,11 @@ func (h *Handler) ReadFile(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	if environmentID != model.LocalEnvironmentID {
+	if environmentID != model.LocalEnvironmentID && !h.localSessionAttachment(c, req.fileExecutionTarget.JobID, filePath) {
 		h.remoteReadFile(ctx, c, environmentID, filePath, req.Preview)
 		return
 	}
-	sb := fileReaderForPath(filePath, true)
+	sb := h.conversationFileReader(ctx, c, filePath, req.fileExecutionTarget.JobID, false)
 	if sb == nil {
 		filePathForbidden(c)
 		return
@@ -124,7 +124,7 @@ func (h *Handler) ReadFile(ctx context.Context, c *app.RequestContext) {
 	}
 
 	// Recheck access immediately before opening the file.
-	sb = fileReaderForPath(filePath, true)
+	sb = h.conversationFileReader(ctx, c, filePath, req.fileExecutionTarget.JobID, false)
 	if sb == nil {
 		filePathForbidden(c)
 		return
@@ -304,7 +304,7 @@ func (h *Handler) ServeFile(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	if environmentID != model.LocalEnvironmentID {
+	if environmentID != model.LocalEnvironmentID && !h.localSessionAttachment(c, c.Query("jobId"), filePath) {
 		h.remoteServeFile(ctx, c, environmentID, filePath, "", false)
 		return
 	}
@@ -322,7 +322,7 @@ func (h *Handler) serveFile(ctx context.Context, c *app.RequestContext, filePath
 	}
 	filePath = filepath.Clean(filePath)
 
-	sb := fileReaderForPath(filePath, !sharedPreview)
+	sb := h.conversationFileReader(ctx, c, filePath, c.Query("jobId"), sharedPreview)
 	if sb == nil {
 		filePathForbidden(c)
 		return
@@ -359,7 +359,7 @@ func (h *Handler) serveFile(ctx context.Context, c *app.RequestContext, filePath
 	}
 
 	// Recheck access immediately before opening the stream.
-	sb = fileReaderForPath(filePath, !sharedPreview)
+	sb = h.conversationFileReader(ctx, c, filePath, c.Query("jobId"), sharedPreview)
 	if sb == nil {
 		filePathForbidden(c)
 		return
@@ -572,7 +572,7 @@ func rfc5987Encode(s string) string {
 }
 
 func (h *Handler) UploadFile(ctx context.Context, c *app.RequestContext) {
-	uploadsDir, err := typepath.UploadsDir()
+	uploadsDir, err := userUploadsDir(currentUserID(c))
 	if err != nil {
 		httputil.InternalErrorLog(ctx, c, "UploadFile/uploadsDir", err)
 		return
@@ -658,6 +658,11 @@ func isPathInAllowedRegion(filePath string) bool {
 }
 
 func isPrivateFilePath(filePath string) bool {
+	for _, directory := range []func() (string, error){typepath.JobsDir, typepath.UploadsDir, typepath.AuthConfigDir, typepath.AuthSessionsDir} {
+		if dir, err := directory(); err == nil && hasPathPrefix(filePath, dir) {
+			return true
+		}
+	}
 	if dir, err := typepath.AgentConfigDir(); err == nil && hasPathPrefix(filePath, dir) {
 		return true
 	}

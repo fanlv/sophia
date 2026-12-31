@@ -630,17 +630,39 @@ enum ChatLaunchConfigurationPicker: String, CaseIterable, Identifiable {
         case .thoughtLevel: "选择思考等级"
         }
     }
+}
 
-    var fieldTitle: String {
-        switch self {
-        case .aiProvider: "AI 提供商"
-        case .model: "模型"
-        case .thoughtLevel: "思考等级"
-        }
+struct ManusDeviceSelection {
+    struct Scope: Equatable {
+        let connectionGeneration: UInt64
+        let environmentID: String
+        let agentID: String?
+    }
+
+    var scope: Scope? = nil
+    var deviceID = ""
+
+    func selectedID(in currentScope: Scope) -> String {
+        scope == currentScope ? deviceID : ""
     }
 }
 
 struct ChatModelConfigurationPicker: View {
+    private enum Field: String, CaseIterable, Identifiable {
+        case aiProvider, model, thoughtLevel, manusDevice
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .aiProvider: "AI 提供商"
+            case .model: "模型"
+            case .thoughtLevel: "思考等级"
+            case .manusDevice: "Manus 执行设备"
+            }
+        }
+    }
+
     struct Section {
         let selection: String
         let name: String?
@@ -653,7 +675,7 @@ struct ChatModelConfigurationPicker: View {
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var field = ChatLaunchConfigurationPicker.model
+    @State private var field = Field.model
     @Binding var isPresented: Bool
     @Binding var error: PresentedError?
     let identifier: String
@@ -661,25 +683,39 @@ struct ChatModelConfigurationPicker: View {
     let provider: Section
     let model: Section
     let thoughtLevel: Section
+    var device: Section? = nil
     var isUpdating = false
     let dismissKeyboard: () -> Void
     var loadProviderDetails: (() async -> Void)?
 
-    private func section(_ field: ChatLaunchConfigurationPicker) -> Section {
+    static func manusDevice(_ provider: AIProviderSummary?, selection: Binding<ManusDeviceSelection>,
+                            scope: ManusDeviceSelection.Scope) -> Section? {
+        guard let provider, let id = provider.manusDeviceID(selection.wrappedValue.selectedID(in: scope)),
+              let choices = provider.modes?.availableModes else { return nil }
+        return Section(
+            selection: id,
+            name: choices.first { $0.id == id }?.name,
+            choices: choices.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.description) },
+            select: { selection.wrappedValue = ManusDeviceSelection(scope: scope, deviceID: $0) }
+        )
+    }
+
+    private func section(_ field: Field) -> Section? {
         switch field {
         case .aiProvider: provider
         case .model: model
         case .thoughtLevel: thoughtLevel
+        case .manusDevice: device
         }
     }
 
-    private var activeField: ChatLaunchConfigurationPicker? {
-        if section(field).canBrowse { return field }
-        return ChatLaunchConfigurationPicker.allCases.first { section($0).canBrowse }
+    private var activeField: Field? {
+        if section(field)?.canBrowse == true { return field }
+        return Field.allCases.first { section($0)?.canBrowse == true }
     }
 
     private var summary: String {
-        [provider.name, model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name]
+        [provider.name, model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name, device?.name]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -703,7 +739,7 @@ struct ChatModelConfigurationPicker: View {
         .accessibilityIdentifier(identifier)
         .sheet(isPresented: $isPresented) {
             let current = activeField ?? .aiProvider
-            let active = section(current)
+            let active = section(current) ?? provider
             SophiaChoiceSheet(
                 title: "模型配置",
                 choices: active.isLoading || !active.allowsSelection ? [] : active.choices,
@@ -731,20 +767,19 @@ struct ChatModelConfigurationPicker: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 4))
         return layout {
-            ForEach(ChatLaunchConfigurationPicker.allCases) { target in
-                let item = section(target)
-                if target == .aiProvider || item.name?.isEmpty == false || item.canBrowse {
+            ForEach(Field.allCases) { target in
+                if let item = section(target), target == .aiProvider || item.name?.isEmpty == false || item.canBrowse {
                     fieldButton(target, section: item)
                 }
             }
         }
     }
 
-    private func fieldButton(_ target: ChatLaunchConfigurationPicker, section item: Section) -> some View {
+    private func fieldButton(_ target: Field, section item: Section) -> some View {
         let selected = activeField == target
         return Button { field = target } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(target.fieldTitle.localizedForApp)
+                Text(target.title.localizedForApp)
                     .font(.sophia(.compact))
                     .foregroundStyle(selected ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
                 Text(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "—")
@@ -762,7 +797,7 @@ struct ChatModelConfigurationPicker: View {
         }
         .buttonStyle(.plain)
         .disabled(!item.canBrowse)
-        .accessibilityLabel(target.fieldTitle.localizedForApp)
+        .accessibilityLabel(target.title.localizedForApp)
         .accessibilityValue(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("\(identifier)-\(target.rawValue)-tab")

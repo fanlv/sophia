@@ -223,8 +223,8 @@ func (h *Handler) GetSessionMessages(ctx context.Context, c *app.RequestContext)
 	}
 
 	j, jok := h.jobService.Get(s.JobID)
-	if !jok {
-		httputil.NotFound(c, "job not found for session")
+	if !jok || !h.canOwnSession(c, j, sessionID) {
+		httputil.NotFound(c, "session not found")
 		return
 	}
 
@@ -496,7 +496,7 @@ func (h *Handler) GetSessionTokenUsage(ctx context.Context, c *app.RequestContex
 		}
 	}
 	j, ok := h.jobService.Get(s.JobID)
-	if !ok {
+	if !ok || !h.canOwnSession(c, j, sessionID) {
 		httputil.NotFound(c, "job not found for session")
 		return
 	}

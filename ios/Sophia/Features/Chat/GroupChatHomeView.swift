@@ -12,7 +12,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var composerFocused = false
     let isVisible: Bool
     let onOpen: (ChatRoute) -> Void
-    let onOpenJobDetails: (JobSummary) -> Void
     @ViewBuilder let homeActions: () -> HomeActions
 
     @State private var history = History()
@@ -29,6 +28,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var reply: GroupChatMessage?
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var homeEnvironment = ""
+    @State private var manusDevice = ManusDeviceSelection()
     @State private var replyEnvironment = ""
     @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @State private var choicesByAgent: [String: ConfigurationChoices] = [:]
@@ -303,6 +303,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var environmentSelection: String { reply == nil ? homeEnvironment : replyEnvironment }
     private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
     private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
+    private var manusDeviceScope: ManusDeviceSelection.Scope {
+        .init(connectionGeneration: model.currentConnectionGeneration, environmentID: environmentID, agentID: target?.id)
+    }
     private var destinationAgents: [AgentSummary] {
         if mentionedIDs.isEmpty { return target.map { [$0] } ?? [] }
         return agents.filter { mentionedIDs.contains($0.id) }
@@ -626,19 +629,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 remembersHomeDirectory: reply == nil, environmentID: environmentID, jobID: changesEnvironment ? nil : reply?.jobId
             )
         }
-        let jobID = reply?.jobId ?? target.flatMap { agent in
-            history.rows.last(where: { $0.agentId == agent.id })?.jobId
-        }
-        toolbarButton("Job 详情", icon: "info.circle", identifier: "home-job-details") {
-            guard let jobID, model.can("job.read"), !isOpeningConversation else { return }
-            sophiaDismissKeyboard()
-            if let summary = model.jobSummary(id: jobID) {
-                onOpenJobDetails(summary)
-            } else {
-                Task { await withJobDetail(jobID) { onOpenJobDetails($0.summary) } }
-            }
-        }
-        .disabled(jobID == nil || !model.can("job.read") || isOpeningConversation)
     }
 
     private var terminalTarget: TerminalTarget? {
@@ -1525,6 +1515,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                     select: { setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID,
                                                                                             modelID: choices?.modelID, thoughtLevelID: $0)) },
                                     isLoading: isLinkingThoughtLevels),
+                device: reply == nil
+                    ? ChatModelConfigurationPicker.manusDevice(provider, selection: $manusDevice, scope: manusDeviceScope)
+                    : nil,
                 dismissKeyboard: { composerFocused = false }
             )
         }
@@ -2336,7 +2329,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let content = references.prompt().trimmingCharacters(in: .whitespacesAndNewlines)
         let mentioned = references.agentIDs
         let ids = mentioned.isEmpty ? [target?.id ?? ""] : mentioned
-        let recipients: [(agent: JobAgentIdentity, directory: String, environmentID: String, overrideDirectory: Bool, version: UInt64?, configuration: LaunchConfiguration)]
+        let recipients: [(agent: JobAgentIdentity, directory: String, environmentID: String, overrideDirectory: Bool,
+                          version: UInt64?, configuration: LaunchConfiguration, acpMode: String?)]
         recipients = currentReply == nil ? ids.map { id in
             let agent = agents.first { $0.id == id }
             let identity = JobAgentIdentity(id: id, name: agent?.displayName ?? id, avatarUrl: agent?.avatarUrl,
@@ -2344,10 +2338,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let agentEnvironment = agent?.environmentId ?? "local"
             let targetEnvironment = homeEnvironment.isEmpty ? agentEnvironment : homeEnvironment
             let override = targetEnvironment != agentEnvironment
+            let isPrimary = id == target?.id
+            let config = isPrimary ? configuration
+                : launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id])
+            let acpMode = isPrimary ? config.provider?.manusDeviceID(manusDevice.selectedID(in: manusDeviceScope)) : nil
             return (agent: identity, directory: agent.flatMap { directory(for: $0, environment: targetEnvironment) } ?? "",
                     environmentID: targetEnvironment, overrideDirectory: override, version: agent?.bindingVersion,
-                    configuration: id == target?.id ? configuration
-                        : launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id]))
+                    configuration: config, acpMode: acpMode)
         } : []
         if currentReply == nil, ids.first?.isEmpty == true {
             model.present(APIError(summary: "Agent 不可用", detail: "请在设置中选择主 Agent，或用 @ 选择本次对话的 Agent。".localizedForApp))
@@ -2431,6 +2428,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         provider: config.provider?.id, model: config.model, thought: config.thought,
                         content: references.prompt(asAttachments: Set(copies)).trimmingCharacters(in: .whitespacesAndNewlines),
                         imagePaths: images, files: files, replyTo: nil, replyToSessionID: nil, quote: nil,
+                        acpMode: recipient.acpMode,
                         bindingVersion: recipient.version,
                         executionTarget: homeEnvironment.isEmpty ? nil : ChatExecutionTarget(
                             environmentID: recipient.environmentID, workdir: recipient.overrideDirectory ? recipient.directory : nil
@@ -2667,6 +2665,7 @@ private struct GroupChatSendPayload: Equatable, Sendable {
     let replyTo: String?
     let replyToSessionID: String?
     let quote: String?
+    var acpMode: String? = nil
     var bindingVersion: UInt64? = nil
     var executionTarget: ChatExecutionTarget? = nil
     var fileCopies: [ChatComposerReferences.ScopedFile] = []
@@ -2697,7 +2696,7 @@ private struct GroupChatSendIntent: Sendable {
             jobID = try await model.createJob(request: CreateJobRequest(
                 modelId: payload.model ?? "", aiProviderType: provider, acpThoughtLevel: payload.thought,
                 workdir: payload.executionTarget?.workdir, agentId: payload.agentID, clientMessageId: id, groupChat: true,
-                bindingVersion: payload.bindingVersion, environmentId: payload.executionTarget?.environmentID
+                bindingVersion: payload.bindingVersion, environmentId: payload.executionTarget?.environmentID, acpMode: payload.acpMode
             ))
         } else {
             throw APIError(summary: "Agent 不可用", detail: payload.agentID)

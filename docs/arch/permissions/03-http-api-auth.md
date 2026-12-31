@@ -24,7 +24,7 @@
 执行、文件、终端和 AI 提供商等远端操作还需检查环境授权。普通用户需具有该远端环境的 `view`
 和对应操作授权，系统管理员按管理权限访问。 [路由](../../../backend/cmd/web/api.go) · [权限定义](../../../backend/services/auth/service.go) · [环境授权](../../../backend/services/environments/service.go)
 
-Agent 和 Job 是实例共享资源，阅读器等账号范围的数据由各自服务按登录用户读取。
+Agent 由实例管理。Job 及其消息历史按登录账号读取。「仅聊天」角色可以执行分配给该账号的 Agent，并访问自己的聊天。
 
 ## 4. CSRF
 

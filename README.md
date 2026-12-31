@@ -13,9 +13,9 @@ Web and iOS workbench. It connects to AI Providers through the
 [Agent Client Protocol (ACP)](https://agentclientprotocol.com/), streams their
 activity, and keeps conversations and workflow history on your Sophia server.
 
-Sophia runs on a personal computer or another trusted host. Accounts share the
-instance's Agents and project data, with roles controlling access. The project
-is under active development, and APIs and local data formats may change.
+Sophia runs on a personal computer or another trusted host. Roles control access
+to instance features, and each account has its own conversations. The project is
+under active development, and APIs and local data formats may change.
 
 ## Highlights
 
@@ -490,9 +490,14 @@ $LOCAL_MEMORY/
 
 Writes to important records are atomic. `LOCAL_MEMORY` contains the Sophia
 backend data. Project directories, external CLI credentials, and daemon pairing
-state are stored on their respective machines. Accounts share Agents and jobs,
-with roles and environment grants controlling available operations. Session
-favorites, Reader libraries, and push archives are scoped to the signed-in account.
+state are stored on their respective machines. Roles and environment grants control
+available operations. Jobs, session favorites, Reader libraries, and push archives
+are scoped to the signed-in account.
+
+In **Settings → User management**, administrators can assign the **Chat Only**
+role and select which Agents the account may use. Chat users can start, continue,
+and stop their own conversations on Web and iOS. Each Agent uses its configured
+execution environment and tools. [Chat-only accounts and existing conversations](docs/feature/feature-2026-12-31-user-isolation-and-chat-only.md)
 
 Messages and files are still sent to whichever AI Provider and model provider you
 select. Review that provider's privacy policy and the permissions granted to

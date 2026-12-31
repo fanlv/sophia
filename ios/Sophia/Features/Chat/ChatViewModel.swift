@@ -354,15 +354,19 @@ final class ChatViewModel: ObservableObject {
         thoughtLevelID = displayValue(refreshedThoughtLevelID)
     }
 
+    private var usesAssignedAgent = false
+
     func start(
         route: ChatRoute,
         client: APIClient,
         connectionRevision: UInt64,
         initialDetail: JobDetail? = nil,
         retryTitleOnOpen: Bool = false,
+        usesAssignedAgent: Bool = false,
         onJobUnavailable: ((APIError) -> Void)? = nil
     ) async {
         guard !Task.isCancelled else { return }
+        self.usesAssignedAgent = usesAssignedAgent
         canStream = true
         stopStreaming()
         let generation = streamGeneration
@@ -699,6 +703,10 @@ final class ChatViewModel: ObservableObject {
         bypassCommand: Bool, executionTarget: ChatExecutionTarget? = nil,
         providerConfiguration: DraftAIProviderConfiguration? = nil
     ) -> OutboxRequestContext {
+        if usesAssignedAgent {
+            return OutboxRequestContext(targetSessionID: nil, modelID: nil, aiProviderType: nil,
+                                        thoughtLevelID: nil, bypassCommand: true, executionTarget: nil)
+        }
         if !bypassCommand, canSwitchAIProvider, let draftAIProvider = providerConfiguration ?? draftAIProvider {
             return OutboxRequestContext(
                 targetSessionID: nil,

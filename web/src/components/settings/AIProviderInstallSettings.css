@@ -1321,12 +1321,184 @@
   margin: 0;
 }
 
+.manus-key-settings {
+  gap: 12px;
+}
+
+.manus-key-card,
+.manus-key-help {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.manus-key-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.manus-key-help {
+  overflow: hidden;
+}
+
+.manus-key-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.manus-key-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: var(--radius-menu);
+  background: var(--elevated);
+  color: var(--muted);
+}
+
+.manus-key-icon[data-configured='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.manus-key-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.manus-key-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.manus-key-input {
+  display: block;
+  position: relative;
+}
+
+.manus-key-input > svg {
+  position: absolute;
+  inset-inline-start: 11px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.manus-key-input > .settings-input {
+  width: 100%;
+  padding-inline-start: 32px;
+}
+
+.manus-key-form > .settings-btn:disabled {
+  --button-background: var(--elevated);
+  color: var(--muted);
+  opacity: 1;
+}
+
+.manus-key-feedback {
+  display: flex;
+  gap: 6px;
+  grid-column: 1 / -1;
+  color: var(--accent-deep);
+}
+
+.manus-key-feedback svg {
+  flex: 0 0 14px;
+  height: 14px;
+}
+
+.manus-key-card > .ai-provider-account-usage-section {
+  display: grid;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+}
+
+.manus-key-help-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 14px;
+  color: var(--fg);
+  cursor: pointer;
+  text-decoration: none;
+  list-style: none;
+}
+
+.manus-key-help-row::-webkit-details-marker {
+  display: none;
+}
+
+.manus-key-help-row:hover {
+  background: var(--provider-hover);
+}
+
+.manus-key-help-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.manus-key-help-row svg {
+  flex: 0 0 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.manus-key-help > details {
+  border-top: 1px solid var(--border);
+}
+
+.manus-key-help > details[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.manus-key-help > details > p {
+  padding: 0 14px 12px;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 420px) {
+  .manus-key-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .ai-provider-account-meters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
   gap: 8px 15px;
   max-width: 36rem;
   padding-block: 3px 5px;
+}
+
+.manus-credit-history {
+  min-width: 0;
+  width: 100%;
+  max-width: 36rem;
+  font-size: var(--text-caption);
+}
+
+.manus-credit-history summary {
+  cursor: pointer;
+  padding-block: 5px;
+  color: var(--fg);
+}
+
+.manus-credit-history .ai-provider-account-usage {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
 }
 
 .ai-provider-account-usage {
@@ -1405,7 +1577,8 @@
   .ai-provider-action-menu-items button,
   .ai-provider-runtime-details > summary,
   .ai-provider-account-command-disclosure > summary,
-  .ai-provider-account-website {
+  .ai-provider-account-website,
+  .manus-key-form > .settings-btn {
     min-height: 44px;
   }
 

@@ -3,8 +3,8 @@
 ## 已登录的 SSE
 
 `GET /api/v1/job/:jobId/events` 和 `GET /api/v1/job/:jobId/graph-run/events` 在连接时校验
-Cookie 与 `job.read`。快照和历史由各自的 GET 接口读取。SSE 用 `Last-Event-ID` 续传，续点失效时
-客户端根据快照和历史恢复。具有 `job.read` 的用户可查看实例中的共享 Job。
+Cookie、读取权限与 Job 归属。流式发送期间会检查登录状态与当前权限。「仅聊天」角色可以订阅自己对话的普通 Job 事件。快照和历史使用相同的归属校验。
+SSE 用 `Last-Event-ID` 续传，续点失效时客户端根据快照和历史恢复。
 [事件流设计](../sse-event-buffer-design.md)
 
 ## Job 分享
@@ -21,7 +21,7 @@ Cookie 与 `job.read`。快照和历史由各自的 GET 接口读取。SSE 用 `
 | `/job/:jobId/ai-providers/:aiProviderId/icon` | Job 使用的 AI 提供商图标 |
 | `/serve-file` | Job 会话目录或其历史引用的上传文件 |
 
-取消分享会撤销 Job token。公开 SSE 握手检查分享凭证，公开连接排除在实时查看者的统计之外。
+公开 SSE 在握手及发送期间检查分享凭证。取消分享会撤销 Job token，已连接的公开事件流随即失去读取权限。公开连接排除在实时查看者的统计之外。
 [路由注册](../../../backend/cmd/web/api.go) · [Job 文件与历史范围](../../../backend/cmd/web/handler/job_public.go)
 
 ## 文件与推送正文分享

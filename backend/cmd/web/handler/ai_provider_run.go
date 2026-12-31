@@ -64,23 +64,15 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		}
 	}
 	var conversationHandoff acp.Handoff
-	var prepareHandoffInput handoff.PrepareInput
-	if environmentID != model.LocalEnvironmentID {
-		staged := make(map[string]string)
-		conversationHandoff.TransformPrompt = func(ctx context.Context, prompt string, messages []*chatmessage.Message) (string, error) {
-			return h.stagePromptAttachments(ctx, environmentID, s.JobID, prompt, messages, staged, false)
-		}
-		prepareHandoffInput = func(ctx context.Context, text string, message *chatmessage.Message, historical bool) (string, error) {
-			return h.stagePromptAttachments(ctx, environmentID, s.JobID, text, []*chatmessage.Message{message}, staged, historical)
-		}
-	}
+	files := &promptAttachments{handler: h, environment: environmentID, jobID: s.JobID, staged: make(map[string]string)}
+	conversationHandoff.PrepareAttachments = files.prepare
 	if s.CarryConversationContext {
-		conversationHandoff.LoadPrompt = func(ctx context.Context) (string, error) {
+		conversationHandoff.LoadPrompt = func(ctx context.Context, current []*chatmessage.Message) (string, error) {
 			job, ok := h.jobService.Get(s.JobID)
 			if !ok {
 				return "", fmt.Errorf("load AI Provider handoff: job %q not found", s.JobID)
 			}
-			return handoff.LoadPrompt(ctx, h.transcriptStore, job, s.ID, userMessages, prepareHandoffInput)
+			return handoff.LoadPrompt(ctx, h.transcriptStore, job, s.ID, current, files.history)
 		}
 		conversationHandoff.RecordPrompt = func(ctx context.Context, messageID, prompt string) error {
 			if !h.handoffPromptDebugEnabled(ctx) {
@@ -106,6 +98,7 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	if err != nil {
 		return err
 	}
+	files.manus = binding.AIProviderID == "manus"
 	if err := registerAIProviderRuntimeBinding(binding); err != nil {
 		return fmt.Errorf(
 			"register AIProviderID %q revision %q runtime failed: %w",

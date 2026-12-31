@@ -783,8 +783,8 @@ extension View {
             }
     }
 
-    func sophiaSheetStyle() -> some View {
-        modifier(SophiaSheetStyleModifier())
+    func sophiaSheetStyle(onSwipeBack: (() -> Void)? = nil) -> some View {
+        modifier(SophiaSheetStyleModifier(onSwipeBack: onSwipeBack))
     }
 
     func sophiaResizableSheetStyle(onSwipeBack: (() -> Void)? = nil) -> some View {

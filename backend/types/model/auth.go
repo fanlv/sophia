@@ -14,6 +14,7 @@ type User struct {
 	DisplayName        string       `json:"displayName"`
 	PasswordHash       string       `json:"passwordHash"`
 	RoleIDs            []string     `json:"roleIds"`
+	ChatAgentIDs       []string     `json:"chatAgentIds,omitempty"`
 	Status             string       `json:"status"`
 	MustChangePassword bool         `json:"mustChangePassword"`
 	TOTP               *TOTPBinding `json:"totp,omitempty"`
@@ -76,6 +77,7 @@ type UserView struct {
 	Username           string    `json:"username"`
 	DisplayName        string    `json:"displayName"`
 	RoleIDs            []string  `json:"roleIds"`
+	ChatAgentIDs       []string  `json:"chatAgentIds,omitempty"`
 	Status             string    `json:"status"`
 	MustChangePassword bool      `json:"mustChangePassword"`
 	TOTPEnabled        bool      `json:"totpEnabled"`
@@ -149,18 +151,20 @@ type ChangePasswordRequest struct {
 }
 
 type CreateUserRequest struct {
-	Username    string   `json:"username"`
-	DisplayName string   `json:"displayName"`
-	Password    string   `json:"password"`
-	RoleIDs     []string `json:"roleIds"`
+	Username     string   `json:"username"`
+	DisplayName  string   `json:"displayName"`
+	Password     string   `json:"password"`
+	RoleIDs      []string `json:"roleIds"`
+	ChatAgentIDs []string `json:"chatAgentIds,omitempty"`
 }
 
 type UpdateUserRequest struct {
-	Version     int64    `json:"version"`
-	Username    *string  `json:"username,omitempty"`
-	DisplayName *string  `json:"displayName,omitempty"`
-	RoleIDs     []string `json:"roleIds,omitempty"`
-	Status      *string  `json:"status,omitempty"`
+	Version      int64    `json:"version"`
+	Username     *string  `json:"username,omitempty"`
+	DisplayName  *string  `json:"displayName,omitempty"`
+	RoleIDs      []string `json:"roleIds,omitempty"`
+	ChatAgentIDs []string `json:"chatAgentIds,omitempty"`
+	Status       *string  `json:"status,omitempty"`
 }
 
 type ResetPasswordRequest struct {

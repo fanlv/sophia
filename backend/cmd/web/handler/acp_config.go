@@ -37,6 +37,16 @@ func (h *Handler) SetACPConfig(ctx context.Context, c *app.RequestContext) {
 		err   error
 	)
 	if req.SessionID != "" {
+		session, found := h.lookupSession(req.SessionID)
+		if !found {
+			httputil.NotFound(c, "session not found")
+			return
+		}
+		current, found := h.jobService.Get(session.JobID)
+		if !found || !h.canOwnSession(c, current, session.ID) {
+			httputil.NotFound(c, "session not found")
+			return
+		}
 		state, err = h.setACPConfigForSession(h.withEnvironmentPrincipal(ctx, c), &req)
 	} else if id := model.ExecutionEnvironmentID(req.EnvironmentID); id != model.LocalEnvironmentID {
 		if !h.requireEnvironment(c, id, environments.Execute) {

@@ -19,6 +19,7 @@ import { TokenUsageBadge } from './TokenUsageBadge';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { SystemStatsRings } from './stats/SystemStatsRings';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
+import { useManusDevice } from '../hooks/useManusDevice';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { AttachmentIcon, SendIcon } from './ComposerIcons';
 import { HomeHeader } from './HomeHeader';
@@ -47,7 +48,7 @@ import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 
 interface ChatPageProps {
-  onStartChat: (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string, target?: ChatExecutionTarget) => Promise<boolean>;
+  onStartChat: (message: string, modelId: string, type: string, imageUrls?: string[], fileAttachments?: FileAttachment[], acpThoughtLevel?: string, target?: ChatExecutionTarget & { acpMode?: string }) => Promise<boolean>;
   isInitializing?: boolean;
   refreshKey?: number;
   agent?: AgentSummary;
@@ -430,6 +431,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
   }, [canExecuteJobs, canReadAIProviders, connected, refreshKey, agentWorkdir, agentId, environmentId]);
 
   const selectedAIProvider = aiProvidersLoaded ? aiProviders[selectedIndex] ?? null : null;
+  const manusDevice = useManusDevice(selectedAIProvider, JSON.stringify([agent?.id, environmentId]));
 
   const handleSelectAIProvider = (id: string) => {
     const idx = aiProviders.findIndex(aiProvider => (aiProvider.ai_provider_id || aiProvider.type) === id);
@@ -591,7 +593,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
         imageUrls.length > 0 ? imageUrls : undefined,
         fileAttachments.length > 0 ? fileAttachments : undefined,
         selectedAIProvider.thoughtLevels?.currentThoughtLevelId,
-        environmentSelection ? { environmentId, workdir: newLocation ? composerWorkdir : undefined } : undefined,
+        environmentSelection || manusDevice ? { environmentId, workdir: newLocation ? composerWorkdir : undefined, acpMode: manusDevice?.value } : undefined,
       );
       if (!accepted) return;
     } finally {
@@ -803,6 +805,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                 </div>
               ) : (
                 <ChatModelConfigurationPicker
+                  device={manusDevice}
                   providerId={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
                   aiProviders={aiProviders}
                   modelId={selectedAIProvider?.models?.currentModelId || selectedAIProvider?.model_id}

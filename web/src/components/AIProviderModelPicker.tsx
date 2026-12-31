@@ -4,6 +4,7 @@ import type { ACPThoughtLevel, AIProviderInfo, ModelInfoACP } from '../types';
 import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { isImageUrl, resolveIconSrc } from '../utils/url';
 import { ChoicePicker, type ChoiceOption, type ChoicePickerProps } from './ChoicePicker';
+import type { useManusDevice } from '../hooks/useManusDevice';
 import { ConfigurationIcon } from './ComposerIcons';
 
 export function AIProviderIcon({ url, inMenu = false }: { url?: string; inMenu?: boolean }) {
@@ -54,7 +55,7 @@ export function ThoughtLevelPicker({ levels, emptyLabel, includeDefault = true, 
     leading={<ConfigurationIcon kind="thought" />} options={thoughtOptions(levels)} />;
 }
 
-type ConfigurationField = 'provider' | 'model' | 'thought';
+type ConfigurationField = 'provider' | 'model' | 'thought' | 'device';
 
 interface ConfigurationSection {
   id: ConfigurationField;
@@ -69,8 +70,9 @@ interface ConfigurationSection {
 export function ChatModelConfigurationPicker({
   aiProviders, providerId, providerLabel, modelId = '', thoughtLevelId = '', models = [], levels = [],
   includeDefaultThoughtLevel = false, disabled, updating, loadingThoughtLevels, error,
-  onSelectProvider, onSelectModel, onSelectThoughtLevel,
+  onSelectProvider, onSelectModel, onSelectThoughtLevel, device,
 }: {
+  device?: ReturnType<typeof useManusDevice>;
   aiProviders: AIProviderInfo[];
   providerId: string;
   providerLabel?: string;
@@ -107,6 +109,12 @@ export function ChatModelConfigurationPicker({
     name: loadingThoughtLevels ? undefined : thoughtChoices.find(option => option.value === thoughtLevelId)?.label || thoughtLevelId,
     loading: loadingThoughtLevels,
   }];
+  if (device) {
+    sections.push({
+      id: 'device', label: t('chat.manusDevice'), ...device,
+      name: device.options.find(option => option.value === device.value)?.label,
+    });
+  }
   const canBrowse = (section: ConfigurationSection) => section.loading || (!!section.select && section.options.length > 0);
   const visible = sections.filter(section => section.id === 'provider' || section.name || canBrowse(section));
   const active = visible.find(section => section.id === field && canBrowse(section)) || visible.find(canBrowse);

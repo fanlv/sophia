@@ -33,6 +33,7 @@ export interface TokenUsage {
 }
 
 export interface RoundUsage extends TokenUsage {
+  cost?: { amount: number; currency: string; delta?: number };
   providerAccountId?: string;
   id: string;
   startedAt?: number;

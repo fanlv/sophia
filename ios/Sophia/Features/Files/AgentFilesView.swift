@@ -308,16 +308,20 @@ struct AgentDirectoryBrowserView: View {
     }
 }
 
-private struct ProjectConventionDirectorySheet: View {
+struct ProjectConventionDirectorySheet: View {
     @EnvironmentObject private var model: AppModel
     @State private var catalog: ProjectConventionDirectoriesResponse?
     @State private var loadError: PresentedError?
     @State private var retry = 0
 
+    var initialCatalog: ProjectConventionDirectoriesResponse? = nil
+    var selectedDirectoryID = ""
     let onSelect: (ProjectConventionDirectory) -> Void
 
+    private var availableCatalog: ProjectConventionDirectoriesResponse? { initialCatalog ?? catalog }
+
     private var sections: [SophiaChoiceSheet.Section] {
-        (catalog?.directoryGroups ?? []).map { group in
+        (availableCatalog?.directoryGroups ?? []).map { group in
             SophiaChoiceSheet.Section(
                 title: ExecutionEnvironmentLabel.name(for: group.id, environment: group.environment),
                 choices: group.directories.map { directory in
@@ -337,16 +341,18 @@ private struct ProjectConventionDirectorySheet: View {
 
     private var statusMessage: String? {
         if loadError != nil { return nil }
-        guard let catalog else { return "正在读取项目目录…" }
+        guard let catalog = availableCatalog else { return "正在读取项目目录…" }
         return catalog.directories.isEmpty ? "暂无已配置的项目目录。" : nil
     }
 
     var body: some View {
         SophiaChoiceSheet(
-            title: "工作目录", choices: errorChoices, sections: sections, selection: Binding(get: { "" }, set: select),
+            title: "工作目录", choices: errorChoices, sections: sections,
+            selection: Binding(get: { selectedDirectoryID }, set: select),
             accessibilityPrefix: "project-conventions-directory", statusMessage: statusMessage
         )
         .task(id: retry) {
+            guard initialCatalog == nil else { return }
             do {
                 catalog = try await model.projectConventionDirectories()
             } catch is CancellationError {
@@ -359,7 +365,7 @@ private struct ProjectConventionDirectorySheet: View {
     }
 
     private func select(_ id: String) {
-        if let directory = catalog?.directories.first(where: { $0.id == id }) {
+        if let directory = availableCatalog?.directories.first(where: { $0.id == id }) {
             onSelect(directory)
         }
     }

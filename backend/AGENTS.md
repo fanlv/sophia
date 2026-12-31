@@ -44,7 +44,7 @@
 
 ## HTTP API 与事件流
 
-- Sophia 面向个人电脑或可信环境。账号共享 Agent 和任务，RBAC 控制功能权限。远端操作还需校验对应环境的授权，按目标环境验证目录。
+- Sophia 面向个人电脑或可信环境。Agent 可分配给多个账号，Job 按登录账号授权，RBAC 控制功能权限。远端操作需校验对应环境的授权，按目标环境验证目录。「仅聊天」角色使用分配给本账号的 Agent 执行对话。
 - 在 `backend/cmd/web/api.go` 的 `registerRoutes` 注册路由。启动、登录和两步验证挑战有独立入口。匿名 health 返回服务状态、构建时间、实例 ID 与认证状态。
 - 私有 API 使用 `quartet_session` Cookie。除 `GET`、`HEAD`、`OPTIONS` 外还需登录响应中的 `X-CSRF-Token`。新增私有路由使用 `permit(...)`，优先复用已有权限。权限定义、中文说明和依赖在 `backend/services/auth`。
 - daemon 配对用短期一次性配对码，连接、执行流和取消配对用独立的设备凭据。`/api/v1/execution-environments` 是用户管理入口，遵循 Cookie、CSRF 和权限校验。 [HTTP 鉴权](../docs/arch/permissions/03-http-api-auth.md)

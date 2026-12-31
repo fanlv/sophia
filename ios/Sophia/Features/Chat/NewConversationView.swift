@@ -59,6 +59,7 @@ struct ChatRoute: Hashable {
 }
 
 struct CreateJobIntentPayload: Equatable {
+    var acpMode: String? = nil
     let agentID: String
     let aiProviderType: String
     let modelID: String
@@ -94,6 +95,7 @@ struct NewConversationView: View {
     @State private var aiProviderID = ""
     @State private var modelID = ""
     @State private var thoughtLevelID = ""
+    @State private var manusDevice = ManusDeviceSelection()
     @State private var preferredThoughtLevelID: String?
     @State private var pendingPresetThoughtLevel: String?
     @State private var hasExplicitConfigurationSelection = false
@@ -123,6 +125,9 @@ struct NewConversationView: View {
     private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
     private var providerUsageNamespace: String { environmentID == "local" ? model.serverAddress : model.serverAddress + "#" + environmentID }
     private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
+    private var manusDeviceScope: ManusDeviceSelection.Scope {
+        .init(connectionGeneration: model.currentConnectionGeneration, environmentID: environmentID, agentID: agentID)
+    }
     private var workdirLookup: AgentWorkdirLookup? {
         guard changesEnvironment, model.connectionState.isConnected else { return nil }
         return .forAgent(agent, environmentID: environmentID, revision: model.connectionRevision)
@@ -168,6 +173,7 @@ struct NewConversationView: View {
     private var currentCreatePayload: CreateJobIntentPayload? {
         guard let agent, let aiProvider else { return nil }
         return CreateJobIntentPayload(
+            acpMode: aiProvider.manusDeviceID(manusDevice.selectedID(in: manusDeviceScope)),
             agentID: agent.id,
             aiProviderType: aiProvider.type,
             modelID: modelID,
@@ -352,6 +358,7 @@ struct NewConversationView: View {
                     thoughtLevel: .init(selection: thoughtLevelID,
                                         name: thoughtLevelChoices.first { $0.id == thoughtLevelID }?.title.localizedForApp,
                                         choices: thoughtLevelChoices, select: selectThoughtLevel, isLoading: isLinkingThoughtLevels),
+                    device: ChatModelConfigurationPicker.manusDevice(aiProvider, selection: $manusDevice, scope: manusDeviceScope),
                     dismissKeyboard: { composerFocused = false },
                     loadProviderDetails: loadAIProviderUsageSummaries
                 )
@@ -709,7 +716,7 @@ struct NewConversationView: View {
                 agentId: payload.agentID,
                 clientMessageId: createIntent.id,
                 bindingVersion: payload.bindingVersion,
-                environmentId: payload.environmentID
+                environmentId: payload.environmentID, acpMode: payload.acpMode
             )
             let jobID = try await model.createJob(request: request)
             guard generation == model.currentConnectionGeneration else { return }
@@ -746,6 +753,7 @@ struct NewConversationView: View {
                 scheduleId: nil,
                 shareToken: nil,
                 aiProviderId: payload.aiProviderType,
+                acpMode: payload.acpMode,
                 acpThoughtLevel: payload.thoughtLevelID,
                 environmentId: payload.environmentID ?? defaultEnvironmentID, agentBindingVersion: payload.bindingVersion
             )

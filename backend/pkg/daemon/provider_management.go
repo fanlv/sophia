@@ -26,6 +26,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/services/skills"
 	"github.com/fanlv/sophia/backend/services/systemstats"
+	"github.com/fanlv/sophia/backend/types/consts"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
@@ -147,6 +148,9 @@ func (r Runner) providerRuntime(req Request) (acp.RuntimeDefinition, error) {
 	def.Env = providerProcessEnv(req.Provider, r.effectiveEnv(req.Provider))
 	for key, value := range r.businessEnv {
 		def.Env = append(def.Env, acp.EnvVar{Key: key, Value: value})
+	}
+	if req.Provider == "manus" && r.StateDir != "" {
+		def.Env = append(def.Env, acp.EnvVar{Key: consts.EnvKeyManusFileLinkRoot, Value: filepath.Join(r.StateDir, "attachments")})
 	}
 	return def, nil
 }

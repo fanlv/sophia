@@ -86,7 +86,7 @@ struct JobChatView<HomeActions: View>: View {
     @StateObject private var chat: ChatViewModel
     let route: ChatRoute
     private let homeActions: HomeActions
-    private let openHomeJobDetails: ((JobSummary) -> Void)?
+    private let isHomeConversation: Bool
     private let onJobUnavailable: ((APIError) -> Void)?
     @State private var initialDetail: JobDetail?
 
@@ -143,13 +143,13 @@ struct JobChatView<HomeActions: View>: View {
         route: ChatRoute,
         initialDetail: JobDetail? = nil,
         chat: ChatViewModel? = nil,
-        openHomeJobDetails: ((JobSummary) -> Void)? = nil,
+        isHomeConversation: Bool = false,
         onJobUnavailable: ((APIError) -> Void)? = nil,
         @ViewBuilder homeActions: () -> HomeActions = { EmptyView() }
     ) {
         self.route = route
         self.homeActions = homeActions()
-        self.openHomeJobDetails = openHomeJobDetails
+        self.isHomeConversation = isHomeConversation
         self.onJobUnavailable = onJobUnavailable
         _chat = StateObject(wrappedValue: chat ?? ChatViewModel())
         _initialDetail = State(initialValue: initialDetail ?? route.prefetchedDetail?.detail)
@@ -161,7 +161,7 @@ struct JobChatView<HomeActions: View>: View {
             : nil
         let streamRequest = scenePhase == .active ? connectionRequest : nil
         Group {
-            if openHomeJobDetails != nil {
+            if isHomeConversation {
                 chatContent
                     .sophiaNavigationTitle(Text(verbatim: chatTitle), accessibilityIdentifier: "home-conversation-title")
             } else {
@@ -169,10 +169,12 @@ struct JobChatView<HomeActions: View>: View {
                     .ignoresSafeArea(.container, edges: .bottom)
                     .sophiaNavigationTitle(chatTitle)
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            HStack(spacing: 0) { jobActions }
+                        if !appModel.isChatOnly {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                HStack(spacing: 0) { jobActions }
+                            }
+                            .sharedBackgroundVisibility(.hidden)
                         }
-                        .sharedBackgroundVisibility(.hidden)
                     }
                     .sophiaPlainNavigationBackButton()
             }
@@ -211,7 +213,8 @@ struct JobChatView<HomeActions: View>: View {
                     client: client,
                     connectionRevision: streamRequest.connectionRevision,
                     initialDetail: detail,
-                    retryTitleOnOpen: retryTitleOnOpen,
+                    retryTitleOnOpen: retryTitleOnOpen && !appModel.isChatOnly,
+                    usesAssignedAgent: appModel.isChatOnly,
                     onJobUnavailable: onJobUnavailable
                 )
             } catch {
@@ -345,7 +348,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private var chatContent: some View {
         VStack(spacing: 0) {
-            if openHomeJobDetails != nil {
+            if isHomeConversation {
                 HomeActionBar {
                     homeActions
                     jobActions
@@ -366,7 +369,11 @@ struct JobChatView<HomeActions: View>: View {
                 )
             }
             messageList
-            composer.tracksChatComposerVisibility()
+            if appModel.isChatOnly {
+                chatOnlyComposer
+            } else {
+                composer.tracksChatComposerVisibility()
+            }
         }
         .overlay {
             let entries = chat.userMessageLinks
@@ -389,7 +396,7 @@ struct JobChatView<HomeActions: View>: View {
 
     @ViewBuilder
     private var jobActions: some View {
-        if openHomeJobDetails == nil, appModel.can("job.read"), let taskListChatID {
+        if !isHomeConversation, appModel.can("job.read"), let taskListChatID {
             TaskListToolbarButton { taskListChatID.wrappedValue = route.summary.id }
         }
         TerminalToolbarButton(target: .job(id: route.summary.id, environmentID: jobEnvironmentID), identifier: "chat-terminal")
@@ -397,14 +404,10 @@ struct JobChatView<HomeActions: View>: View {
             agentTitle: agentName ?? route.summary.agentId ?? "Agent",
             agentRoot: agentWorkdir,
             identifier: "chat-agent-files",
-            width: openHomeJobDetails == nil ? 30 : 44,
+            width: isHomeConversation ? 44 : 30,
             environmentID: jobEnvironmentID, jobID: route.summary.id
         )
-        if let openHomeJobDetails {
-            toolbarButton("Job 详情", icon: "info.circle", identifier: "home-job-details") {
-                openHomeJobDetails(currentJobSummary)
-            }
-        } else {
+        if !isHomeConversation {
             NavigationLink { JobDetailView(summary: currentJobSummary) } label: {
                 Image(systemName: "info.circle")
                     .font(.sophia(.regular, weight: .semibold))
@@ -931,6 +934,94 @@ struct JobChatView<HomeActions: View>: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
+    @ViewBuilder
+    private var serverQueuePanel: some View {
+        if !chat.serverQueue.items.isEmpty || chat.serverQueue.paused {
+            VStack(spacing: 0) {
+                if chat.serverQueue.paused {
+                    HStack {
+                        Text(queuePauseTitle)
+                            .font(.chat(.detail, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                        Spacer()
+                        if chat.serverQueue.pauseReason != "blocked", chat.serverQueue.pauseReason != "environment_waiting" {
+                            Button("继续队列") { Task { await chat.continueQueue() } }
+                                .font(.chat(.detail, weight: .semibold))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                } else if let wait = chat.serverQueue.items.first?.wait {
+                    queueWaitHeader(wait)
+                }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(chat.serverQueue.items.enumerated()), id: \.element.id) { index, item in
+                            ServerQueueRow(
+                                index: index + 1, item: item,
+                                providerName: appModel.isChatOnly ? nil : queueProviderName(item.aiProviderId ?? item.aiProviderType),
+                                showsDivider: index < chat.serverQueue.items.count - 1,
+                                deleting: chat.deletingQueueIDs.contains(item.id),
+                                onShowError: { chat.showQueueError(item) },
+                                onDelete: { Task { await chat.deleteQueuedMessage(id: item.id) } }
+                            )
+                        }
+                    }
+                }
+                // 队列面板必须按行数收缩：ScrollView 在竖直方向是贪心的，只写 maxHeight
+                // 会让一条排队消息也撑满上限，在输入框上方留出一大片空白。fixedSize 让它
+                // 先取内容理想高度，再由 maxHeight 截断成可滚动列表。
+                .frame(maxHeight: 156)
+                .fixedSize(horizontal: false, vertical: true)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(SophiaTheme.divider, lineWidth: 1)
+            )
+        }
+    }
+
+    private var chatOnlyComposer: some View {
+        let disabled = chat.loading || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(spacing: 10) {
+            if let error = chat.errorDetail {
+                chatErrorButton(error, summary: "对话错误")
+            }
+            serverQueuePanel
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField("输入消息", text: $draft, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...5)
+                    .accessibilityIdentifier("chat-only-composer")
+                if chat.isRunning {
+                    Button { confirmsStop = true } label: {
+                        ChatComposerActionIcon(icon: "stop.fill", foreground: SophiaTheme.onAccent,
+                                               background: SophiaTheme.chatStop, weight: .bold)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("停止生成")
+                    .accessibilityIdentifier("chat-stop")
+                } else {
+                    Button {
+                        guard chat.enqueueDraft(text: draft, attachments: []) != nil else { return }
+                        followBottomRequests &+= 1
+                        draft = ""
+                    } label: {
+                        ChatComposerActionIcon(icon: "arrow.up", foreground: SophiaTheme.onAccent,
+                                               background: disabled ? SophiaTheme.elevated : SophiaTheme.accent, weight: .bold)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(disabled)
+                    .accessibilityLabel("发送消息")
+                    .accessibilityIdentifier("chat-send")
+                }
+            }
+        }
+        .chatComposerDock()
+    }
+
     private var composer: some View {
         let uploads = draftAttachments.all
         let hasPendingAttachment = !uploads.isEmpty
@@ -960,51 +1051,7 @@ struct JobChatView<HomeActions: View>: View {
                 }
             }
 
-            if !chat.serverQueue.items.isEmpty || chat.serverQueue.paused {
-                VStack(spacing: 0) {
-                    if chat.serverQueue.paused {
-                        HStack {
-                            Text(queuePauseTitle)
-                                .font(.chat(.detail, weight: .semibold))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                            Spacer()
-                            if chat.serverQueue.pauseReason != "blocked", chat.serverQueue.pauseReason != "environment_waiting" {
-                                Button("继续队列") { Task { await chat.continueQueue() } }
-                                    .font(.chat(.detail, weight: .semibold))
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                    } else if let wait = chat.serverQueue.items.first?.wait {
-                        queueWaitHeader(wait)
-                    }
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(Array(chat.serverQueue.items.enumerated()), id: \.element.id) { index, item in
-                                ServerQueueRow(
-                                    index: index + 1, item: item,
-                                    providerName: queueProviderName(item.aiProviderId ?? item.aiProviderType),
-                                    showsDivider: index < chat.serverQueue.items.count - 1,
-                                    deleting: chat.deletingQueueIDs.contains(item.id),
-                                    onShowError: { chat.showQueueError(item) },
-                                    onDelete: { Task { await chat.deleteQueuedMessage(id: item.id) } }
-                                )
-                            }
-                        }
-                    }
-                    // 队列面板必须按行数收缩：ScrollView 在竖直方向是贪心的，只写 maxHeight
-                    // 会让一条排队消息也撑满上限，在输入框上方留出一大片空白。fixedSize 让它
-                    // 先取内容理想高度，再由 maxHeight 截断成可滚动列表。
-                    .frame(maxHeight: 156)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .scrollBounceBehavior(.basedOnSize)
-                }
-                .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(SophiaTheme.divider, lineWidth: 1)
-                )
-            }
+            serverQueuePanel
 
             ChatComposerCard {
                 ChatPendingAttachmentStrip(

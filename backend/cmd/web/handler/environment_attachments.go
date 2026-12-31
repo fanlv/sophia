@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
@@ -25,77 +26,190 @@ import (
 
 const maxStagedAttachmentSize = 64 << 20
 
-func (h *Handler) stagePromptAttachments(ctx context.Context, id, jobID, prompt string,
-	messages []*chatmessage.Message, staged map[string]string, historical bool,
-) (string, error) {
-	var replacements []string
-	for _, message := range messages {
-		if message == nil {
+// promptAttachments lives for one turn. The stored user messages remain unchanged,
+// including the original paths used for history and idempotency checks.
+type promptAttachments struct {
+	handler     *Handler
+	environment string
+	jobID       string
+	manus       bool
+	staged      map[string]string
+}
+
+// Queued messages may have made a JSON round trip since the upload.
+func attachmentFields(message *chatmessage.Message) (model.RequestMessage, error) {
+	var fields model.RequestMessage
+	for key, dst := range map[string]any{
+		msgextra.KeyFileAttachments: &fields.FileAttachments,
+		msgextra.KeyInputImagePaths: &fields.ImageUrls,
+	} {
+		if value := message.Extra[key]; value != nil {
+			data, err := json.Marshal(value)
+			if err != nil {
+				return fields, err
+			}
+			if err := json.Unmarshal(data, dst); err != nil {
+				return fields, err
+			}
+		}
+	}
+	return fields, nil
+}
+
+func (p *promptAttachments) prepare(ctx context.Context, messages []*chatmessage.Message, conn *pkgacp.Conn) ([]*chatmessage.Message, []pkgacp.PromptFile, error) {
+	// Older Manus adapters cannot open file links outside the session cwd.
+	embed := p.manus && !conn.SupportsPromptExtension("io.github.fanlv.manus-acp/fileLinks")
+	local := p.environment == model.LocalEnvironmentID
+	current := append([]*chatmessage.Message(nil), messages...)
+	var files []pkgacp.PromptFile
+	var embeddedBytes int64
+	for i, message := range messages {
+		if message == nil || message.Role != chatmessage.User || len(message.Extra) == 0 {
 			continue
 		}
-		var files []model.FileAttachment
-		if value := message.Extra[msgextra.KeyFileAttachments]; value != nil {
-			data, err := json.Marshal(value)
-			if err != nil {
-				return "", err
-			}
-			if err := json.Unmarshal(data, &files); err != nil {
-				return "", err
-			}
+		fields, err := attachmentFields(message)
+		if err != nil {
+			return nil, nil, err
 		}
-		var images []string
-		if value := message.Extra[msgextra.KeyInputImagePaths]; value != nil {
-			data, err := json.Marshal(value)
-			if err != nil {
-				return "", err
-			}
-			if err := json.Unmarshal(data, &images); err != nil {
-				return "", err
-			}
+		prefix := fields.AIProviderContent()
+		if prefix == "" {
+			continue
 		}
-		paths := make([]string, 0, len(files)+len(images))
-		for _, file := range files {
-			paths = append(paths, file.Path)
+		// Strip only Sophia's own generated prefix, never a path in user text.
+		text, ok := strings.CutPrefix(message.Text(), prefix)
+		if !ok {
+			return nil, nil, fmt.Errorf("the attachment references do not match the current message")
 		}
-		for _, path := range images {
-			if filepath.IsAbs(path) {
-				paths = append(paths, path)
-			}
-		}
-		for _, path := range paths {
-			fileRef := fmt.Sprintf("path=%q", path)
-			imageRef := "![image](" + path + ")"
-			if !strings.Contains(prompt, fileRef) && !strings.Contains(prompt, imageRef) {
+		var kept model.RequestMessage
+		var attachments []model.FileAttachment
+		uploads, _ := typepath.UploadsDir()
+		for _, path := range fields.ImageUrls {
+			// Image URLs may contain legacy text references. Only promote
+			// local images from the upload store to directly readable links.
+			if !filepath.IsAbs(path) || (local && !p.manus && (uploads == "" || !hasPathPrefix(path, uploads))) {
+				kept.ImageUrls = append(kept.ImageUrls, path)
 				continue
 			}
-			target, ok := staged[path]
-			if !ok || (target == "" && !historical) {
-				var err error
-				target, err = h.stagePromptAttachment(ctx, id, jobID, path)
-				if err != nil {
-					err = fmt.Errorf("stage attachment %q on %s: %w", filepath.Base(path), id, err)
-					// Old uploads may have been removed while their messages remain.
-					if !historical || ctx.Err() != nil {
-						return "", err
-					}
-					logger.Warnf(ctx, "handoff history: %v", err)
-					target = ""
+			attachments = append(attachments, model.FileAttachment{Path: path, Name: filepath.Base(path)})
+		}
+		attachments = append(attachments, fields.FileAttachments...)
+		for _, file := range attachments {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+			if file.Name == "" {
+				file.Name = filepath.Base(file.Path)
+			}
+			if file.MIMEType == "" {
+				file.MIMEType = mime.TypeByExtension(filepath.Ext(file.Name))
+				if file.MIMEType == "" {
+					file.MIMEType = "application/octet-stream"
 				}
-				staged[path] = target
 			}
-			if target == "" {
-				replacements = append(replacements, fileRef, "(file unavailable in this execution environment)",
-					imageRef, "[image unavailable in this execution environment]")
-				continue
+			block := pkgacp.PromptFile{FileAttachment: file}
+			switch {
+			case !local && !embed:
+				block.Path, err = p.stage(ctx, file.Path)
+			case p.manus:
+				// Embedded files go directly over ACP, even for remote sessions.
+				err = prepareManusUpload(&block, embed, embeddedBytes)
+				embeddedBytes += int64(len(block.Data))
 			}
-			replacements = append(replacements, fileRef, fmt.Sprintf("path=%q", target),
-				imageRef, "![image]("+target+")")
+			if err != nil {
+				return nil, nil, fmt.Errorf("prepare attachment %q: %w", file.Name, err)
+			}
+			files = append(files, block)
+		}
+		copy := *message
+		copy.Content = kept.AIProviderContent() + text
+		current[i] = &copy
+	}
+	return current, files, nil
+}
+
+// Only explicitly uploaded files may be forwarded to Manus.
+func prepareManusUpload(file *pkgacp.PromptFile, embed bool, used int64) error {
+	f, err := openUploadedAttachment(file.Path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !stat.Mode().IsRegular() {
+		return fmt.Errorf("attachment must be a regular file")
+	}
+	file.Size = stat.Size()
+	if !embed {
+		return nil
+	}
+	// Leave room for base64 encoding and the prompt in the 64 MiB ACP frame.
+	if file.Size <= 0 || file.Size > 20<<20 || used+file.Size > 40<<20 {
+		return fmt.Errorf("inline Manus attachments require nonempty files up to 20 MiB each and 40 MiB per message. Upgrade manus-acp and the remote daemon for larger files")
+	}
+	file.Data = make([]byte, file.Size)
+	_, err = io.ReadFull(f, file.Data)
+	return err
+}
+
+func (p *promptAttachments) stage(ctx context.Context, path string) (string, error) {
+	if target, ok := p.staged[path]; ok {
+		return target, nil
+	}
+	target, err := p.handler.stagePromptAttachment(ctx, p.environment, p.jobID, path)
+	if err == nil {
+		p.staged[path] = target
+	}
+	return target, err
+}
+
+// history is used only for quoting earlier turns. Do not upload old files to
+// Manus just because a user changed providers.
+func (p *promptAttachments) history(ctx context.Context, text string, message *chatmessage.Message, historical bool) (string, error) {
+	if !historical || (!p.manus && p.environment == model.LocalEnvironmentID) {
+		return text, nil
+	}
+	fields, err := attachmentFields(message)
+	if err != nil {
+		return "", err
+	}
+	prefix := fields.AIProviderContent()
+	body, ok := strings.CutPrefix(text, prefix)
+	if prefix == "" || !ok {
+		return text, nil
+	}
+	var out strings.Builder
+	write := func(file model.FileAttachment) error {
+		if !p.manus {
+			target, err := p.stage(ctx, file.Path)
+			if err == nil {
+				file.Path = target
+				out.WriteString(model.RequestMessage{FileAttachments: []model.FileAttachment{file}}.FileAttachmentPromptPrefix())
+				return nil
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			logger.Warnf(ctx, "handoff history: %v", err)
+		}
+		fmt.Fprintf(&out, "Earlier attachment %q (not included)\n", file.Name)
+		return nil
+	}
+	for _, image := range fields.ImageUrls {
+		if !filepath.IsAbs(image) {
+			fmt.Fprintf(&out, "![image](%s)\n", image)
+		} else if err := write(model.FileAttachment{Path: image, Name: filepath.Base(image)}); err != nil {
+			return "", err
 		}
 	}
-	if len(replacements) == 0 {
-		return prompt, nil
+	for _, file := range fields.FileAttachments {
+		if err := write(file); err != nil {
+			return "", err
+		}
 	}
-	return strings.NewReplacer(replacements...).Replace(prompt), nil
+	return out.String() + body, nil
 }
 
 func (h *Handler) stagePromptAttachment(ctx context.Context, id, jobID, path string) (string, error) {
@@ -155,12 +269,17 @@ func openUploadedAttachment(path string) (*os.File, error) {
 			return nil, err
 		}
 		defer root.Close()
-		if !isPathAllowedForServe(path) {
-			return nil, fmt.Errorf("attachment is outside the authorized directories")
+		// Reject FIFOs before open, which could otherwise block indefinitely.
+		info, err := root.Stat(rel)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("attachment must be a regular file")
 		}
 		return root.Open(rel)
 	}
-	return nil, fmt.Errorf("remote attachment must be uploaded to Sophia first")
+	return nil, fmt.Errorf("attachment must be uploaded to Sophia first")
 }
 
 // CopyEnvironmentAttachment snapshots an authorized source into Sophia's usual
@@ -186,7 +305,7 @@ func (h *Handler) CopyEnvironmentAttachment(ctx context.Context, c *app.RequestC
 	target := ""
 	if req.JobID != "" {
 		j, ok := h.jobService.Get(req.JobID)
-		if !ok || j.Deleted {
+		if !ok || !jobViewScope(c).Allows(j) || j.Deleted {
 			httputil.NotFound(c, "destination Job not found")
 			return
 		}
@@ -207,7 +326,7 @@ func (h *Handler) CopyEnvironmentAttachment(ctx context.Context, c *app.RequestC
 	if !h.requireEnvironment(c, target, environments.Execute) || !h.requireEnvironment(c, source, environments.FileRead) {
 		return
 	}
-	value, err := h.copyEnvironmentAttachment(ctx, source, path)
+	value, err := h.copyEnvironmentAttachment(ctx, source, path, currentUserID(c))
 	if err != nil {
 		writeRemoteFileError(c, err)
 		return
@@ -215,11 +334,12 @@ func (h *Handler) CopyEnvironmentAttachment(ctx context.Context, c *app.RequestC
 	c.JSON(http.StatusOK, value)
 }
 
-func (h *Handler) copyEnvironmentAttachment(ctx context.Context, source, path string) (model.FileAttachment, error) {
+func (h *Handler) copyEnvironmentAttachment(ctx context.Context, source, path, ownerID string) (model.FileAttachment, error) {
 	var reader io.ReadCloser
 	var size int64
 	if model.ExecutionEnvironmentID(source) == model.LocalEnvironmentID {
-		if !isPathAllowedForServe(path) {
+		userDir, _ := userUploadsDir(ownerID)
+		if !isPathAllowedForServe(path) && (ownerID == "" || ownerID == "system" || userDir == "" || !hasPathPrefix(path, userDir)) {
 			return model.FileAttachment{}, daemon.ErrPathPermission
 		}
 		file, err := os.Open(path)
@@ -249,7 +369,7 @@ func (h *Handler) copyEnvironmentAttachment(ctx context.Context, source, path st
 	if size < 0 || size > maxStagedAttachmentSize {
 		return model.FileAttachment{}, fmt.Errorf("source exceeds the 64 MiB attachment limit")
 	}
-	dir, err := typepath.UploadsDir()
+	dir, err := userUploadsDir(ownerID)
 	if err != nil {
 		return model.FileAttachment{}, err
 	}

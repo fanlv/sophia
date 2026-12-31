@@ -338,6 +338,10 @@ func (s *serviceImpl) runInteractive(ctx context.Context, job *model.Job, runner
 				config.ModelID = cmp.Or(opts.ModelID, job.FirstModelID)
 				config.ACPMode = cmp.Or(opts.ACPMode, job.InitialACPMode)
 				config.ACPThoughtLevel = cmp.Or(opts.ACPThoughtLevel, job.InitialACPThoughtLevel)
+			} else if len(job.SessionIDs) == 0 && opts.AIProviderType == job.InitialAIProviderID {
+				// The composer repeats the provider on the first message. Keep
+				// the mode chosen at job creation (e.g. Manus execution device).
+				config.ACPMode = cmp.Or(opts.ACPMode, job.InitialACPMode)
 			}
 		}
 		s.mu.RUnlock()

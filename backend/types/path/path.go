@@ -583,13 +583,21 @@ func IMMediaCacheDir() (string, error) {
 	return filepath.Join(dir, "im-media"), nil
 }
 
-// LocalJobsDir contains the durable records of all Jobs on this backend.
-func LocalJobsDir() string {
+// JobsDir contains the durable records of all Jobs on this backend.
+func JobsDir() (string, error) {
 	dir, err := SophiaDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, jobsDir), nil
+}
+
+func LocalJobsDir() string {
+	dir, err := JobsDir()
 	if err != nil {
 		panic(fmt.Sprintf("cannot resolve Jobs directory: %v", err))
 	}
-	return filepath.Join(dir, jobsDir)
+	return dir
 }
 
 func LocalJobDir(jobID string) string {

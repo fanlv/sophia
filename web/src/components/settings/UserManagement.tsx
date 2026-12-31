@@ -3,8 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { AuthUser } from '../../auth';
 import { useAuthPrincipal } from '../../auth';
 import { useConfirmation } from '../../contexts/Confirmation';
+import { fetchAgentList } from '../../api/agents';
+import { requestJSON } from '../../api/requestJSON';
+import type { AgentSummary } from '../../types';
 
 interface Role { id: string; name: string; builtIn: boolean }
+interface LegacyJob { id: string; title: string; updatedAt: number }
 async function apiError(response: Response) { const raw = await response.text(); try { const body = JSON.parse(raw) as { msg?: string; error?: string }; return body.msg || body.error || raw; } catch { return raw; } }
 
 export function UserManagement() {
@@ -13,6 +17,7 @@ export function UserManagement() {
   const principal = useAuthPrincipal();
   const canManage = principal?.permissions.includes('users.manage') ?? false;
   const canReadRoles = principal?.permissions.includes('roles.read') ?? false;
+  const canAssignLegacy = principal?.permissions.includes('system.manage') ?? false;
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [selectedID, setSelectedID] = useState('');
@@ -20,6 +25,9 @@ export function UserManagement() {
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [roleIDs, setRoleIDs] = useState<string[]>(['member']);
+  const [chatAgentIDs, setChatAgentIDs] = useState<string[]>([]);
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [legacyJobs, setLegacyJobs] = useState<LegacyJob[]>([]);
   const [message, setMessage] = useState('');
   const [deleting, setDeleting] = useState(false);
   const selected = useMemo(() => users.find((user) => user.id === selectedID), [selectedID, users]);
@@ -39,7 +47,31 @@ export function UserManagement() {
     } catch (error) { setMessage(String(error)); }
   }, [canReadRoles]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (selected) { setUsername(selected.username); setDisplayName(selected.displayName); setRoleIDs(selected.roleIds); } }, [selected]);
+  useEffect(() => {
+    if (selected) {
+      setUsername(selected.username);
+      setDisplayName(selected.displayName);
+      setRoleIDs(selected.roleIds);
+      setChatAgentIDs(selected.chatAgentIds ?? []);
+    }
+  }, [selected]);
+  useEffect(() => {
+    if (!canManage || !roleIDs.includes('chat-only')) return;
+    const controller = new AbortController();
+    void fetchAgentList(controller.signal).then(setAgents).catch((error) => {
+      if (!controller.signal.aborted) setMessage(String(error));
+    });
+    return () => controller.abort();
+  }, [canManage, roleIDs]);
+  useEffect(() => {
+    if (!canAssignLegacy) return;
+    const controller = new AbortController();
+    void requestJSON<{ jobs: LegacyJob[] }>('/api/v1/job/legacy', { signal: controller.signal })
+      .then(({ jobs }) => setLegacyJobs(jobs)).catch((error) => {
+        if (!controller.signal.aborted) setMessage(String(error));
+      });
+    return () => controller.abort();
+  }, [canAssignLegacy]);
 
   const clearForm = () => {
     setSelectedID('');
@@ -47,20 +79,44 @@ export function UserManagement() {
     setDisplayName('');
     setPassword('');
     setRoleIDs(['member']);
+    setChatAgentIDs([]);
   };
 
   const create = async () => {
-    const response = await fetch('/api/v1/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, displayName, password, roleIds: roleIDs }) });
+    const response = await fetch('/api/v1/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, displayName, password, roleIds: roleIDs, chatAgentIds: chatAgentIDs }) });
     if (!response.ok) { setMessage(await apiError(response)); return; }
     clearForm();
     await load();
   };
   const update = async (status?: string) => {
     if (!selected) return;
-    const response = await fetch(`/api/v1/users/${selected.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: selected.version, username, displayName, roleIds: roleIDs, ...(status ? { status } : {}) }) });
+    const response = await fetch(`/api/v1/users/${selected.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: selected.version, username, displayName, roleIds: roleIDs, chatAgentIds: chatAgentIDs, ...(status ? { status } : {}) }) });
     if (!response.ok) { setMessage(await apiError(response)); return; }
     await load();
   };
+
+  async function assignLegacy(jobs: LegacyJob[]) {
+    const job = jobs[0];
+    const count = jobs.length;
+    if (!job) return;
+    if (!selected || selected.status !== 'active' || !(await confirm({
+      title: t('chatOnly.assignLegacyTitle'),
+      message: count === 1
+        ? t('chatOnly.assignLegacyMessage', { title: job.title, name: selected.displayName })
+        : t('chatOnly.assignAllLegacyMessage', { count, name: selected.displayName }),
+      confirmLabel: t('chatOnly.assignLegacy', { name: selected.displayName }),
+    }))) return;
+    try {
+      const jobIds = jobs.map((item) => item.id);
+      await requestJSON('/api/v1/job/legacy/claim', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerId: selected.id, jobIds }),
+      });
+      const assigned = new Set(jobIds);
+      setLegacyJobs((current) => current.filter((item) => !assigned.has(item.id)));
+    } catch (error) {
+      setMessage(String(error));
+    }
+  }
   const remove = async () => {
     if (!selected || deleting || !(await confirm({
       title: t('settings.confirmDeleteUser', { name: selected.username }),
@@ -153,13 +209,25 @@ export function UserManagement() {
               {roles.map((role) => (
                 <label key={role.id}>
                   <input type="checkbox" data-role-id={role.id} disabled={fieldsDisabled} checked={roleIDs.includes(role.id)}
-                    onChange={(event) => setRoleIDs((current) => event.target.checked
-                      ? [...current, role.id]
-                      : current.filter((id) => id !== role.id))} /> {role.name}
+                    onChange={(event) => setRoleIDs((current) => {
+                      if (!event.target.checked) return current.filter((id) => id !== role.id);
+                      if (role.id === 'chat-only') return [role.id];
+                      return [...current.filter((id) => id !== 'chat-only'), role.id];
+                    })} /> {role.id === 'chat-only' ? t('chatOnly.role') : role.name}
                 </label>
               ))}
             </div>
           </div>
+          {roleIDs.includes('chat-only') && <div className="settings-form-group">
+            <span id="user-chat-agents" className="settings-label">{t('chatOnly.agents')}</span>
+            <div className="auth-admin-checks" role="group" aria-labelledby="user-chat-agents">
+              {agents.map((agent) => <label key={agent.id}>
+                <input type="checkbox" disabled={fieldsDisabled} checked={chatAgentIDs.includes(agent.id)}
+                  onChange={(event) => setChatAgentIDs((current) => event.target.checked
+                    ? [...current, agent.id] : current.filter((id) => id !== agent.id))} /> {agent.title}
+              </label>)}
+            </div>
+          </div>}
           {canManage && (
             <div className="settings-btn-group">
               {selected ? (
@@ -188,6 +256,18 @@ export function UserManagement() {
           )}
         </section>
       )}
+      {canAssignLegacy && selected?.status === 'active' && legacyJobs.length > 0 && <section className="settings-section">
+        <h3 className="settings-section-title">{t('chatOnly.legacyJobs')}</h3>
+        {legacyJobs.length > 1 && <button type="button" className="settings-btn settings-btn-secondary" onClick={() => void assignLegacy(legacyJobs)}>
+          {t('chatOnly.assignAllLegacy', { name: selected.displayName })}
+        </button>}
+        <div className="auth-admin-list">
+          {legacyJobs.map((job) => <button type="button" key={job.id} onClick={() => void assignLegacy([job])}>
+            <strong>{job.title}</strong>
+            <span>{new Date(job.updatedAt).toLocaleString()} · {t('chatOnly.assignLegacy', { name: selected.displayName })}</span>
+          </button>)}
+        </div>
+      </section>}
     </div>
   );
 }

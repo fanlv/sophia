@@ -33,7 +33,8 @@ func (h *Handler) JobMessageQueue(_ context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) JobMessageQueueDelete(ctx context.Context, c *app.RequestContext) {
-	if j, ok := h.jobService.Get(c.Param("jobId")); ok {
+	principal, _ := CurrentPrincipal(c)
+	if j, ok := h.jobService.Get(c.Param("jobId")); ok && !auth.IsChatOnly(principal) {
 		for _, message := range j.MessageQueue {
 			if message.ID == c.Param("messageId") && !h.requireEnvironment(c, model.QueuedMessageEnvironment(j, message), environments.Execute) {
 				return
@@ -55,11 +56,18 @@ func (h *Handler) JobMessageQueueDelete(ctx context.Context, c *app.RequestConte
 
 func (h *Handler) JobMessageQueueContinue(ctx context.Context, c *app.RequestContext) {
 	if j, ok := h.jobService.Get(c.Param("jobId")); ok {
+		principal, _ := CurrentPrincipal(c)
+		if auth.IsChatOnly(principal) {
+			if _, err := h.chatJobEnvironment(principal, j); err != nil {
+				mapPrepareJobSendError(c, err)
+				return
+			}
+		}
 		for _, message := range j.MessageQueue {
 			if message.State == model.QueuedMessageStateProcessing {
 				continue
 			}
-			if !h.requireEnvironment(c, model.QueuedMessageEnvironment(j, message), environments.Execute) {
+			if !auth.IsChatOnly(principal) && !h.requireEnvironment(c, model.QueuedMessageEnvironment(j, message), environments.Execute) {
 				return
 			}
 			break
@@ -85,15 +93,26 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	}
 	environmentID := model.QueuedMessageEnvironment(j, item)
 	workdir := firstNonEmptyString(item.TargetWorkdir, j.Workdir)
-	if item.ActorID != "" || environmentID != model.LocalEnvironmentID {
-		principal, err := h.authService.UserPrincipal(item.ActorID)
+	actorID := firstNonEmptyString(item.ActorID, j.OwnerID)
+	if j.OwnerID == "" || actorID != j.OwnerID {
+		return nil, nil, fmt.Errorf("%w: queued message has no matching owner", errEnvironmentForbidden)
+	}
+	principal, err := h.authService.UserPrincipal(actorID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: execute on %q: %w", errEnvironmentForbidden, environmentID, err)
+	}
+	if auth.IsChatOnly(principal) {
+		assigned, err := h.chatJobEnvironment(principal, j)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: execute on %q: %w", errEnvironmentForbidden, environmentID, err)
+			return nil, nil, err
 		}
-		if !h.authService.HasPermission(principal, auth.PermissionJobExecute) ||
-			!h.environments.Can(environmentID, item.ActorID, environments.Execute, h.authService.HasPermission(principal, auth.PermissionSystemManage)) {
-			return nil, nil, fmt.Errorf("%w: execute on %q", errEnvironmentForbidden, environmentID)
+		if assigned != environmentID || workdir != j.Workdir || !item.BypassCommand ||
+			item.AIProviderType != "" || item.ModelID != "" || item.ACPMode != "" || item.ACPThoughtLevel != "" {
+			return nil, nil, fmt.Errorf("%w: queued message does not use the assigned chat settings", errEnvironmentForbidden)
 		}
+	} else if !h.authService.HasPermission(principal, auth.PermissionJobExecute) ||
+		!h.environments.Can(environmentID, actorID, environments.Execute, h.authService.HasPermission(principal, auth.PermissionSystemManage)) {
+		return nil, nil, fmt.Errorf("%w: execute on %q", errEnvironmentForbidden, environmentID)
 	}
 	if environmentID != model.LocalEnvironmentID {
 		if err := h.environments.Ready(environmentID); err != nil {
@@ -118,12 +137,15 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		ACPThoughtLevel: item.ACPThoughtLevel, BypassCommand: item.BypassCommand,
 		EnvironmentID: item.EnvironmentID, Workdir: item.Workdir,
 	}
+	if !h.canSendAttachments(ctx, j, req.Messages) {
+		return nil, nil, fmt.Errorf("%w: an attachment belongs to another account or is private to Sophia", errEnvironmentForbidden)
+	}
 	opts, err := h.prepareJobMessage(&req)
 	if err != nil {
 		return nil, nil, err
 	}
 	opts.FromMessageQueue = true
-	opts.ActorID = item.ActorID
+	opts.ActorID = actorID
 	if j.AppearsInGroupChat() && item.CreatedAt > 0 {
 		for _, message := range opts.Messages {
 			message.Extra[msgextra.KeyStartedAt] = item.CreatedAt

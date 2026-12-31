@@ -199,7 +199,7 @@ func (h *Handler) StartGraphRun(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
-	ctx = h.withEnvironmentPrincipal(ctx, c)
+	ctx = h.taskPushContext(h.withEnvironmentPrincipal(ctx, c), c)
 	unlock := h.lockGraphStart(req.ClientMessageID)
 	defer unlock()
 
@@ -242,7 +242,7 @@ func (h *Handler) StartGraphRun(ctx context.Context, c *app.RequestContext) {
 	}
 
 	j, ok := h.jobService.Get(req.JobID)
-	if !ok {
+	if !ok || !jobViewScope(c).Allows(j) || j.Deleted {
 		httputil.NotFound(c, "job not found")
 		return
 	}
@@ -521,7 +521,10 @@ func (h *Handler) JobGraphRunEvents(ctx context.Context, c *app.RequestContext) 
 	// Job, so an interactive round inside one of its nodes does not need to
 	// notify. Public share readers are excluded — this handler backs both the
 	// authenticated route and the public one. See backend/services/job/viewer.go.
-	if _, isPublicShare := getPublicJob(c); !isPublicShare {
+	sharedJob, isPublicShare := getPublicJob(c)
+	principal, _ := CurrentPrincipal(c)
+	mayRead := func() bool { return h.canReadJobStream(principal, graphJob, sharedJob) }
+	if !isPublicShare {
 		viewer := h.jobService.AttachViewer(graphJob.ID, job.ViewerOptions{
 			ViewerID: strings.TrimSpace(string(c.Query("viewerId"))),
 			Visible:  parseViewerVisible(string(c.Query("visible"))),
@@ -545,7 +548,7 @@ func (h *Handler) JobGraphRunEvents(ctx context.Context, c *app.RequestContext) 
 	}
 
 	if !live {
-		h.graphRunEventsReplayFromDisk(ctx, c, w, connID, runID, startSeq)
+		h.graphRunEventsReplayFromDisk(ctx, c, w, connID, runID, startSeq, mayRead)
 		return
 	}
 
@@ -562,6 +565,9 @@ func (h *Handler) JobGraphRunEvents(ctx context.Context, c *app.RequestContext) 
 	var terminalIdleSince time.Time
 	for {
 		entries, status := reader.ReadWithTimeout(ctx, sseKeepAliveInterval, graphSSEReadBatchSize)
+		if !mayRead() {
+			return
+		}
 		switch status {
 		case graphsvc.GraphReadClosed:
 			return
@@ -620,7 +626,7 @@ func (h *Handler) JobGraphRunEvents(ctx context.Context, c *app.RequestContext) 
 // holds the connection with keep-alives until the client leaves or the terminal
 // idle timeout elapses. No new events can arrive (the run is not active here),
 // so this is replay-then-idle, not a live tail.
-func (h *Handler) graphRunEventsReplayFromDisk(ctx context.Context, c *app.RequestContext, w *sse.Writer, connID, runID string, startSeq uint64) {
+func (h *Handler) graphRunEventsReplayFromDisk(ctx context.Context, c *app.RequestContext, w *sse.Writer, connID, runID string, startSeq uint64, mayRead func() bool) {
 	startLine := int(startSeq)
 	// limit=0 → service applies its default replay bound. The replay is a
 	// best-effort structural backfill; the canvas is rebuilt from the run
@@ -632,6 +638,9 @@ func (h *Handler) graphRunEventsReplayFromDisk(ctx context.Context, c *app.Reque
 		return
 	}
 	for i, event := range resp.Events {
+		if !mayRead() {
+			return
+		}
 		lineID := startLine + i + 1
 		data, err := sonic.Marshal(event)
 		if err != nil {
@@ -658,7 +667,7 @@ func (h *Handler) graphRunEventsReplayFromDisk(ctx context.Context, c *app.Reque
 			return
 		case <-ticker.C:
 		}
-		if time.Since(idleSince) >= sseTerminalIdleTimeout {
+		if !mayRead() || time.Since(idleSince) >= sseTerminalIdleTimeout {
 			logger.Debugf(ctx, "[graph-sse] closing idle replay connection: connId=%s runId=%s", connID, runID)
 			return
 		}

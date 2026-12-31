@@ -67,7 +67,22 @@ type AIProviderAccountBalance struct {
 	ToppedUp string `json:"topped_up_balance,omitempty"`
 }
 
+type ManusCreditChange struct {
+	TaskID    string `json:"task_id,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Type      string `json:"type"`
+	Credits   int64  `json:"credits"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type ManusAccountUsage struct {
+	UserID  string              `json:"user_id,omitempty"`
+	Changes []ManusCreditChange `json:"changes,omitempty"`
+	Warning string              `json:"warning,omitempty"`
+}
+
 type AIProviderAccountUsageResponse struct {
+	Manus       *ManusAccountUsage             `json:"manus,omitempty"`
 	Code        int                            `json:"code"`
 	Identity    AIProviderAccountIdentity      `json:"identity"`
 	Windows     []AIProviderAccountUsageWindow `json:"windows"`

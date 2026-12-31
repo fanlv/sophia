@@ -30,6 +30,9 @@ func (s *Service) SubscriptionUsage(ctx context.Context, provider string) (model
 		Windows:   []model.AIProviderAccountUsageWindow{},
 		CheckedAt: time.Now().UnixMilli(),
 	}
+	if provider == "manus" {
+		return s.manusUsage(ctx, state.Revision, response)
+	}
 	if state.Secret == "" && provider != "opencode" {
 		return response, fmt.Errorf("%w: configure the %s subscription credential first", ErrInvalid, entry.Name)
 	}

@@ -90,7 +90,7 @@ export function RoleManagement() {
               disabled={!canManage || selected?.builtIn} onChange={event => setDescription(event.target.value)} />
           </div>
           <div className="auth-admin-permissions">
-            {permissions.map(permission => (
+            {permissions.filter(permission => permission.id !== 'chat.use' || selected?.id === 'chat-only').map(permission => (
               <label key={permission.id}>
                 <input type="checkbox" data-permission-id={permission.id} disabled={!canManage || selected?.builtIn}
                   checked={selectedPermissions.includes(permission.id)}
@@ -103,7 +103,7 @@ export function RoleManagement() {
           </div>
           {canManage && (
             <div className="settings-btn-group">
-              {selected && <button type="button" className="settings-btn settings-btn-secondary" onClick={copy}>{t('settings.roleManagement.copy')}</button>}
+              {selected && selected.id !== 'chat-only' && <button type="button" className="settings-btn settings-btn-secondary" onClick={copy}>{t('settings.roleManagement.copy')}</button>}
               {!selected?.builtIn && (
                 <button type="button" className="settings-btn settings-btn-primary" data-testid="role-save-button" disabled={!name} onClick={() => void save()}>
                   {t('common.save')}

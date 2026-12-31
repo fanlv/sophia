@@ -870,6 +870,13 @@ func (g *imGateway) sendQueuedJobMessage(ctx context.Context, task *imQueuedJobT
 	if !ok {
 		return userErrorf("无法处理消息: job %s 不存在", task.jobID)
 	}
+	if g.h.authService != nil {
+		ownerID := g.h.authService.SystemOperatorID()
+		if ownerID == "" || ownerID != j.OwnerID {
+			return userErrorf("IM 会话需要由启用中的实例管理员执行")
+		}
+		ctx = context.WithValue(ctx, environmentPrincipalKey{}, environmentPrincipal{id: ownerID, admin: true})
+	}
 
 	runner, opts, err := g.h.prepareJobSend(ctx, j, task.req)
 	if err != nil {
@@ -1176,10 +1183,19 @@ func (g *imGateway) handleCommand(ctx context.Context, msg *messaging.Message, c
 		}
 	}
 
+	ownerID := ""
+	if g.h.authService != nil {
+		ownerID = g.h.authService.SystemOperatorID()
+		if ownerID == "" {
+			g.replyToMessage(ctx, msg.Platform, msg.MessageID, "IM conversations need an active instance operator")
+			return
+		}
+	}
 	ec := &command.ExecCtx{
 		Ctx:            ctx,
 		AgentService:   g.h.agentService,
 		JobService:     g.h.jobService,
+		JobScope:       jobsvc.ViewScope{OwnerID: ownerID},
 		CurrentAgentID: execWsID,
 		CurrentJobID:   jobID,
 		Platform:       command.PlatformIM,
@@ -1365,15 +1381,22 @@ func (g *imGateway) resolveJob(
 	defaultAgentID string,
 	legacy *model.IMSessionAIProviderConfig,
 ) (*model.Job, error) {
+	ownerID := ""
+	if g.h.authService != nil {
+		ownerID = g.h.authService.SystemOperatorID()
+		if ownerID == "" {
+			return nil, fmt.Errorf("IM conversations need an active instance operator")
+		}
+	}
 	if mapping != nil && mapping.JobID != "" {
-		if j, ok := g.h.jobService.Get(mapping.JobID); ok && !j.Deleted {
+		if j, ok := g.h.jobService.Get(mapping.JobID); ok && j.OwnerID == ownerID && !j.Deleted {
 			return j, nil
 		}
 	}
 
 	creationID := imCreateJobClientMessageID(msg)
 	if creationID != "" {
-		if j, ok := g.h.jobService.Get(jobsvc.IdempotentJobID(creationID)); ok && !j.Deleted && j.CreationClientMessageID == creationID {
+		if j, ok := jobsvc.FindCreatedJob(g.h.jobService, ownerID, creationID); ok && j.CreationClientMessageID == creationID {
 			return j, nil
 		}
 	}
@@ -1406,6 +1429,9 @@ func (g *imGateway) resolveJob(
 		req.BindingVersion = &ws.BindingVersion
 	}
 
+	if ownerID != "" {
+		ctx = context.WithValue(ctx, environmentPrincipalKey{}, environmentPrincipal{id: ownerID, admin: true})
+	}
 	j, _, err := g.h.createJobIdempotent(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("create job failed: %w", err)
@@ -1535,7 +1561,7 @@ func (g *imGateway) replyMediaAware(ctx context.Context, r messaging.MediaReplie
 			continue
 		}
 		if id := executionEnvironment(ctx); id != model.LocalEnvironmentID && part.media.Path != "" {
-			file, err := g.h.copyEnvironmentAttachment(ctx, id, part.media.Path)
+			file, err := g.h.copyEnvironmentAttachment(ctx, id, part.media.Path, "")
 			if err != nil {
 				logger.Warnf(ctx, "[im] read remote output from %s: %v", id, err)
 				g.replyTextChunks(ctx, r, platform, messageID, part.fallback+"\n"+userReplyText(err))

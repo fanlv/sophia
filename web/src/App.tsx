@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppSidebar } from './components/AppSidebar';
+import { ChatOnlyApp } from './components/ChatOnlyApp';
 import { AgentViewHeader } from './components/AgentViewHeader';
 import { ChatLoadingSkeleton } from './components/LoadingSkeleton';
 import { SessionSearch } from './components/SessionSearch';
@@ -1158,6 +1159,9 @@ function AgentApp() {
 function App() {
   const principal = useAuthPrincipal();
   const isPublicShare = !!getShareTokenFromUrl();
+  if (!isPublicShare && principal?.user.roleIds.includes('chat-only')) {
+    return <ChatOnlyApp key={principal.user.id} userID={principal.user.id} />;
+  }
   const params = new URLSearchParams(window.location.search);
   const requestedView = getAgentViewFromUrl();
   const canOpenRequestedView = principal?.permissions.includes('agent.read')
@@ -1173,7 +1177,7 @@ function App() {
       </div>
     );
   }
-  return <AgentApp />;
+  return <AgentApp key={principal?.user.id ?? 'public'} />;
 }
 
 export default App;

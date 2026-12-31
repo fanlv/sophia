@@ -43,6 +43,12 @@ func (h *Handler) TerminalPrepare(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, "terminal size must be between 2 and 512 columns and between 1 and 256 rows")
 		return
 	}
+	if req.JobID != "" {
+		if current, ok := h.jobService.Get(req.JobID); !ok || !jobViewScope(c).Allows(current) || current.Deleted {
+			httputil.NotFound(c, "job not found")
+			return
+		}
+	}
 	location, err := h.terminalLocation(req)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())

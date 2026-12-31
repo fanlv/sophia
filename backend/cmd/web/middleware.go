@@ -415,7 +415,7 @@ func shareTokenMiddleware(jobSvc job.Service) app.HandlerFunc {
 		}
 
 		j, ok := jobSvc.Get(jobID)
-		if !ok {
+		if !ok || j.Deleted || j.OwnerID == "" {
 			c.JSON(http.StatusNotFound, map[string]string{"error": "job not found"})
 			c.Abort()
 			return

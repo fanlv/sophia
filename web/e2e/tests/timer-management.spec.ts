@@ -612,7 +612,8 @@ test('recovers accepted Jobs and releases ambiguous runs after a real restart', 
       const promptOnly = await json<Execution>(sameUser.context.post(`${endpoint}/${prompt.id}/run`, {
         headers: sameUser.headers, data: { clientRequestId: 'prompt-without-graph-permission' },
       }))
-      await completed(api, prompt.id, promptOnly.id)
+      await completed(sameUser.context, prompt.id, promptOnly.id)
+      expect(await executions(api, prompt.id, promptOnly.id)).toEqual([])
       expect((await sameUser.context.post(`${endpoint}/${repeat.id}/run`, {
         headers: sameUser.headers, data: { clientRequestId: 'graph-without-graph-permission' },
       })).status()).toBe(403)

@@ -53,6 +53,7 @@ type TimerJobReference struct {
 }
 
 type TimerExecution struct {
+	OwnerID       string         `json:"-"`
 	ID            string         `json:"id"`
 	ScheduleID    string         `json:"scheduleId"`
 	Name          string         `json:"name"`

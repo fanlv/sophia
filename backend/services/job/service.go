@@ -29,8 +29,9 @@ type Service interface {
 	// updates the snapshot already shows.
 	GetWithSnapshotSeq(jobID string) (*model.Job, uint64, bool)
 	List() []*model.Job
-	ListGroupChatJobs(before string, limit int) []*model.Job
-	ListHomeChatSessions(confirmed map[string]int64) (running, ended []model.RunningChatSession)
+	ListGroupChatJobs(before string, limit int, scope ViewScope) []*model.Job
+	ListHomeChatSessions(confirmed map[string]int64, scope ViewScope) (running, ended []model.RunningChatSession)
+	ClaimLegacyJob(jobID, ownerID string) (bool, error)
 	ListByAgent(wsID string) []*model.Job
 	// HistoryCleanupCandidates returns old, idle records and the number of
 	// matching records still running or holding queued messages. An empty
@@ -51,7 +52,7 @@ type Service interface {
 	// BEFORE pagination, so hiding them cannot leave the first page empty
 	// when the agent is dominated by scheduled-task Jobs.
 	ListByAgentPaged(wsID, cursor string, limit int, excludeScheduled bool) (summaries []model.JobSummary, nextCursor string, hasMore bool, version int64)
-	ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled, includeActive bool) ([]model.JobSummary, string, bool, int64, []model.JobSummary)
+	ListByEnvironmentPaged(wsID, environmentID, cursor string, limit int, excludeScheduled, includeActive bool, scope ViewScope) ([]model.JobSummary, string, bool, int64, []model.JobSummary)
 	// ObserveJobs returns a global active snapshot plus lifecycle changes after
 	// an opaque process-epoch cursor. It is optimized for notification polling
 	// and does not inherit the user-facing list's pinned/updated pagination.

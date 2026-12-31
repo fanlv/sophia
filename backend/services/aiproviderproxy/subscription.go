@@ -17,10 +17,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
+	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/google/uuid"
@@ -32,19 +32,7 @@ const maxSubscriptionNodes = 1000
 const maxSubscriptionQuotaHeaderSize = 4096
 const maxSubscriptionExpiry = 253_402_300_799 // 9999-12-31T23:59:59Z
 
-var reservedNetworks = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-}
-
-func publicIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.Zone() == "" && ip.IsGlobalUnicast() && !ip.IsPrivate() &&
-		!slices.ContainsFunc(reservedNetworks, func(prefix netip.Prefix) bool { return prefix.Contains(ip) })
-}
+func publicIP(ip netip.Addr) bool { return httputil.IsPublicIP(ip) }
 
 func subscriptionURL(value string) (*url.URL, error) {
 	if len(value) > 8192 {
@@ -65,15 +53,7 @@ func downloadSubscription(ctx context.Context, source string) ([]byte, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	dialer := net.Dialer{Timeout: 6 * time.Second, Control: func(_, addr string, _ syscall.RawConn) error {
-		host, _, _ := net.SplitHostPort(addr)
-		ip, err := netip.ParseAddr(host)
-		if err != nil || !publicIP(ip) {
-			return errors.New("subscription connection blocked: destination is not a public IP address")
-		}
-		return nil
-	}}
-	transport := &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 6 * time.Second}
+	transport := httputil.NewPublicTransport()
 	defer transport.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()

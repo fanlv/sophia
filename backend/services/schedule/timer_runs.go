@@ -32,9 +32,14 @@ func (m *TimerManager) Run(ctx context.Context, id, submission, expectedApproval
 	if !permitted(task.Kind) {
 		return model.TimerExecution{}, fmt.Errorf("%w: %s timer", ErrTimerForbidden, task.Kind)
 	}
-	key := timerExecutionID(id, "manual", submission)
+	actorID := model.TaskPushActor(ctx)
+	legacyKey := timerExecutionID(id, "manual", submission)
+	key := legacyKey
+	if actorID != "" {
+		key = timerExecutionID(id, "manual", actorID+"\x00"+submission)
+	}
 	for _, entry := range ledger.Entries {
-		if entry.ID == key {
+		if entry.ActorID == actorID && (entry.ID == key || entry.ID == legacyKey) {
 			return m.executionRecord(entry), nil
 		}
 	}
@@ -428,6 +433,7 @@ func (m *TimerManager) recordDispatch(scheduleID, entryID, jobID, status string,
 
 func (m *TimerManager) executionRecord(entry model.TimerEntry) model.TimerExecution {
 	out := entry.TimerExecution
+	out.OwnerID = entry.ActorID
 	if entry.Target != nil {
 		cfg := entry.Target.Task
 		cfg.ProviderRevision = entry.Target.AIProviderRevision

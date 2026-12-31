@@ -22,6 +22,7 @@ export interface SessionThoughtLevelState {
 }
 
 export interface AIProviderInfo {
+  modes?: { currentModeId: string; availableModes: { id: string; name: string }[] };
   ai_provider_id: string;
   revision?: string;
   type: string;

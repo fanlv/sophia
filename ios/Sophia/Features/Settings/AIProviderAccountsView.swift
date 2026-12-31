@@ -5,15 +5,15 @@ import UIKit
 struct ManusAPIKeySettingsView: View {
     private let provider = AIProviderAccountEntry(
         id: "manus", name: "Manus", hasRuntime: true, profiles: nil, loginSync: nil,
-        loginImportFile: nil, usage: nil, credentialKind: "api_key", regions: nil, website: nil
+        loginImportFile: nil, usage: true, credentialKind: "api_key", regions: nil, website: nil
     )
 
     var body: some View {
         ScrollView {
-            AIProviderSettingsCard {
-                AIProviderAccountsView(provider: provider)
-            }
-            .padding(16)
+            AIProviderAccountsView(provider: provider)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
         }
         .background(SophiaTheme.canvas)
     }
@@ -45,6 +45,8 @@ struct AIProviderAccountsView: View {
     @State private var clearingCredential = false
     @State private var showsConnection = false
     @State private var loadSequence = 0
+    @State private var didSaveManusKey = false
+    @FocusState private var manusKeyFocused: Bool
 
     private var shared: Bool { provider.profiles == "shared" }
     private var isManus: Bool { provider.id == "manus" }
@@ -61,13 +63,20 @@ struct AIProviderAccountsView: View {
     }
 
     var body: some View {
-        accountContent
+        Group {
+            if isManus {
+                manusContent
+            } else {
+                accountContent
+            }
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: model.currentConnectionGeneration) {
             snapshot = nil
             usage = nil
             usageAccount = nil
             secret = ""
+            didSaveManusKey = false
             await load()
         }
         .onChange(of: refreshKey) { _, _ in Task { await load() } }
@@ -95,6 +104,171 @@ struct AIProviderAccountsView: View {
                             onConfirm: { Task { await mutate("clear_credential") } }) {
             EmptyView()
         }
+    }
+
+    private var manusContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AIProviderSettingsCard {
+                manusStatusRow
+                accountErrors
+                if let snapshot {
+                    aiProviderSettingsDivider()
+                    manusKeyForm(configured: snapshot.configured)
+                }
+            }
+            if usage != nil || !usageError.isEmpty {
+                AIProviderSettingsCard { usageSection }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Link(destination: URL(string: "https://manus.im/app#settings/developers")!) {
+                    HStack(spacing: 10) {
+                        Text("在 Manus 创建 API Key")
+                            .font(.sophia(.control))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right")
+                            .font(.sophia(.detail, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("ai-provider-account-website")
+                aiProviderSettingsDivider()
+                DisclosureGroup {
+                    aiProviderSettingsHint("如果设置了 MANUS_API_KEY_FILE 或 MANUS_API_KEY，Manus 会优先使用它们。")
+                        .padding(.bottom, 12)
+                } label: {
+                    Text("环境变量优先级")
+                        .font(.sophia(.control))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .padding(.vertical, 6)
+                        .frame(minHeight: 44)
+                }
+                .tint(SophiaTheme.secondaryText)
+                .accessibilityIdentifier("manus-key-environment-priority")
+            }
+            .padding(.horizontal, 14)
+            .sophiaRecordListStyle()
+        }
+    }
+
+    private var manusStatusRow: some View {
+        let configured = snapshot?.configured == true
+        let title = snapshot.map { $0.configured ? "已保存 API Key" : "尚未在 Sophia 保存 API Key" }
+            ?? (loadError.isEmpty ? "正在读取密钥状态…" : "读取失败")
+        return HStack(spacing: 10) {
+            Image(systemName: "key.fill")
+                .font(.sophia(.headline, weight: .semibold))
+                .foregroundStyle(configured ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                .frame(width: 40, height: 40)
+                .background(configured ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: .rect(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title.localizedForApp)
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                aiProviderSettingsHint("密钥保存在所选执行环境。")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Button {
+                    Task {
+                        guard !pending else { return }
+                        pending = true
+                        defer { pending = false }
+                        await load()
+                    }
+                } label: {
+                    Label("刷新密钥状态", systemImage: "arrow.clockwise")
+                }
+                .accessibilityIdentifier("ai-provider-account-refresh")
+                if provider.usage == true {
+                    Button { Task { await loadUsage() } } label: {
+                        Label("查看用量", systemImage: "chart.bar")
+                    }
+                    .accessibilityIdentifier("ai-provider-account-usage")
+                }
+                if configured {
+                    Divider()
+                    Button(role: .destructive) { clearingCredential = true } label: {
+                        Label("移除凭据", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("ai-provider-account-clear-credential")
+                }
+            } label: {
+                if pending {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 44, height: 44)
+                } else {
+                    accountIcon("ellipsis")
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(pending)
+            .accessibilityLabel("密钥操作")
+            .accessibilityIdentifier("manus-key-actions")
+        }
+    }
+
+    private func manusKeyForm(configured: Bool) -> some View {
+        let fieldLabel = (configured ? "更换密钥" : "添加密钥").localizedForApp
+        let placeholder = (configured ? "粘贴新 API Key" : "粘贴 API Key").localizedForApp
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                aiProviderSettingsFieldLabel(configured ? "更换密钥" : "添加密钥")
+                    .accessibilityHidden(true)
+                HStack(spacing: 9) {
+                    Image(systemName: "lock")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .accessibilityHidden(true)
+                    SecureField(fieldLabel, text: $secret, prompt: Text(placeholder).foregroundStyle(SophiaTheme.secondaryText))
+                        .textFieldStyle(.plain)
+                        .font(.sophia(.control))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($manusKeyFocused)
+                        .submitLabel(.done)
+                        .onSubmit(saveManusKey)
+                        .disabled(pending)
+                        .accessibilityLabel(fieldLabel)
+                        .accessibilityIdentifier("ai-provider-account-secret")
+                }
+                .sophiaSettingsField(focused: manusKeyFocused)
+            }
+            Button(action: saveManusKey) {
+                Text("保存密钥")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SophiaPrimaryFormButtonStyle())
+            .disabled(!canSaveManusKey)
+            .accessibilityIdentifier("ai-provider-account-save-credential")
+            if didSaveManusKey && loadError.isEmpty {
+                Label("密钥已保存，可以返回对话重新发送消息。", systemImage: "checkmark.circle")
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+            }
+        }
+        .onChange(of: secret) { _, value in
+            if !value.isEmpty { didSaveManusKey = false }
+        }
+    }
+
+    private var canSaveManusKey: Bool {
+        !pending && !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func saveManusKey() {
+        guard canSaveManusKey else { return }
+        let key = secret
+        manusKeyFocused = false
+        Task { await mutate("save_credential", secret: key) }
     }
 
     private var accountContent: some View {
@@ -126,11 +300,7 @@ struct AIProviderAccountsView: View {
                     usageSection
                 }
             }
-            if isManus {
-                aiProviderAccountWebsite(URL(string: "https://manus.im/app#settings/developers"), title: "在 Manus 创建 API Key")
-            } else {
-                aiProviderAccountWebsite(provider.website)
-            }
+            aiProviderAccountWebsite(provider.website)
         }
     }
 
@@ -139,8 +309,7 @@ struct AIProviderAccountsView: View {
         let name = snapshot?.current.email ?? snapshot?.current.username ?? currentUsageIdentity?.email ?? currentUsageIdentity?.username
         let details = [snapshot?.current.plan ?? currentUsageIdentity?.plan, snapshot?.current.method]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        let connected = isManus ? snapshot?.configured == true :
-            snapshot?.current.status == "connected" || (snapshot?.current.status != "signed_out" && availability == "available")
+        let connected = snapshot?.current.status == "connected" || (snapshot?.current.status != "signed_out" && availability == "available")
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 7) {
                 Image(systemName: "person")
@@ -164,7 +333,7 @@ struct AIProviderAccountsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if installed && !isManus {
+                if installed {
                     if snapshot?.current.status == "signed_out" || availability == "needs_authentication" {
                         action("登录", id: "ai-provider-account-connect") { showsConnection = true }
                     } else {
@@ -180,14 +349,7 @@ struct AIProviderAccountsView: View {
                 }
                 readAction("刷新账号", symbol: "arrow.clockwise", id: "ai-provider-account-refresh") { await load() }
             }
-            if let error = snapshot?.currentError, !error.isEmpty {
-                AIProviderSettingsMessageView(kind: .failure, text: error)
-                    .textSelection(.enabled)
-            }
-            if !loadError.isEmpty {
-                AIProviderSettingsMessageView(kind: .failure, text: loadError)
-                    .textSelection(.enabled)
-            }
+            accountErrors
             if provider.id == "agy", let snapshot {
                 aiProviderSettingsHint("Antigravity 的 ACP 服务和 agy CLI 分别登录。")
                 if snapshot.sharedStorage != true {
@@ -197,10 +359,19 @@ struct AIProviderAccountsView: View {
         }
     }
 
-    private func accountStatus(_ snapshot: AIProviderAccountSnapshot) -> String {
-        if isManus {
-            return (snapshot.configured ? "已保存 API Key" : "尚未在 Sophia 保存 API Key").localizedForApp
+    @ViewBuilder
+    private var accountErrors: some View {
+        if let error = snapshot?.currentError, !error.isEmpty {
+            AIProviderSettingsMessageView(kind: .failure, text: error)
+                .textSelection(.enabled)
         }
+        if !loadError.isEmpty {
+            AIProviderSettingsMessageView(kind: .failure, text: loadError)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func accountStatus(_ snapshot: AIProviderAccountSnapshot) -> String {
         if snapshot.current.status == "signed_out" || availability == "needs_authentication" {
             return "需要登录".localizedForApp
         }
@@ -340,10 +511,7 @@ struct AIProviderAccountsView: View {
     private func credentialsSection(_ snapshot: AIProviderAccountSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             aiProviderDirectoryDivider()
-            if isManus {
-                aiProviderSettingsHint("密钥保存在所选执行环境。保存后，请重新发送刚才的消息。")
-            }
-            Text((isManus ? "Manus API Key" : "订阅凭据").localizedForApp).font(.sophia(.control, weight: .semibold))
+            Text("订阅凭据").font(.sophia(.control, weight: .semibold))
             if let regions = provider.regions, !regions.isEmpty {
                 Picker("服务区域", selection: $region) {
                     ForEach(regions, id: \.self) { option in
@@ -352,8 +520,7 @@ struct AIProviderAccountsView: View {
                 }
                 .accessibilityIdentifier("ai-provider-account-region")
             }
-            let prompt = isManus ? (snapshot.configured ? "粘贴新 API Key" : "粘贴 API Key")
-                : (provider.credentialKind == "cookie" ? "OpenCode Go API 密钥或会话 Cookie" : "API 密钥")
+            let prompt = provider.credentialKind == "cookie" ? "OpenCode Go API 密钥或会话 Cookie" : "API 密钥"
             SecureField(prompt.localizedForApp, text: $secret)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
@@ -385,15 +552,12 @@ struct AIProviderAccountsView: View {
                     }
                 }
             }
-            if isManus {
-                aiProviderSettingsHint("如果设置了 MANUS_API_KEY_FILE 或 MANUS_API_KEY，Manus 会优先使用它们。")
-            }
         }
     }
 
     private var usageSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            aiProviderDirectoryDivider()
+            if !isManus { aiProviderDirectoryDivider() }
             if let usageAccount {
                 Text(AppLanguage.localizedFormat("“%@”的用量", usageAccount))
                     .font(.sophia(.control, weight: .semibold))
@@ -409,7 +573,35 @@ struct AIProviderAccountsView: View {
                     }
                 }
                 ForEach(usage.balances ?? []) { balance in
-                    aiProviderSettingsHint(AppLanguage.localizedFormat("可用余额 %@ %@", balance.total, balance.currency))
+                    aiProviderSettingsHint(AppLanguage.localizedFormat("可用余额 %@ %@", balance.total,
+                        balance.currency == "credits" ? "积分".localizedForApp : balance.currency))
+                }
+                if isManus, let name = usage.identity.email ?? usage.identity.username {
+                    aiProviderSettingsHint(name).textSelection(.enabled)
+                }
+                if let detail = usage.manus {
+                    if let id = detail.userID { aiProviderSettingsHint("Manus ID · " + id) }
+                    if let warning = detail.warning {
+                        AIProviderSettingsMessageView(kind: .failure, text: warning)
+                    }
+                    if let changes = detail.changes, !changes.isEmpty {
+                        DisclosureGroup("最近的积分变动".localizedForApp) {
+                            ForEach(Array(changes.enumerated()), id: \.offset) { _, item in
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title ?? item.type)
+                                        Text(Date(timeIntervalSince1970: TimeInterval(item.createdAt)), format: .dateTime.year().month().day().hour().minute())
+                                            .foregroundStyle(SophiaTheme.secondaryText)
+                                    }
+                                    Spacer()
+                                    Text(verbatim: (item.credits > 0 ? "+" : "") + item.credits.formatted())
+                                        .monospacedDigit()
+                                }
+                                .font(.sophia(.detail))
+                            }
+                        }
+                        .accessibilityIdentifier("manus-credit-history")
+                    }
                 }
                 if let spend = usage.spendLimit, let used = spend.used {
                     aiProviderSettingsHint(spendText(used, limit: spend.limit, unit: spend.unit))
@@ -505,6 +697,7 @@ struct AIProviderAccountsView: View {
                 usage = nil
                 usageAccount = nil
                 usageError = ""
+                didSaveManusKey = false
             }
             snapshot = next
             region = next.region ?? provider.regions?.first ?? ""
@@ -554,6 +747,7 @@ struct AIProviderAccountsView: View {
     private func mutate(_ action: String, account: String? = nil, name: String? = nil, secret: String? = nil) async {
         guard !pending, let snapshot else { return }
         pending = true
+        didSaveManusKey = false
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
@@ -570,6 +764,8 @@ struct AIProviderAccountsView: View {
             usageError = ""
             self.secret = ""
             await load()
+            guard generation == model.currentConnectionGeneration else { return }
+            didSaveManusKey = isManus && action == "save_credential" && loadError.isEmpty && self.snapshot?.configured == true
             await onChanged()
             let deletedActiveProfile = action == "delete" && provider.profiles == "isolated" && account == snapshot.activeId
             let changedRuntimeKey = provider.hasRuntime && provider.credentialKind == "api_key"

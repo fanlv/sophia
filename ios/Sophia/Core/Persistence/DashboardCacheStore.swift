@@ -6,6 +6,8 @@ struct DashboardCacheSnapshot: Codable, Sendable {
     let selectedAgentID: String?
     let serverAddress: String
     let credentialNamespace: String?
+    let userID: String?
+    let isChatOnly: Bool?
     let savedAt: Date
 }
 
@@ -104,6 +106,8 @@ actor DashboardCacheStore {
             selectedAgentID: selectedAgentID,
             serverAddress: decodedSnapshot.serverAddress,
             credentialNamespace: decodedSnapshot.credentialNamespace,
+            userID: decodedSnapshot.userID,
+            isChatOnly: decodedSnapshot.isChatOnly,
             savedAt: decodedSnapshot.savedAt
         )
 

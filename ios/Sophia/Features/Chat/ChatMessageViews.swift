@@ -634,6 +634,18 @@ struct AssistantMessageCard<FooterActions: View>: View {
                 }
             }
 
+            if showReplyFooter, let cost = message.roundUsage?.cost {
+                let unit = cost.currency == "credits" ? "积分".localizedForApp : cost.currency
+                let total = cost.amount.formatted(.number.locale(locale))
+                let summary = cost.delta.map {
+                    AppLanguage.localizedFormat("本轮 %@ · 任务累计 %@ %@", $0.formatted(.number.locale(locale)), total, unit)
+                } ?? AppLanguage.localizedFormat("任务累计 %@ %@", total, unit)
+                Text(summary)
+                    .font(.chat(.compact))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("chat-message-round-cost")
+            }
             if showReplyFooter, hasBody || message.roundUsage != nil || showsFooterWithoutBody {
                 replyFooter
             }

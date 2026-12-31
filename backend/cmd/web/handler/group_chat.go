@@ -159,6 +159,7 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	before := string(c.Query("before"))
+	scope := jobViewScope(c)
 	const pageSize = 20
 	var known map[string]string
 	if raw := c.Query("knownJobs"); before == "" && raw != "" {
@@ -167,7 +168,7 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 	}
-	jobs := h.jobService.ListGroupChatJobs(before, pageSize+1)
+	jobs := h.jobService.ListGroupChatJobs(before, pageSize+1, scope)
 	next := ""
 	if len(jobs) > pageSize {
 		jobs = jobs[:pageSize]
@@ -181,14 +182,14 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 	type eventRange struct{ start, tail uint64 }
 	events := make([]eventRange, len(jobs))
 	revision := sha256.New()
-	fmt.Fprintf(revision, "%s:%t\n", next, showHandoffPrompts)
+	fmt.Fprintf(revision, "%s:%s:%t:%t\n", scope.OwnerID, next, scope.ChatOnly, showHandoffPrompts)
 	if before == "" {
 		confirmed, err := h.homeChatConfirmations.List(currentUserID(c))
 		if err != nil {
 			httputil.InternalError(c, err.Error())
 			return
 		}
-		page.RunningSessions, page.EndedSessions = h.jobService.ListHomeChatSessions(confirmed)
+		page.RunningSessions, page.EndedSessions = h.jobService.ListHomeChatSessions(confirmed, scope)
 		h.populateChatSessionAgents(page.RunningSessions)
 		h.populateChatSessionAgents(page.EndedSessions)
 		if err := json.NewEncoder(revision).Encode([2][]model.RunningChatSession{page.RunningSessions, page.EndedSessions}); err != nil {
@@ -233,7 +234,7 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 	}
 	for id := range known {
 		if _, inHead := page.JobVersions[id]; !inHead {
-			if job, ok := h.jobService.Get(id); !ok || job.Deleted || !job.AppearsInGroupChat() {
+			if job, ok := h.jobService.Get(id); !ok || !scope.Allows(job) || job.Deleted || !job.AppearsInGroupChat() {
 				page.DeletedJobs = append(page.DeletedJobs, id)
 			}
 		}
@@ -290,7 +291,7 @@ func (h *Handler) groupChatRunningReply(ctx context.Context, c *app.RequestConte
 	page := groupChatPage{Messages: make([]groupChatMessage, 0)}
 	c.Header("Cache-Control", "no-store")
 	job, ok := h.jobService.Get(jobID)
-	if ok && !job.Deleted && job.Mode == model.JobModeInteractive && job.Status == model.JobStatusRunning {
+	if ok && jobViewScope(c).Allows(job) && !job.Deleted && job.Mode == model.JobModeInteractive && job.Status == model.JobStatusRunning {
 		start, tail := h.jobService.SnapshotSeq(jobID), h.jobService.BufferStats(jobID).NextSeq
 		if run := h.groupChatLiveRun(ctx, jobID, start, tail); run != nil {
 			job.SessionIDs = []string{run.sessionID}
@@ -319,7 +320,7 @@ func (h *Handler) groupChatCompletedMessage(ctx context.Context, c *app.RequestC
 	}
 	page := groupChatPage{Messages: make([]groupChatMessage, 0), ServerTime: time.Now().UnixMilli()}
 	job, ok := h.jobService.Get(jobID)
-	if !ok || job.Deleted || !job.AppearsInGroupChat() || job.HomeChatCompletion.Version != version || job.HomeChatCompletion.SessionID == "" {
+	if !ok || !jobViewScope(c).Allows(job) || job.Deleted || !job.AppearsInGroupChat() || job.HomeChatCompletion.Version != version || job.HomeChatCompletion.SessionID == "" {
 		c.JSON(http.StatusOK, page)
 		return
 	}

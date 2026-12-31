@@ -84,7 +84,7 @@ func (h *Handler) SchedulePreview(ctx context.Context, c *app.RequestContext) {
 		writeTimerError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, scheduleToInfo(task))
+	c.JSON(http.StatusOK, h.visibleScheduleInfo(c, task))
 }
 
 func (h *Handler) ScheduleCreate(ctx context.Context, c *app.RequestContext) {
@@ -98,7 +98,7 @@ func (h *Handler) ScheduleCreate(ctx context.Context, c *app.RequestContext) {
 		writeTimerError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.CreateScheduleResponse{Schedule: scheduleToInfo(task)})
+	c.JSON(http.StatusOK, model.CreateScheduleResponse{Schedule: h.visibleScheduleInfo(c, task)})
 }
 
 func (h *Handler) ScheduleList(ctx context.Context, c *app.RequestContext) {
@@ -109,7 +109,7 @@ func (h *Handler) ScheduleList(ctx context.Context, c *app.RequestContext) {
 	}
 	infos := make([]model.ScheduleInfo, 0, len(tasks))
 	for _, task := range tasks {
-		infos = append(infos, scheduleToInfo(task))
+		infos = append(infos, h.visibleScheduleInfo(c, task))
 	}
 	c.JSON(http.StatusOK, model.ListSchedulesResponse{Schedules: infos})
 }
@@ -120,7 +120,7 @@ func (h *Handler) ScheduleGet(ctx context.Context, c *app.RequestContext) {
 		writeTimerError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, scheduleToInfo(task))
+	c.JSON(http.StatusOK, h.visibleScheduleInfo(c, task))
 }
 
 func (h *Handler) ScheduleUpdate(ctx context.Context, c *app.RequestContext) {
@@ -134,7 +134,23 @@ func (h *Handler) ScheduleUpdate(ctx context.Context, c *app.RequestContext) {
 		writeTimerError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, scheduleToInfo(task))
+	c.JSON(http.StatusOK, h.visibleScheduleInfo(c, task))
+}
+
+func (h *Handler) visibleScheduleInfo(c *app.RequestContext, task *model.ScheduledTask) model.ScheduleInfo {
+	info := scheduleToInfo(task)
+	scope := jobViewScope(c)
+	canView := func(id string) bool {
+		current, ok := h.jobService.Get(id)
+		return ok && !current.Deleted && scope.Allows(current)
+	}
+	if info.LastRunJobID != "" && !canView(info.LastRunJobID) {
+		info.LastRunJobID, info.LastStatus, info.LastTriggerError, info.LastRunAt = "", "", "", nil
+	}
+	if info.LatestJob != nil && !canView(info.LatestJob.JobID) {
+		info.LatestJob = nil
+	}
+	return info
 }
 
 func (h *Handler) ScheduleDelete(ctx context.Context, c *app.RequestContext) {
@@ -168,6 +184,15 @@ func (h *Handler) ScheduleExecutions(ctx context.Context, c *app.RequestContext)
 		writeTimerError(c, err)
 		return
 	}
+	scope := jobViewScope(c)
+	systemOperator := h.authService.SystemOperatorID()
+	records = slices.DeleteFunc(records, func(record model.TimerExecution) bool {
+		if record.JobID == "" {
+			return scope.OwnerID != firstNonEmptyString(record.OwnerID, systemOperator)
+		}
+		current, ok := h.jobService.Get(record.JobID)
+		return !ok || !scope.Allows(current)
+	})
 	if id := c.Query("environmentId"); id != "" {
 		records = slices.DeleteFunc(records, func(record model.TimerExecution) bool {
 			return record.EnvironmentID != id
@@ -190,9 +215,9 @@ func (h *Handler) ScheduleSessions(ctx context.Context, c *app.RequestContext) {
 			continue
 		}
 		j, ok := h.jobService.Get(record.JobID)
-		if !ok || j.Deleted {
+		if !ok || !jobViewScope(c).Allows(j) || j.Deleted {
 			if requested != "" {
-				httputil.NotFound(c, record.DetailsError)
+				httputil.NotFound(c, "scheduled session not found")
 				return
 			}
 			continue

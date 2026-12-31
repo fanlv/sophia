@@ -12,6 +12,7 @@ import (
 	fsmodel "github.com/fanlv/sophia/backend/pkg/fileserver/model"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
 	typepath "github.com/fanlv/sophia/backend/types/path"
@@ -119,6 +120,13 @@ func (h *Handler) jobReferencesUpload(ctx context.Context, job *model.Job, path 
 	if h.transcriptStore == nil {
 		return false
 	}
+	uploads, _ := typepath.UploadsDir()
+	if uploads != "" && hasPathPrefix(path, filepath.Join(uploads, "users")) {
+		ownerDir, err := userUploadsDir(job.OwnerID)
+		if err != nil || ownerDir == uploads || !hasPathPrefix(path, ownerDir) {
+			return false
+		}
+	}
 	same := func(candidate string) bool { return filepath.IsAbs(candidate) && filepath.Clean(candidate) == path }
 	for _, id := range jobAllSessionIDs(job) {
 		messages, err := h.transcriptStore.Load(ctx, job.AgentID, job.ID, id)
@@ -136,6 +144,17 @@ func (h *Handler) jobReferencesUpload(ctx context.Context, job *model.Job, path 
 						return true
 					}
 				}
+			}
+			var images []string
+			if data, err := json.Marshal(message.Extra[msgextra.KeyInputImagePaths]); err == nil && json.Unmarshal(data, &images) == nil {
+				for _, image := range images {
+					if same(image) {
+						return true
+					}
+				}
+			}
+			if message.Role != chatmessage.Assistant {
+				continue
 			}
 			parts, _ := splitMediaReplyParts(message.Content)
 			for _, part := range parts {

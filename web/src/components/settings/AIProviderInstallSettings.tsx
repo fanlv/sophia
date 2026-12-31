@@ -480,18 +480,16 @@ function useProviderRequest(environmentId?: string) {
   }, [t, environmentId]);
 }
 
-const manusAccount: AccountProvider = { id: 'manus', name: 'Manus', has_runtime: true, credential_kind: 'api_key' };
+const manusAccount: AccountProvider = { id: 'manus', name: 'Manus', has_runtime: true, credential_kind: 'api_key', usage: true };
 
 export function ManusAPIKeySettings({ environmentId }: { environmentId?: string }) {
   const request = useProviderRequest(environmentId);
   return (
     <div className="ai-provider-install">
-      <section className="settings-section">
-        <AIProviderAccountsPanel provider={manusAccount} request={request}
-          onChanged={() => window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
-            detail: { aiProviderId: manusAccount.id },
-          }))} />
-      </section>
+      <AIProviderAccountsPanel provider={manusAccount} request={request}
+        onChanged={() => window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
+          detail: { aiProviderId: manusAccount.id },
+        }))} />
     </div>
   );
 }

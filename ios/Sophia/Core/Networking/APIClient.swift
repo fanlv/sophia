@@ -162,6 +162,11 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/auth/me")
     }
 
+    func changeLoginPassword(current: String, new: String) async throws -> AuthPrincipal {
+        try await request(path: "api/v1/auth/password", method: "PUT",
+                          body: LoginPasswordChange(currentPassword: current, newPassword: new))
+    }
+
     func login(username: String, password: String) async throws -> AuthPrincipal {
         let nonce = UUID().uuidString
         do {

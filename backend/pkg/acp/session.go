@@ -346,15 +346,19 @@ func (s *PromptSlot) Release() {
 	<-s.conn.promptSem
 }
 
-// SendPrompt sends the prompt text on the held slot and blocks until the
+// SendPrompt sends text and explicit attachments on the held slot until the
 // AI Provider finishes the turn. The terminal response is returned to the caller:
 // a successful JSON-RPC exchange can still represent an incomplete turn
 // (cancelled, max_tokens, refusal, and so on). Must be called after
 // AcquirePromptSlot and before Release.
-func (s *PromptSlot) SendPrompt(ctx context.Context, text string) (PromptResult, error) {
+func (s *PromptSlot) SendPrompt(ctx context.Context, text string, files ...PromptFile) (PromptResult, error) {
+	blocks, err := s.conn.promptBlocks(text, files)
+	if err != nil {
+		return PromptResult{}, err
+	}
 	return acpsdk.SendRequest[PromptResult](s.conn.conn, ctx, acpsdk.AgentMethodSessionPrompt, acpsdk.PromptRequest{
 		SessionId: s.sid,
-		Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(text)},
+		Prompt:    blocks,
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ const (
 	AdminRoleID        = "admin"
 	MemberRoleID       = "member"
 	ViewerRoleID       = "viewer"
+	ChatOnlyRoleID     = "chat-only"
 	// PersistentCookieMaxAge only controls how long clients retain the cookie.
 	// Auth sessions themselves do not expire and remain valid until explicitly
 	// revoked (logout, password reset/change, user disable, or user deletion).
@@ -70,6 +72,7 @@ const (
 	PermissionRecentDirsRead      Permission = "recent-dirs.read"
 	PermissionRecentDirsWrite     Permission = "recent-dirs.write"
 	PermissionJobRead             Permission = "job.read"
+	PermissionChatUse             Permission = "chat.use"
 	PermissionJobExecute          Permission = "job.execute"
 	PermissionJobManage           Permission = "job.manage"
 	PermissionJobShare            Permission = "job.share"
@@ -108,6 +111,7 @@ var permissionDescriptions = map[Permission]string{
 	PermissionMessagePresetsRead: "查看消息预置", PermissionMessagePresetsWrite: "管理预置消息",
 	PermissionRecentDirsRead: "查看最近目录", PermissionRecentDirsWrite: "记录最近目录",
 	PermissionJobRead: "查看 Job、会话和运行事件", PermissionJobExecute: "创建和控制 Job 运行", PermissionJobManage: "管理 Job", PermissionJobShare: "管理 Job 分享",
+	PermissionChatUse:      "使用分配的 Agent 聊天并查看自己的会话",
 	PermissionWorkflowRead: "查看和校验工作流", PermissionWorkflowWrite: "管理工作流", PermissionWorkflowExecute: "运行工作流",
 	PermissionScheduleRead: "查看定时任务", PermissionScheduleWrite: "管理定时任务", PermissionScheduleExecute: "立即运行定时任务",
 	PermissionFileRead: "浏览和读取文件", PermissionFileWrite: "写入和上传文件", PermissionFileShare: "管理文件分享",
@@ -247,6 +251,17 @@ func (s *Service) load() {
 		role.Permissions = storedRolePermissions(role.Permissions)
 		s.roles[role.ID] = role
 	}
+	if s.roles[ChatOnlyRoleID] == nil {
+		role := chatOnlyRole(time.Now().UTC())
+		for suffix := 2; roleNames[strings.ToLower(role.Name)] != ""; suffix++ {
+			role.Name = fmt.Sprintf("Chat Only (%d)", suffix)
+		}
+		if err := s.repo.SaveRole(role); err != nil {
+			s.setRecovery(err)
+			return
+		}
+		s.roles[role.ID] = role
+	}
 	for _, user := range users {
 		if s.users[user.ID] != nil {
 			s.setRecovery(fmt.Errorf("duplicate user id %s", user.ID))
@@ -284,7 +299,9 @@ func allPermissionIDs() []string {
 	items := permissions()
 	out := make([]string, 0, len(items))
 	for _, item := range items {
-		out = append(out, item.ID)
+		if item.ID != string(PermissionChatUse) {
+			out = append(out, item.ID)
+		}
 	}
 	return out
 }
@@ -307,7 +324,12 @@ func builtInRoles(now time.Time) []*model.Role {
 		{ID: AdminRoleID, Name: "Administrator", Description: "All current and future permissions", Permissions: allPermissionIDs(), BuiltIn: true, Version: 1, CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{ID: MemberRoleID, Name: "Member", Description: "Daily shared-instance use", Permissions: memberPermissions(), BuiltIn: true, Version: 1, CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{ID: ViewerRoleID, Name: "Viewer", Description: "Read-only shared-instance access", Permissions: viewerPermissions(), BuiltIn: true, Version: 1, CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		chatOnlyRole(now),
 	}
+}
+
+func chatOnlyRole(now time.Time) *model.Role {
+	return &model.Role{ID: ChatOnlyRoleID, Name: "Chat Only", Description: "Chat with assigned agents and view your own conversations", Permissions: []string{string(PermissionChatUse)}, BuiltIn: true, Version: 1, CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"}
 }
 
 func (s *Service) Initialize(req model.InitAdminRequest) (string, *model.AuthPrincipal, error) {
@@ -333,7 +355,7 @@ func (s *Service) Initialize(req model.InitAdminRequest) (string, *model.AuthPri
 	now := time.Now().UTC()
 	roles := builtInRoles(now)
 	for _, role := range roles {
-		if _, err := validatePermissions(role.Permissions); err != nil {
+		if _, err := validatePermissions(role.Permissions, role.ID == ChatOnlyRoleID); err != nil {
 			return "", nil, fmt.Errorf("built-in role %s: %w", role.ID, err)
 		}
 	}
@@ -574,6 +596,9 @@ func (s *Service) Logout(token string) error {
 }
 
 func (s *Service) principalLocked(user *model.User, csrf string) (*model.AuthPrincipal, error) {
+	if contains(user.RoleIDs, ChatOnlyRoleID) {
+		return &model.AuthPrincipal{User: userView(user), Permissions: []string{string(PermissionChatUse)}, CSRFToken: csrf}, nil
+	}
 	set := map[string]struct{}{}
 	for _, roleID := range user.RoleIDs {
 		role := s.roles[roleID]
@@ -589,6 +614,7 @@ func (s *Service) principalLocked(user *model.User, csrf string) (*model.AuthPri
 			}
 		}
 	}
+	delete(set, string(PermissionChatUse))
 	permissions := make([]string, 0, len(set))
 	for permission := range set {
 		permissions = append(permissions, permission)
@@ -601,11 +627,41 @@ func (s *Service) principalLocked(user *model.User, csrf string) (*model.AuthPri
 func (s *Service) UserPrincipal(id string) (*model.AuthPrincipal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if err := s.requireReadyLocked(); err != nil {
+		return nil, err
+	}
 	user := s.users[id]
 	if user == nil || user.Status != UserStatusActive {
 		return nil, ErrNotFound
 	}
 	return s.principalLocked(user, "")
+}
+
+// SystemOperatorID identifies the account that initialized this installation.
+// Legacy instance-managed integrations use it when they have no saved actor.
+func (s *Service) SystemOperatorID() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.state != StateReady {
+		return ""
+	}
+	for _, user := range s.users {
+		if user.CreatedBy == "system" && user.Status == UserStatusActive && contains(user.RoleIDs, AdminRoleID) {
+			return user.ID
+		}
+	}
+	return ""
+}
+
+// ActiveSessionPrincipal rechecks long-lived private streams against the
+// same session generation and current role as ordinary requests.
+func (s *Service) ActiveSessionPrincipal(hash string) (*model.AuthPrincipal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.requireReadyLocked(); err != nil {
+		return nil, err
+	}
+	return s.authenticateSessionLocked(hash)
 }
 
 func (s *Service) Permissions() []model.PermissionInfo { return permissions() }
@@ -614,12 +670,22 @@ func (s *Service) HasPermission(principal *model.AuthPrincipal, permission Permi
 	if principal == nil {
 		return false
 	}
+	if IsChatOnly(principal) {
+		return permission == PermissionChatUse
+	}
+	if permission == PermissionChatUse {
+		return false
+	}
 	for _, current := range principal.Permissions {
 		if current == string(permission) {
 			return true
 		}
 	}
 	return false
+}
+
+func IsChatOnly(principal *model.AuthPrincipal) bool {
+	return principal != nil && contains(principal.User.RoleIDs, ChatOnlyRoleID)
 }
 
 func (s *Service) ListUsers() []model.UserView {
@@ -682,6 +748,9 @@ func (s *Service) CreateUser(req model.CreateUserRequest, actor string) (model.U
 	}
 	now := time.Now().UTC()
 	user := &model.User{ID: "user-" + uuid.NewString(), Username: username, DisplayName: displayName(req.DisplayName, username), PasswordHash: string(hash), RoleIDs: uniqueSorted(roles), Status: UserStatusActive, MustChangePassword: true, Version: 1, CreatedAt: now, UpdatedAt: now, CreatedBy: actor, UpdatedBy: actor}
+	if contains(user.RoleIDs, ChatOnlyRoleID) {
+		user.ChatAgentIDs = uniqueSorted(req.ChatAgentIDs)
+	}
 	if err := s.repo.SaveUser(user); err != nil {
 		return model.UserView{}, err
 	}
@@ -726,6 +795,11 @@ func (s *Service) UpdateUser(id string, req model.UpdateUserRequest, actor strin
 		}
 		next.RoleIDs = uniqueSorted(req.RoleIDs)
 	}
+	if !contains(next.RoleIDs, ChatOnlyRoleID) {
+		next.ChatAgentIDs = nil
+	} else if req.ChatAgentIDs != nil {
+		next.ChatAgentIDs = uniqueSorted(req.ChatAgentIDs)
+	}
 	if req.Status != nil {
 		if *req.Status != UserStatusActive && *req.Status != UserStatusDisabled {
 			return model.UserView{}, fmt.Errorf("invalid user status %q", *req.Status)
@@ -734,6 +808,9 @@ func (s *Service) UpdateUser(id string, req model.UpdateUserRequest, actor strin
 	}
 	if !s.hasActiveAdminAfterLocked(&next) {
 		return model.UserView{}, errors.New("at least one active administrator is required")
+	}
+	if next.Status != user.Status || !slices.Equal(next.RoleIDs, user.RoleIDs) || !slices.Equal(next.ChatAgentIDs, user.ChatAgentIDs) {
+		next.SessionGeneration++
 	}
 	next.Version++
 	next.UpdatedAt = time.Now().UTC()
@@ -878,7 +955,7 @@ func (s *Service) CreateRole(req model.CreateRoleRequest, actor string) (model.R
 			return model.Role{}, errors.New("role name already exists")
 		}
 	}
-	perms, err := validatePermissions(req.Permissions)
+	perms, err := validatePermissions(req.Permissions, false)
 	if err != nil {
 		return model.Role{}, err
 	}
@@ -912,7 +989,7 @@ func (s *Service) UpdateRole(id string, req model.UpdateRoleRequest, actor strin
 			return model.Role{}, errors.New("role name already exists")
 		}
 	}
-	perms, err := validatePermissions(req.Permissions)
+	perms, err := validatePermissions(req.Permissions, false)
 	if err != nil {
 		return model.Role{}, err
 	}
@@ -960,7 +1037,7 @@ func (s *Service) validateLocked() error {
 	if len(s.users) == 0 {
 		return errors.New("initialized authentication has no users")
 	}
-	for _, id := range []string{AdminRoleID, MemberRoleID, ViewerRoleID} {
+	for _, id := range []string{AdminRoleID, MemberRoleID, ViewerRoleID, ChatOnlyRoleID} {
 		role := s.roles[id]
 		if role == nil {
 			return fmt.Errorf("missing built-in role %s", id)
@@ -1008,7 +1085,7 @@ func (s *Service) validateLocked() error {
 		return errors.New("no active administrator")
 	}
 	for _, role := range s.roles {
-		if _, err := validatePermissions(role.Permissions); err != nil {
+		if _, err := validatePermissions(role.Permissions, role.ID == ChatOnlyRoleID); err != nil {
 			return fmt.Errorf("role %s: %w", role.ID, err)
 		}
 	}
@@ -1024,7 +1101,11 @@ func (s *Service) requireReadyLocked() error {
 	return ErrUninitialized
 }
 func (s *Service) validateRoleIDsLocked(ids []string) error {
-	for _, id := range uniqueSorted(ids) {
+	ids = uniqueSorted(ids)
+	if contains(ids, ChatOnlyRoleID) && len(ids) != 1 {
+		return errors.New("Chat Only must be the user's only role")
+	}
+	for _, id := range ids {
 		if s.roles[id] == nil {
 			return fmt.Errorf("unknown role %s", id)
 		}
@@ -1118,13 +1199,16 @@ func storedRolePermissions(values []string) []string {
 	return uniqueSorted(permissions)
 }
 
-func validatePermissions(values []string) ([]string, error) {
+func validatePermissions(values []string, chatOnly bool) ([]string, error) {
 	values = uniqueSorted(values)
 	set := map[Permission]bool{}
 	for _, value := range values {
 		p := Permission(value)
 		if _, ok := permissionDescriptions[p]; !ok {
 			return nil, fmt.Errorf("unknown permission %s", value)
+		}
+		if p == PermissionChatUse && !chatOnly {
+			return nil, errors.New("chat.use is reserved for the Chat Only role")
 		}
 		set[p] = true
 	}
@@ -1149,6 +1233,7 @@ func userView(u *model.User) model.UserView {
 	roleIDs := append([]string{}, u.RoleIDs...)
 	return model.UserView{
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, RoleIDs: roleIDs, Status: u.Status,
+		ChatAgentIDs:       slices.Clone(u.ChatAgentIDs),
 		MustChangePassword: u.MustChangePassword, TOTPEnabled: u.TOTP != nil, Version: u.Version,
 		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, CreatedBy: u.CreatedBy, UpdatedBy: u.UpdatedBy,
 	}

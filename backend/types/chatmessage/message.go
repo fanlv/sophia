@@ -36,16 +36,24 @@ type Message struct {
 	Extra                    map[string]any    `json:"extra,omitempty"`
 }
 
+// SessionCost holds the ACP cumulative amount and any known turn increment.
+type SessionCost struct {
+	Amount   float64  `json:"amount"`
+	Currency string   `json:"currency"`
+	Delta    *float64 `json:"delta,omitempty"`
+}
+
 // RoundUsage describes a completed prompt and is stored after its transcript rows.
 type RoundUsage struct {
-	ProviderAccountID        string `json:"providerAccountId,omitempty"`
-	ID                       string `json:"id"`
-	StartedAt                int64  `json:"startedAt"`
-	FinishedAt               int64  `json:"finishedAt"`
-	TotalTokens              int    `json:"totalTokens"`
-	Estimated                bool   `json:"estimated"`
-	TokensPerSecond          *int   `json:"tokensPerSecond,omitempty"`
-	TokensPerSecondEstimated bool   `json:"tokensPerSecondEstimated,omitempty"`
+	Cost                     *SessionCost `json:"cost,omitempty"`
+	ProviderAccountID        string       `json:"providerAccountId,omitempty"`
+	ID                       string       `json:"id"`
+	StartedAt                int64        `json:"startedAt"`
+	FinishedAt               int64        `json:"finishedAt"`
+	TotalTokens              int          `json:"totalTokens"`
+	Estimated                bool         `json:"estimated"`
+	TokensPerSecond          *int         `json:"tokensPerSecond,omitempty"`
+	TokensPerSecondEstimated bool         `json:"tokensPerSecondEstimated,omitempty"`
 }
 
 type ToolCall struct {

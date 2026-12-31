@@ -49,9 +49,10 @@ const (
 // process, captures its stderr, and serializes Prompt calls across sessions
 // (the subprocess supports one active Prompt at a time).
 type Conn struct {
-	runtimeKey   string
-	program      string
-	agentVersion string
+	runtimeKey         string
+	program            string
+	agentVersion       string
+	promptCapabilities acpsdk.PromptCapabilities
 	// --- Process lifecycle ---
 	cmd       *exec.Cmd
 	stderrBuf *syncBuffer
@@ -490,6 +491,7 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 		c.agentVersion = initResp.AIProviderInfo.Version
 	}
 	c.authMethods = initResp.AuthMethods
+	c.promptCapabilities = initResp.AIProviderCapabilities.PromptCapabilities
 
 	// Record resume support so the reconnect path can prefer session/resume
 	// (no history replay) over session/load (replays history via

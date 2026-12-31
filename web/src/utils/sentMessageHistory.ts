@@ -24,6 +24,18 @@ const LOCAL_SENT_MESSAGE_KEY = 'quartet:sent_history';
 const historyListeners = new Set<() => void>();
 let cachedRawHistory: string | null | undefined;
 let cachedHistory: SentMessageHistoryItem[] = [];
+let historyKey: string | undefined;
+let canReadLegacy = false;
+
+export function setLocalSentHistoryAccount(userID?: string, isOriginalOwner = false) {
+  const key = userID ? `${LOCAL_SENT_MESSAGE_KEY}_user:${encodeURIComponent(userID)}` : undefined;
+  if (key === historyKey && canReadLegacy === isOriginalOwner) return;
+  historyKey = key;
+  canReadLegacy = isOriginalOwner;
+  cachedRawHistory = undefined;
+  cachedHistory = [];
+  historyListeners.forEach((listener) => listener());
+}
 
 function safeJsonParse<T>(raw: string): T | null {
   try {
@@ -74,10 +86,12 @@ function readLegacySentMessages(): SentMessageHistoryItem[] {
 }
 
 export function readLocalSentMessages(): SentMessageHistoryItem[] {
+  if (!historyKey) return [];
   try {
-    const raw = localStorage.getItem(LOCAL_SENT_MESSAGE_KEY);
+    const raw = localStorage.getItem(historyKey);
     if (raw !== cachedRawHistory) {
-      cachedHistory = raw === null ? readLegacySentMessages() : parseSentMessages(raw);
+      const legacy = raw === null && canReadLegacy ? localStorage.getItem(LOCAL_SENT_MESSAGE_KEY) : null;
+      cachedHistory = raw === null && canReadLegacy && legacy === null ? readLegacySentMessages() : parseSentMessages(raw ?? legacy);
       cachedRawHistory = raw;
     }
   } catch {
@@ -88,7 +102,7 @@ export function readLocalSentMessages(): SentMessageHistoryItem[] {
 
 export function subscribeToLocalSentMessages(listener: () => void) {
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === LOCAL_SENT_MESSAGE_KEY || event.key === null) listener();
+    if (event.key === historyKey || event.key === null) listener();
   };
   historyListeners.add(listener);
   window.addEventListener('storage', handleStorage);
@@ -99,12 +113,13 @@ export function subscribeToLocalSentMessages(listener: () => void) {
 }
 
 export function appendLocalSentMessage(item: Omit<SentMessageHistoryItem, 'id' | 'ts'>) {
+  if (!historyKey) return;
   const nextItem = { ...item, id: genLocalId(), ts: Date.now() };
   cachedHistory = [nextItem, ...readLocalSentMessages()].slice(0, LOCAL_SENT_MESSAGE_LIMIT);
   try {
     const payload: LocalSentMessagePayload = { v: 1, items: cachedHistory };
     const raw = JSON.stringify(payload);
-    localStorage.setItem(LOCAL_SENT_MESSAGE_KEY, raw);
+    localStorage.setItem(historyKey, raw);
     cachedRawHistory = raw;
   } catch {
     // Keep the new item in the in-memory history if the write fails.

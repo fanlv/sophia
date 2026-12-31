@@ -43,15 +43,16 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(homeBar.buttons["home-agent-title"].exists)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(homeBar.buttons["home-compact-messages"].exists)
         XCTAssertFalse(homeBar.buttons["new-conversation-button"].exists)
-        XCTAssertEqual(homeBar.buttons.count, 2)
+        XCTAssertEqual(homeBar.buttons.count, 3)
 
         let workflow = app.buttons["new-graph-workflow-button"]
         XCTAssertFalse(app.buttons["home-more-menu"].exists)
         var previousFrame: CGRect?
         for identifier in [
             "task-list-button", "new-graph-workflow-button", "home-scheduled-tasks-button", "home-stats-button",
-            "chat-terminal", "chat-agent-files", "home-job-details"
+            "chat-terminal", "chat-agent-files"
         ] {
             let button = app.buttons[identifier]
             XCTAssertTrue(button.exists, identifier)
@@ -64,7 +65,6 @@ final class SophiaUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["chat-terminal"].isEnabled)
         XCTAssertTrue(app.buttons["chat-agent-files"].isEnabled)
-        XCTAssertFalse(app.buttons["home-job-details"].isEnabled)
         workflow.tap()
         let workflowBack = app.navigationBars["创建 Graph Workflow 任务"].buttons["返回"]
         XCTAssertTrue(workflowBack.waitForExistence(timeout: 3))
@@ -95,6 +95,15 @@ final class SophiaUITests: XCTestCase {
         connectionStatus.tap()
         XCTAssertTrue(app.navigationBars["连接状态"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["连接正常"].exists)
+    }
+
+    func testHomeOmitsJobDetails() {
+        launchDashboard()
+        let jobDetails = app.buttons["home-job-details"]
+        XCTAssertFalse(jobDetails.exists)
+
+        openStudioConversationHome()
+        XCTAssertFalse(jobDetails.exists)
     }
 
     func testTaskListNavigationAndAgentFilter() {
@@ -181,7 +190,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.buttons["new-task-terminal"].exists)
         for identifier in [
             "task-list-button", "new-graph-workflow-button", "home-scheduled-tasks-button", "home-stats-button",
-            "chat-terminal", "chat-agent-files", "home-job-details"
+            "chat-terminal", "chat-agent-files"
         ] {
             let button = app.buttons[identifier]
             XCTAssertTrue(button.isHittable)
@@ -398,7 +407,7 @@ final class SophiaUITests: XCTestCase {
 
     private func tapEmptyHomeActionBar() {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
-            dx: app.frame.width - 5, dy: app.buttons["home-job-details"].frame.midY - app.frame.minY
+            dx: app.frame.width - 5, dy: app.buttons["task-list-button"].frame.midY - app.frame.minY
         )).tap()
     }
 
@@ -648,13 +657,13 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 3))
     }
 
-    func testChatEdgeSwipeBackThenOpensStats() {
+    func testWorkflowEdgeSwipeBackToConversationHomeThenOpensStats() {
         launchDashboard()
         openStudioConversationHome()
 
         for _ in 0..<3 {
-            app.buttons["home-job-details"].tap()
-            XCTAssertTrue(app.navigationBars["优化 iOS 交互体验"].buttons["返回"].waitForExistence(timeout: 5))
+            app.openHomeAction("new-graph-workflow-button")
+            XCTAssertTrue(app.navigationBars["创建 Graph Workflow 任务"].buttons["返回"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["home-settings-button"].exists)
 
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))

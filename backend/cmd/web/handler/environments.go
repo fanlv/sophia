@@ -37,8 +37,9 @@ var environmentErrors = []httputil.ErrorMapping{
 }
 
 type environmentPrincipal struct {
-	id    string
-	admin bool
+	id              string
+	admin           bool
+	chatEnvironment string
 }
 
 type environmentPrincipalKey struct{}
@@ -55,6 +56,10 @@ func (h *Handler) withEnvironmentPrincipal(ctx context.Context, c *app.RequestCo
 	return context.WithValue(ctx, environmentPrincipalKey{}, h.environmentPrincipal(c))
 }
 
+func withChatEnvironment(ctx context.Context, id, environmentID string) context.Context {
+	return context.WithValue(ctx, environmentPrincipalKey{}, environmentPrincipal{id: id, chatEnvironment: environmentID})
+}
+
 var errEnvironmentForbidden = errors.New("execution environment permission denied")
 
 func (h *Handler) checkEnvironment(ctx context.Context, id, permission string) error {
@@ -68,9 +73,10 @@ func checkEnvironment(ctx context.Context, service *environments.Service, id, pe
 	if service == nil {
 		return environments.ErrOffline
 	}
-	if p, bound := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal); bound &&
-		!service.Can(id, p.id, permission, p.admin) {
-		return fmt.Errorf("%w: %s for %q", errEnvironmentForbidden, permission, id)
+	if p, bound := ctx.Value(environmentPrincipalKey{}).(environmentPrincipal); bound {
+		if !(permission == environments.Execute && p.chatEnvironment == id) && !service.Can(id, p.id, permission, p.admin) {
+			return fmt.Errorf("%w: %s for %q", errEnvironmentForbidden, permission, id)
+		}
 	}
 	return nil
 }

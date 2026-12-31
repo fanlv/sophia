@@ -23,7 +23,7 @@ function renderChatInput(overrides: Partial<Parameters<typeof ChatInput>[0]> = {
 
 function writeHistory(contents: string[]) {
   localStorage.setItem(
-    'quartet:sent_history',
+    'quartet:sent_history_user:test-admin',
     JSON.stringify({
       v: 1,
       items: contents.map((content, index) => ({

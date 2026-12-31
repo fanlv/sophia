@@ -33,6 +33,7 @@ type JobRepo interface {
 
 type persistedJob struct {
 	*model.Job
+	OwnerID                 string                                `json:"ownerId,omitempty"`
 	HomeChatCompletion      model.HomeChatCompletion              `json:"homeChatCompletion,omitzero"`
 	AgentInstructionsAsset  string                                `json:"agentInstructionsAsset,omitempty"`
 	ActiveClientMessageID   string                                `json:"activeClientMessageId,omitempty"`
@@ -151,6 +152,7 @@ func (r *jobRepo) loadUnlocked(jobID string) (*model.Job, error) {
 func marshalPersistedJob(job *model.Job) ([]byte, error) {
 	return json.Marshal(persistedJob{
 		Job:                     job,
+		OwnerID:                 job.OwnerID,
 		HomeChatCompletion:      job.HomeChatCompletion,
 		AgentInstructionsAsset:  job.AgentInstructionsAsset,
 		ActiveClientMessageID:   job.ActiveClientMessageID,
@@ -177,6 +179,7 @@ func unmarshalPersistedJob(data []byte) (*model.Job, error) {
 		return nil, fmt.Errorf("unsupported job mode %q", stored.Job.Mode)
 	}
 	stored.Job.HomeChatCompletion = stored.HomeChatCompletion
+	stored.Job.OwnerID = stored.OwnerID
 	stored.Job.AgentInstructionsAsset = stored.AgentInstructionsAsset
 	stored.Job.ActiveClientMessageID = stored.ActiveClientMessageID
 	stored.Job.TurnDurationPending = stored.TurnDurationPending

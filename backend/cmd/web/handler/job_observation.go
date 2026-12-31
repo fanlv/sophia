@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -31,6 +32,13 @@ func (h *Handler) JobObservations(ctx context.Context, c *app.RequestContext) {
 		httputil.InternalError(c, err.Error())
 		return
 	}
+	scope := jobViewScope(c)
+	visible := func(id string) bool {
+		current, found := h.jobService.Get(id)
+		return found && scope.Allows(current)
+	}
+	response.ActiveJobs = slices.DeleteFunc(response.ActiveJobs, func(row model.JobSummary) bool { return !visible(row.ID) })
+	response.Changes = slices.DeleteFunc(response.Changes, func(change model.JobObservationEvent) bool { return !visible(change.Job.ID) })
 	h.enrichLegacyGraphObservations(ctx, &response)
 	c.JSON(http.StatusOK, response)
 }

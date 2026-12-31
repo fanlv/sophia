@@ -14,12 +14,14 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/command"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
+	typepath "github.com/fanlv/sophia/backend/types/path"
 	"github.com/google/uuid"
 )
 
@@ -62,6 +64,29 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
+	if req.SessionID != "" && !j.HasSession(req.SessionID) {
+		httputil.NotFound(c, "session not found for job")
+		return
+	}
+	if principal, _ := CurrentPrincipal(c); auth.IsChatOnly(principal) {
+		environmentID, err := h.chatJobEnvironment(principal, j)
+		if err != nil {
+			mapPrepareJobSendError(c, err)
+			return
+		}
+		if req.EnvironmentID != "" || req.Workdir != "" || req.AIProviderType != "" || req.ModelID != "" || req.ACPMode != "" || req.ACPThoughtLevel != "" {
+			httputil.BadRequest(c, "use the assigned Agent's execution settings")
+			return
+		}
+		for _, message := range req.Messages {
+			if len(message.ImageUrls) != 0 || len(message.FileAttachments) != 0 {
+				httputil.BadRequest(c, "chat-only messages cannot include uploads")
+				return
+			}
+		}
+		ctx = withChatEnvironment(ctx, principal.User.ID, environmentID)
+		req.BypassCommand = true
+	}
 	for _, message := range req.Messages {
 		if message.ReplyTo == "" && message.ReplyToSessionID == "" && message.Quote == "" {
 			continue
@@ -79,6 +104,10 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 	}
 	if err := validateFileAttachments(req.Messages); err != nil {
 		httputil.BadRequest(c, err.Error())
+		return
+	}
+	if !h.canSendAttachments(ctx, j, req.Messages) {
+		c.JSON(http.StatusForbidden, map[string]string{"error": "an attachment belongs to another account or is private to Sophia"})
 		return
 	}
 
@@ -200,6 +229,34 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 	}
 
 	writeSubmitMessageResult(c, result)
+}
+
+func (h *Handler) canSendAttachments(ctx context.Context, current *model.Job, messages []model.RequestMessage) bool {
+	uploads, _ := typepath.UploadsDir()
+	userDir, _ := userUploadsDir(current.OwnerID)
+	allowed := func(path string) bool {
+		if !filepath.IsAbs(path) {
+			return true
+		}
+		path = filepath.Clean(path)
+		if uploads != "" && hasPathPrefix(path, uploads) {
+			return userDir != "" && userDir != uploads && hasPathPrefix(path, userDir) || h.jobReferencesUpload(ctx, current, path)
+		}
+		return !isPrivateFilePath(path)
+	}
+	for _, message := range messages {
+		for _, path := range message.ImageUrls {
+			if !allowed(path) {
+				return false
+			}
+		}
+		for _, file := range message.FileAttachments {
+			if !allowed(file.Path) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (h *Handler) sendJobMessageDirect(ctx context.Context, c *app.RequestContext, j *model.Job, req *model.JobMessageRequest, receivedAt time.Time) {
@@ -361,6 +418,7 @@ func (h *Handler) dispatchJobCommand(ctx context.Context, j *model.Job, clientMe
 		Ctx:            ctx,
 		AgentService:   h.agentService,
 		JobService:     h.jobService,
+		JobScope:       job.ViewScope{OwnerID: j.OwnerID},
 		CurrentAgentID: j.AgentID,
 		CurrentJobID:   j.ID,
 	}
@@ -602,6 +660,7 @@ func firstNonEmptyString(values ...string) string {
 }
 
 func validateFileAttachments(messages []model.RequestMessage) error {
+	uploads, _ := typepath.UploadsDir()
 	for i := range messages {
 		for j := range messages[i].FileAttachments {
 			attachment := &messages[i].FileAttachments[j]
@@ -610,7 +669,7 @@ func validateFileAttachments(messages []model.RequestMessage) error {
 			if !filepath.IsAbs(attachment.Path) {
 				return fmt.Errorf("messages[%d].fileAttachments[%d].path must be absolute", i, j)
 			}
-			if !isPathAllowedForServe(attachment.Path) {
+			if !isPathAllowedForServe(attachment.Path) && (uploads == "" || !hasPathPrefix(attachment.Path, uploads)) {
 				return fmt.Errorf("messages[%d].fileAttachments[%d].path is outside allowed directories", i, j)
 			}
 			if attachment.Name == "" {

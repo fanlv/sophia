@@ -56,10 +56,9 @@ type FileAttachment struct {
 	Size     int64  `json:"size,omitempty"`
 }
 
-// AIProviderContent returns the text prompt sent through ACP. Attachments remain
-// structured on RequestMessage for clients and history, while their local
-// paths are also made explicit in the prompt so filesystem-capable AI Providers can
-// consume them without requiring a binary ACP transport.
+// AIProviderContent preserves file references for history, idempotency, and
+// text-only consumers. The ACP transport replaces the generated attachment
+// prefix with content blocks derived from the structured fields.
 func (m RequestMessage) AIProviderContent() string {
 	var prefix strings.Builder
 	for _, imageURL := range m.ImageUrls {

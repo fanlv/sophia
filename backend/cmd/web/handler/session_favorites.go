@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
@@ -18,6 +19,11 @@ func (h *Handler) ListSessionFavorites(_ context.Context, c *app.RequestContext)
 		httputil.InternalError(c, err.Error())
 		return
 	}
+	scope := jobViewScope(c)
+	favorites = slices.DeleteFunc(favorites, func(favorite model.SessionFavorite) bool {
+		current, ok := h.jobService.Get(favorite.JobID)
+		return !ok || !scope.Allows(current)
+	})
 	c.JSON(http.StatusOK, model.SessionFavoritesResponse{Favorites: favorites})
 }
 
@@ -49,5 +55,10 @@ func (h *Handler) SetSessionFavorite(_ context.Context, c *app.RequestContext) {
 		httputil.InternalError(c, err.Error())
 		return
 	}
+	scope := jobViewScope(c)
+	favorites = slices.DeleteFunc(favorites, func(favorite model.SessionFavorite) bool {
+		current, ok := h.jobService.Get(favorite.JobID)
+		return !ok || !scope.Allows(current)
+	})
 	c.JSON(http.StatusOK, model.SessionFavoritesResponse{Favorites: favorites})
 }

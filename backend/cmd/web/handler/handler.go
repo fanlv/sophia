@@ -301,6 +301,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	claimSingleUserJobs(ctx, js, authSvc)
 	sessionFavorites, err := session.NewFavorites(js.Get)
 	if err != nil {
 		return nil, fmt.Errorf("initialize session favorites: %w", err)

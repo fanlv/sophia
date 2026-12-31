@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { canReadMessagePresets, setMessagePresetCacheUser } from './utils/messagePresets';
+import { setLocalSentHistoryAccount } from './utils/sentMessageHistory';
 
 export interface AuthUser {
   id: string;
   username: string;
   displayName: string;
   roleIds: string[];
+  chatAgentIds?: string[];
   status: string;
   mustChangePassword: boolean;
   totpEnabled?: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
+  createdBy?: string;
 }
 
 export interface AuthPrincipal {
@@ -26,6 +29,7 @@ export const AUTH_EXPIRED_EVENT = 'quartet:auth-expired';
 let currentPrincipal: AuthPrincipal | null = null;
 
 export function setAuthPrincipal(principal: AuthPrincipal | null) {
+  setLocalSentHistoryAccount(principal?.user.id, principal?.user.createdBy === 'system');
   if (currentPrincipal?.user.id !== principal?.user.id ||
       currentPrincipal?.csrfToken !== principal?.csrfToken ||
       canReadMessagePresets(currentPrincipal?.permissions) !== canReadMessagePresets(principal?.permissions)) {

@@ -22,6 +22,17 @@ type fileExecutionTarget struct {
 	JobID         string `json:"jobId,omitempty"`
 }
 
+func (h *Handler) fileJob(c *app.RequestContext, id string) (*model.Job, bool) {
+	if shared, ok := getPublicJob(c); ok {
+		return shared, true
+	}
+	if id == "" || h.jobService == nil {
+		return nil, false
+	}
+	current, ok := h.jobService.Get(id)
+	return current, ok && !current.Deleted && jobViewScope(c).Allows(current)
+}
+
 func (h *Handler) fileEnvironment(c *app.RequestContext, target fileExecutionTarget, permission string) (string, bool) {
 	id := firstNonEmptyString(target.EnvironmentID, string(c.Query("environmentId")))
 	jobID := firstNonEmptyString(target.JobID, string(c.Query("jobId")))
@@ -29,22 +40,17 @@ func (h *Handler) fileEnvironment(c *app.RequestContext, target fileExecutionTar
 	var bound string
 	switch {
 	case jobID != "":
-		if h.jobService != nil {
-			if job, ok := h.jobService.Get(jobID); ok && !job.Deleted {
-				bound = h.jobTarget(job, "").environmentID
-				if id != "" && id != bound && job.Mode == model.JobModeInteractive {
-					for _, sessionID := range job.SessionIDs {
-						if h.jobTarget(job, sessionID).environmentID == id {
-							bound = id
-							break
-						}
+		if job, ok := h.fileJob(c, jobID); ok {
+			bound = h.jobTarget(job, "").environmentID
+			if id != "" && id != bound && job.Mode == model.JobModeInteractive {
+				for _, sessionID := range job.SessionIDs {
+					if h.jobTarget(job, sessionID).environmentID == id {
+						bound = id
+						break
 					}
 				}
 			}
-		}
-		// Existing local preview and download URLs may carry only a historical
-		// Job ID. Never accept an explicitly remote scope without its record.
-		if bound == "" && id != "" && id != model.LocalEnvironmentID {
+		} else {
 			httputil.NotFound(c, "file Job not found")
 			return "", false
 		}

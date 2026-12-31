@@ -20,8 +20,9 @@ import (
 // can distinguish "this handler is still mine" from "a newer Run has
 // replaced it".
 type registeredHandler struct {
-	h   aiproviderstream.StreamHandler
-	gen uint64
+	h      aiproviderstream.StreamHandler
+	gen    uint64
+	output PromptOutput
 }
 
 // sdkClient dispatches calls from the AI Provider and routes streaming updates
@@ -102,14 +103,12 @@ func (c *sdkClient) createElicitation(raw json.RawMessage) (any, *acpsdk.Request
 func (c *Conn) SetStreamHandler(sid SessionID, h aiproviderstream.StreamHandler) uint64 {
 	c.client.mu.Lock()
 	defer c.client.mu.Unlock()
-	existing, ok := c.client.handlers[sid]
-	if !ok {
-		existing = &registeredHandler{}
-		c.client.handlers[sid] = existing
+	var gen uint64 = 1
+	if previous := c.client.handlers[sid]; previous != nil {
+		gen = previous.gen + 1
 	}
-	existing.h = h
-	existing.gen++
-	return existing.gen
+	c.client.handlers[sid] = &registeredHandler{h: h, gen: gen}
+	return gen
 }
 
 // ClearStreamHandlerIfGen clears the handler only if the generation still
@@ -124,6 +123,7 @@ func (c *Conn) ClearStreamHandlerIfGen(sid SessionID, gen uint64) {
 	}
 	if existing.gen == gen {
 		existing.h = nil
+		existing.output = PromptOutput{}
 	}
 }
 
@@ -170,7 +170,8 @@ func (c *sdkClient) sessionUpdate(ctx context.Context, sid SessionID, raw json.R
 
 	c.mu.Lock()
 	var handler aiproviderstream.StreamHandler
-	if registered := c.handlers[sid]; registered != nil {
+	registered := c.handlers[sid]
+	if registered != nil {
 		handler = registered.h
 	}
 	c.mu.Unlock()
@@ -197,6 +198,16 @@ func (c *sdkClient) sessionUpdate(ctx context.Context, sid SessionID, raw json.R
 		var content textContent
 		if err := json.Unmarshal(update.Content, &content); err != nil {
 			return acpsdk.NewInvalidParams(err.Error())
+		}
+		if content.Type == "resource_link" && update.Kind == "agent_message_chunk" {
+			var link ResourceLink
+			if json.Unmarshal(update.Content, &link) == nil && link.URI != "" {
+				c.mu.Lock()
+				if len(registered.output.Links) < 128 {
+					registered.output.Links = append(registered.output.Links, link)
+				}
+				c.mu.Unlock()
+			}
 		}
 		if content.Type == "text" {
 			if update.Kind == "agent_message_chunk" {
@@ -232,6 +243,11 @@ func (c *sdkClient) sessionUpdate(ctx context.Context, sid SessionID, raw json.R
 			handler.OnToolCallUpdate(update.ToolCallID, content, status)
 		}
 	case "usage_update":
+		if cost := updateCost(raw); cost != nil {
+			c.mu.Lock()
+			registered.output.Cost = cost
+			c.mu.Unlock()
+		}
 		if update.Used > 0 {
 			handler.OnTokenUsage(update.Used)
 			logger.Debugf(ctx, "[ACP] usage_update: sid=%s used=%d", sid, update.Used)

@@ -41,6 +41,7 @@ const (
 	EnvKeyMaxACPAIProviders       = "SOPHIA_MAX_ACP_AI_PROVIDERS"  // maximum number of cached ACP provider instances
 	EnvKeyCertsDir                = "SOPHIA_CERTS_DIR"             // dir holding cert.pem/key.pem; defaults to LOCAL_MEMORY/sophia/certs
 	EnvKeyEnableHTTPS             = "SOPHIA_ENABLE_HTTPS"          // truthy (1/true/yes) enables HTTPS when TLS certificates are available
+	EnvKeyManusFileLinkRoot       = "MANUS_FILE_LINK_ROOT"         // restrict Manus ACP local file links to the execution host's upload store
 	EnvKeyCodexPath               = "CODEX_PATH"                   // Codex executable selected by the adapter and one-shot CLI
 	EnvKeyCodexHome               = "CODEX_HOME"                   // Codex credential, configuration and session directory
 	EnvKeyCodexAPIKey             = "CODEX_API_KEY"                // Codex API-key override

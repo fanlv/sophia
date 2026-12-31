@@ -27,6 +27,19 @@ var agentErrorMappings = []httputil.ErrorMapping{
 
 func (h *Handler) AgentList(ctx context.Context, c *app.RequestContext) {
 	principal, _ := CurrentPrincipal(c)
+	if auth.IsChatOnly(principal) {
+		entries, _ := h.agents.List()
+		agents := make([]model.AgentSummary, 0, len(principal.User.ChatAgentIDs))
+		for _, entry := range entries {
+			if chatAgentAllowed(principal, entry.Config.ID) {
+				item := entry.Summary()
+				agents = append(agents, model.AgentSummary{ID: item.ID, Title: item.Title, AvatarURL: item.AvatarURL, Color: item.Color, IsMain: item.IsMain})
+			}
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, model.ListAgentsResponse{Agents: agents})
+		return
+	}
 	if !h.authService.HasPermission(principal, auth.PermissionConfigRead) &&
 		!h.authService.HasPermission(principal, auth.PermissionAgentRead) &&
 		!h.authService.HasPermission(principal, auth.PermissionJobExecute) &&
@@ -250,7 +263,7 @@ func (h *Handler) MainAgentLogo(ctx context.Context, c *app.RequestContext) {
 
 func (h *Handler) AgentAvatar(_ context.Context, c *app.RequestContext) {
 	principal, _ := CurrentPrincipal(c)
-	if !h.authService.HasPermission(principal, auth.PermissionJobRead) &&
+	if !chatAgentAllowed(principal, c.Param("id")) && !h.authService.HasPermission(principal, auth.PermissionJobRead) &&
 		!h.authService.HasPermission(principal, auth.PermissionAgentRead) &&
 		!h.authService.HasPermission(principal, auth.PermissionConfigRead) &&
 		!h.authService.HasPermission(principal, auth.PermissionWorkflowRead) {

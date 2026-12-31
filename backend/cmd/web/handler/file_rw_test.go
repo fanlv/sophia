@@ -101,7 +101,7 @@ func TestIsPathInAllowedRegion(t *testing.T) {
 	}{
 		{"empty rejected", "", false},
 		{"under LOCAL_MEMORY accepted", filepath.Join(memoryRoot, "notes.md"), true},
-		{"under uploads accepted", filepath.Join(uploadsDir, "a.bin"), true},
+		{"raw upload access rejected", filepath.Join(uploadsDir, "a.bin"), false},
 		{"under agent root accepted", filepath.Join(wsRoot, "src", "main.go"), true},
 		{"under HOME accepted", filepath.Join(homeRoot, "code", "main.go"), true},
 		{"outside every root rejected", filepath.Join(stranger, "secret"), false},

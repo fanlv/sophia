@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -32,7 +33,9 @@ func (h *Handler) SearchSessionMessages(ctx context.Context, c *app.RequestConte
 		}
 		after = &position
 	}
-	results, next, err := session.SearchMessages(ctx, h.transcriptStore, h.jobService.List(), query, after)
+	scope := jobViewScope(c)
+	jobs := slices.DeleteFunc(h.jobService.List(), func(j *model.Job) bool { return !scope.Allows(j) })
+	results, next, err := session.SearchMessages(ctx, h.transcriptStore, jobs, query, after)
 	if err != nil {
 		if errors.Is(err, session.ErrSearchPositionChanged) || errors.Is(err, repository.ErrMessagePageChanged) {
 			httputil.Conflict(c, err.Error())

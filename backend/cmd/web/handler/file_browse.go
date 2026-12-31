@@ -251,7 +251,7 @@ func (h *Handler) FileExists(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	if environmentID != model.LocalEnvironmentID {
+	if environmentID != model.LocalEnvironmentID && !h.localSessionAttachment(c, c.Query("jobId"), cleaned) {
 		var info daemon.FileInfo
 		err := h.environments.Call(ctx, environmentID, daemon.Request{Operation: daemon.OpStat, Path: cleaned}, &info)
 		if errors.Is(err, environments.ErrOffline) || errors.Is(err, environments.ErrInactive) {
@@ -261,7 +261,7 @@ func (h *Handler) FileExists(ctx context.Context, c *app.RequestContext) {
 		c.JSON(http.StatusOK, map[string]any{"code": 0, "exists": err == nil && !info.Dir})
 		return
 	}
-	sb := fileReaderForPath(cleaned, true)
+	sb := h.conversationFileReader(ctx, c, cleaned, c.Query("jobId"), false)
 	if sb == nil {
 		// Refuse to leak existence of files outside the whitelist. Returning
 		// exists:false is intentional — a forbidden signal would let a caller
