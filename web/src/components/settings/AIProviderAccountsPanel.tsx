@@ -159,7 +159,9 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       setUsageError('');
       await load();
       const deletedActiveProfile = action === 'delete' && provider.profiles === 'isolated' && body.account_id === snapshot.active_id;
-      onChanged?.(action === 'select' || deletedActiveProfile || provider.id === 'deepseek');
+      const changedRuntimeKey = provider.has_runtime && provider.credential_kind === 'api_key'
+        && (action === 'save_credential' || action === 'clear_credential');
+      onChanged?.(action === 'select' || deletedActiveProfile || changedRuntimeKey);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

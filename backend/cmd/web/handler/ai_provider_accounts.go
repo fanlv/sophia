@@ -73,7 +73,7 @@ func (h *Handler) AIProviderAccountMutate(ctx context.Context, c *app.RequestCon
 	entry, _ := catalog.FindAccountEntry(provider)
 	deleteProfile := req.Action == "delete" && entry.Profiles == "isolated"
 	affectsRuntime := req.Action == "select" || deleteProfile ||
-		provider == "deepseek" && (req.Action == "save_credential" || req.Action == "clear_credential")
+		accounts.ChangesRuntimeCredential(entry, req.Action)
 	if env := remoteProviderEnvironment(c); env != "" {
 		if affectsRuntime {
 			release, ok := h.acquireRemoteProviderSettingsWrite(ctx, c, env, provider, provider != "agy" && !deleteProfile)

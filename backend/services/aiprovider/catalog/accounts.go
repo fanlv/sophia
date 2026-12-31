@@ -19,6 +19,7 @@ func AccountDirectory() []model.AIProviderAccountEntry {
 		{ID: "copilot", Name: "GitHub Copilot", HasRuntime: true, Usage: true, Website: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli"},
 		{ID: "glm-coding-plan", Name: "GLM Coding Plan", Usage: true, CredentialKind: "api_key", Regions: []string{"international", "china"}, Website: "https://docs.z.ai/devpack/overview"},
 		{ID: "deepseek", Name: "DeepSeek API", HasRuntime: true, Usage: true, CredentialKind: "api_key", Website: "https://api-docs.deepseek.com/api/get-user-balance/"},
+		{ID: "manus", Name: "Manus", HasRuntime: true, CredentialKind: "api_key", Website: "https://open.manus.im/docs/v2/authentication"},
 	}
 }
 

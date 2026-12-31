@@ -285,7 +285,7 @@ func (s *providerState) mutateAccount(ctx context.Context, id string, input mode
 	entry, _ := catalog.FindAccountEntry(id)
 	deleteProfile := input.Action == "delete" && entry.Profiles == "isolated"
 	affectsRuntime := input.Action == "select" || deleteProfile ||
-		id == "deepseek" && (input.Action == "save_credential" || input.Action == "clear_credential")
+		accounts.ChangesRuntimeCredential(entry, input.Action)
 	if !affectsRuntime {
 		return s.accounts.Mutate(ctx, id, input)
 	}

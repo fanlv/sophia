@@ -86,7 +86,9 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 		return Runner{}, err
 	}
 	state.proxy = aiproviderproxy.NewAt(ctx, filepath.Join(stateDir, "proxy"))
-	state.probe = probe.NewMemoryCacheService(state.GetACPEnvVars)
+	// Match the local installer. Keep configured proxies, but leave saved
+	// account credentials out of downloaded install and upgrade scripts.
+	state.probe = probe.NewMemoryCacheService(state.environment)
 	state.versions = versioncheck.NewService(state.catalog, state.GetACPEnvVars)
 	state.auth = authentication.NewService(ctx, state.catalog, state, state.probe, func(id string) (func(), bool) {
 		_, release, err := acp.TrackRuntimeOperation(ctx, id)

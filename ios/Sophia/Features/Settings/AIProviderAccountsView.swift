@@ -536,7 +536,9 @@ struct AIProviderAccountsView: View {
             await load()
             await onChanged()
             let deletedActiveProfile = action == "delete" && provider.profiles == "isolated" && account == snapshot.activeId
-            if action == "select" || deletedActiveProfile || provider.id == "deepseek" {
+            let changedRuntimeKey = provider.hasRuntime && provider.credentialKind == "api_key"
+                && (action == "save_credential" || action == "clear_credential")
+            if action == "select" || deletedActiveProfile || changedRuntimeKey {
                 await model.refreshAIProviderCatalog()
             }
         } catch {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,15 +167,28 @@ func (s *Service) Environment(id string) map[string]string {
 	if entry.Profiles == "isolated" && state.ActiveID != "" {
 		return s.profileEnvironment(id, state.ActiveID, env)
 	}
-	if id == "deepseek" && state.Secret != "" && effectiveValue(env, "DEEPSEEK_API_KEY") == "" {
-		out := make(map[string]string, len(env)+1)
-		for key, value := range env {
-			out[key] = value
+	var key string
+	switch id {
+	case "deepseek":
+		key = "DEEPSEEK_API_KEY"
+	case "manus":
+		if effectiveValue(env, "MANUS_API_KEY_FILE") != "" {
+			return env
 		}
-		out["DEEPSEEK_API_KEY"] = state.Secret
+		key = "MANUS_API_KEY"
+	}
+	if key != "" && state.Secret != "" && effectiveValue(env, key) == "" {
+		out := make(map[string]string, len(env)+1)
+		maps.Copy(out, env)
+		out[key] = state.Secret
 		return out
 	}
 	return env
+}
+
+// ChangesRuntimeCredential reports whether a credential change affects the ACP runtime.
+func ChangesRuntimeCredential(entry model.AIProviderAccountEntry, action string) bool {
+	return entry.HasRuntime && entry.CredentialKind == "api_key" && (action == "save_credential" || action == "clear_credential")
 }
 
 func (s *Service) profileEnvironment(provider, id string, env map[string]string) map[string]string {
