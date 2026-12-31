@@ -283,10 +283,6 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .group-chat-timeline-region:has(.user-message-navigation) .group-chat-rows--compact {
-    padding-inline-end: var(--user-message-navigation-width);
-  }
-
   .group-chat-preview,
   .group-chat-preview-row > .message-action-btn {
     min-block-size: var(--touch-target-size);

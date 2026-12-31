@@ -665,23 +665,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
             compactMessages: model.usesCompactHomeMessages
         )
         return GeometryReader { geometry in
-            let horizontalPadding = SophiaChatMetrics.timelineHorizontalPadding
-            let hasNavigator = isVisible && canRead &&
-                (!history.userLinks.isEmpty || (nextCursor != nil && loadContext.connected))
-            let trailingPadding = rowPresentation.compactMessages && hasNavigator
-                ? max(horizontalPadding, ChatUserMessageNavigator.buttonWidth)
-                : horizontalPadding
-            let contentWidth = max(0, geometry.size.width - horizontalPadding - trailingPadding)
             let compact = geometry.size.height < 400
             VStack(spacing: 0) {
                 if !cards.isEmpty {
                     runningSessionsBar(cards)
                 }
                 GeometryReader { viewport in
-                    timelineView(width: contentWidth, viewportHeight: viewport.size.height,
-                                 leadingPadding: horizontalPadding, trailingPadding: trailingPadding,
-                                 presentation: rowPresentation,
-                                 previews: previews)
+                    timelineView(viewportSize: viewport.size, presentation: rowPresentation, previews: previews)
                 }
                 .overlay {
                     if history.rows.isEmpty, previews.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
@@ -713,7 +703,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                             VStack(alignment: .leading, spacing: 0) { sendErrorNotice(sendError) }
                         }
                         .font(.chat(.detail))
-                        .padding(.horizontal, horizontalPadding)
+                        .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
                     }
                     composer
                         .tracksChatComposerVisibility()
@@ -885,9 +875,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func timelineView(
-        width: CGFloat, viewportHeight: CGFloat, leadingPadding: CGFloat, trailingPadding: CGFloat, presentation: RowPresentation,
-        previews: [LocalMessage]
+        viewportSize: CGSize, presentation: RowPresentation, previews: [LocalMessage]
     ) -> some View {
+        let horizontalPadding = SophiaChatMetrics.timelineHorizontalPadding
+        let width = max(0, viewportSize.width - 2 * horizontalPadding)
         let rows = visibleRows
         let compactMessages = presentation.compactMessages
         return ScrollViewReader { reader in
@@ -932,8 +923,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                             }
                         }
                     }
-                    .padding(.leading, leadingPadding)
-                    .padding(.trailing, trailingPadding)
+                    .padding(.horizontal, horizontalPadding)
                     .padding(.vertical, 14)
                     .frame(maxWidth: .infinity)
 
@@ -941,7 +931,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
                 // Lay out short histories at the bottom of the measured viewport.
                 // SwiftUI's undersized-content inset can lag behind a keyboard resize.
-                .frame(minHeight: viewportHeight, alignment: .bottom)
+                .frame(minHeight: viewportSize.height, alignment: .bottom)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(isFollowing ? .bottom : nil, for: .sizeChanges)

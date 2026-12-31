@@ -56,6 +56,27 @@ test('group chat keeps the latest message aligned through a keyboard viewport re
   await expect(page.getByTestId('timeline-back-to-bottom')).toHaveCount(0)
 })
 
+test('mobile compact chat aligns user previews with full messages', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.route(isGroupChat, route => route.fulfill({
+    json: { messages: messages(1, 2), nextCursor: '', revision: 'compact' },
+  }))
+  const timeline = await openGroupChat(page)
+  const navigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
+  await expect(navigator).toBeVisible()
+
+  const row = timeline.locator('[data-user-message-id]').last()
+  const fullRight = await row.locator('.user-bubble').evaluate(node => node.getBoundingClientRect().right)
+  await page.getByRole('button', { name: 'Compact view', exact: true }).click()
+
+  const preview = row.locator('.group-chat-preview')
+  const compactRight = await preview.locator('.group-chat-preview-body').evaluate(node => node.getBoundingClientRect().right)
+  expect(compactRight).toBeCloseTo(fullRight, 0)
+  await expect(navigator).toBeVisible()
+  await preview.click()
+  await expect(preview).toHaveAttribute('aria-expanded', 'true')
+})
+
 test('group chat opens the message navigator from the side marks and pages on scroll', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 })
   const requests: string[] = []

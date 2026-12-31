@@ -73,7 +73,7 @@ struct ChatUserMessageNavigator: View {
         var visibleID: String
     }
 
-    static let buttonWidth: CGFloat = 44
+    private static let buttonWidth: CGFloat = 44
     private static let buttonHeight: CGFloat = 72
     private static let panelPadding: CGFloat = 5
     private static let panelMargin: CGFloat = 6

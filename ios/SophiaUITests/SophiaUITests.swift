@@ -441,6 +441,25 @@ final class SophiaUITests: XCTestCase {
         app.buttons["job-delete-cancel"].tap()
     }
 
+    func testCompactGroupChatAlignsUserPreviewToTrailingMargin() {
+        app.launchArguments = ["--ui-testing-group-chat-history"]
+        app.launch()
+
+        let timeline = app.scrollViews["group-chat-timeline"]
+        let navigator = app.buttons["group-chat-user-message-navigation"]
+        XCTAssertTrue(navigator.waitForExistence(timeout: 5))
+        app.buttons["home-compact-messages"].tap()
+
+        let preview = timeline.buttons["group-chat-preview-job-30:session-30:message-30"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(timeline.frame.maxX - preview.frame.maxX, 14, accuracy: 1)
+        XCTAssertTrue(navigator.isHittable)
+
+        preview.tap()
+        let openConversation = timeline.buttons["group-chat-open-job-30:session-30:message-30"]
+        XCTAssertTrue(openConversation.waitForExistence(timeout: 3))
+    }
+
     func testGroupChatNavigatorLoadsEarlierMessagesOnScroll() {
         app.launchArguments = ["--ui-testing-group-chat-history"]
         app.launch()
