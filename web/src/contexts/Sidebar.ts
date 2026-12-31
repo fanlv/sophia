@@ -9,6 +9,7 @@ interface SidebarToolAction {
 }
 
 export interface SidebarToolActions {
+  compactView?: { pressed: boolean; onClick: () => void };
   onOpenTaskList?: () => void;
   onOpenTerminal?: () => void;
   files?: SidebarToolAction;

@@ -1,3 +1,4 @@
+import { List } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -297,6 +298,15 @@ export function AppSidebar({
 
   const toggleLabel = t(isDrawer ? 'chat.headerActions.closeNavigation'
     : collapsed ? 'chat.headerActions.expandNavigation' : 'chat.headerActions.collapseNavigation');
+  const compactView = isGroupChat ? toolActions?.compactView : undefined;
+  const compactViewLabel = t('groupChat.compact.toggle');
+  const compactViewButton = compactView && (
+    <button type="button" className="app-sidebar-icon-button app-sidebar-compact-view"
+      aria-label={compactViewLabel} title={compactViewLabel} aria-pressed={compactView.pressed} onClick={compactView.onClick}>
+      <List size={16} aria-hidden="true" />
+      {isDrawer && compactViewLabel}
+    </button>
+  );
   const content = (
     <div className="app-sidebar-inner" data-collapsed={collapsed || undefined}>
       <div className="app-sidebar-header">
@@ -311,9 +321,12 @@ export function AppSidebar({
       </div>
       <div className="app-sidebar-scroll">
         <nav className="app-sidebar-pages" aria-label={navigationLabel}>
-          {onOpenGroupChat && (
-            <SidebarButton icon="chat" label={t('groupChat.title')} onClick={onOpenGroupChat}
-              aria-current={isGroupChat ? 'page' : undefined} />
+          {(onOpenGroupChat || (!isDrawer && compactViewButton)) && (
+            <div className="app-sidebar-home-actions">
+              {onOpenGroupChat && <SidebarButton icon="chat" label={t('groupChat.title')} onClick={onOpenGroupChat}
+                aria-current={isGroupChat ? 'page' : undefined} />}
+              {!isDrawer && compactViewButton}
+            </div>
           )}
           {onOpenSessionSearch && (
             <SidebarButton icon="search" label={t('sessionSearch.title')} onClick={onOpenSessionSearch}
@@ -360,6 +373,7 @@ export function AppSidebar({
             {content}
           </aside>
         )}
+        {isDrawer && compactViewButton}
         {children}
         {canManageSystem && restart.confirmOpen && (
           <ConfirmDialog

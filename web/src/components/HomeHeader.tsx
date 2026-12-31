@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
-import { SidebarContext } from '../contexts/Sidebar';
+import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
 import type { JobListCache } from '../hooks/useJobList';
 import type { TerminalTarget } from '../types/terminal';
 import { AgentAvatar } from './AgentAvatar';
@@ -24,6 +24,7 @@ interface HomeHeaderProps {
   refreshKey?: number;
   jobListCache?: JobListCache;
   viewTitle?: string;
+  compactView?: SidebarToolActions['compactView'];
   onOpenTaskList?: () => void;
 }
 
@@ -49,6 +50,7 @@ export function HomeHeader({
   refreshKey,
   jobListCache,
   viewTitle,
+  compactView,
   onOpenTaskList,
 }: HomeHeaderProps) {
   const principal = useAuthPrincipal();
@@ -105,6 +107,7 @@ export function HomeHeader({
       )}
 
       <SidebarToolRegistration
+        compactView={compactView}
         onOpenTaskList={onOpenTaskList}
         onOpenTerminal={canOpenTerminal && terminalTarget ? () => {
           const terminalEnvironmentId = terminalTarget.environmentId || environmentId;

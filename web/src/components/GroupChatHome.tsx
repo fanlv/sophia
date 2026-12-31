@@ -1,4 +1,4 @@
-import { ChevronDown, List, Paperclip, Play, Trash2 } from 'lucide-react';
+import { ChevronDown, Paperclip, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -852,16 +852,9 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         environmentId={targetEnvironmentId}
         terminalTarget={terminalTarget}
         jobListCache={taskList.cache}
+        compactView={canRead || canExecute ? { pressed: compactMessages, onClick: toggleCompactMessages } : undefined}
         onOpenTaskList={canRead ? taskList.open : undefined}
       />
-      {(canRead || canExecute) && (
-        <div className="group-chat-view-bar">
-          <button type="button" className="group-chat-button group-chat-view-toggle" aria-pressed={compactMessages} onClick={toggleCompactMessages}>
-            <List size={16} aria-hidden="true" />
-            {t('groupChat.compact.toggle')}
-          </button>
-        </div>
-      )}
       {canRead && (
         <ServerClockProvider getServerNow={getServerNow}>
           <RunningChatSessions cards={sessionCards} stale={!!loadError || !head}
