@@ -15,6 +15,8 @@ const pendingLabels = {
   quota_dispatch_waiting: 'groupChat.runningSessions.quotaDispatchWaiting',
 } as const;
 
+type SessionConfirmation = { card: ChatSessionCard; index: number; saved?: boolean };
+
 function scrollPreview(preview: HTMLDivElement | null, direction: -1 | 1) {
   const firstCard = preview?.firstElementChild;
   const nextCard = firstCard?.nextElementSibling;
@@ -28,29 +30,39 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   cards: ChatSessionCard[];
   stale: boolean;
   onSelect: (card: ChatSessionCard) => void;
-  onConfirm: (card: ChatSessionCard) => Promise<boolean>;
+  onConfirm: (cards: ChatSessionCard[], signal: AbortSignal) => Promise<{ saved: Set<string>; error: string }>;
 }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
-  const [confirmations, setConfirmations] = useState<{ card: ChatSessionCard; index: number; saved: boolean }[]>([]);
-  const hideTimers = useRef<Set<number> | null>(null);
+  const [confirmations, setConfirmations] = useState<SessionConfirmation[]>([]);
+  const [confirmationError, setConfirmationError] = useState('');
+  const confirmationScope = useRef<{ controller: AbortController; timers: Set<number> } | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const hasBrowsedPreview = useRef(false);
   const [{ canScrollBack, canScrollForward }, setScrollEdges] = useState({ canScrollBack: false, canScrollForward: false });
+  const confirmationById = new Map(confirmations.map(item => [item.card.id, item]));
   const visibleCards = [...cards];
+  const visibleJobIds = new Set(cards.map(card => card.session.jobId));
   for (const { card, index } of [...confirmations].sort((a, b) => a.index - b.index)) {
-    if (!visibleCards.some(current => current.session.jobId === card.session.jobId)) visibleCards.splice(index, 0, card);
+    if (visibleJobIds.has(card.session.jobId)) continue;
+    visibleCards.splice(index, 0, card);
+    visibleJobIds.add(card.session.jobId);
   }
+  const hasEndedCards = visibleCards.some(card => card.ended);
+  const confirmableCards = visibleCards.flatMap((card, index) =>
+    card.ended && card.session.completionVersion && !confirmationById.has(card.id) ? [{ card, index }] : []);
   const cardCount = visibleCards.length;
   const hasOverflow = cardCount > 1 && (canScrollBack || canScrollForward);
-  const title = visibleCards.some(card => card.ended) ? t('groupChat.runningSessions.activity') : stale
+  const title = hasEndedCards ? t('groupChat.runningSessions.activity') : stale
     ? t('groupChat.runningSessions.staleCount', { count: cardCount }) : t('groupChat.runningSessions.title');
 
   useEffect(() => {
+    const controller = new AbortController();
     const timers = new Set<number>();
-    hideTimers.current = timers;
+    confirmationScope.current = { controller, timers };
     return () => {
-      hideTimers.current = null;
+      confirmationScope.current = null;
+      controller.abort();
       timers.forEach(timer => window.clearTimeout(timer));
     };
   }, []);
@@ -90,28 +102,32 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
 
   const stopAutoPreview = () => { hasBrowsedPreview.current = true; };
 
-  const hideCard = async (card: ChatSessionCard, index: number) => {
+  const hideCards = async (items: SessionConfirmation[]) => {
+    const scope = confirmationScope.current;
+    if (!scope || items.length === 0) return;
     stopAutoPreview();
-    setConfirmations(previous => [...previous, { card, index, saved: false }]);
-    const saved = await onConfirm(card);
-    const timers = hideTimers.current;
-    if (!timers) return;
-    const clearConfirmation = () => setConfirmations(previous => previous.filter(item => item.card.id !== card.id));
-    if (!saved) {
-      clearConfirmation();
-      return;
-    }
-    setConfirmations(previous => previous.map(item => item.card.id === card.id ? { ...item, saved } : item));
+    setConfirmationError('');
+    setConfirmations(previous => [...previous, ...items]);
+    const { signal } = scope.controller;
+    const { saved, error } = await onConfirm(items.map(item => item.card), signal);
+    if (signal.aborted) return;
+    const submitted = new Set(items.map(item => item.card.id));
+    setConfirmations(previous => previous.flatMap(item => {
+      if (!submitted.has(item.card.id)) return [item];
+      return saved.has(item.card.id) ? [{ ...item, saved: true }] : [];
+    }));
+    if (error) setConfirmationError(error);
+    if (saved.size === 0) return;
     const timer = window.setTimeout(() => {
-      timers.delete(timer);
-      clearConfirmation();
+      scope.timers.delete(timer);
+      setConfirmations(previous => previous.filter(item => !saved.has(item.card.id)));
     }, 380);
-    timers.add(timer);
+    scope.timers.add(timer);
   };
 
   const sessionCard = (card: ChatSessionCard, index: number, preview: boolean) => {
     const { session, ended } = card;
-    const confirmation = ended ? confirmations.find(item => item.card.id === card.id) : undefined;
+    const confirmation = confirmationById.get(card.id);
     const hiding = confirmation?.saved === true;
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
     const sessionTitle = session.title.trim() || t('groupChat.runningSessions.untitled');
@@ -142,13 +158,20 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
         {ended && (
           <label className="group-chat-button running-chat-confirm" title={confirmLabel}>
             <input type="checkbox" aria-label={confirmLabel} checked={!!confirmation} disabled={!!confirmation}
-              onChange={event => { if (event.target.checked) void hideCard(card, index); }} />
+              onChange={event => { if (event.target.checked) void hideCards([{ card, index }]); }} />
             {hiding && <EyeOff size={16} className="running-chat-hidden-icon" aria-hidden="true" />}
           </label>
         )}
       </div>
     );
   };
+
+  const errorAlert = confirmationError && (
+    <div className="group-chat-error running-chat-confirmation-error" role="alert">
+      <pre className="group-chat-error-detail">{confirmationError}</pre>
+      <button className="chat-btn upload-btn" type="button" aria-label={t('common.close')} onClick={() => setConfirmationError('')}>×</button>
+    </div>
+  );
 
   return (
     <>
@@ -180,9 +203,17 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
           </div>
         </section>
       )}
+      {!showAll && errorAlert}
       {showAll && createPortal(
         <PanelDialog title={title} onClose={() => setShowAll(false)}
-          className="running-chat-dialog" testId="running-chat-sessions-list">
+          className="running-chat-dialog" testId="running-chat-sessions-list"
+          headerActions={hasEndedCards && (
+            <button type="button" className="group-chat-button running-chat-confirm-all" disabled={confirmableCards.length === 0}
+              onClick={() => void hideCards(confirmableCards)}>
+              {t('groupChat.runningSessions.confirmAll')}
+            </button>
+          )}>
+          {errorAlert}
           {cardCount > 0 ? (
             <div className="running-chat-list-scroll">
               <ul className="record-list-surface running-chat-list" role="list">

@@ -654,21 +654,27 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
     }
   }
 
-  async function confirmSessionCard({ id, session }: ChatSessionCard) {
-    if (!session.completionVersion) return false;
-    setError('');
-    try {
-      await requestJSON(`/api/v1/job/${encodeURIComponent(session.jobId)}/home-chat-confirmation`, {
-        ...post({ version: session.completionVersion }), method: 'PUT', signal: AbortSignal.timeout(60_000),
+  async function confirmSessionCards(cards: ChatSessionCard[], signal: AbortSignal) {
+    const saved = new Set<string>();
+    const errors: string[] = [];
+    const batchSize = 6;
+    for (let offset = 0; offset < cards.length && !signal.aborted; offset += batchSize) {
+      const batch = cards.slice(offset, offset + batchSize);
+      const results = await Promise.allSettled(batch.map(({ session }) =>
+        requestJSON(`/api/v1/job/${encodeURIComponent(session.jobId)}/home-chat-confirmation`, {
+          ...post({ version: session.completionVersion }), method: 'PUT',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+        })));
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') saved.add(batch[index].id);
+        else errors.push(String(result.reason));
       });
-      removeSessionCards(card => card.id === id);
-      return true;
-    } catch (error) {
-      setError(String(error));
-      return false;
-    } finally {
+    }
+    if (!signal.aborted) {
+      removeSessionCards(card => saved.has(card.id));
       void refresh();
     }
+    return { saved, error: errors.join('\n\n') };
   }
 
   const handleJobDeleted = (jobId: string) => {
@@ -860,7 +866,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
         <ServerClockProvider getServerNow={getServerNow}>
           <RunningChatSessions cards={sessionCards} stale={!!loadError || !head}
             onSelect={card => void openSessionCard(card)}
-            onConfirm={confirmSessionCard} />
+            onConfirm={confirmSessionCards} />
         </ServerClockProvider>
       )}
       <div className="chatbot-main">

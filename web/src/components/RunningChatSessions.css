@@ -242,6 +242,16 @@
   height: auto;
 }
 
+.running-chat-confirm-all.group-chat-button {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.running-chat-confirmation-error.group-chat-error {
+  flex: none;
+  margin-inline: 16px;
+}
+
 .running-chat-list-scroll {
   min-height: 0;
   padding: 12px 16px;
@@ -303,7 +313,8 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .running-chat-actions .group-chat-button {
+  .running-chat-actions .group-chat-button,
+  .running-chat-confirm-all.group-chat-button {
     min-height: 44px;
   }
 

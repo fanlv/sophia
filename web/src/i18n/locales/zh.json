@@ -2540,6 +2540,7 @@
         "quotaDispatchWaiting": "排队等待发送",
         "ended": "已结束",
         "confirm": "确认已阅「{{title}}」",
+        "confirmAll": "一键确认所有",
         "staleCount": "上次运行中 {{count}}",
         "viewAll": "查看全部",
         "viewAllCount": "查看全部（{{count}}）",

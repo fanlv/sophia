@@ -298,6 +298,69 @@ for (const outsideHead of [false, true]) {
   })
 }
 
+test('home marks all ended cards as seen and keeps failed confirmations available to retry', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 })
+  const [running, queued, ...ended] = messages(1, 9).map((row, index) => ({
+    ...row, startedAt: row.timestamp, title: `Conversation ${index + 1}`,
+    completionVersion: index >= 2 ? index : undefined,
+  }))
+  const failed = ended[ended.length - 1]
+  const runningSessions = [{ ...running, status: 'running' }, { ...queued, status: 'pending' }]
+  const saved = new Set<string>()
+  const attempts = new Map<string, number>()
+  const releaseFailure = Promise.withResolvers<void>()
+  await page.route('**/api/v1/job/*/home-chat-confirmation', async route => {
+    const jobId = new URL(route.request().url()).pathname.split('/').at(-2)!
+    const card = ended.find(session => session.jobId === jobId)
+    expect(card).toBeDefined()
+    expect(route.request().method()).toBe('PUT')
+    expect(route.request().postDataJSON()).toEqual({ version: card!.completionVersion })
+    const attempt = (attempts.get(jobId) ?? 0) + 1
+    attempts.set(jobId, attempt)
+    if (jobId === failed.jobId && attempt === 1) {
+      await releaseFailure.promise
+      return route.fulfill({ status: 503, body: 'Confirmation storage unavailable' })
+    }
+    saved.add(jobId)
+    return route.fulfill({ json: { code: 0 } })
+  })
+  await page.route(isGroupChat, route => route.fulfill({ json: {
+    messages: [], runningSessions, endedSessions: ended.filter(card => !saved.has(card.jobId)),
+    nextCursor: '', revision: `confirmed-${saved.size}`,
+  } }))
+
+  await openGroupChat(page)
+  const preview = page.getByTestId('running-chat-sessions')
+  const dialog = page.getByTestId('running-chat-sessions-list-modal')
+  await preview.getByRole('button', { name: 'View all' }).click()
+  const confirmAll = dialog.getByRole('button', { name: 'Mark all as seen' })
+  await expect(dialog.getByRole('checkbox')).toHaveCount(ended.length)
+  try {
+    await confirmAll.click()
+    await expect(confirmAll).toBeDisabled()
+  } finally {
+    releaseFailure.resolve()
+  }
+
+  await expect(dialog.getByRole('alert')).toContainText('Confirmation storage unavailable')
+  await expect(dialog.getByRole('checkbox')).toHaveCount(1)
+  await expect(dialog.getByRole('checkbox', { name: `Mark “${failed.title}” as seen` })).not.toBeChecked()
+  await expect(preview.getByRole('checkbox')).toHaveCount(1)
+  expect([...attempts.keys()].sort()).toEqual(ended.map(card => card.jobId).sort())
+
+  await confirmAll.click()
+  await expect(confirmAll).toHaveCount(0)
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  expect(attempts.get(failed.jobId)).toBe(2)
+  for (const session of runningSessions) {
+    await expect(dialog.getByRole('button', { name: new RegExp(session.title) })).toBeVisible()
+  }
+  await expect(preview.getByRole('checkbox')).toHaveCount(0)
+  await page.reload()
+  await expect(preview.getByRole('button', { name: new RegExp(running.title) })).toBeVisible()
+  await expect(preview.getByRole('checkbox')).toHaveCount(0)
+})
+
 test('home shows only the latest card for a job across runs', async ({ page }) => {
   const [question] = messages(1, 1)
   const first = { ...question, title: 'Repeated job', startedAt: question.timestamp, completionVersion: 1 }

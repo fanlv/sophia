@@ -64,6 +64,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var serverClock = ChatServerClock()
     @State private var storedSessionCards: [ChatSessionCard] = []
     @State private var hidingSessionCards: [HidingSessionCard] = []
+    @State private var sessionConfirmationError: PresentedError?
     @State private var sessionCardsAccount: AppModel.ConversationHomeAccount?
     @State private var showsRunningSessions = false
     @State private var previewedRunningSessionID: String?
@@ -857,6 +858,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             previewedRunningSessionID = nil
             hasBrowsedRunningSessions = false
             hidingSessionCards = []
+            sessionConfirmationError = nil
         }
         .onChange(of: cards.map(\.id)) { previousIDs, sessionIDs in
             if let previewedRunningSessionID,
@@ -1751,6 +1753,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var runningSessionsSheet: some View {
         let cards = visibleSessionCards
+        let endedCards = cards.filter(\.ended)
+        let hidingIDs = Set(hidingSessionCards.map(\.card.id))
+        let canConfirm = endedCards.contains { $0.session.completionVersion != nil && !hidingIDs.contains($0.id) }
         return NavigationStack {
             ScrollView {
                 if cards.isEmpty {
@@ -1776,6 +1781,25 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     .padding(.vertical, 12)
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !endedCards.isEmpty {
+                    Button {
+                        hideSessionCards(Set(endedCards.map(\.id)))
+                    } label: {
+                        Text("一键确认所有")
+                            .font(.sophia(.detail, weight: .semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(canConfirm ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                    .disabled(!canConfirm)
+                    .accessibilityIdentifier("running-chat-confirm-all")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+                    .background(SophiaTheme.canvas)
+                }
+            }
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(runningSessionsTitle)
             .accessibilityElement(children: .contain)
@@ -1786,6 +1810,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .presentationDetents([.medium, .large])
         .sophiaSheetStyle()
+        .sheet(item: $sessionConfirmationError) { error in
+            ErrorDetailView(error: error)
+        }
     }
 
     private func runningSessionCard(_ card: ChatSessionCard, preview: Bool) -> some View {
@@ -1888,13 +1915,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
             if card.ended {
                 let confirmLabel = AppLanguage.localizedFormat("确认已阅「%@」", title)
                 Toggle(isOn: Binding(get: { hiding != nil }, set: { checked in
-                    if checked { hideSessionCard(card) }
+                    if checked { hideSessionCards([card.id]) }
                 })) {
                     Text(verbatim: confirmLabel)
                 }
                 .toggleStyle(SophiaCheckmarkToggleStyle(layout: .bare))
                 .opacity(hiding?.showsIcon == true ? 0 : 1)
-                .allowsHitTesting(hiding == nil)
+                .disabled(hiding != nil)
                 .overlay {
                     if hiding?.showsIcon == true {
                         Image(systemName: "eye.slash")
@@ -1911,38 +1938,88 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .transition(.opacity.combined(with: .offset(y: -4)))
     }
 
-    private func hideSessionCard(_ card: ChatSessionCard) {
-        guard let version = card.session.completionVersion,
-              !hidingSessionCards.contains(where: { $0.card.id == card.id }),
-              let index = visibleSessionCards.firstIndex(where: { $0.id == card.id && $0.ended }) else { return }
+    private func hideSessionCards(_ cardIDs: Set<String>) {
+        let hidingIDs = Set(hidingSessionCards.map(\.card.id))
+        let items = visibleSessionCards.enumerated().compactMap { index, card -> (item: HidingSessionCard, version: Int64)? in
+            guard card.ended, let version = card.session.completionVersion,
+                  cardIDs.contains(card.id), !hidingIDs.contains(card.id) else { return nil }
+            return (HidingSessionCard(card: card, index: index), version)
+        }
+        guard !items.isEmpty else { return }
+        let client: APIClient
+        do {
+            client = try model.apiClient()
+        } catch {
+            presentSessionConfirmationError(error)
+            return
+        }
         hasBrowsedRunningSessions = true
-        let item = HidingSessionCard(card: card, index: index)
-        hidingSessionCards.append(item)
+        hidingSessionCards.append(contentsOf: items.map { $0.item })
         let generation = model.currentConnectionGeneration
         Task {
-            do {
-                try await model.apiClient().confirmHomeChatSession(jobID: card.session.jobId, version: version)
-            } catch {
+            var results: [String: Result<Void, Error>] = [:]
+            let batchSize = 6
+            for offset in stride(from: 0, to: items.count, by: batchSize) {
                 guard model.currentConnectionGeneration == generation else { return }
-                hidingSessionCards.removeAll { $0.id == item.id }
-                model.present(error)
-                await refresh(loadContext)
-                return
+                let batch = items[offset..<min(offset + batchSize, items.count)]
+                await withTaskGroup(of: (String, Result<Void, Error>).self) { group in
+                    for (item, version) in batch {
+                        let cardID = item.card.id
+                        let jobID = item.card.session.jobId
+                        group.addTask {
+                            do {
+                                try await client.confirmHomeChatSession(jobID: jobID, version: version)
+                                return (cardID, .success(()))
+                            } catch {
+                                return (cardID, .failure(error))
+                            }
+                        }
+                    }
+                    for await (id, result) in group { results[id] = result }
+                }
             }
             guard model.currentConnectionGeneration == generation else { return }
-            // Discard any poll that started before this confirmation was saved.
-            timelineTracking.refreshGeneration &+= 1
-            updateSessionCards(sessionCards.filter { $0.id != card.id })
-            try? await Task.sleep(for: .milliseconds(95))
-            guard let index = hidingSessionCards.firstIndex(where: { $0.id == item.id }) else { return }
-            withAnimation(.easeOut(duration: 0.075)) {
-                hidingSessionCards[index].showsIcon = true
+            let saved: Set<String> = Set(results.compactMap { id, result in
+                if case .success = result { return id }
+                return nil
+            })
+            let submitted = Set(items.map { $0.item.id })
+            hidingSessionCards.removeAll { submitted.contains($0.id) && !saved.contains($0.card.id) }
+            let errors = items.compactMap { item, _ -> Error? in
+                if case .failure(let error)? = results[item.card.id] { return error }
+                return nil
             }
-            try? await Task.sleep(for: .milliseconds(135))
-            withAnimation(.easeIn(duration: 0.13)) {
-                hidingSessionCards.removeAll { $0.id == item.id }
+            if let error = errors.first {
+                presentSessionConfirmationError(errors.count == 1 ? error : APIError(
+                    summary: "操作失败", detail: errors.map(errorDetails).joined(separator: "\n\n")
+                ))
+            }
+            if !saved.isEmpty {
+                // Discard any poll that started before the confirmations were saved.
+                timelineTracking.refreshGeneration &+= 1
+                updateSessionCards(sessionCards.filter { !saved.contains($0.id) })
+                try? await Task.sleep(for: .milliseconds(95))
+                withAnimation(.easeOut(duration: 0.075)) {
+                    for index in hidingSessionCards.indices where submitted.contains(hidingSessionCards[index].id) {
+                        hidingSessionCards[index].showsIcon = true
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(135))
+                withAnimation(.easeIn(duration: 0.13)) {
+                    hidingSessionCards.removeAll { submitted.contains($0.id) }
+                }
             }
             if model.currentConnectionGeneration == generation { await refresh(loadContext) }
+        }
+    }
+
+    private func presentSessionConfirmationError(_ error: Error) {
+        if showsRunningSessions {
+            let apiError = error as? APIError
+            sessionConfirmationError = PresentedError(title: apiError?.summary ?? "操作失败",
+                                                       detail: apiError?.detail ?? String(describing: error))
+        } else {
+            model.present(error)
         }
     }
 

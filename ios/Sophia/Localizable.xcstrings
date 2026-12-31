@@ -1,6 +1,11 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "一键确认所有" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark all as seen" } }
+      }
+    },
     "排队等待 Codex 额度" : {
       "extractionState" : "manual",
       "localizations" : {

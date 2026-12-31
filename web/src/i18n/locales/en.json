@@ -2576,6 +2576,7 @@
         "quotaDispatchWaiting": "Queued for dispatch",
         "ended": "Ended",
         "confirm": "Mark “{{title}}” as seen",
+        "confirmAll": "Mark all as seen",
         "staleCount": "Last seen running {{count}}",
         "viewAll": "View all",
         "viewAllCount": "View all ({{count}})",
