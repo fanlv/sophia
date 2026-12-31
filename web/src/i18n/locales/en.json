@@ -426,6 +426,7 @@
     "commandSendFailed": "Command failed: {{error}}",
     "loadAIProvidersFailed": "Failed to load the AI Provider list, so the first message was not sent: {{error}}",
     "noAIProvidersAvailable": "No AI Providers are available, so the first message was not sent.",
+    "syncingConversation": "Syncing conversation…",
     "loadingSessionMessages": "Loading Session messages…",
     "sessionLoadFailed": "Failed to load Session messages",
     "waitingToSend": "Waiting to send...",

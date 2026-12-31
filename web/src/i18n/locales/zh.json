@@ -421,6 +421,7 @@
     "commandSendFailed": "命令发送失败：{{error}}",
     "loadAIProvidersFailed": "加载 AI 提供商列表失败，首条消息未能发送：{{error}}",
     "noAIProvidersAvailable": "没有可用的 AI 提供商，首条消息未能发送。",
+    "syncingConversation": "正在同步对话…",
     "loadingSessionMessages": "正在加载 Session 消息…",
     "sessionLoadFailed": "Session 消息加载失败",
     "waitingToSend": "等待发送...",

@@ -503,17 +503,7 @@ export function JobChat(props: JobChatProps) {
     }));
   }, [sessionModelId, sessionACPThoughtLevel, activeAIProviderReference, aiProviderSendDisabled, selectedAIProviderIndex, hasUserSelected, hasUserSelectedThoughtLevel, usesSessionConfiguration]);
 
-  const headerTitle = (() => {
-    if (jobTitle) {
-      return jobTitle.length > 40 ? jobTitle.slice(0, 40) + '...' : jobTitle;
-    }
-    const firstUserMsg = messages.find((m) => m.role === 'user');
-    if (firstUserMsg?.content) {
-      const text = firstUserMsg.content.trim();
-      return text.length > 40 ? text.slice(0, 40) + '...' : text;
-    }
-    return 'Sophia';
-  })();
+  const headerTitle = jobTitle || messages.find((message) => message.role === 'user')?.content?.trim() || 'Sophia';
 
   // Existing jobs learn their real AI Provider/model from session history after the
   // AI Provider list has already loaded. Refresh that concrete pair once as soon as
@@ -1153,7 +1143,7 @@ export function JobChat(props: JobChatProps) {
               </span>
             ) : (
               <>
-                <span className="header-logo-text">{headerTitle}</span>
+                <span className="header-logo-text" title={headerTitle}>{headerTitle}</span>
                 {canManageJobs && existingJobId && (
                   <button
                     type="button"
@@ -1368,7 +1358,7 @@ export function JobChat(props: JobChatProps) {
       {isLoadingHistory && !initialUserMessage && (
         <div className="chatbot-body">
           <div className="chatbot-main">
-            <ChatLoadingSkeleton label={t('groupChat.loading')} />
+            <ChatLoadingSkeleton label={t('chat.syncingConversation')} />
           </div>
         </div>
       )}

@@ -167,7 +167,7 @@ struct JobChatView<HomeActions: View>: View {
             } else {
                 chatContent
                     .ignoresSafeArea(.container, edges: .bottom)
-                    .sophiaNavigationTitle(chatTitle)
+                    .sophiaNavigationTitle(Text(verbatim: chatTitle), accessibilityIdentifier: "job-conversation-title")
                     .toolbar {
                         if !appModel.isChatOnly {
                             ToolbarItem(placement: .topBarTrailing) {
@@ -636,6 +636,7 @@ struct JobChatView<HomeActions: View>: View {
         // 定位内容并无契约保证，正是「滚动条偶发瞬间跳到顶部」这类问题的来源。
         ScrollViewReader { proxy in
             let timeline = self.timeline
+            let showsSyncSkeleton = chat.loading && chat.messages.isEmpty && chat.outbox.isEmpty
             let rowSpacing: CGFloat = 10
             ScrollView {
                 VStack(spacing: 0) {
@@ -727,7 +728,7 @@ struct JobChatView<HomeActions: View>: View {
                             OutboxBubble(item: item, contentWidth: timelineContentWidth)
                                 .id(item.id)
                         }
-                        if chat.isReplyRunning && !timeline.hasLiveProcess {
+                        if !showsSyncSkeleton && chat.isReplyRunning && !timeline.hasLiveProcess {
                             HStack(spacing: 9) {
                                 Spacer(minLength: 0)
                                 ProgressView()
@@ -786,7 +787,7 @@ struct JobChatView<HomeActions: View>: View {
                 timelineScrollable = scrollable
             }
             .overlay(alignment: .top) {
-                if chat.loading && chat.messages.isEmpty && chat.outbox.isEmpty {
+                if showsSyncSkeleton {
                     SophiaChatSkeleton(title: "正在同步对话…")
                 } else if earlierPageLoadInFlight {
                     ProgressView()

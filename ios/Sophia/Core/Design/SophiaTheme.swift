@@ -898,6 +898,9 @@ private struct SophiaNavigationTitleModifier<Label: View>: ViewModifier {
                         .font(.sophia(.regular, weight: .semibold))
                         .foregroundStyle(SophiaTheme.primaryText)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                        .clipped()
                         .accessibilityIdentifier(accessibilityIdentifier ?? "", isEnabled: accessibilityIdentifier != nil)
                 }
             }
