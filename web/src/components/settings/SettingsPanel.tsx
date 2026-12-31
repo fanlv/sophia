@@ -6,7 +6,7 @@ import { UserManagement } from './UserManagement';
 import { RoleManagement } from './RoleManagement';
 import { PromptSettings } from './PromptSettings';
 import { SkillSettings } from './SkillSettings';
-import { AIProviderInstallSettings } from './AIProviderInstallSettings';
+import { AIProviderInstallSettings, ManusAPIKeySettings } from './AIProviderInstallSettings';
 import { ACPSettings } from './ACPSettings';
 import { AIProviderRoleSettings } from './AIProviderRoleSettings';
 import { LarkSettings } from './LarkSettings';
@@ -64,6 +64,10 @@ export function SettingsPanel({
       return <EnvironmentScopedProviders>{environment =>
         <AIProviderInstallSettings key={environment?.id ?? 'local'} environmentId={environment?.id}
           environmentName={environment?.name} onSettingsChanged={onSettingsChanged} />}
+      </EnvironmentScopedProviders>;
+    case 'manus-api-key':
+      return <EnvironmentScopedProviders>{environment =>
+        <ManusAPIKeySettings key={environment?.id ?? 'local'} environmentId={environment?.id} />}
       </EnvironmentScopedProviders>;
     case 'ai-provider-env':
       return <EnvironmentScopedProviders>{environment =>

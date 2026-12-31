@@ -2,6 +2,24 @@ import SwiftUI
 import UIKit
 
 @MainActor
+struct ManusAPIKeySettingsView: View {
+    private let provider = AIProviderAccountEntry(
+        id: "manus", name: "Manus", hasRuntime: true, profiles: nil, loginSync: nil,
+        loginImportFile: nil, usage: nil, credentialKind: "api_key", regions: nil, website: nil
+    )
+
+    var body: some View {
+        ScrollView {
+            AIProviderSettingsCard {
+                AIProviderAccountsView(provider: provider)
+            }
+            .padding(16)
+        }
+        .background(SophiaTheme.canvas)
+    }
+}
+
+@MainActor
 struct AIProviderAccountsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.aiProviderSettingsEnvironment) private var environment
@@ -29,6 +47,7 @@ struct AIProviderAccountsView: View {
     @State private var loadSequence = 0
 
     private var shared: Bool { provider.profiles == "shared" }
+    private var isManus: Bool { provider.id == "manus" }
 
     private struct ProfileForm {
         var account: AIProviderSavedAccount?
@@ -70,7 +89,8 @@ struct AIProviderAccountsView: View {
                 ? AppLanguage.localizedFormat("删除“%@”的已保存登录？服务端当前的 agy 登录会保留。", account.name)
                 : AppLanguage.localizedFormat("删除账号“%@”及其独立目录内的登录和 CLI 会话？删除当前账号后，新会话使用服务端默认账号。", account.name))
         }
-        .sophiaConfirmation("移除保存的凭据？", isPresented: $clearingCredential, confirmTitle: "移除凭据",
+        .sophiaConfirmation(isManus ? "移除此执行环境保存的 Manus API Key？" : "移除保存的凭据？",
+                            isPresented: $clearingCredential, confirmTitle: "移除凭据",
                             tone: .destructive, identifier: "ai-provider-credential-clear",
                             onConfirm: { Task { await mutate("clear_credential") } }) {
             EmptyView()
@@ -106,7 +126,11 @@ struct AIProviderAccountsView: View {
                     usageSection
                 }
             }
-            aiProviderAccountWebsite(provider.website)
+            if isManus {
+                aiProviderAccountWebsite(URL(string: "https://manus.im/app#settings/developers"), title: "在 Manus 创建 API Key")
+            } else {
+                aiProviderAccountWebsite(provider.website)
+            }
         }
     }
 
@@ -115,8 +139,8 @@ struct AIProviderAccountsView: View {
         let name = snapshot?.current.email ?? snapshot?.current.username ?? currentUsageIdentity?.email ?? currentUsageIdentity?.username
         let details = [snapshot?.current.plan ?? currentUsageIdentity?.plan, snapshot?.current.method]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        let connected = snapshot?.current.status == "connected" ||
-            (snapshot?.current.status != "signed_out" && availability == "available")
+        let connected = isManus ? snapshot?.configured == true :
+            snapshot?.current.status == "connected" || (snapshot?.current.status != "signed_out" && availability == "available")
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 7) {
                 Image(systemName: "person")
@@ -140,7 +164,7 @@ struct AIProviderAccountsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if installed {
+                if installed && !isManus {
                     if snapshot?.current.status == "signed_out" || availability == "needs_authentication" {
                         action("登录", id: "ai-provider-account-connect") { showsConnection = true }
                     } else {
@@ -174,6 +198,9 @@ struct AIProviderAccountsView: View {
     }
 
     private func accountStatus(_ snapshot: AIProviderAccountSnapshot) -> String {
+        if isManus {
+            return (snapshot.configured ? "已保存 API Key" : "尚未在 Sophia 保存 API Key").localizedForApp
+        }
         if snapshot.current.status == "signed_out" || availability == "needs_authentication" {
             return "需要登录".localizedForApp
         }
@@ -313,7 +340,10 @@ struct AIProviderAccountsView: View {
     private func credentialsSection(_ snapshot: AIProviderAccountSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             aiProviderDirectoryDivider()
-            Text("订阅凭据").font(.sophia(.control, weight: .semibold))
+            if isManus {
+                aiProviderSettingsHint("密钥保存在所选执行环境。保存后，请重新发送刚才的消息。")
+            }
+            Text((isManus ? "Manus API Key" : "订阅凭据").localizedForApp).font(.sophia(.control, weight: .semibold))
             if let regions = provider.regions, !regions.isEmpty {
                 Picker("服务区域", selection: $region) {
                     ForEach(regions, id: \.self) { option in
@@ -322,10 +352,13 @@ struct AIProviderAccountsView: View {
                 }
                 .accessibilityIdentifier("ai-provider-account-region")
             }
-            SecureField(provider.credentialKind == "cookie" ? "OpenCode Go API 密钥或会话 Cookie" : "API 密钥", text: $secret)
+            let prompt = isManus ? (snapshot.configured ? "粘贴新 API Key" : "粘贴 API Key")
+                : (provider.credentialKind == "cookie" ? "OpenCode Go API 密钥或会话 Cookie" : "API 密钥")
+            SecureField(prompt.localizedForApp, text: $secret)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .disabled(pending)
                 .accessibilityIdentifier("ai-provider-account-secret")
             if provider.id == "opencode" {
                 TextField("工作区 ID（选填）", text: $workspace, prompt: Text("wrk_…"))
@@ -351,6 +384,9 @@ struct AIProviderAccountsView: View {
                         clearingCredential = true
                     }
                 }
+            }
+            if isManus {
+                aiProviderSettingsHint("如果设置了 MANUS_API_KEY_FILE 或 MANUS_API_KEY，Manus 会优先使用它们。")
             }
         }
     }
@@ -548,10 +584,10 @@ struct AIProviderAccountsView: View {
 }
 
 @MainActor @ViewBuilder
-func aiProviderAccountWebsite(_ website: URL?) -> some View {
+func aiProviderAccountWebsite(_ website: URL?, title: LocalizedStringKey = "提供商网站") -> some View {
     if let website, website.scheme == "https" {
         Link(destination: website) {
-            Label("提供商网站", systemImage: "arrow.up.right")
+            Label(title, systemImage: "arrow.up.right")
                 .font(.sophia(.detail))
                 .foregroundStyle(SophiaTheme.secondaryText)
                 .frame(minHeight: 44)

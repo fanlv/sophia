@@ -1089,6 +1089,17 @@
         "currentDone": "Updated the sign-in file in the selected environment.",
         "openCodeDone": "Imported into the current OpenCode profile."
       },
+      "manus": {
+        "title": "Manus API Key",
+        "saved": "API key saved",
+        "missing": "No API key saved in Sophia",
+        "create": "Create an API key in Manus",
+        "placeholder": "Paste your API key",
+        "replace": "Paste a new API key",
+        "scope": "The key is stored in the selected execution environment. Resend your message after saving.",
+        "override": "MANUS_API_KEY_FILE and MANUS_API_KEY take precedence over the saved key.",
+        "remove": "Remove the Manus API key saved in this environment?"
+      },
       "accounts": {
         "title": "Account information",
         "refresh": "Refresh account",

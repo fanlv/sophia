@@ -185,6 +185,19 @@ struct SettingsView: View {
                         .environment(\.aiProviderSettingsEnvironment, environment)
                 }
             }
+            if model.can("ai-provider.manage") {
+                settingsDivider
+                settingsLink(
+                    title: "Manus API Key",
+                    icon: "key.fill",
+                    identifier: "settings-manus-api-key"
+                ) {
+                    ProviderEnvironmentPicker { environment in
+                        ManusAPIKeySettingsView()
+                            .environment(\.aiProviderSettingsEnvironment, environment)
+                    }
+                }
+            }
             if canReadConfig {
                 settingsDivider
                 settingsLink(

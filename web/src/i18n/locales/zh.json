@@ -1072,6 +1072,17 @@
         "currentDone": "已更新所选环境的登录文件。",
         "openCodeDone": "已导入到当前 OpenCode 账户配置。"
       },
+      "manus": {
+        "title": "Manus API Key",
+        "saved": "已保存 API Key",
+        "missing": "尚未在 Sophia 保存 API Key",
+        "create": "在 Manus 创建 API Key",
+        "placeholder": "粘贴 API Key",
+        "replace": "粘贴新 API Key",
+        "scope": "密钥保存在所选执行环境。保存后，请重新发送刚才的消息。",
+        "override": "如果设置了 MANUS_API_KEY_FILE 或 MANUS_API_KEY，Manus 会优先使用它们。",
+        "remove": "移除此执行环境保存的 Manus API Key？"
+      },
       "accounts": {
         "title": "账号信息",
         "refresh": "刷新账号",

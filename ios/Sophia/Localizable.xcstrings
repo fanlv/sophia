@@ -749,6 +749,56 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace ID (optional)" } }
       }
     },
+    "Manus API Key" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manus API Key" } }
+      }
+    },
+    "已保存 API Key" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "API key saved" } }
+      }
+    },
+    "尚未在 Sophia 保存 API Key" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No API key saved in Sophia" } }
+      }
+    },
+    "在 Manus 创建 API Key" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Create an API key in Manus" } }
+      }
+    },
+    "粘贴 API Key" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Paste your API key" } }
+      }
+    },
+    "粘贴新 API Key" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Paste a new API key" } }
+      }
+    },
+    "密钥保存在所选执行环境。保存后，请重新发送刚才的消息。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The key is stored in the selected execution environment. Resend your message after saving." } }
+      }
+    },
+    "如果设置了 MANUS_API_KEY_FILE 或 MANUS_API_KEY，Manus 会优先使用它们。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "MANUS_API_KEY_FILE and MANUS_API_KEY take precedence over the saved key." } }
+      }
+    },
+    "移除此执行环境保存的 Manus API Key？" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove the Manus API key saved in this environment?" } }
+      }
+    },
+    "API 密钥" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "API key" } }
+      }
+    },
     "OpenCode Go API 密钥或会话 Cookie" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "OpenCode Go API key or console session cookie" } }

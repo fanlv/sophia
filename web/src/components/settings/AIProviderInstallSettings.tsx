@@ -471,6 +471,31 @@ function readInstallResult(
   return result as unknown as InstallResult;
 }
 
+function useProviderRequest(environmentId?: string) {
+  const { t } = useTranslation();
+  return useCallback(function <T = Record<string, unknown>>(
+    url: string, init?: RequestInit, parse?: JSONResponseParser<T>,
+  ) {
+    return requestJSON(t, aiProviderSettingsPath(url, environmentId), init, parse);
+  }, [t, environmentId]);
+}
+
+const manusAccount: AccountProvider = { id: 'manus', name: 'Manus', has_runtime: true, credential_kind: 'api_key' };
+
+export function ManusAPIKeySettings({ environmentId }: { environmentId?: string }) {
+  const request = useProviderRequest(environmentId);
+  return (
+    <div className="ai-provider-install">
+      <section className="settings-section">
+        <AIProviderAccountsPanel provider={manusAccount} request={request}
+          onChanged={() => window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
+            detail: { aiProviderId: manusAccount.id },
+          }))} />
+      </section>
+    </div>
+  );
+}
+
 // AIProviderInstallSettings manages the full AI Provider catalog, checks installed
 // component versions and runs catalog-controlled install/upgrade flows. The
 // backend only accepts an ai_provider_id; complete step output, recheck and
@@ -508,11 +533,7 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
   const [authenticationAIProvider, setAuthenticationAIProvider] = useState<CatalogAIProvider | null>(null);
   const [loginTransfer, setLoginTransfer] = useState<{ provider: AccountProvider; mode: 'file' | 'sync' } | null>(null);
   const [transferredProviderId, setTransferredProviderId] = useState('');
-  const requestScoped = useCallback(function <T = Record<string, unknown>>(
-    url: string, init?: RequestInit, parse?: JSONResponseParser<T>,
-  ) {
-    return requestJSON(t, aiProviderSettingsPath(url, environmentId), init, parse);
-  }, [t, environmentId]);
+  const requestScoped = useProviderRequest(environmentId);
   const authRequest = requestScoped<Record<string, unknown>>;
   const [deleteResult, setDeleteResult] = useState<DeleteResult | null>(null);
   const [revisionMap, setRevisionMap] = useState<Record<string, Array<{ revision: string; definition: RuntimeDefinition }>>>({});
@@ -1192,9 +1213,10 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
             )}
             {connects && (
               <AIProviderActionMenu label={t('settings.aiProviders.directory.providerActions', { name })}>
-                <button type="button" disabled={operationPending} onClick={() => setAuthenticationAIProvider(aiProvider)}
+                <button type="button" disabled={operationPending} onClick={() => accountEntry?.id === 'manus'
+                  ? setExpandedAIProviderId(accountEntry.id) : setAuthenticationAIProvider(aiProvider)}
                   data-testid="ai-provider-auth-button">
-                  {connectionLabel}
+                  {accountEntry?.id === 'manus' ? t('settings.aiProviders.manus.title') : connectionLabel}
                 </button>
                 <button type="button" disabled={operationPending} onClick={() => void revalidate(aiProvider)}>
                   {t('settings.aiProviders.checkAvailability')}
@@ -1347,7 +1369,7 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
                 request={authRequest}
                 availability={aiProvider.availability}
                 refreshKey={accountRefresh}
-                onConnect={connects ? () => setAuthenticationAIProvider(aiProvider) : undefined}
+                onConnect={connects && accountEntry.id !== 'manus' ? () => setAuthenticationAIProvider(aiProvider) : undefined}
                 onChanged={(affectsRuntime) => {
                   if (affectsRuntime) window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
                     detail: { aiProviderId: aiProvider.ai_provider_id },

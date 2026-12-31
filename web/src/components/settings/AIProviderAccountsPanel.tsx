@@ -204,10 +204,14 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   );
 
   const identity = snapshot?.current;
+  const isManus = provider.id === 'manus';
+  const website = isManus ? 'https://manus.im/app#settings/developers' : provider.website;
   const currentUsageIdentity = usageAccount ? undefined : usage?.identity;
   const accountName = identity?.email || identity?.username || currentUsageIdentity?.email || currentUsageIdentity?.username;
   const signedOut = identity?.status === 'signed_out' || (!identity?.status && availability === 'needs_authentication');
-  const connected = identity?.status === 'connected' || accountName || (!signedOut && availability === 'available');
+  // The Manus ACP handshake works even when no API key is configured.
+  const connected = isManus ? snapshot?.configured
+    : identity?.status === 'connected' || accountName || (!signedOut && availability === 'available');
   const shared = provider.profiles === 'shared';
   const editableProfiles = provider.profiles === 'isolated' || shared && snapshot?.shared_storage;
   const filterProfiles = (snapshot?.accounts.length ?? 0) > 4;
@@ -216,6 +220,9 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const showUnavailableUsage = !!provider.credential_kind && !snapshot?.configured && provider.id !== 'opencode';
   const identityState = t(signedOut ? 'settings.aiProviders.accounts.signedOut' : connected ? 'settings.aiProviders.accounts.connected'
     : snapshot?.configured ? 'settings.aiProviders.accounts.credentialSaved' : 'settings.aiProviders.accounts.systemAccount');
+  const accountLabel = isManus
+    ? t(snapshot?.configured ? 'settings.aiProviders.manus.saved' : 'settings.aiProviders.manus.missing')
+    : accountName || identityState;
   const identityDetails = [identity?.plan || currentUsageIdentity?.plan, identity?.method].filter(Boolean).join(' · ');
   const refreshLabel = t('settings.aiProviders.accounts.refresh');
   const refreshUsageLabel = t('settings.aiProviders.accounts.refreshUsage');
@@ -271,7 +278,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
           <AIProviderDirectoryIcon name="account" />
         </span>
         <div className="ai-provider-account-identity-copy" aria-busy={!snapshot && !error}>
-          <strong>{snapshot ? accountName || identityState : error ? t('settings.aiProviders.accounts.title') : t('common.loading')}</strong>
+          <strong role="status">{snapshot ? accountLabel : error ? t('settings.aiProviders.accounts.title') : t('common.loading')}</strong>
           {snapshot && (identityDetails || accountName) && <span>{identityDetails || identityState}</span>}
         </div>
         <div className="ai-provider-install-actions">
@@ -297,6 +304,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       {snapshot && (
         <>
           {!usageAccount && usageSection}
+          {isManus && <p className="ai-provider-account-note">{t('settings.aiProviders.manus.scope')}</p>}
           {provider.id === 'agy' && <p className="ai-provider-account-note">{t('settings.aiProviders.auth.antigravity')}</p>}
           {shared && !snapshot.shared_storage && <p className="ai-provider-account-note">{t('settings.aiProviders.accounts.agyStorage')}</p>}
           {editableProfiles && (
@@ -401,8 +409,10 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                 </label>
               )}
               <label className="settings-form-group">
-                <span className="settings-label">{t('settings.aiProviders.accounts.' + provider.credential_kind)}</span>
+                <span className="settings-label">{t(isManus ? 'settings.aiProviders.manus.title' : 'settings.aiProviders.accounts.' + provider.credential_kind)}</span>
                 <input className="settings-input" type="password" autoComplete="off" value={secret}
+                  placeholder={isManus ? t(snapshot.configured ? 'settings.aiProviders.manus.replace' : 'settings.aiProviders.manus.placeholder') : undefined}
+                  disabled={!!busy} autoCapitalize="none" spellCheck={false}
                   onChange={event => setSecret(event.target.value)} />
               </label>
               {provider.id === 'opencode' && (
@@ -421,7 +431,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                   <button type="button" className="ai-provider-quiet-button ai-provider-destructive-action" disabled={!!busy}
                     onClick={async () => {
                       if (await confirm({
-                        title: t('settings.aiProviders.accounts.clearCredential'),
+                        title: t(isManus ? 'settings.aiProviders.manus.remove' : 'settings.aiProviders.accounts.clearCredential'),
                         confirmLabel: t('common.delete'),
                         destructive: true,
                       })) void mutate('clear_credential');
@@ -431,9 +441,10 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
             </form>
           )}
           {usageAccount && usageSection}
-          {provider.website && (
-            <a className="ai-provider-account-website" href={provider.website} target="_blank" rel="noopener noreferrer">
-              {t('settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
+          {isManus && <p className="ai-provider-account-note">{t('settings.aiProviders.manus.override')}</p>}
+          {website && (
+            <a className="ai-provider-account-website" href={website} target="_blank" rel="noopener noreferrer">
+              {t(isManus ? 'settings.aiProviders.manus.create' : 'settings.aiProviders.accounts.providerWebsite')}<AIProviderDirectoryIcon name="external" />
             </a>
           )}
         </>

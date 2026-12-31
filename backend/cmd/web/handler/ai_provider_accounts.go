@@ -72,11 +72,14 @@ func (h *Handler) AIProviderAccountMutate(ctx context.Context, c *app.RequestCon
 	}
 	entry, _ := catalog.FindAccountEntry(provider)
 	deleteProfile := req.Action == "delete" && entry.Profiles == "isolated"
-	affectsRuntime := req.Action == "select" || deleteProfile ||
-		accounts.ChangesRuntimeCredential(entry, req.Action)
+	// API keys are read at process startup. Retire idle connections so even
+	// an existing conversation resumes with the new key on its next turn.
+	retireIdle := deleteProfile || accounts.ChangesRuntimeCredential(entry, req.Action)
+	affectsRuntime := req.Action == "select" || retireIdle
+	force := provider != "agy" && !retireIdle
 	if env := remoteProviderEnvironment(c); env != "" {
 		if affectsRuntime {
-			release, ok := h.acquireRemoteProviderSettingsWrite(ctx, c, env, provider, provider != "agy" && !deleteProfile)
+			release, ok := h.acquireRemoteProviderSettingsWrite(ctx, c, env, provider, force)
 			if !ok {
 				return
 			}
@@ -90,7 +93,7 @@ func (h *Handler) AIProviderAccountMutate(ctx context.Context, c *app.RequestCon
 			httputil.BadRequest(c, "unknown AI Provider "+provider)
 			return
 		}
-		release, err := h.aiProviderExecutions.beginMaintenance(provider, provider != "agy" && !deleteProfile)
+		release, err := h.aiProviderExecutions.beginMaintenance(provider, force)
 		if err != nil {
 			httputil.Conflict(c, err.Error())
 			return
@@ -100,7 +103,7 @@ func (h *Handler) AIProviderAccountMutate(ctx context.Context, c *app.RequestCon
 			httputil.Conflict(c, err.Error())
 			return
 		}
-		if deleteProfile {
+		if retireIdle {
 			releaseRuntime, err := pkgacp.BeginRuntimeMaintenance(ctx, provider, false)
 			if err != nil {
 				httputil.Conflict(c, err.Error())
