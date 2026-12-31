@@ -9,6 +9,7 @@ struct DashboardCacheSnapshot: Codable, Sendable {
     let userID: String?
     let isChatOnly: Bool?
     let savedAt: Date
+    var formatVersion: Int? = 1
 }
 
 struct CachedJobSummary: Codable, Sendable {
@@ -111,10 +112,12 @@ actor DashboardCacheStore {
             savedAt: decodedSnapshot.savedAt
         )
 
-        // Re-encode on read so caches written by older builds are immediately
-        // stripped of sensitive fields and inconsistent agent/job pairs.
-        try? FileManager.default.removeItem(at: cacheURL)
-        write(snapshot)
+        // Sanitize legacy files once, without rewriting the dashboard on every launch.
+        if decodedSnapshot.formatVersion != snapshot.formatVersion ||
+            decodedSnapshot.selectedAgentID != selectedAgentID || decodedSnapshot.jobs.count != cachedJobs.count {
+            try? FileManager.default.removeItem(at: cacheURL)
+            write(snapshot)
+        }
         return snapshot
     }
 

@@ -74,6 +74,7 @@
 		A10000000000000000000014 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* Assets.xcassets */; };
 		A10000000000000000000015 /* SentMessageHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* SentMessageHistoryStore.swift */; };
 		A10000000000000000000084 /* MessagePresetCacheStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000084 /* MessagePresetCacheStore.swift */; };
+		A10000000000000000000089 /* GroupChatCacheStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000089 /* GroupChatCacheStore.swift */; };
 		A1000000000000000000004D /* ServerBookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000004D /* ServerBookmarkStore.swift */; };
 		A1000000000000000000004E /* ServerSwitcherSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000004E /* ServerSwitcherSheet.swift */; };
 		A10000000000000000000016 /* ScheduledTasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* ScheduledTasksView.swift */; };
@@ -214,6 +215,7 @@
 		A20000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000016 /* SentMessageHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentMessageHistoryStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000084 /* MessagePresetCacheStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePresetCacheStore.swift; sourceTree = "<group>"; };
+		A20000000000000000000089 /* GroupChatCacheStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupChatCacheStore.swift; sourceTree = "<group>"; };
 		A2000000000000000000004D /* ServerBookmarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerBookmarkStore.swift; sourceTree = "<group>"; };
 		A2000000000000000000004E /* ServerSwitcherSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSwitcherSheet.swift; sourceTree = "<group>"; };
 		A20000000000000000000017 /* ScheduledTasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledTasksView.swift; sourceTree = "<group>"; };
@@ -518,6 +520,7 @@
 				A2000000000000000000007C /* PushArchiveStore.swift */,
 				A20000000000000000000016 /* SentMessageHistoryStore.swift */,
 				A20000000000000000000084 /* MessagePresetCacheStore.swift */,
+				A20000000000000000000089 /* GroupChatCacheStore.swift */,
 				A2000000000000000000004D /* ServerBookmarkStore.swift */,
 			);
 			path = Persistence;
@@ -789,6 +792,7 @@
 				A10000000000000000000082 /* StatsUsageOverview.swift in Sources */,
 				A10000000000000000000015 /* SentMessageHistoryStore.swift in Sources */,
 				A10000000000000000000084 /* MessagePresetCacheStore.swift in Sources */,
+				A10000000000000000000089 /* GroupChatCacheStore.swift in Sources */,
 				A1000000000000000000004D /* ServerBookmarkStore.swift in Sources */,
 				A1000000000000000000004E /* ServerSwitcherSheet.swift in Sources */,
 			);

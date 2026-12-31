@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { setGroupChatCacheUser } from './utils/groupChatCache';
 import { canReadMessagePresets, setMessagePresetCacheUser } from './utils/messagePresets';
 import { setLocalSentHistoryAccount } from './utils/sentMessageHistory';
 
@@ -29,6 +30,8 @@ export const AUTH_EXPIRED_EVENT = 'quartet:auth-expired';
 let currentPrincipal: AuthPrincipal | null = null;
 
 export function setAuthPrincipal(principal: AuthPrincipal | null) {
+  setGroupChatCacheUser(principal?.permissions.includes('job.read') && !principal.permissions.includes('chat.use') &&
+    !principal.user.mustChangePassword ? principal.user.id : undefined);
   setLocalSentHistoryAccount(principal?.user.id, principal?.user.createdBy === 'system');
   if (currentPrincipal?.user.id !== principal?.user.id ||
       currentPrincipal?.csrfToken !== principal?.csrfToken ||

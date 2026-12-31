@@ -2167,13 +2167,13 @@ struct MessagePageInfo: Decodable, Sendable {
     let beforeCursor: String?
 }
 
-struct TokenUsage: Decodable, Equatable, Sendable {
+struct TokenUsage: Codable, Equatable, Sendable {
     let totalTokens: Int
     let estimated: Bool
 }
 
-struct RoundUsage: Decodable, Hashable, Sendable {
-    struct Cost: Decodable, Hashable, Sendable {
+struct RoundUsage: Codable, Hashable, Sendable {
+    struct Cost: Codable, Hashable, Sendable {
         let amount: Double
         let currency: String
         let delta: Double?
@@ -2240,7 +2240,7 @@ struct AIProviderHandoff: Decodable, Hashable, Sendable {
     let toAIProviderId: String
 }
 
-struct HandoffPromptReference: Decodable, Hashable, Sendable {
+struct HandoffPromptReference: Codable, Hashable, Sendable {
     let sessionId: String
     let messageId: String
 }
@@ -2728,7 +2728,7 @@ struct ChatSessionCard: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct GroupChatActivity: Decodable, Equatable, Sendable {
+struct GroupChatActivity: Codable, Equatable, Sendable {
     let id: String
     let kind: String
     let content: String
@@ -2741,7 +2741,7 @@ struct GroupChatActivity: Decodable, Equatable, Sendable {
     let placeholderReason: String?
 }
 
-struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
+struct GroupChatMessage: Codable, Identifiable, Equatable, Sendable {
     private let messageID: String
     let jobId: String
     let sessionId: String
@@ -2776,6 +2776,15 @@ struct GroupChatMessage: Decodable, Identifiable, Equatable, Sendable {
 
     var id: String { "\(jobId):\(sessionId):\(messageID)" }
     var referenceID: String { messageID }
+
+    static func precedes(_ first: Self, _ second: Self) -> Bool {
+        if first.timestamp != second.timestamp { return first.timestamp < second.timestamp }
+        let firstIsUser = first.role == "user"
+        let secondIsUser = second.role == "user"
+        if firstIsUser != secondIsUser { return firstIsUser }
+        if first.referenceID != second.referenceID { return first.referenceID < second.referenceID }
+        return first.id < second.id
+    }
 
     private enum CodingKeys: String, CodingKey {
         case messageID = "id"

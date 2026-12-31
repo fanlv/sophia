@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Cpu, MessageSquare, Plus, Terminal, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchAvailableAIProviderList } from '../../api/aiProviders';
 import { useAuthPrincipal } from '../../auth';
 import { useACPThoughtLevels } from '../../hooks/useACPThoughtLevels';
 import type { AIProviderInfo } from '../../types';
-import { modelDisplayName } from '../../utils/aiProviderDisplay';
+import { aiProviderConfigurationLabels, modelDisplayName } from '../../utils/aiProviderDisplay';
 import {
   cacheSavedMessagePresets,
   canReadMessagePresets,
@@ -15,6 +16,7 @@ import {
   type MessagePreset,
 } from '../../utils/messagePresets';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from '../AIProviderModelPicker';
+import { AIProviderActionMenu } from './AIProviderDirectoryControls';
 import '../FormControls.css';
 import './MessagePresetSettings.css';
 
@@ -118,7 +120,9 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const listId = useId();
   const newPresetToFocus = useRef<string | null>(null);
   const canEdit = canWrite && !loading && !loadError && !saving;
 
@@ -134,7 +138,9 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
         if (request.signal.aborted) return;
         setRevision(body.revision);
         setMessages(body.config.messages);
+        setExpandedId(null);
         setDirty(false);
+        setNotice(null);
       } catch (error) {
         if (!request.signal.aborted) setLoadError(error instanceof Error ? error.message : String(error));
       } finally {
@@ -162,6 +168,11 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
+    if (notice?.kind !== 'success') return;
+    const timer = window.setTimeout(() => setNotice(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
@@ -176,6 +187,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   const addPreset = () => {
     const preset = newPreset();
     newPresetToFocus.current = preset.id;
+    setExpandedId(preset.id);
     changeMessages([...messages, preset]);
   };
 
@@ -214,86 +226,127 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   };
 
   const empty = messages.length === 0;
-  const showFooter = canWrite && !loading && !loadError && (!empty || dirty);
-  const feedback = notice && (
-    <div className={`settings-message ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</div>
+  const showFooter = canWrite && !loading && !loadError && (dirty || notice !== null);
+  const addButton = (prominent: boolean) => (
+    <button type="button" className={`settings-btn${prominent ? ' settings-btn-primary' : ''}`} onClick={addPreset} disabled={!canEdit}>
+      <Plus size={15} aria-hidden="true" />{t('settings.messagePresets.add')}
+    </button>
   );
 
   if (!canRead) return null;
 
   return (
     <div className="preset-settings" data-testid="message-preset-settings">
-      <h3 className="preset-settings-title">{t('chat.configuredMessages')}</h3>
-
       {providerLoadError && <div className="settings-message error" role="alert">{providerLoadError}</div>}
-      {!showFooter && feedback}
       {loading && <div className="preset-empty" role="status">{t('common.loading')}</div>}
       {!loading && loadError && <div className="settings-message error" role="alert">{loadError}</div>}
       {!loading && !loadError && empty && (
         <div className="preset-empty">
+          <MessageSquare size={20} aria-hidden="true" />
           <strong>{t('settings.messagePresets.empty')}</strong>
-          {canWrite && (
-            <button type="button" className="settings-btn settings-btn-primary" onClick={addPreset} disabled={!canEdit}>
-              <span aria-hidden="true">+</span>{t('settings.messagePresets.add')}
-            </button>
-          )}
+          {canWrite && addButton(true)}
         </div>
       )}
       {!loading && !loadError && !empty && (
-        <div className="preset-list">
-          {messages.map((item, index) => (
-            <div className="preset-row" key={item.id}>
-              <input
-                ref={(input) => {
-                  if (input && item.id === newPresetToFocus.current) {
-                    newPresetToFocus.current = null;
-                    input.focus();
-                  }
-                }}
-                className="settings-input"
-                aria-label={t('settings.messagePresets.namePlaceholder')}
-                value={item.name || ''}
-                readOnly={!canWrite}
-                disabled={saving}
-                placeholder={t('settings.messagePresets.namePlaceholder')}
-                onChange={(event) => updatePreset(index, { name: event.target.value })}
-              />
-              <textarea
-                className="settings-input"
-                aria-label={t('settings.messagePresets.contentPlaceholder')}
-                value={item.content}
-                readOnly={!canWrite}
-                disabled={saving}
-                rows={4}
-                placeholder={t('settings.messagePresets.contentPlaceholder')}
-                onChange={(event) => updatePreset(index, { content: event.target.value })}
-              />
-              <PresetConfigurationFields preset={item} providers={providers} disabled={!canEdit} canPreview={canPreview}
-                onChange={fields => updatePreset(index, fields)} />
-              {canWrite && (
-                <div className="preset-row-actions">
-                  <button type="button" className="settings-btn preset-order-button" aria-label={t('settings.agent.moveUp')} disabled={saving || index === 0} onClick={() => movePreset(index, -1)}>↑</button>
-                  <button type="button" className="settings-btn preset-order-button" aria-label={t('settings.agent.moveDown')} disabled={saving || index === messages.length - 1} onClick={() => movePreset(index, 1)}>↓</button>
-                  <button type="button" className="settings-btn settings-btn-danger" onClick={() => changeMessages(messages.filter((_, i) => i !== index))} disabled={saving}>{t('common.delete')}</button>
+        <>
+          {canWrite && <div className="preset-toolbar">{addButton(false)}</div>}
+          <div className="preset-list">
+            {messages.map((item, index) => {
+              const expanded = expandedId === item.id;
+              const editorId = `${listId}-preset-${index}`;
+              const preview = item.content.trim().replace(/\s+/g, ' ');
+              const characters = Array.from(preview);
+              const excerpt = characters.length > 160 ? `${characters.slice(0, 160).join('')}…` : preview;
+              const title = item.name?.trim() || excerpt || t('settings.messagePresets.untitled');
+              const provider = item.aiProviderId ? findMessagePresetAIProvider(providers, item.aiProviderId) : undefined;
+              const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(provider, item.modelId, item.thoughtLevel);
+              const configuration = [provider?.display_name || item.aiProviderId, modelName, thoughtLevelName].filter(Boolean).join(' · ');
+              const PresetIcon = preview.startsWith('/') ? Terminal : MessageSquare;
+
+              return (
+                <div className="preset-row" key={item.id}>
+                  <div className="preset-row-heading">
+                    <button type="button" className="preset-summary" aria-expanded={expanded} aria-controls={editorId}
+                      onClick={() => setExpandedId(expanded ? null : item.id)}>
+                      <span className="preset-summary-icon"><PresetIcon size={16} aria-hidden="true" /></span>
+                      <span className="preset-summary-text">
+                        <strong className="preset-title">{title}</strong>
+                        {!expanded && excerpt && excerpt !== title && <span className="preset-preview">{excerpt}</span>}
+                        {!expanded && configuration && (
+                          <span className="preset-meta"><Cpu size={13} aria-hidden="true" /><span>{configuration}</span></span>
+                        )}
+                      </span>
+                      <ChevronDown className="preset-chevron" size={15} aria-hidden="true" />
+                    </button>
+                    {canWrite && (
+                      <AIProviderActionMenu label={t('settings.messagePresets.actionsFor', { name: title })}>
+                        {index > 0 && (
+                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, -1)}>
+                            <ArrowUp size={14} aria-hidden="true" />{t('settings.agent.moveUp')}
+                          </button>
+                        )}
+                        {index < messages.length - 1 && (
+                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, 1)}>
+                            <ArrowDown size={14} aria-hidden="true" />{t('settings.agent.moveDown')}
+                          </button>
+                        )}
+                        <button type="button" className="ai-provider-destructive-action" disabled={!canEdit} onClick={() => {
+                          if (expanded) setExpandedId(null);
+                          changeMessages(messages.filter(entry => entry.id !== item.id));
+                        }}>
+                          <Trash2 size={14} aria-hidden="true" />{t('common.delete')}
+                        </button>
+                      </AIProviderActionMenu>
+                    )}
+                  </div>
+                  <div className="preset-editor" id={editorId} hidden={!expanded}>
+                    {expanded && (
+                      <>
+                        <input
+                          ref={(input) => {
+                            if (input && item.id === newPresetToFocus.current) {
+                              newPresetToFocus.current = null;
+                              input.focus();
+                            }
+                          }}
+                          className="settings-input"
+                          aria-label={t('settings.messagePresets.namePlaceholder')}
+                          value={item.name || ''}
+                          readOnly={!canWrite}
+                          disabled={saving}
+                          placeholder={t('settings.messagePresets.namePlaceholder')}
+                          onChange={(event) => updatePreset(index, { name: event.target.value })}
+                        />
+                        <label className="form-field">
+                          {t('settings.messagePresets.contentPlaceholder')}
+                          <textarea className="settings-input" value={item.content} readOnly={!canWrite}
+                            disabled={saving} rows={3} onChange={(event) => updatePreset(index, { content: event.target.value })} />
+                        </label>
+                        <PresetConfigurationFields preset={item} providers={providers} disabled={!canEdit} canPreview={canPreview}
+                          onChange={fields => updatePreset(index, fields)} />
+                      </>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        </>
       )}
       {showFooter && (
         <footer className="preset-footer">
-          {feedback}
-          <div className="preset-footer-buttons">
-            {!empty && (
-              <button type="button" className="settings-btn" onClick={addPreset} disabled={!canEdit}>
-                <span aria-hidden="true">+</span>{t('settings.messagePresets.add')}
+          {notice?.kind === 'error' && <div className="settings-message error" role="alert" tabIndex={0}>{notice.text}</div>}
+          {dirty && (
+            <div className="preset-footer-actions">
+              <span>{t('settings.messagePresets.unsaved')}</span>
+              <button type="button" className="settings-btn settings-btn-primary" onClick={() => void save()} disabled={!canEdit}>
+                {saving ? t('common.saving') : t('common.save')}
               </button>
-            )}
-            <button type="button" className="settings-btn settings-btn-primary" onClick={() => void save()} disabled={!canEdit || !dirty}>
-              {saving ? t('common.saving') : t('common.save')}
-            </button>
-          </div>
+            </div>
+          )}
+          {notice?.kind === 'success' && (
+            <div className="preset-success" role="status"><CheckCircle2 size={16} aria-hidden="true" />{notice.text}</div>
+          )}
         </footer>
       )}
     </div>

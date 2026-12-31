@@ -14,7 +14,7 @@ struct AgentAvatarView: View {
     private var request: ChatImageLoader.IconRequest? {
         guard preview == nil, let url, !url.isEmpty else { return nil }
         // 聊天列表、输入栏和设置共用同一份缩略图。
-        return .init(path: url, namespace: model.identityIconCacheNamespace, maxPixelSize: max(size, 48), kind: .agentAvatar)
+        return .init(path: url, namespace: model.authenticatedImageCacheNamespace, maxPixelSize: max(size, 48), kind: .agentAvatar)
     }
 
     var body: some View {
@@ -26,7 +26,7 @@ struct AgentAvatarView: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-            } else if request == nil || result != nil {
+            } else if request == nil || result != nil || model.phase != .connected {
                 Text(name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "A")
                     .font(.system(size: size * 0.43, weight: .semibold))
                     .foregroundStyle(.white)
@@ -39,8 +39,8 @@ struct AgentAvatarView: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
-        .task(id: request) {
-            guard let request, request.namespace == model.identityIconCacheNamespace else { return }
+        .task(id: model.phase == .connected ? request : nil) {
+            guard model.phase == .connected, let request, request.namespace == model.authenticatedImageCacheNamespace else { return }
             let image: UIImage?
             do {
                 let client = try model.apiClient()
@@ -50,7 +50,7 @@ struct AgentAvatarView: View {
             } catch {
                 image = nil
             }
-            guard !Task.isCancelled, request.namespace == model.identityIconCacheNamespace else { return }
+            guard !Task.isCancelled, request.namespace == model.authenticatedImageCacheNamespace else { return }
             loaded = (request, image)
         }
     }
@@ -94,7 +94,7 @@ struct AuthenticatedMessageImage: View {
 
     var body: some View {
         // 服务地址取成局部常量，下面几处缓存查询共用。
-        let namespace = imageNamespace(appModel.serverAddress, environmentID: environmentID, jobID: jobID)
+        let namespace = imageNamespace(appModel.authenticatedImageCacheNamespace, environmentID: environmentID, jobID: jobID)
         // 缓存命中就直接用真实图片渲染这一帧。异步等一帧再换，会让高度先按占位算一次
         // 再跳到实际值；这种跳动落在视口上方时就是「阅读位置被顶走」。
         let displayed = image ?? ChatImageLoader.shared.cachedImage(
@@ -161,21 +161,26 @@ struct AuthenticatedMessageImage: View {
                     .accessibilityLabel("正在加载图片".localizedForApp)
             }
         }
-        .task(id: [path, namespace]) {
+        .task(id: appModel.phase == .connected ? [path, namespace] : nil) {
+            guard appModel.phase == .connected else { return }
             image = nil
             error = nil
             do {
                 let client = try appModel.apiClient()
-                image = try await ChatImageLoader.shared.image(
+                let thumbnail = try await ChatImageLoader.shared.image(
                     path: path,
                     namespace: namespace,
                     maxPixelSize: Self.thumbnailMaxSize
                 ) {
                     try await client.fileData(path: path, environmentID: environmentID, jobID: jobID)
                 }
+                guard !Task.isCancelled else { return }
+                image = thumbnail
             } catch let apiError as APIError {
+                guard !Task.isCancelled else { return }
                 error = apiError.detail
             } catch {
+                guard !Task.isCancelled else { return }
                 self.error = String(describing: error)
             }
         }
@@ -515,7 +520,7 @@ private struct MessageImageViewer: View {
             let client = try appModel.apiClient()
             let loadedImage = try await ChatImageLoader.shared.loadImage(
                 path: path,
-                namespace: imageNamespace(appModel.serverAddress, environmentID: environmentID, jobID: jobID),
+                namespace: imageNamespace(appModel.authenticatedImageCacheNamespace, environmentID: environmentID, jobID: jobID),
                 maxPixelSize: nil
             ) {
                 try await client.fileData(path: path, environmentID: environmentID, jobID: jobID)

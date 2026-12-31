@@ -189,11 +189,16 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   const intents = useRef(new Map<string, SendIntent>());
   const submitting = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const forgetRemovedMessages = useCallback((removed: (row: GroupMessage) => boolean) => {
+    setReply(current => current && removed(current) ? undefined : current);
+    setJobToDelete(current => current && removed(current) ? undefined : current);
+  }, []);
   const {
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom, hasPendingUpdates, getServerNow, refresh, onScroll, follow, beginBrowsing, preserveLayoutPosition,
-    jumpToRow, jumpToSessionMessage, loadEarlier, removeJob: removeTimelineJob, sessionCards, removeSessionCards,
-  } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full', principal?.user.id);
+    jumpToRow, jumpToSessionMessage, loadEarlier, cached, sessionCards, removeSessionCards,
+  } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full',
+    principal?.user.id, forgetRemovedMessages);
   const toggleMessageDetails = useCallback((id: string) => {
     const expanding = expandedMessage !== id;
     preserveLayoutPosition({ id, reveal: expanding });
@@ -682,9 +687,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
 
   const handleJobDeleted = (jobId: string) => {
     const messageIds = new Set(rows.filter(row => row.jobId === jobId && row.role === MessageRoleEnum.USER).map(row => row.id));
-    removeTimelineJob(jobId);
     setLocalMessages(current => current.filter(row => row.jobId !== jobId && !messageIds.has(row.id)));
-    setReply(current => current?.jobId === jobId ? undefined : current);
     void refreshFavorites();
   };
 
@@ -860,7 +863,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       />
       {canRead && (
         <ServerClockProvider getServerNow={getServerNow}>
-          <RunningChatSessions cards={sessionCards} stale={!!loadError || !head}
+          <RunningChatSessions cards={sessionCards} stale={!!loadError || !head || !!cached}
             onSelect={card => void openSessionCard(card)}
             onConfirm={confirmSessionCards} />
         </ServerClockProvider>

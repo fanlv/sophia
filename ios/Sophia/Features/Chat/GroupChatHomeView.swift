@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 
 private let groupChatPageRows = 80
+// Each expanded reply can contain a long Markdown document. Start with a
+// smaller layout window; paging and the navigator still see the whole head.
+private let groupChatInitialRows = 20
 
 struct GroupChatHomeView<HomeActions: View>: View {
     @EnvironmentObject private var model: AppModel
@@ -16,6 +19,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     @State private var history = History()
     @State private var livePages: [GroupChatPage] = []
+    @State private var showingCachedHead = false
     @State private var localProviders: [AIProviderSummary] = []
     @State private var remoteProviders: [String: AIProviderListResponse] = [:]
     @State private var confirmsCopy = false
@@ -49,7 +53,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var isFollowing = true
     @State private var timelineEdges = TimelineEdges()
     @State private var windowStart: WindowStart?
-    @State private var followingRowCount = groupChatPageRows
+    @State private var followingRowCount = groupChatInitialRows
     @State private var automaticHistoryPages = 0
     @State private var failedHistoryCursor: String?
     @State private var earlierPageTask: Task<Void, Never>?
@@ -132,7 +136,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
             }
             if let locatedMessage { unique[locatedMessage.id] = locatedMessage }
-            rows = unique.values.sorted(by: Self.precedes)
+            rows = unique.values.sorted(by: GroupChatMessage.precedes)
             userLinks = Self.links(for: rows)
         }
 
@@ -141,15 +145,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             self.rows = rows
             self.userLinks = userLinks
             locatedMessage = nil
-        }
-
-        private static func precedes(_ first: GroupChatMessage, _ second: GroupChatMessage) -> Bool {
-            if first.timestamp != second.timestamp { return first.timestamp < second.timestamp }
-            let firstIsUser = first.role == "user"
-            let secondIsUser = second.role == "user"
-            if firstIsUser != secondIsUser { return firstIsUser }
-            if first.referenceID != second.referenceID { return first.referenceID < second.referenceID }
-            return first.id < second.id
         }
 
         private static func links(for rows: [GroupChatMessage]) -> [ChatUserMessageLink] {
@@ -178,17 +173,15 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 return retain
             }
             for row in update.messages {
-                let position = ordered.firstIndex { Self.precedes(row, $0) } ?? ordered.endIndex
+                let position = ordered.firstIndex { GroupChatMessage.precedes(row, $0) } ?? ordered.endIndex
                 ordered.insert(row, at: position)
             }
             return History(pages: merged, rows: ordered, userLinks: usersChanged ? Self.links(for: ordered) : userLinks)
         }
 
-        static func replacingHead(in existing: [GroupChatPage], with update: GroupChatPage) -> [GroupChatPage] {
-            let deleted = Set(update.deletedJobs ?? [])
-            let pages = deleted.isEmpty ? existing : existing.map { removing(deleted, from: $0) }
+        static func replacingHead(in pages: [GroupChatPage], with update: GroupChatPage, fromCache: Bool) -> [GroupChatPage] {
             let page = mergeHead(pages.first, update: update)
-            guard let previous = pages.first, !page.nextCursor.isEmpty else { return [page] }
+            guard !fromCache, let previous = pages.first, !page.nextCursor.isEmpty else { return [page] }
             if previous.nextCursor == page.nextCursor { return [page] + pages.dropFirst() }
 
             let jobs = page.jobVersions.map { Set($0.keys) } ?? Set(page.messages.lazy.map(\.jobId))
@@ -209,7 +202,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             guard let previous, let versions = update.jobVersions else { return update }
             let changed = updatedRowIDs(update)
             let retained = previous.messages.filter { row in
-                versions[row.jobId] != nil && update.jobChanges?[row.jobId]?.replace != true && !changed.contains(row.id)
+                versions[row.jobId] != nil && previous.jobVersions?[row.jobId] != ""
+                    && update.jobChanges?[row.jobId]?.replace != true && !changed.contains(row.id)
             }
             return GroupChatPage(messages: retained + update.messages, nextCursor: update.nextCursor,
                                  revision: update.revision, unchanged: nil, runningSessions: update.runningSessions,
@@ -217,19 +211,23 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
 
         private static func updatedRowIDs(_ update: GroupChatPage) -> Set<String> {
-            var changed = Set(update.messages.lazy.map(\.id))
+            removedRowIDs(update).union(update.messages.lazy.map(\.id))
+        }
+
+        static func removedRowIDs(_ update: GroupChatPage) -> Set<String> {
+            var changed = Set<String>()
             for (jobID, change) in update.jobChanges ?? [:] {
                 for row in change.removed ?? [] { changed.insert("\(jobID):\(row.sessionId):\(row.id)") }
             }
             return changed
         }
 
-        static func removing(_ jobIDs: Set<String>, from page: GroupChatPage) -> GroupChatPage {
-            GroupChatPage(messages: page.messages.filter { !jobIDs.contains($0.jobId) }, nextCursor: page.nextCursor,
+        static func removing(_ jobIDs: Set<String>, rows: Set<String>, from page: GroupChatPage) -> GroupChatPage {
+            GroupChatPage(messages: page.messages.filter { !jobIDs.contains($0.jobId) && !rows.contains($0.id) }, nextCursor: page.nextCursor,
                           revision: page.revision, unchanged: page.unchanged,
                           runningSessions: page.runningSessions?.filter { !jobIDs.contains($0.jobId) }, serverTime: page.serverTime,
                           endedSessions: page.endedSessions?.filter { !jobIDs.contains($0.jobId) },
-                          jobVersions: page.jobVersions)
+                          jobVersions: page.jobVersions?.filter { !jobIDs.contains($0.key) })
         }
     }
 
@@ -361,10 +359,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var remoteProviderIDs: [String] {
-        Set(agents.compactMap(\.environmentId) + [environmentID]).subtracting(["local"]).sorted()
+        // Don't make the composer wait behind a different, possibly offline, environment.
+        let selected = environmentID
+        let others = Set(agents.compactMap(\.environmentId)).subtracting(["local", selected]).sorted()
+        return selected == "local" ? others : [selected] + others
     }
     private var agentID: String? { reply?.agentId ?? target?.id }
-    private var canSend: Bool { model.can("job.execute") }
+    private var canSend: Bool { model.connectionState.isConnected && model.can("job.execute") }
+    private var showsComposer: Bool { canSend || model.groupChatScope?.canCompose == true }
     private var canRead: Bool { model.can("job.read") }
     private var canManageJobs: Bool { model.can("job.manage") }
     private var canFetchTimeline: Bool { canRead && (!model.isRunningUITests || model.seedsGroupChatUITestTimeline) }
@@ -372,7 +374,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
     private var sendDisabled: Bool {
         let text = ChatComposerReferences(draft, includeAgents: reply == nil).withoutAgents
-        return isSending || isImportingAttachments || isLinkingThoughtLevels
+        return !canSend || isSending || isImportingAttachments || isLinkingThoughtLevels
+            || (reply == nil && agents.isEmpty && model.isRefreshing)
             || workdirLookups.contains { resolvedWorkdirs[$0]?.workdir == nil }
             || (reply != nil && changesEnvironment && (replyProviderOverride == nil || workdir?.isEmpty != false))
             || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
@@ -507,7 +510,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var nextCursor: String? {
-        guard let cursor = history.pages.last?.nextCursor, !cursor.isEmpty else { return nil }
+        guard !showingCachedHead, let cursor = history.pages.last?.nextCursor, !cursor.isEmpty else { return nil }
         return cursor
     }
 
@@ -579,7 +582,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private var runningSessionsStale: Bool {
-        livePages.isEmpty || loadError != nil || !model.connectionState.isConnected
+        showingCachedHead || livePages.isEmpty || loadError != nil || !model.connectionState.isConnected
     }
 
     private var runningSessionsTitle: Text {
@@ -686,7 +689,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     Button("查看完整错误") { model.present(loadError) }
                         .accessibilityIdentifier("group-chat-load-error")
                 }
-                if canSend {
+                if showsComposer {
                     if let sendError {
                         ViewThatFits(in: .horizontal) {
                             HStack { sendErrorNotice(sendError) }
@@ -728,15 +731,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .resolvingAgentWorkdirs(workdirLookups, model: model, results: $resolvedWorkdirs)
         .task(id: loadContext) {
-            guard isVisible, model.connectionState.isConnected, canSend || canRead else { return }
+            let context = loadContext
+            guard context.active, context.connected, canSend || canRead else { return }
             do {
                 let list = try await model.executionEnvironments()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, loadContext == context else { return }
                 environments = list
             } catch is CancellationError {
                 return
             } catch {
-                model.present(error)
+                if !Task.isCancelled, loadContext == context { model.present(error) }
             }
         }
         .task(id: providerCatalogRequest) {
@@ -759,6 +763,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     remoteProviders[id] = list
                 } catch is CancellationError { return }
                 catch {
+                    guard !Task.isCancelled, generation == providerCatalogRequest else { return }
                     remoteProviders[id] = nil
                     if id == environmentID { model.present(error) }
                 }
@@ -786,10 +791,17 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .onReceive(model.jobDeletions, perform: removeDeletedJob)
         .task(id: loadContext) {
             let context = loadContext
-            guard context.active, context.connected, canFetchTimeline else { return }
+            guard context.active else { return }
+            if livePages.isEmpty, let cached = await model.cachedGroupChat(),
+               !Task.isCancelled, loadContext == context, livePages.isEmpty {
+                showingCachedHead = true
+                livePages = [cached]
+                history = History(pages: livePages)
+            }
+            guard !Task.isCancelled, loadContext == context, context.connected, canFetchTimeline else { return }
             while !Task.isCancelled && loadContext == context {
                 await refresh(context)
-                let hasRunningSession = livePages.first?.runningSessions?.contains { !$0.isPending } == true
+                let hasRunningSession = sessionCards.contains { !$0.ended && !$0.session.isPending }
                 do { try await Task.sleep(for: .milliseconds(hasRunningSession ? 1200 : 5000)) }
                 catch { return }
             }
@@ -810,22 +822,33 @@ struct GroupChatHomeView<HomeActions: View>: View {
             sessionCardsAccount = account
             storedSessionCards = model.restoreHomeSessionCards()
         }
-        .onChange(of: loadContext.generation) { _, _ in
+        .onChange(of: model.groupChatReset) { _, _ in
+            timelineTracking.refreshGeneration &+= 1
+            timelineTracking.locateGeneration &+= 1
             cancelEarlierPage()
             jobToDelete = nil
             expandedMessageID = nil
+            showingCachedHead = false
             history = History()
             livePages = []
             isFollowing = true
             timelineEdges = TimelineEdges()
             windowStart = nil
-            followingRowCount = groupChatPageRows
+            followingRowCount = groupChatInitialRows
             automaticHistoryPages = 0
             failedHistoryCursor = nil
             timelineTracking.userIsScrolling = false
             timelineTracking.visibleIDs = []
             navigatorTargetID = nil
             visibleUserMessageID = nil
+            updateSessionCards([])
+            resetTarget()
+            let context = loadContext
+            Task { await refresh(context) }
+        }
+        .onChange(of: loadContext.generation) { _, _ in
+            cancelEarlierPage()
+            jobToDelete = nil
             localProviders = []
             remoteProviders = [:]
             jobEnabled = false
@@ -1299,6 +1322,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             .buttonStyle(.plain)
             .help(title.isEmpty ? "未命名会话".localizedForApp : title)
+            .disabled(!loadContext.connected || !canRead)
             .accessibilityLabel("查看会话")
             .accessibilityIdentifier("group-chat-open-\(row.id)")
         }
@@ -1388,6 +1412,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             )
             .disabled(isSending)
             composerToolbar
+                .disabled(!canSend)
         }
     }
 
@@ -2075,14 +2100,23 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let generation = timelineTracking.refreshGeneration
         do {
             let head = livePages.first
-            let page = try await model.groupChat(revision: head?.revision, knownJobs: head?.jobVersions ?? [:])
+            let revision = head?.revision
+            let page = try await model.groupChat(revision: revision == "" ? nil : revision, knownJobs: head?.jobVersions ?? [:])
             guard !Task.isCancelled, loadContext == context, generation == timelineTracking.refreshGeneration else { return }
             serverClock.update(page.serverTime)
             if loadError != nil { loadError = nil }
+            let fromCache = showingCachedHead
+            if fromCache { showingCachedHead = false }
             guard page.unchanged != true else { return }
             syncSessionCards(page)
-            livePages = History.replacingHead(in: livePages, with: page)
-            if isFollowing { history = history.applying(page, to: livePages) }
+            reconcileDeletions(page)
+            livePages = History.replacingHead(in: livePages, with: page, fromCache: fromCache)
+            if isFollowing {
+                history = fromCache ? History(pages: livePages) : history.applying(page, to: livePages)
+            }
+            if let head = livePages.first {
+                model.cacheGroupChat(head, generation: context.generation)
+            }
         } catch {
             if !Task.isCancelled, loadContext == context, generation == timelineTracking.refreshGeneration { loadError = error }
         }
@@ -2118,7 +2152,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         cancelEarlierPage()
         navigatorTargetID = nil
         if !isFollowing {
-            followingRowCount = groupChatPageRows
+            followingRowCount = groupChatInitialRows
             windowStart = nil
             isFollowing = true
             history = History(pages: livePages)
@@ -2159,7 +2193,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private func loadEarlier(manually: Bool = false, fillingViewport: Bool = false, fromNavigator: Bool = false) {
         let context = loadContext
-        guard context.active, model.can("job.read"), !isLoadingOlder, pendingScroll == nil else { return }
+        guard context.active, canRead || model.groupChatScope?.canRead == true,
+              !isLoadingOlder, pendingScroll == nil else { return }
         let hidden = hiddenRows
         guard nextCursor != nil || (!fromNavigator && hidden > 0) else { return }
         if manually, timelineEdges.scrollable == true { beginBrowsing() }
@@ -2177,7 +2212,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return
         }
 
-        guard context.connected, let before = nextCursor,
+        guard context.connected, canRead, let before = nextCursor,
               manually || fromNavigator || failedHistoryCursor != before else { return }
         timelineTracking.earlierGeneration &+= 1
         let generation = timelineTracking.earlierGeneration
@@ -2222,7 +2257,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func openConversation(jobID: String, sessionID: String?) async {
-        guard isVisible, !isOpeningConversation else { return }
+        guard isVisible, loadContext.connected, canRead, !isOpeningConversation else { return }
         if let summary = model.jobSummary(id: jobID) {
             onOpen(ChatRoute(summary: summary, targetSessionID: summary.mode == "graph" ? sessionID : nil))
             return
@@ -2282,34 +2317,63 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func removeDeletedJob(_ jobID: String) {
-        if jobToDelete?.jobId == jobID { jobToDelete = nil }
         timelineTracking.refreshGeneration &+= 1
-        timelineTracking.locateGeneration &+= 1
-        cancelEarlierPage()
         if sessionCards.contains(where: { $0.session.jobId == jobID }) {
             updateSessionCards(sessionCards.filter { $0.session.jobId != jobID })
         }
-        let removedIDs = Set(history.rows.lazy.filter { $0.jobId == jobID && $0.role == "user" }.map(\.referenceID))
-        localMessages.removeAll { $0.intent.payload.jobID == jobID || removedIDs.contains($0.id) }
-        intents.removeValue(forKey: "job:\(jobID)")
-        if reply?.jobId == jobID { resetTarget() }
+        removeMessages(jobs: [jobID], rows: [])
+        if isFollowing { history = History(pages: livePages) }
+        let context = loadContext
+        Task { await refresh(context) }
+    }
+
+    // Browsing freezes incoming content, but a deletion must also remove rows
+    // from that frozen window and from any open reply or located message.
+    private func reconcileDeletions(_ update: GroupChatPage) {
+        var jobs = Set(update.deletedJobs ?? [])
+        var rows = History.removedRowIDs(update)
+        var replacements = Set((update.jobChanges ?? [:]).compactMap { $0.value.replace == true ? $0.key : nil })
+        for (job, version) in livePages.first?.jobVersions ?? [:] where version.isEmpty && update.jobVersions?[job] != nil {
+            replacements.insert(job)
+        }
+        if !replacements.isEmpty {
+            let current = Set(update.messages.lazy.map(\.id))
+            for row in history.rows where replacements.contains(row.jobId) && !current.contains(row.id) {
+                rows.insert(row.id)
+            }
+        }
+        if update.nextCursor.isEmpty {
+            let remaining = update.jobVersions.map { Set($0.keys) } ?? Set(update.messages.lazy.map(\.jobId))
+            for page in history.pages {
+                jobs.formUnion(page.messages.lazy.map(\.jobId).filter { !remaining.contains($0) })
+            }
+        }
+        if !jobs.isEmpty || !rows.isEmpty { removeMessages(jobs: jobs, rows: rows) }
+    }
+
+    private func removeMessages(jobs: Set<String>, rows: Set<String>) {
+        func removed(_ row: GroupChatMessage) -> Bool { jobs.contains(row.jobId) || rows.contains(row.id) }
+        func filtered(_ page: GroupChatPage) -> GroupChatPage { History.removing(jobs, rows: rows, from: page) }
+        timelineTracking.locateGeneration &+= 1
+        cancelEarlierPage()
+        if let jobToDelete, removed(jobToDelete) { self.jobToDelete = nil }
+        if let reply, removed(reply) { resetTarget() }
+        let removedIDs = Set(history.rows.lazy.filter { removed($0) && $0.role == "user" }.map(\.referenceID))
+        localMessages.removeAll { $0.intent.payload.jobID.map(jobs.contains) == true || removedIDs.contains($0.id) }
+        for jobID in jobs { intents.removeValue(forKey: "job:\(jobID)") }
+        livePages = livePages.map(filtered)
 
         if !isFollowing {
-            let remainingRows = history.rows.dropFirst(hiddenRows).filter { $0.jobId != jobID }
+            let remainingRows = history.rows.dropFirst(hiddenRows).filter { !removed($0) }
             let visibleIDs = Set(timelineTracking.visibleIDs)
             windowStart = remainingRows.first.map { WindowStart(id: $0.id, earlierRows: 0) }
             if let anchor = remainingRows.first(where: { visibleIDs.contains($0.id) }) {
                 requestTimelineScroll(.row(anchor.id, .top))
             }
+            let located = history.locatedMessage.flatMap { removed($0) ? nil : $0 }
+            history = History(pages: history.pages.map(filtered), locatedMessage: located)
+            if history.rows.isEmpty { followLatest() }
         }
-        func withoutJob(_ page: GroupChatPage) -> GroupChatPage {
-            History.removing([jobID], from: page)
-        }
-        livePages = livePages.map(withoutJob)
-        let locatedMessage = history.locatedMessage?.jobId == jobID ? nil : history.locatedMessage
-        history = History(pages: isFollowing ? livePages : history.pages.map(withoutJob), locatedMessage: locatedMessage)
-        let context = loadContext
-        Task { await refresh(context) }
     }
 
     private func send(confirmedCopy: Bool = false) async {

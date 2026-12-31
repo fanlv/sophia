@@ -17440,6 +17440,22 @@
         }
       }
     },
+    "未命名预置消息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled preset"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名预置消息"
+          }
+        }
+      }
+    },
     "未安装" : {
       "extractionState" : "stale",
       "localizations" : {

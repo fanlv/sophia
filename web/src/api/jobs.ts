@@ -1,8 +1,10 @@
 import type { JobSummary, ListJobsResponse } from '../hooks/useJobList';
 import { requestJSON } from './requestJSON';
+import { invalidateGroupChat } from '../utils/groupChatCache';
 
 export async function deleteJob(jobId: string): Promise<void> {
   await requestJSON(`/api/v1/job/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+  invalidateGroupChat(jobId);
 }
 
 export async function fetchLatestConversationJobId(

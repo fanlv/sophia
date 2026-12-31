@@ -1,9 +1,8 @@
 import SwiftUI
+import UIKit
 
-/// 预置消息的一行。`id` 只用于列表复用，`presetID` 才是提交给后端的稳定 ID。
 private struct MessagePresetRow: Identifiable, Equatable {
-    let id = UUID()
-    var presetID: String
+    let id: String
     var name: String
     var content: String
     var aiProviderID = ""
@@ -13,6 +12,7 @@ private struct MessagePresetRow: Identifiable, Equatable {
 
 private struct MessagePresetConfigurationFields: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var row: MessagePresetRow
     let providers: [AIProviderSummary]
     let isEditable: Bool
@@ -38,40 +38,43 @@ private struct MessagePresetConfigurationFields: View {
     }
 
     var body: some View {
-        field(.aiProvider, title: "提供商", value: providerSelection)
-            .onChange(of: row.aiProviderID) { _, _ in
-                if let provider, canLinkThoughtLevels {
-                    linkedThoughtLevels.load(
-                        aiProviderType: provider.type,
-                        modelID: modelID,
-                        fallback: nil,
-                        refresh: true,
-                        using: model
-                    )
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            aiProviderSettingsDivider()
+            field(.aiProvider, title: "提供商", value: providerSelection)
+            aiProviderSettingsDivider()
+            field(.model, title: "模型", value: $row.modelID)
+            aiProviderSettingsDivider()
+            field(.thoughtLevel, title: "思考等级", value: $row.thoughtLevelID)
+            if let thoughtLevelError {
+                AIProviderSettingsMessageView(kind: .failure, text: thoughtLevelError)
             }
-        field(.model, title: "模型", value: $row.modelID)
-        field(.thoughtLevel, title: "思考等级", value: $row.thoughtLevelID)
-            .sheet(item: $picker) { picker in
-                let value = selection(for: picker)
-                let options = choices(for: picker)
-                SophiaChoiceSheet(
-                    title: picker.title,
-                    choices: [SophiaChoice(id: "", title: "保持当前")] + options,
-                    selection: value,
-                    accessibilityPrefix: "message-preset-\(picker.rawValue)-option",
-                    statusMessage: picker == .thoughtLevel ? thoughtLevelStatus : nil
+        }
+        .onChange(of: row.aiProviderID) { _, _ in
+            if let provider, canLinkThoughtLevels {
+                linkedThoughtLevels.load(
+                    aiProviderType: provider.type,
+                    modelID: modelID,
+                    fallback: nil,
+                    refresh: true,
+                    using: model
                 )
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
-                .task {
-                    if picker == .thoughtLevel, let provider, canLinkThoughtLevels {
-                        linkedThoughtLevels.load(aiProviderType: provider.type, modelID: modelID, fallback: nil, using: model)
-                    }
+            }
+        }
+        .sheet(item: $picker) { picker in
+            SophiaChoiceSheet(
+                title: picker.title,
+                choices: [SophiaChoice(id: "", title: "保持当前")] + choices(for: picker),
+                selection: selection(for: picker),
+                accessibilityPrefix: "message-preset-\(picker.rawValue)-option",
+                statusMessage: picker == .thoughtLevel ? thoughtLevelStatus : nil
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
+            .task {
+                if picker == .thoughtLevel, let provider, canLinkThoughtLevels {
+                    linkedThoughtLevels.load(aiProviderType: provider.type, modelID: modelID, fallback: nil, using: model)
                 }
             }
-        if let thoughtLevelError {
-            AIProviderSettingsMessageView(kind: .failure, text: thoughtLevelError)
         }
     }
 
@@ -82,32 +85,72 @@ private struct MessagePresetConfigurationFields: View {
         let currentLabel = picker == .model ? AIProviderConfigurationDisplay.modelLabel(current) ?? "" : current
         let identifier = "message-preset-\(picker.rawValue)-field"
         let canLoadChoices = picker == .thoughtLevel && canLinkThoughtLevels && linkedLevels == nil && thoughtLevelError == nil
+        let alignment: Alignment = dynamicTypeSize.isAccessibilitySize ? .leading : .trailing
         if options.isEmpty && !canLoadChoices {
             let input = picker == .model && (!isEditable || focusedField != .model)
                 ? Binding(get: { currentLabel }, set: { value.wrappedValue = $0 })
                 : value
-            VStack(alignment: .leading, spacing: 6) {
-                aiProviderSettingsFieldLabel(title)
-                    .accessibilityHidden(true)
+            configurationRow(title) {
                 TextField("保持当前", text: input)
                     .focused($focusedField, equals: picker)
                     .font(.sophia(.control))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .sophiaSettingsField()
+                    .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .sophiaFieldSurface(cornerRadius: 8, focused: focusedField == picker)
                     .accessibilityLabel(title.localizedForApp)
                     .accessibilityIdentifier(identifier)
             }
+            .padding(.vertical, 4)
             .disabled(!isEditable)
         } else {
-            AIProviderSettingsSelectionRow(
-                title: title,
-                value: current.isEmpty ? "保持当前" : options.first(where: { $0.id == current })?.title ?? currentLabel,
-                placeholder: current.isEmpty,
-                identifier: identifier
-            ) { self.picker = picker }
+            let selected = current.isEmpty
+                ? "保持当前".localizedForApp
+                : options.first(where: { $0.id == current })?.title ?? currentLabel
+            Button {
+                sophiaDismissKeyboard()
+                self.picker = picker
+            } label: {
+                configurationRow(title) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: selected)
+                            .font(.sophia(.control, weight: .medium))
+                            .foregroundStyle(current.isEmpty ? SophiaTheme.secondaryText : SophiaTheme.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: alignment)
+                        if isEditable {
+                            Image(systemName: "chevron.down")
+                                .font(.sophia(.compact, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             .disabled(!isEditable)
+            .accessibilityLabel(title.localizedForApp)
+            .accessibilityValue(selected)
+            .accessibilityIdentifier(identifier)
         }
+    }
+
+    private func configurationRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text(title.localizedForApp)
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                .accessibilityHidden(true)
+            content()
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
     }
 
     private var thoughtLevelStatus: String? {
@@ -164,12 +207,14 @@ private struct MessagePresetConfigurationFields: View {
 @MainActor
 struct MessagePresetSettingsView: View {
     private enum Field: Hashable {
-        case name(UUID)
-        case content(UUID)
+        case name(String)
+        case content(String)
     }
 
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var focusedField: Field?
+    @ScaledMetric(relativeTo: .body) private var editorHeight = 104.0
 
     @State private var revision = ""
     @State private var rows: [MessagePresetRow] = []
@@ -179,7 +224,9 @@ struct MessagePresetSettingsView: View {
     @State private var loadError = ""
     @State private var isSaving = false
     @State private var isDirty = false
-    @State private var message: AIProviderSettingsMessage?
+    @State private var expandedRowID: String?
+    @State private var showsSavedFeedback = false
+    @State private var saveError: PresentedError?
 
     private var canEditPresets: Bool {
         model.canWriteMessagePresets && !isLoading && !isSaving && loadError.isEmpty
@@ -194,6 +241,28 @@ struct MessagePresetSettingsView: View {
             }
         }
         .background(SophiaTheme.canvas)
+        .toolbar {
+            if model.canWriteMessagePresets && !rows.isEmpty && loadError.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    toolbarButton("添加预置消息", icon: "plus", identifier: "message-preset-add", action: addRow)
+                        .disabled(!canEditPresets)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        .sheet(item: $saveError) { error in
+            AIProviderSettingsErrorSheet(error: error)
+                .sophiaSheetStyle()
+        }
+        .task(id: showsSavedFeedback) {
+            guard showsSavedFeedback else { return }
+            if UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: "预置消息已保存".localizedForApp)
+            }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            showsSavedFeedback = false
+        }
         .task { await load() }
         .task(id: model.connectionRevision) {
             guard model.can("ai-provider.read") else { return }
@@ -212,45 +281,76 @@ struct MessagePresetSettingsView: View {
     }
 
     private var editor: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Text("配置消息")
-                    .font(.sophia(.regular, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .accessibilityAddTraits(.isHeader)
-
-                if !providerLoadError.isEmpty {
-                    AIProviderSettingsMessageView(kind: .failure, text: providerLoadError)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !providerLoadError.isEmpty {
+                        AIProviderSettingsMessageView(kind: .failure, text: providerLoadError)
+                    }
+                    if !loadError.isEmpty {
+                        AIProviderSettingsMessageView(kind: .failure, text: loadError)
+                    } else {
+                        presetList
+                    }
                 }
-                if !loadError.isEmpty {
-                    AIProviderSettingsMessageView(kind: .failure, text: loadError)
-                } else {
-                    presetList
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: expandedRowID) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    scroll.scrollTo(id, anchor: .top)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.canWriteMessagePresets && loadError.isEmpty && (!rows.isEmpty || isDirty) {
-                AIProviderSettingsSaveBar(
-                    title: "保存预置消息",
-                    savingTitle: "正在保存…",
-                    isSaving: isSaving,
-                    isEnabled: isDirty,
-                    message: message,
-                    identifier: "message-preset-save",
-                    action: save
-                )
-            } else if let message {
-                AIProviderSettingsMessageView(message)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial)
-                    .accessibilityIdentifier("message-preset-feedback")
+            if model.canWriteMessagePresets && (isDirty || showsSavedFeedback) {
+                saveBar
             }
         }
+    }
+
+    private var saveBar: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if showsSavedFeedback {
+                Label("预置消息已保存", systemImage: "checkmark.circle.fill")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.success)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityIdentifier("message-preset-feedback")
+            } else {
+                Text("有未保存的修改")
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    sophiaDismissKeyboard()
+                    save()
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSaving {
+                            ProgressView().tint(SophiaTheme.secondaryText)
+                        }
+                        Text(LocalizedStringKey(isSaving ? "正在保存…" : "保存"))
+                    }
+                }
+                .buttonStyle(SophiaPrimaryFormButtonStyle())
+                .disabled(!canEditPresets)
+                .accessibilityIdentifier("message-preset-save")
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .background(SophiaTheme.canvas)
+        .overlay(alignment: .top) { aiProviderSettingsDivider().allowsHitTesting(false) }
     }
 
     @ViewBuilder
@@ -258,82 +358,159 @@ struct MessagePresetSettingsView: View {
         if rows.isEmpty {
             AIProviderSettingsCard {
                 VStack(spacing: 12) {
+                    Image(systemName: "text.bubble")
+                        .font(.sophia(.large))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .accessibilityHidden(true)
                     Text("暂无配置消息".localizedForApp)
                         .font(.sophia(.control, weight: .semibold))
                         .foregroundStyle(SophiaTheme.primaryText)
                         .multilineTextAlignment(.center)
                     if model.canWriteMessagePresets {
-                        addPresetButton(prominent: true)
+                        Button(action: addRow) {
+                            Label("添加预置消息", systemImage: "plus")
+                        }
+                        .buttonStyle(SophiaPrimaryFormButtonStyle())
+                        .disabled(!canEditPresets)
+                        .accessibilityIdentifier("message-preset-add")
                     }
                 }
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
             }
         } else {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                presetCard(row, index: index)
-            }
-            if model.canWriteMessagePresets {
-                AIProviderSettingsCard {
-                    addPresetButton(prominent: false)
+            LazyVStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    VStack(spacing: 0) {
+                        if index > 0 {
+                            aiProviderSettingsDivider().padding(.horizontal, 14)
+                        }
+                        presetRow(row, index: index)
+                    }
+                    .id(row.id)
                 }
+            }
+            .sophiaRecordListStyle()
+        }
+    }
+
+    private func presetRow(_ row: MessagePresetRow, index: Int) -> some View {
+        let expanded = expandedRowID == row.id
+        let content = row.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let excerpt = content.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(161)
+        let preview = excerpt.count > 160 ? "\(excerpt.prefix(160))…" : String(excerpt)
+        let name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = name.isEmpty ? (preview.isEmpty ? "未命名预置消息".localizedForApp : preview) : name
+        let configuration = configurationSummary(for: row)
+        let icon = content.hasPrefix("/") ? "terminal" : "text.bubble"
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button {
+                    sophiaDismissKeyboard()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        expandedRowID = expanded ? nil : row.id
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Image(systemName: icon)
+                                .font(.sophia(.control))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .frame(width: 34, height: 34)
+                                .background(SophiaTheme.elevated, in: .rect(cornerRadius: 9))
+                                .accessibilityHidden(true)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: title)
+                                .font(.sophia(.control, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.primaryText)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            if !expanded && !preview.isEmpty && title != preview {
+                                Text(verbatim: preview)
+                                    .font(.sophia(.detail))
+                                    .lineLimit(2)
+                            }
+                            if !expanded && !configuration.isEmpty {
+                                Label {
+                                    Text(verbatim: configuration)
+                                } icon: {
+                                    Image(systemName: "cpu").accessibilityHidden(true)
+                                }
+                                .font(.sophia(.compact))
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .padding(.top, 2)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.sophia(.compact, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .padding(.leading, 14)
+                    .padding(.trailing, model.canWriteMessagePresets ? 4 : 14)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 56)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue((expanded ? "已展开" : "已收起").localizedForApp)
+                .accessibilityIdentifier("message-preset-settings-row-\(row.id)")
+
+                if model.canWriteMessagePresets {
+                    rowActions(row.id, title: title, index: index)
+                        .padding(.trailing, 4)
+                }
+            }
+            if expanded {
+                aiProviderSettingsDivider().padding(.horizontal, 14)
+                presetFields(row)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
             }
         }
     }
 
-    private func addPresetButton(prominent: Bool) -> some View {
-        let disabled = !canEditPresets
-        return Button {
-            sophiaDismissKeyboard()
-            addRow()
+    private func rowActions(_ id: String, title: String, index: Int) -> some View {
+        Menu {
+            if index > 0 {
+                Button("上移", systemImage: "arrow.up") { moveRow(id, by: -1) }
+                    .accessibilityIdentifier("message-preset-move-up")
+            }
+            if index < rows.count - 1 {
+                Button("下移", systemImage: "arrow.down") { moveRow(id, by: 1) }
+                    .accessibilityIdentifier("message-preset-move-down")
+            }
+            Button(role: .destructive) { removeRow(id) } label: {
+                Label("删除", systemImage: "trash")
+            }
+            .accessibilityIdentifier("message-preset-delete-row")
         } label: {
-            Label("添加预置消息", systemImage: "plus")
+            Image(systemName: "ellipsis")
                 .font(.sophia(.control, weight: .semibold))
-                .foregroundStyle(prominent ? SophiaTheme.onAccent : SophiaTheme.accent)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(
-                    prominent ? SophiaTheme.accent : SophiaTheme.accent.opacity(0.1),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.45 : 1)
-        .accessibilityIdentifier("message-preset-add")
+        .disabled(!canEditPresets)
+        .accessibilityLabel(AppLanguage.localizedFormat("%@ 的更多操作", title))
+        .accessibilityIdentifier("message-preset-more-\(id)")
     }
 
-    private func presetCard(_ row: MessagePresetRow, index: Int) -> some View {
+    private func presetFields(_ row: MessagePresetRow) -> some View {
         let binding = bindingFor(row)
-        return AIProviderSettingsCard {
-            if model.canWriteMessagePresets {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 8)
-                    orderButton(
-                        systemImage: "arrow.up",
-                        label: presetActionLabel("上移预置消息 %@", row: row, index: index),
-                        identifier: "message-preset-move-up",
-                        disabled: index == 0
-                    ) { moveRow(row.id, by: -1) }
-                    orderButton(
-                        systemImage: "arrow.down",
-                        label: presetActionLabel("下移预置消息 %@", row: row, index: index),
-                        identifier: "message-preset-move-down",
-                        disabled: index == rows.count - 1
-                    ) { moveRow(row.id, by: 1) }
-                    orderButton(
-                        systemImage: "trash",
-                        label: presetActionLabel("删除预置消息 %@", row: row, index: index),
-                        identifier: "message-preset-delete-row",
-                        disabled: false,
-                        destructive: true
-                    ) { removeRow(row.id) }
-                }
-            }
+        return VStack(alignment: .leading, spacing: 10) {
             TextField("名称（选填，最多 80 个字符）", text: binding.name)
                 .font(.sophia(.control))
                 .autocorrectionDisabled()
                 .disabled(!canEditPresets)
                 .focused($focusedField, equals: .name(row.id))
+                .submitLabel(.next)
+                .onSubmit { focusedField = .content(row.id) }
                 .sophiaSettingsField(focused: focusedField == .name(row.id))
                 .accessibilityIdentifier("message-preset-name-field")
             contentEditor(binding.content, rowID: row.id)
@@ -341,55 +518,35 @@ struct MessagePresetSettingsView: View {
         }
     }
 
-    private func orderButton(
-        systemImage: String,
-        label: String,
-        identifier: String,
-        disabled: Bool,
-        destructive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            sophiaDismissKeyboard()
-            action()
-        } label: {
-            Image(systemName: systemImage)
-                .font(.sophia(.control, weight: .semibold))
-                .foregroundStyle(destructive ? SophiaTheme.failed : SophiaTheme.accent)
-                .frame(width: 44, height: 44)
-                .background(
-                    (destructive ? SophiaTheme.failed : SophiaTheme.accent).opacity(0.1),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled || isSaving)
-        .opacity(disabled || isSaving ? 0.4 : 1)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
+    private func configurationSummary(for row: MessagePresetRow) -> String {
+        let provider = MessagePreset.aiProvider(in: providers, matching: row.aiProviderID)
+        let model = AIProviderConfigurationDisplay.modelName(
+            row.modelID, aiProviderReference: row.aiProviderID, aiProviders: providers
+        )
+        let thoughtLevel = AIProviderConfigurationDisplay.thoughtLevelName(
+            row.thoughtLevelID, aiProviderReference: row.aiProviderID, aiProviders: providers
+        )
+        return [provider?.displayName ?? row.aiProviderID, model, thoughtLevel]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 
-    private func contentEditor(_ text: Binding<String>, rowID: UUID) -> some View {
-        ZStack(alignment: .topLeading) {
-            if text.wrappedValue.isEmpty {
-                Text("消息正文".localizedForApp)
-                    .font(.sophia(.control))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-                    .padding(.horizontal, 15)
-                    .padding(.vertical, 18)
-                    .allowsHitTesting(false)
-            }
+    private func contentEditor(_ text: Binding<String>, rowID: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            aiProviderSettingsFieldLabel("消息正文")
+                .accessibilityHidden(true)
             TextEditor(text: text)
                 .font(.sophia(.control))
                 .scrollContentBackground(.hidden)
                 .disabled(!canEditPresets)
                 .focused($focusedField, equals: .content(rowID))
-                .padding(10)
-                .frame(minHeight: 120)
+                .padding(8)
+                .frame(minHeight: editorHeight)
+                .sophiaFieldSurface(focused: focusedField == .content(rowID))
+                .accessibilityLabel("消息正文".localizedForApp)
+                .accessibilityIdentifier("message-preset-content-field")
         }
-        .sophiaFieldSurface(focused: focusedField == .content(rowID))
-        .accessibilityLabel("消息正文".localizedForApp)
-        .accessibilityIdentifier("message-preset-content-field")
     }
 
     private func load() async {
@@ -411,7 +568,7 @@ struct MessagePresetSettingsView: View {
         revision = response.revision
         rows = response.config.messages.map { preset in
             MessagePresetRow(
-                presetID: preset.id, name: preset.name ?? "", content: preset.content,
+                id: preset.id, name: preset.name ?? "", content: preset.content,
                 aiProviderID: preset.aiProviderId ?? "", modelID: preset.modelId ?? "", thoughtLevelID: preset.thoughtLevel ?? ""
             )
         }
@@ -423,7 +580,7 @@ struct MessagePresetSettingsView: View {
         guard canEditPresets && isDirty else { return }
         let messages = rows.map { row in
             MessagePreset(
-                id: row.presetID,
+                id: row.id,
                 name: row.name.trimmingCharacters(in: .whitespacesAndNewlines),
                 content: row.content,
                 aiProviderId: row.aiProviderID.isEmpty ? nil : row.aiProviderID,
@@ -432,17 +589,16 @@ struct MessagePresetSettingsView: View {
             )
         }
         isSaving = true
-        message = nil
         Task { @MainActor in
             defer { isSaving = false }
             do {
                 let response = try await model.saveMessagePresets(revision: revision, messages: messages)
                 apply(response)
-                message = .success("预置消息已保存".localizedForApp)
+                showsSavedFeedback = true
             } catch is CancellationError {
                 return
             } catch {
-                message = .failure(aiProviderSettingsErrorDetail(error))
+                saveError = PresentedError(title: "操作失败", detail: aiProviderSettingsErrorDetail(error))
             }
         }
     }
@@ -451,25 +607,28 @@ struct MessagePresetSettingsView: View {
 
     private func addRow() {
         guard canEditPresets else { return }
-        rows.append(MessagePresetRow(presetID: "preset-\(UUID().uuidString)", name: "", content: ""))
-        isDirty = true
-        message = nil
+        sophiaDismissKeyboard()
+        let row = MessagePresetRow(id: "preset-\(UUID().uuidString)", name: "", content: "")
+        rows.append(row)
+        expandedRowID = row.id
+        markEdited()
     }
 
-    private func removeRow(_ id: UUID) {
+    private func removeRow(_ id: String) {
         guard canEditPresets else { return }
+        sophiaDismissKeyboard()
         rows.removeAll { $0.id == id }
-        isDirty = true
-        message = nil
+        if expandedRowID == id { expandedRowID = nil }
+        markEdited()
     }
 
-    private func moveRow(_ id: UUID, by offset: Int) {
+    private func moveRow(_ id: String, by offset: Int) {
         guard canEditPresets, let index = rows.firstIndex(where: { $0.id == id }) else { return }
         let target = index + offset
         guard rows.indices.contains(target) else { return }
+        sophiaDismissKeyboard()
         rows.swapAt(index, target)
-        isDirty = true
-        message = nil
+        markEdited()
     }
 
     /// 按行 ID 定位，避免在增删和排序过程中把编辑内容写到别的行上。
@@ -479,15 +638,13 @@ struct MessagePresetSettingsView: View {
             set: { newValue in
                 guard canEditPresets, let index = rows.firstIndex(where: { $0.id == row.id }) else { return }
                 rows[index] = newValue
-                isDirty = true
-                message = nil
+                markEdited()
             }
         )
     }
 
-    private func presetActionLabel(_ format: String, row: MessagePresetRow, index: Int) -> String {
-        let name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let subject = name.isEmpty ? AppLanguage.localizedFormat("第 %d 条", index + 1) : name
-        return AppLanguage.localizedFormat(format, subject)
+    private func markEdited() {
+        isDirty = true
+        showsSavedFeedback = false
     }
 }

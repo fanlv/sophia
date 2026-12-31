@@ -1032,6 +1032,9 @@
     "messagePresets": {
       "discardConfirm": "当前预置消息有未保存修改，确定放弃吗？",
       "empty": "暂无配置消息",
+      "untitled": "未命名预置消息",
+      "actionsFor": "{{name}} 的更多操作",
+      "unsaved": "有未保存的修改",
       "namePlaceholder": "名称（选填，最多 80 个字符）",
       "contentPlaceholder": "消息正文",
       "keepCurrent": "保持当前",

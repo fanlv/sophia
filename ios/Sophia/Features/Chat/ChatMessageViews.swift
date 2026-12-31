@@ -843,7 +843,7 @@ struct AIProviderIdentityIcon: View {
         guard let value = iconValue,
               value.hasPrefix("http://") || value.hasPrefix("https://")
                 || value.hasPrefix("data:image/") || value.hasPrefix("/api/v1/icon") else { return nil }
-        return .init(path: value, namespace: appModel.identityIconCacheNamespace, maxPixelSize: 20, kind: .aiProvider)
+        return .init(path: value, namespace: appModel.authenticatedImageCacheNamespace, maxPixelSize: 20, kind: .aiProvider)
     }
 
     var body: some View {
@@ -866,13 +866,13 @@ struct AIProviderIdentityIcon: View {
         .frame(width: 20, height: 20)
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: request) {
-            guard let request, request.namespace == appModel.identityIconCacheNamespace,
+        .task(id: appModel.phase == .connected ? request : nil) {
+            guard appModel.phase == .connected, let request, request.namespace == appModel.authenticatedImageCacheNamespace,
                   let client = try? appModel.apiClient() else { return }
             let image = try? await ChatImageLoader.shared.icon(request) {
                 try await client.fileData(path: request.path)
             }
-            guard !Task.isCancelled, request.namespace == appModel.identityIconCacheNamespace else { return }
+            guard !Task.isCancelled, request.namespace == appModel.authenticatedImageCacheNamespace else { return }
             loaded = (request, image)
         }
     }
@@ -1923,7 +1923,7 @@ struct AuthenticatedFile: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(AppLanguage.localizedFormat("打开文件 %@", attachment.name))
-        .disabled(downloading)
+        .disabled(downloading || appModel.phase != .connected)
         .sheet(item: $previewDocument) { document in
             LocalFilePreview(url: document.url)
                 .sophiaSheetStyle()

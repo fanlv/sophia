@@ -1,4 +1,5 @@
 import { readAPIResponse } from './response';
+import { invalidateGroupChat } from '../utils/groupChatCache';
 import type {
   StorageCleanupResult, StorageHistoryCleanupResult, StorageHistoryFilter, StorageHistoryPreview, StorageOverview,
 } from '../types/storage';
@@ -22,8 +23,10 @@ export function previewStorageHistory(filter: StorageHistoryFilter, signal: Abor
   return postStorage<StorageHistoryPreview>('/history-cleanup/preview', filter, signal);
 }
 
-export function cleanStorageHistory(filter: StorageHistoryFilter, snapshot: string, signal: AbortSignal) {
-  return postStorage<StorageHistoryCleanupResult>('/history-cleanup', { ...filter, snapshot }, signal);
+export async function cleanStorageHistory(filter: StorageHistoryFilter, snapshot: string, signal: AbortSignal) {
+  const result = await postStorage<StorageHistoryCleanupResult>('/history-cleanup', { ...filter, snapshot }, signal);
+  if (filter.target === 'tasks' && result.removedCount) invalidateGroupChat();
+  return result;
 }
 
 async function postStorage<T>(path: string, body: object, signal: AbortSignal) {

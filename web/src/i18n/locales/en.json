@@ -1048,6 +1048,9 @@
     "messagePresets": {
       "discardConfirm": "There are unsaved preset changes. Discard them?",
       "empty": "No configured messages",
+      "untitled": "Untitled preset",
+      "actionsFor": "More actions for {{name}}",
+      "unsaved": "Unsaved changes",
       "namePlaceholder": "Name (optional, up to 80 characters)",
       "contentPlaceholder": "Message text",
       "keepCurrent": "Keep current",

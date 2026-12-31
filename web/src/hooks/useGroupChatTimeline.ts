@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { GroupMessage } from '../components/GroupChatReply';
 import { MessageRoleEnum } from '../types';
 import { focusTimelineRow } from '../utils/chatTimelineScroll';
+import { readGroupChatCache, subscribeToChatDeletions, writeGroupChatCache } from '../utils/groupChatCache';
 import { useChatSessionCards, type RunningChatSession } from './useChatSessionCards';
 
 export interface GroupChatPage {
@@ -27,7 +28,7 @@ export interface GroupChatReadOptions {
 }
 
 type ReadPage = (options: GroupChatReadOptions) => Promise<GroupChatPage>;
-type History = { live: GroupChatPage[]; browsing?: GroupChatPage[]; locatedMessage?: GroupMessage };
+type History = { live: GroupChatPage[]; browsing?: GroupChatPage[]; locatedMessage?: GroupMessage; cached?: boolean };
 type WindowStart = { id: string; earlierRows: number };
 
 const PAGE_ROWS = 80;
@@ -54,24 +55,22 @@ function mergeHead(previous: GroupChatPage | undefined, update: GroupChatPage): 
     for (const row of change.removed ?? []) changed.add(`group-${jobId}:${row.sessionId}:${row.id}`);
   }
   const retained = previous.messages.filter(row =>
-    Object.hasOwn(versions, row.jobId) && !update.jobChanges?.[row.jobId]?.replace && !changed.has(groupChatRowID(row)));
+    Object.hasOwn(versions, row.jobId) && previous.jobVersions?.[row.jobId] !== '' &&
+    !update.jobChanges?.[row.jobId]?.replace && !changed.has(groupChatRowID(row)));
   return { ...update, messages: [...retained, ...update.messages].sort(compareRows) };
 }
 
-function removeJobs(page: GroupChatPage, ids: ReadonlySet<string>): GroupChatPage {
+function removeRows(page: GroupChatPage, ids: ReadonlySet<string>, rows: ReadonlySet<string>): GroupChatPage {
   return {
     ...page,
-    messages: page.messages.filter(row => !ids.has(row.jobId)),
+    messages: page.messages.filter(row => !ids.has(row.jobId) && !rows.has(groupChatRowID(row))),
+    jobVersions: page.jobVersions && Object.fromEntries(Object.entries(page.jobVersions).filter(([id]) => !ids.has(id))),
     runningSessions: page.runningSessions?.filter(session => !ids.has(session.jobId)),
     endedSessions: page.endedSessions?.filter(session => !ids.has(session.jobId)),
   };
 }
 
 function replaceHead(pages: GroupChatPage[], head: GroupChatPage): GroupChatPage[] {
-  if (head.deletedJobs?.length) {
-    const deleted = new Set(head.deletedJobs);
-    pages = pages.map(page => removeJobs(page, deleted));
-  }
   const [previous, firstOlder, ...rest] = pages;
   if (!previous || !head.nextCursor) return [head];
   if (head.nextCursor === previous.nextCursor) return [head, ...pages.slice(1)];
@@ -161,16 +160,17 @@ interface TimelineAnchor {
   reveal?: boolean;
 }
 
-function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excludedJobId?: string): TimelineAnchor | undefined {
+function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excludedJobs?: ReadonlySet<string>, excludedRows?: ReadonlySet<string>): TimelineAnchor | undefined {
   const viewportTop = node.getBoundingClientRect().top;
   for (const child of content?.children ?? []) {
-    if (child.getAttribute('data-job-id') === excludedJobId) continue;
+    if (excludedJobs?.has(child.getAttribute('data-job-id') ?? '') || excludedRows?.has(child.id)) continue;
     const bounds = child.getBoundingClientRect();
     if (bounds.bottom > viewportTop) return { element: child, top: bounds.top - viewportTop };
   }
 }
 
-export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage: ReadPage, layoutKey: string, userId: string | undefined) {
+export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage: ReadPage, layoutKey: string, userId: string | undefined,
+  onRemoved: (removed: (row: GroupMessage) => boolean) => void) {
   const { sessionCards, syncSessionCards, removeSessionCards } = useChatSessionCards(userId);
   const [history, setHistory] = useState<History>({ live: [] });
   const [windowStart, setWindowStart] = useState<WindowStart>();
@@ -203,7 +203,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     livePages.current = history.live;
   }, [history.live, pages]);
   const head = history.live[0];
-  const nextCursor = pages.at(-1)?.nextCursor || '';
+  const nextCursor = history.cached ? '' : pages.at(-1)?.nextCursor || '';
   const rows = useMemo(() => projectRows(pages, history.locatedMessage), [pages, history.locatedMessage]);
   const hidden = useMemo(() => {
     const index = windowStart ? rows.findIndex(row => groupChatRowID(row) === windowStart.id) : -1;
@@ -258,50 +258,105 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     };
   }, [active, canRead, cancelEarlier]);
 
-  const refresh = useCallback(async () => {
-    const signal = connection.current?.signal;
-    if (!signal) return;
-    const generation = ++refreshGeneration.current;
-    try {
-      const previous = polledHead.current;
-      const page = await readPage({ revision: previous?.revision, knownJobs: previous?.jobVersions ?? {}, signal });
-      if (signal.aborted || generation !== refreshGeneration.current) return;
-      if (page.serverTime) serverClock.current = { serverTime: page.serverTime, receivedAt: performance.now() };
-      setLoadError('');
-      if (page.unchanged) return;
-      syncSessionCards(page.runningSessions ?? [], page.endedSessions ?? []);
-      const head = mergeHead(previous, page);
-      polledHead.current = head;
-      setHistory(previous => ({ ...previous, live: replaceHead(previous.live, head) }));
-    } catch (error) {
-      if (!signal.aborted && generation === refreshGeneration.current) setLoadError(String(error));
-    }
-  }, [readPage, syncSessionCards]);
-
-  const removeJob = useCallback((jobId: string) => {
+  const purge = useCallback((jobs: Set<string>, rows: Set<string>) => {
+    if (!jobs.size && !rows.size) return;
     cancelEarlier();
     locateGeneration.current++;
-    removeSessionCards(card => card.session.jobId === jobId);
+    const removed = (row: GroupMessage) => jobs.has(row.jobId) || rows.has(groupChatRowID(row));
+    onRemoved(removed);
     const node = timeline.current;
     const rowsNode = content.current;
     if (reading.current && node && rowsNode) {
-      const firstRemainingRow = Array.from(rowsNode.children).find(row => {
-        const rowJobId = row.getAttribute('data-job-id');
-        return rowJobId && rowJobId !== jobId;
+      const first = Array.from(rowsNode.children).find(row => {
+        const id = row.getAttribute('data-job-id');
+        return id && !jobs.has(id) && !rows.has(row.id);
       });
-      setWindowStart(firstRemainingRow ? { id: firstRemainingRow.id, earlierRows: 0 } : undefined);
-      pendingAnchor.current = viewportAnchor(node, rowsNode, jobId);
+      setWindowStart(first ? { id: first.id, earlierRows: 0 } : undefined);
+      pendingAnchor.current = viewportAnchor(node, rowsNode, jobs, rows);
+      if (!first && !displayedPages.current.some(page => page.messages.some(row => !removed(row)))) {
+        reading.current = false;
+        setFollowingRowCount(PAGE_ROWS);
+      }
     }
-    const ids = new Set([jobId]);
-    const withoutJob = (page: GroupChatPage) => removeJobs(page, ids);
-    if (polledHead.current) polledHead.current = withoutJob(polledHead.current);
+    const filterPage = (page: GroupChatPage) => removeRows(page, jobs, rows);
+    if (polledHead.current) polledHead.current = filterPage(polledHead.current);
+    const keepBrowsing = reading.current;
     setHistory(previous => ({
-      live: previous.live.map(withoutJob),
-      browsing: previous.browsing?.map(withoutJob),
-      locatedMessage: previous.locatedMessage?.jobId === jobId ? undefined : previous.locatedMessage,
+      ...previous,
+      live: previous.live.map(filterPage),
+      browsing: keepBrowsing ? previous.browsing?.map(filterPage) : undefined,
+      locatedMessage: keepBrowsing && previous.locatedMessage && !removed(previous.locatedMessage) ? previous.locatedMessage : undefined,
     }));
+  }, [cancelEarlier, onRemoved]);
+
+  const refresh = useCallback(async () => {
+    const signal = connection.current?.signal;
+    if (!signal || signal.aborted) return;
+    const generation = ++refreshGeneration.current;
+    try {
+      if (!polledHead.current && userId) {
+        const cached = await readGroupChatCache(userId);
+        if (signal.aborted || generation !== refreshGeneration.current) return;
+        if (cached) {
+          polledHead.current = cached;
+          setHistory({ live: [cached], cached: true });
+        }
+      }
+      const previous = polledHead.current;
+      const page = await readPage({ revision: previous?.revision || undefined, knownJobs: previous?.jobVersions ?? {}, signal });
+      if (signal.aborted || generation !== refreshGeneration.current) return;
+      if (page.serverTime) serverClock.current = { serverTime: page.serverTime, receivedAt: performance.now() };
+      setLoadError('');
+      if (page.unchanged) {
+        setHistory(history => history.cached ? { ...history, cached: false } : history);
+        return;
+      }
+      syncSessionCards(page.runningSessions ?? [], page.endedSessions ?? []);
+      const head = mergeHead(previous, page);
+      const deleted = new Set(page.deletedJobs);
+      const removed = new Set<string>();
+      if (previous) {
+        const remaining = pageJobIDs(head);
+        if (!head.nextCursor) {
+          for (const loaded of displayedPages.current) {
+            for (const id of pageJobIDs(loaded)) if (!remaining.has(id)) deleted.add(id);
+          }
+        }
+        const currentRows = new Set(head.messages.map(groupChatRowID));
+        for (const row of previous.messages) {
+          if (remaining.has(row.jobId) && !currentRows.has(groupChatRowID(row))) removed.add(groupChatRowID(row));
+        }
+      }
+      purge(deleted, removed);
+      polledHead.current = head;
+      setHistory(previous => ({ ...previous, cached: false, live: previous.cached ? [head] : replaceHead(previous.live, head) }));
+      if (userId) void writeGroupChatCache(userId, head);
+    } catch (error) {
+      if (!signal.aborted && generation === refreshGeneration.current) setLoadError(String(error));
+    }
+  }, [purge, readPage, syncSessionCards, userId]);
+
+  useEffect(() => subscribeToChatDeletions(jobId => {
+    refreshGeneration.current++;
+    if (jobId) {
+      removeSessionCards(card => card.session.jobId === jobId);
+      purge(new Set([jobId]), new Set());
+      if (userId && polledHead.current) void writeGroupChatCache(userId, polledHead.current);
+    } else {
+      cancelEarlier();
+      locateGeneration.current++;
+      reading.current = false;
+      setFollowingRowCount(PAGE_ROWS);
+      setPagesAtEdge(0);
+      setEarlierFailure(undefined);
+      setWindowStart(undefined);
+      polledHead.current = undefined;
+      setHistory({ live: [] });
+      removeSessionCards(() => true);
+      onRemoved(() => true);
+    }
     void refresh();
-  }, [cancelEarlier, refresh, removeSessionCards]);
+  }), [cancelEarlier, onRemoved, purge, refresh, removeSessionCards, userId]);
 
   useEffect(() => {
     if (!active || !canRead) return;
@@ -347,7 +402,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       setWindowStart(undefined);
     }
     reading.current = false;
-    setHistory(previous => previous.browsing ? { live: previous.live } : previous);
+    setHistory(previous => previous.browsing ? { live: previous.live, cached: previous.cached } : previous);
     const node = timeline.current;
     if (!node) return;
     node.scrollTop = node.scrollHeight;
@@ -563,6 +618,6 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     timeline, content, rows, visibleRows, head, hasEarlier, hasEarlierPage: !!nextCursor, loadError, earlierFailure, loadingEarlier, showEarlierButton,
     showBackToBottom: !!history.browsing && (!edges.bottom || hasPendingUpdates || !!history.locatedMessage), hasPendingUpdates,
     sessionCards, removeSessionCards,
-    getServerNow, refresh, removeJob, onScroll, follow, beginBrowsing, preserveLayoutPosition, jumpToRow, jumpToSessionMessage, loadEarlier,
+    cached: history.cached, getServerNow, refresh, onScroll, follow, beginBrowsing, preserveLayoutPosition, jumpToRow, jumpToSessionMessage, loadEarlier,
   };
 }

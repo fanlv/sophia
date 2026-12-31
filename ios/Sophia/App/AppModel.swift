@@ -116,6 +116,7 @@ final class AppModel: ObservableObject {
             defaults.removeObject(forKey: StorageKey.resolvedServerAddressEntryIdentity)
             connectionGeneration &+= 1
             setMessagePresetCacheAccount(nil)
+            setGroupChatScope(nil)
             cancelScheduledReconnect(resetDelay: true)
             _ = invalidateDashboardRequests()
             if phase == .connecting {
@@ -157,6 +158,8 @@ final class AppModel: ObservableObject {
     private var jobsByID: [String: JobSummary] = [:]
     @Published private(set) var aiProviderCatalogSnapshot: [AIProviderSummary] = []
     @Published private(set) var messagePresetSnapshot = MessagePresetSnapshot()
+    @Published private(set) var groupChatScope: GroupChatScope?
+    @Published private(set) var groupChatReset: UInt64 = 0
     @Published private(set) var sessionFavorites = SessionFavoritesState()
     @Published private var codexAccountGenerations: [String: UInt64] = [:]
     @Published private(set) var selectedAgentID: String?
@@ -198,6 +201,9 @@ final class AppModel: ObservableObject {
     let pushArchive: PushArchive
     private let defaults: UserDefaults
     private let cacheStore: DashboardCacheStore
+    private let groupChatCache: GroupChatCacheStore
+    private var groupChatCacheGeneration: UInt64 = 0
+    private var groupChatCacheWrite: Task<Void, Never>?
     private let messagePresetCacheStore = MessagePresetCacheStore()
     private let sentMessageHistoryStore: SentMessageHistoryStore
     private let serverBookmarkStore: ServerBookmarkStore
@@ -289,6 +295,7 @@ final class AppModel: ObservableObject {
         self.cacheStore = detectedUITestScenario == nil
             ? cacheStore
             : DashboardCacheStore(directoryName: "SophiaUITests")
+        groupChatCache = GroupChatCacheStore(directoryName: detectedUITestScenario == nil ? "Sophia" : "SophiaUITests")
         uiTestScenario = detectedUITestScenario
         hideScheduledJobs = effectiveDefaults.object(forKey: StorageKey.hideScheduledJobs) as? Bool ?? true
         usesCompactHomeMessages = effectiveDefaults.bool(forKey: StorageKey.compactHomeMessages)
@@ -320,8 +327,16 @@ final class AppModel: ObservableObject {
         effectiveDefaults.set(storedCredentialNamespace, forKey: StorageKey.credentialCacheNamespace)
         username = effectiveDefaults.string(forKey: StorageKey.username) ?? ""
         if detectedUITestScenario == nil {
-            try? KeychainStore.delete(account: StorageKey.legacyTokenAccount)
-            try? KeychainStore.delete(account: StorageKey.legacyTokenAccount(for: storedServerAddress))
+            if effectiveDefaults.bool(forKey: StorageKey.connectionValidated),
+               let data = effectiveDefaults.data(forKey: StorageKey.groupChatScope),
+               let scope = try? JSONDecoder().decode(GroupChatScope.self, from: data),
+               scope.serverAddress == storedServerIdentity, scope.credentialNamespace == storedCredentialNamespace {
+                groupChatScope = scope
+            }
+            let legacyKeys = [StorageKey.legacyTokenAccount, StorageKey.legacyTokenAccount(for: storedServerAddress)]
+            Task.detached(priority: .utility) {
+                for key in legacyKeys { try? KeychainStore.delete(account: key) }
+            }
         }
         selectedAgentID = effectiveDefaults.string(forKey: StorageKey.selectedAgentID)
         if let timestamp = effectiveDefaults.object(forKey: StorageKey.lastSuccessfulSyncAt) as? Double {
@@ -371,7 +386,7 @@ final class AppModel: ObservableObject {
 
     var canPresentDashboard: Bool {
         guard loginVerification == nil, loginRecoveryCodes.isEmpty, !requiresPasswordChange else { return false }
-        return phase == .connected || (phase != .booting && hasValidatedConnection)
+        return phase == .connected || groupChatScope != nil || (phase != .booting && hasValidatedConnection)
             || hasDashboardContent || hasPushArchiveAccess || taskPushDestination != nil
     }
 
@@ -495,11 +510,14 @@ final class AppModel: ObservableObject {
         let requestedServerAddress = serverAddress
         let hadRequestedCredentials = !requestedUsername.isEmpty && !password.isEmpty
         let isSigningIn = hadRequestedCredentials || verification != nil
-        let previousUserID = signedInUserID ?? cachedDashboardAccount?.userID
+        let previousUserID = signedInUserID ?? groupChatScope?.userID ?? cachedDashboardAccount?.userID
             ?? messagePresetCacheAccount?.userID ?? pushArchive.account?.userID
         let previouslyChatOnly = isChatOnly
         let requiresHealthCheck = !hasValidatedConnection || isSigningIn
-        if isSigningIn { setMessagePresetCacheAccount(nil) }
+        if isSigningIn {
+            setMessagePresetCacheAccount(nil)
+            setGroupChatScope(nil)
+        }
         configurePushArchive(isSigningIn ? nil : pushArchive.account)
         phase = .connecting
         hasPendingSync = true
@@ -588,6 +606,7 @@ final class AppModel: ObservableObject {
             loginVerification = nil
             password = ""
             if principal.user.mustChangePassword {
+                setGroupChatScope(nil)
                 requiredPasswordChange = RequiredPasswordChange(
                     server: resolvedBaseURL, userID: principal.user.id,
                     username: principal.user.username, csrfToken: principal.csrfToken
@@ -632,6 +651,10 @@ final class AppModel: ObservableObject {
             )
             defaults.set(username, forKey: StorageKey.username)
             defaults.set(true, forKey: StorageKey.connectionValidated)
+            setGroupChatScope(isChatOnly ? nil : GroupChatScope(
+                serverAddress: serverAddress, userID: principal.user.id, credentialNamespace: credentialCacheNamespace,
+                canRead: can("job.read"), canCompose: can("job.execute")
+            ))
             recordCurrentServerBookmark()
             if let validatedHealth { health = validatedHealth }
             try configureAuthenticatedClients(userID: principal.user.id)
@@ -2232,8 +2255,39 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var identityIconCacheNamespace: String {
+    var authenticatedImageCacheNamespace: String {
         "\(resolvedServerAddress ?? serverAddress)|\(credentialCacheNamespace)"
+    }
+
+    private func setGroupChatScope(_ scope: GroupChatScope?) {
+        guard groupChatScope != scope else { return }
+        groupChatScope = scope
+        defaults.set(scope.flatMap { try? JSONEncoder().encode($0) }, forKey: StorageKey.groupChatScope)
+        updateGroupChatCache(.clear)
+    }
+
+    private func updateGroupChatCache(_ update: GroupChatCacheStore.Update) {
+        guard !isRunningUITests else { return }
+        groupChatCacheGeneration &+= 1
+        let generation = groupChatCacheGeneration
+        groupChatCacheWrite = Task { [groupChatCache, groupChatScope] in
+            await groupChatCache.apply(update, for: groupChatScope, generation: generation)
+        }
+    }
+
+    func cachedGroupChat() async -> GroupChatPage? {
+        guard let scope = groupChatScope, scope.canRead, !isLeavingConnection else { return nil }
+        let generation = groupChatCacheGeneration
+        await groupChatCacheWrite?.value
+        let page = await groupChatCache.load(for: scope)
+        guard generation == groupChatCacheGeneration, scope == groupChatScope else { return nil }
+        return page
+    }
+
+    func cacheGroupChat(_ page: GroupChatPage, generation: UInt64) {
+        guard generation == connectionGeneration, phase == .connected, !isLeavingConnection,
+              let scope = groupChatScope, scope.userID == signedInUserID, scope.canRead else { return }
+        updateGroupChatCache(.save(page))
     }
 
     func groupChat(before: String? = nil, revision: String? = nil,
@@ -2571,7 +2625,10 @@ final class AppModel: ObservableObject {
         let generation = connectionGeneration
         let result = try await makeClient().cleanStorageHistory(request)
         if generation == connectionGeneration, !Task.isCancelled {
-            if request.target == .tasks {
+            if request.target == .tasks, result.removedCount > 0 {
+                saveHomeSessionCards([])
+                updateGroupChatCache(.clear)
+                groupChatReset &+= 1
                 hasPendingSync = true
                 await refreshDashboard(userInitiated: false, resetJobPages: true)
             } else if request.target == .pushMessages {
@@ -2638,6 +2695,11 @@ final class AppModel: ObservableObject {
         jobs.removeAll { $0.id == id }
         activeJobSnapshot?.removeAll { $0.id == id }
         sessionFavorites.items?.removeAll { $0.jobId == id }
+        let cards = restoreHomeSessionCards()
+        if cards.contains(where: { $0.session.jobId == id }) {
+            saveHomeSessionCards(cards.filter { $0.session.jobId != id })
+        }
+        updateGroupChatCache(.removeJob(id))
         jobDeletionEvents.send(id)
         hasPendingSync = true
         await reloadJobs()
@@ -2744,6 +2806,7 @@ final class AppModel: ObservableObject {
         defer { isLeavingConnection = false }
         connectionGeneration &+= 1
         setMessagePresetCacheAccount(nil)
+        setGroupChatScope(nil)
         defaults.set(false, forKey: StorageKey.connectionValidated)
         defaults.removeObject(forKey: StorageKey.pushArchiveAccount)
         configurePushArchive(nil)
@@ -3842,7 +3905,7 @@ final class AppModel: ObservableObject {
             await cacheStore.clear()
             return
         }
-        guard let userID = snapshot.userID else {
+        guard let userID = snapshot.userID, groupChatScope == nil || groupChatScope?.userID == userID else {
             await cacheStore.clear()
             return
         }
@@ -3981,6 +4044,7 @@ final class AppModel: ObservableObject {
         static let resolvedServerAddressEntryIdentity = "quartet.resolvedServerAddressEntryIdentity"
         static let username = "quartet.username"
         static let connectionValidated = "quartet.connectionValidated"
+        static let groupChatScope = "sophia.groupChatScope"
         static let pushArchiveAccount = "quartet.pushArchive.account"
         static let selectedAgentID = "quartet.selectedAgentID"
         static let hideScheduledJobs = "quartet.hideScheduledJobs"

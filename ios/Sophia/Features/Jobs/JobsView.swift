@@ -232,7 +232,7 @@ struct JobsView: View {
                 },
                 homeActions: { homeActions }
             )
-            .id(model.conversationHomeAccount)
+            .id(model.groupChatScope)
             .sophiaNavigationTitle(
                 model.mainAgent.map { Text(verbatim: $0.displayName) } ?? Text("对话"),
                 accessibilityIdentifier: "home-agent-title"
