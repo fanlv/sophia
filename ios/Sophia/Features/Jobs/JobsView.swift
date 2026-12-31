@@ -717,28 +717,6 @@ struct TaskListToolbarButton: View {
     }
 }
 
-@MainActor
-private func agentSelector(title: String, identifier: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.sophia(.regular, weight: .semibold))
-                .foregroundStyle(SophiaTheme.primaryText)
-                .lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.sophia(.compact, weight: .bold))
-                .foregroundStyle(SophiaTheme.secondaryText)
-        }
-        .frame(minHeight: 44)
-        .frame(maxWidth: 190)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Agent，当前为\(title)")
-    .accessibilityHint("点按选择其他Agent")
-    .accessibilityIdentifier(identifier)
-}
-
 struct TaskListSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -813,17 +791,35 @@ struct TaskListSheet: View {
         let jobs = showsOnlyActiveJobs ? activeJobs : model.jobs
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                sectionHeader(activeJobCount: activeJobs.count)
+                activeJobsFilter(count: activeJobs.count)
                 if jobs.isEmpty {
                     emptyJobList
                 } else {
                     jobRecords(jobs)
                 }
             }
+            .padding(.top, 8)
             .padding(.bottom, 12)
         }
         .accessibilityIdentifier("task-list-scroll")
         .sophiaSheetRoot(Text("任务列表")) { dismiss() }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                listAgentSelector
+            }
+            .sharedBackgroundVisibility(.hidden)
+
+            ToolbarItem(placement: .topBarTrailing) {
+                toolbarButton(
+                    model.hideScheduledJobs ? "显示定时任务" : "隐藏定时任务",
+                    icon: model.hideScheduledJobs ? "eye" : "eye.slash",
+                    identifier: "hide-scheduled-jobs-toggle"
+                ) {
+                    Task { await model.setHideScheduledJobs(!model.hideScheduledJobs) }
+                }
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .refreshable { await model.refreshDashboard() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             referenceDate = .now
@@ -965,54 +961,27 @@ struct TaskListSheet: View {
         }
     }
 
-    private func sectionHeader(activeJobCount: Int) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                listAgentSelector
-                scheduledJobsToggle
-                Spacer(minLength: 0)
-                activeJobsFilter(count: activeJobCount)
-            }
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    listAgentSelector
-                    Spacer(minLength: 8)
-                    activeJobsFilter(count: activeJobCount)
-                }
-                scheduledJobsToggle
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-    }
-
     private var listAgentSelector: some View {
-        agentSelector(title: selectedAgentTitle, identifier: "agent-selector") {
-            presentsListAgentSelector = true
-        }
-    }
-
-    private var scheduledJobsToggle: some View {
         Button {
-            Task { await model.setHideScheduledJobs(!model.hideScheduledJobs) }
+            presentsListAgentSelector = true
         } label: {
-            Label(
-                (model.hideScheduledJobs ? "显示定时任务" : "隐藏定时任务").localizedForApp,
-                systemImage: model.hideScheduledJobs ? "eye" : "eye.slash"
-            )
-            .font(.sophia(.detail, weight: .semibold))
-            .labelStyle(.titleAndIcon)
-            .foregroundStyle(SophiaTheme.accent)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(SophiaTheme.accent.opacity(0.1), in: Capsule())
+            HStack(spacing: 6) {
+                Text(selectedAgentTitle)
+                    .font(.sophia(.regular, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.sophia(.compact, weight: .bold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
+            .frame(minWidth: 44, maxWidth: 120, minHeight: 44, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(minHeight: 44)
-        .accessibilityIdentifier("hide-scheduled-jobs-toggle")
+        .accessibilityLabel("Agent，当前为\(selectedAgentTitle)")
+        .accessibilityHint("点按选择其他Agent")
+        .accessibilityIdentifier("agent-selector")
     }
 
     @ViewBuilder
@@ -1049,6 +1018,8 @@ struct TaskListSheet: View {
             .accessibilityHint(Text((showsOnlyActiveJobs ? "点按查看全部任务" : "点按只看进行中的任务").localizedForApp))
             .accessibilityAddTraits(showsOnlyActiveJobs ? .isSelected : [])
             .accessibilityIdentifier("active-jobs-filter")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 16)
         }
     }
 

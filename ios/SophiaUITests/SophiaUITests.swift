@@ -30,7 +30,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(server.waitForExistence(timeout: 2))
     }
 
-    func testDashboardNavigationAndAgentFilter() {
+    func testDashboardNavigationAndAgentMentions() {
         launchDashboard()
 
         XCTAssertFalse(app.tabBars.firstMatch.exists)
@@ -75,39 +75,9 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.buttons["new-task-configuration"].exists)
         XCTAssertTrue(app.buttons["stats-system-summary"].exists)
         XCTAssertFalse(app.staticTexts["优化 iOS 交互体验"].exists)
-        app.openTaskList()
-        let listBar = app.navigationBars["任务列表"]
-        XCTAssertFalse(listBar.buttons["connection-status-button"].exists)
-        XCTAssertFalse(listBar.buttons["stats-system-summary"].exists)
-        XCTAssertFalse(listBar.buttons["new-graph-workflow-button"].exists)
-        XCTAssertFalse(app.buttons["dashboard-new-conversation"].exists)
-        XCTAssertFalse(app.buttons["jobs-push-messages"].exists)
-        XCTAssertFalse(app.searchFields.firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["优化 iOS 交互体验"].exists)
-        XCTAssertTrue(app.staticTexts["发布前检查流水线"].exists)
-        XCTAssertFalse(app.staticTexts["组件回归检查"].exists)
-        XCTAssertFalse(app.staticTexts["连接正常"].exists)
-        XCTAssertTrue(app.buttons["agent-selector"].exists)
 
-        let hideScheduledJobs = app.buttons["hide-scheduled-jobs-toggle"]
-        XCTAssertTrue(hideScheduledJobs.exists)
-        hideScheduledJobs.tap()
-        XCTAssertTrue(app.staticTexts["组件回归检查"].waitForExistence(timeout: 2))
-
-        app.buttons["agent-selector"].tap()
-        app.buttons["agent-filter-agent-lab"].tap()
-        XCTAssertTrue(app.staticTexts["组件回归检查"].waitForExistence(timeout: 2))
-        XCTAssertFalse(app.staticTexts["优化 iOS 交互体验"].exists)
-
-        app.buttons["agent-selector"].tap()
-        app.buttons["agent-filter-all"].tap()
-        XCTAssertTrue(app.staticTexts["发布前检查流水线"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["优化 iOS 交互体验"].exists)
-
-        app.closeTaskList()
         let composer = app.textViews["group-chat-composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
-
         XCTAssertFalse(app.buttons["group-chat-agent-selector"].exists)
         XCTAssertFalse(app.buttons["group-chat-mention-button"].exists)
         composer.tap()
@@ -125,6 +95,51 @@ final class SophiaUITests: XCTestCase {
         connectionStatus.tap()
         XCTAssertTrue(app.navigationBars["连接状态"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["连接正常"].exists)
+    }
+
+    func testTaskListNavigationAndAgentFilter() {
+        launchDashboard()
+
+        app.openTaskList()
+        let listBar = app.navigationBars["任务列表"]
+        XCTAssertFalse(listBar.buttons["connection-status-button"].exists)
+        XCTAssertFalse(listBar.buttons["stats-system-summary"].exists)
+        XCTAssertFalse(listBar.buttons["new-graph-workflow-button"].exists)
+        XCTAssertFalse(app.buttons["dashboard-new-conversation"].exists)
+        XCTAssertFalse(app.buttons["jobs-push-messages"].exists)
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["优化 iOS 交互体验"].exists)
+        XCTAssertTrue(app.staticTexts["发布前检查流水线"].exists)
+        XCTAssertFalse(app.staticTexts["组件回归检查"].exists)
+        XCTAssertFalse(app.staticTexts["连接正常"].exists)
+
+        let agentSelector = listBar.buttons["agent-selector"]
+        let hideScheduledJobs = listBar.buttons["hide-scheduled-jobs-toggle"]
+        XCTAssertTrue(agentSelector.isHittable)
+        XCTAssertTrue(hideScheduledJobs.isHittable)
+        XCTAssertLessThan(agentSelector.frame.maxX, listBar.frame.midX)
+        XCTAssertGreaterThan(hideScheduledJobs.frame.minX, listBar.frame.midX)
+        XCTAssertEqual(hideScheduledJobs.label, "显示定时任务")
+        hideScheduledJobs.tap()
+        XCTAssertTrue(app.staticTexts["组件回归检查"].waitForExistence(timeout: 2))
+        XCTAssertEqual(hideScheduledJobs.label, "隐藏定时任务")
+
+        agentSelector.tap()
+        app.buttons["agent-filter-agent-lab"].tap()
+        XCTAssertTrue(app.staticTexts["组件回归检查"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["优化 iOS 交互体验"].exists)
+
+        agentSelector.tap()
+        app.buttons["agent-filter-all"].tap()
+        XCTAssertTrue(app.staticTexts["发布前检查流水线"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["优化 iOS 交互体验"].exists)
+
+        hideScheduledJobs.tap()
+        XCTAssertTrue(app.staticTexts["组件回归检查"].waitForNonExistence(timeout: 2))
+        XCTAssertEqual(hideScheduledJobs.label, "显示定时任务")
+
+        app.closeTaskList()
+        XCTAssertTrue(app.textViews["group-chat-composer"].waitForExistence(timeout: 3))
     }
 
     func testDashboardCompactJobRowActions() {
