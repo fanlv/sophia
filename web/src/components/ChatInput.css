@@ -162,15 +162,13 @@
   --composer-button-gap: 3px;
   container-type: inline-size;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   padding: 5px 8px;
-  flex-wrap: wrap;
-  gap: 4px var(--composer-button-gap);
+  gap: 4px;
 }
 
 .chat-input-options,
-.chat-input-metrics,
-.chat-input-actions {
+.chat-input-metrics {
   display: flex;
   align-items: center;
   gap: var(--composer-button-gap);
@@ -182,12 +180,31 @@
   flex-wrap: wrap;
 }
 
-.chat-input-options > .execution-environment-picker-composer {
-  flex: none;
+.chat-input-options:empty {
+  display: none;
 }
 
-.chat-input-options > .execution-environment-picker-composer > .model-tag {
+.chat-input-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+}
+
+.chat-input-actions > .execution-environment-picker-composer {
+  min-width: min-content;
+}
+
+.chat-input-actions > .execution-environment-picker-composer > .model-tag {
+  width: 100%;
   max-width: 100%;
+}
+
+.chat-input-actions .execution-environment-picker-composer .choice-picker-name {
+  /* Keep words readable when this row scrolls. */
+  overflow-wrap: break-word;
 }
 
 .chat-input-options > .chat-model-configuration > .model-tag {
@@ -223,9 +240,10 @@
   max-width: 50%;
 }
 
-.chat-input-options .system-stats-rings {
+.chat-input-actions .system-stats-rings {
   column-gap: var(--composer-button-gap);
   padding-inline: 2px;
+  outline-offset: -2px;
 }
 
 .chat-provider-catalog-status {
@@ -260,15 +278,7 @@
 
 /* Use the composer width so split panes and the sidebar behave like a narrow screen. */
 @container (max-width: 35rem) {
-  .chat-input-options {
-    flex-basis: 100%;
-  }
-
-  .chat-input-options .system-stats-rings {
-    margin-inline-start: auto;
-  }
-
-  .chat-input-footer > .ai-provider-usage-inline {
+  .chat-input-options > .ai-provider-usage-inline {
     padding-inline: var(--composer-button-gap);
     border-radius: 14px;
     background: color-mix(in srgb, var(--fg) 4%, transparent);

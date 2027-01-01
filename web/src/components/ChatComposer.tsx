@@ -62,10 +62,13 @@ export function ChatProviderCatalogStatus({ error, onRetry }: { error?: string; 
 }
 
 interface ChatComposerToolbarProps {
+  environment?: ReactNode;
   configuration: ReactNode;
+  configurationPending?: boolean;
   history: ComponentProps<typeof MessagePresetHistoryMenu>;
+  attachmentLabel?: string;
   attachmentsDisabled: boolean;
-  onSelectAttachments: (files: FileList | null) => void | Promise<void>;
+  onSelectAttachments?: (files: FileList | null) => void | Promise<void>;
   actions?: ReactNode;
   canReadStats: boolean;
   statsEnvironmentId: string | null;
@@ -73,41 +76,45 @@ interface ChatComposerToolbarProps {
   send?: { label: string; disabled: boolean; onClick?: () => void; testId?: string };
 }
 
-export function ChatComposerToolbar({ configuration, history, attachmentsDisabled, onSelectAttachments, actions, canReadStats, statsEnvironmentId, usage, send }: ChatComposerToolbarProps) {
+export function ChatComposerToolbar({
+  environment, configuration, configurationPending, history, attachmentLabel, attachmentsDisabled,
+  onSelectAttachments, actions, canReadStats, statsEnvironmentId, usage, send,
+}: ChatComposerToolbarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
-  const attachmentLabel = t('groupChat.attachment');
+  const uploadLabel = attachmentLabel ?? t('groupChat.attachment');
 
   return (
     <div className="chat-input-footer chat-composer-toolbar" data-testid="chat-input-footer">
-      <div className="chat-input-options">
-        {configuration}
-        {canReadStats && <SystemStatsRings environmentId={statsEnvironmentId} />}
-      </div>
-      <AIProviderUsageCard {...usage} />
       <div className="chat-input-actions">
+        {environment}
+        {canReadStats && <SystemStatsRings environmentId={statsEnvironmentId} />}
         <MessagePresetHistoryMenu {...history} />
-        <input
-          ref={input}
-          type="file"
-          hidden
-          multiple
-          disabled={attachmentsDisabled}
-          onChange={(event) => {
-            void onSelectAttachments(event.currentTarget.files);
-            event.currentTarget.value = '';
-          }}
-        />
-        <button
-          className="chat-btn upload-btn"
-          type="button"
-          disabled={attachmentsDisabled}
-          aria-label={attachmentLabel}
-          title={attachmentLabel}
-          onClick={() => input.current?.click()}
-        >
-          <AttachmentIcon />
-        </button>
+        {onSelectAttachments && (
+          <>
+            <input
+              ref={input}
+              type="file"
+              hidden
+              multiple
+              disabled={attachmentsDisabled}
+              onChange={(event) => {
+                void onSelectAttachments(event.currentTarget.files);
+                event.currentTarget.value = '';
+              }}
+            />
+            <button
+              className="chat-btn upload-btn"
+              type="button"
+              disabled={attachmentsDisabled}
+              aria-label={uploadLabel}
+              title={uploadLabel}
+              onClick={() => input.current?.click()}
+            >
+              <AttachmentIcon />
+            </button>
+          </>
+        )}
         {actions}
         {send && (
           <button
@@ -122,6 +129,10 @@ export function ChatComposerToolbar({ configuration, history, attachmentsDisable
             <SendIcon />
           </button>
         )}
+      </div>
+      <div className="chat-input-options" aria-busy={configurationPending}>
+        {configuration}
+        <AIProviderUsageCard {...usage} />
       </div>
     </div>
   );

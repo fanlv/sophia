@@ -94,7 +94,6 @@ function CodexSpendIndicator({ spend, openAccounts }: { spend: CodexSpendLimit; 
   const remaining = spend.remaining ?? (spend.limit != null && used != null ? Math.max(0, spend.limit - used) : undefined);
   const remainingLine = remaining == null ? undefined
     : t('aiProviderUsage.remainingAmount', { amount: formatCodexSpendAmount(remaining, spend.unit, locale, t) });
-  const spending = t('settings.codexAccounts.spend');
 
   function spendAmounts(wholeUnits = false) {
     const amount = (value: number, unit: string | undefined) => formatCodexSpendAmount(value, unit, locale, t, wholeUnits);
@@ -118,7 +117,7 @@ function CodexSpendIndicator({ spend, openAccounts }: { spend: CodexSpendLimit; 
   const summary = (openAccounts ? spendAmounts(true) : amounts).caption || unavailable || (openAccounts && remainingLine);
   const ariaLabel = [title, value, remainingLine, reset].filter(Boolean).join(' · ');
   const content = <span className="codex-spending">
-    <span>{spend.reached ? title : spending}</span>
+    {spend.reached && <span>{title}</span>}
     {summary && <strong>{summary}</strong>}
     {percentText && <UsageRingGraphic labelOutside label={percentText} percent={percent} />}
     {!openAccounts && (remainingLine || reset) && (

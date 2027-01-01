@@ -1072,9 +1072,9 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
             {linked.error && <pre className="group-chat-error-detail" role="alert">{linked.error}</pre>}
             {[...new Set(workdirErrors.filter(Boolean))].map(error => <pre className="group-chat-error-detail" role="alert" key={error}>{error}</pre>)}
             <ChatComposerToolbar
+              environment={<ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
+                defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment} />}
               configuration={<>
-                <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
-                  defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment} />
                 {providerCatalogUnavailable ? (
                   <ChatProviderCatalogStatus error={providerCatalogError} onRetry={() => retryProviderCatalog(attempt => attempt + 1)} />
                 ) : (reply || (target && provider)) && (

@@ -691,6 +691,7 @@ struct ChatComposerReferences: Equatable {
 }
 
 struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: View>: View {
+    @State private var availableWidth: CGFloat?
     @ViewBuilder let machine: Machine
     @ViewBuilder let actions: Actions
     @ViewBuilder let send: Send
@@ -699,11 +700,16 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
     var body: some View {
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
-            ChatComposerToolbarLayout {
-                machine
-                actions
-                send
+            ScrollView(.horizontal) {
+                ChatComposerToolbarLayout(availableWidth: availableWidth) {
+                    machine
+                    actions
+                    send
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .defaultScrollAnchor(.trailing)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
             details
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
@@ -714,36 +720,38 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
 }
 
 private struct ChatComposerToolbarLayout: Layout {
+    let availableWidth: CGFloat?
     private let maximumInset: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let (layout, inset) = row(for: proposal.width, subviews: subviews)
+        let (layout, width, inset) = row(for: availableWidth, subviews: subviews)
         var layoutCache = layout.makeCache(subviews: subviews)
-        let contentWidth = proposal.width.flatMap { $0.isFinite ? $0 - 2 * inset : nil }
         let size = layout.sizeThatFits(
-            proposal: ProposedViewSize(width: contentWidth, height: proposal.height), subviews: subviews, cache: &layoutCache
+            proposal: ProposedViewSize(width: width - 2 * inset, height: proposal.height), subviews: subviews, cache: &layoutCache
         )
-        return CGSize(width: (contentWidth ?? size.width) + 2 * inset, height: size.height)
+        return CGSize(width: width, height: size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (layout, inset) = row(for: bounds.width, subviews: subviews)
+        let (layout, _, inset) = row(for: bounds.width, subviews: subviews)
         let content = bounds.insetBy(dx: inset, dy: 0)
         var layoutCache = layout.makeCache(subviews: subviews)
         layout.placeSubviews(in: content, proposal: ProposedViewSize(content.size), subviews: subviews, cache: &layoutCache)
     }
 
-    private func row(for width: CGFloat?, subviews: Subviews) -> (AnyLayout, CGFloat) {
-        guard let width, width.isFinite else { return (AnyLayout(HStackLayout(spacing: 0)), maximumInset) }
+    private func row(for availableWidth: CGFloat?, subviews: Subviews) -> (AnyLayout, CGFloat, CGFloat) {
         let idealWidth = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
-        if idealWidth > width {
-            let layout = WrappingHStack(spacing: 0, rowAlignment: .center, distributeEvenly: true, alignLastItemToTrailing: true)
-            return (AnyLayout(layout), min(maximumInset, width / 2))
+        var width = availableWidth ?? idealWidth + 2 * maximumInset
+        if width < idealWidth {
+            let minimum = ProposedViewSize(width: 0, height: nil)
+            let minimumWidth = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(minimum).width }
+            width = max(width, minimumWidth)
         }
-        let inset = min(maximumInset, (width - idealWidth) / 2)
+        let freeSpace = max(0, width - idealWidth)
+        let inset = min(maximumInset, freeSpace / 2)
         let gapCount = CGFloat(max(1, subviews.count - 1))
-        let gap = max(0, width - 2 * inset - idealWidth) / gapCount
-        return (AnyLayout(HStackLayout(spacing: gap)), inset)
+        let gap = (freeSpace - 2 * inset) / gapCount
+        return (AnyLayout(HStackLayout(spacing: gap)), width, inset)
     }
 }
 
@@ -2001,9 +2009,12 @@ struct AIProviderUsageDetail: Identifiable {
 
 private extension CodexSpendDisplay {
     var badge: SophiaUsageBadge {
-        var items = [SophiaUsageBadge.Item(summary)]
+        var items = summary.map { [SophiaUsageBadge.Item($0)] } ?? []
         if let percentLabel {
             items.append(SophiaUsageBadge.Item(percentLabel, percent: usedPercent))
+        }
+        if items.isEmpty {
+            items.append(SophiaUsageBadge.Item("暂未提供用量".localizedForApp))
         }
         return SophiaUsageBadge(id: "codex.spend", items: items)
     }

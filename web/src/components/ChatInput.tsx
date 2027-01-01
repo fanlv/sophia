@@ -570,9 +570,9 @@ export function ChatInput({
           disabled={composerLocked}
         />
         <ChatComposerToolbar
+          environment={environmentPicker}
           configuration={<>
             {sessionDestination}
-            {environmentPicker}
             {providerCatalogStatus ?? (aiProviders && (
               <ChatModelConfigurationPicker
                 providerId={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}

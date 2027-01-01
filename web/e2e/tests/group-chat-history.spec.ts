@@ -200,9 +200,13 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     const refresh = footer.getByRole('button', { name: 'Refresh', exact: true })
     const history = footer.getByRole('button', { name: 'Presets and history', exact: true })
     const send = footer.getByRole('button', { name: 'Send', exact: true })
+    const actions = footer.locator('.chat-input-actions')
     const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
     await expect(footer.getByRole('button', { name: '5h · 20% used · 80% left', exact: true })).toBeVisible()
-    for (const width of [viewport.width, 320]) {
+    const wideWidth = 480
+    const narrowWidth = 320
+    let wideGap = 0
+    for (const width of [wideWidth, viewport.width, narrowWidth]) {
       if (page.viewportSize()?.width !== width) await page.setViewportSize({ ...viewport, width })
       await expect(timeline).toHaveCSS('width', `${width}px`)
       await expect(messageNavigator).toHaveCSS('width', '44px')
@@ -228,10 +232,22 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       await expect(history).toHaveText('')
       const usage = footer.getByTestId('ai-provider-usage-card')
       await expect(usage.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
-      const [refreshBox, sendBox, historyBox] = await Promise.all([refresh.boundingBox(), send.boundingBox(), history.boundingBox()])
-      expect(refreshBox!.y).toBeLessThanOrEqual(historyBox!.y)
-      expect(historyBox!.y).toBe(sendBox!.y)
-      expect(historyBox!.x + historyBox!.width).toBeLessThanOrEqual(sendBox!.x)
+      const controls = actions.getByRole('button')
+      await expect(controls).toHaveCount(5)
+      const frames = await controls.evaluateAll(buttons => buttons.map(button => {
+        const { left, right, top, height } = button.getBoundingClientRect()
+        return { left, right, centerY: top + height / 2 }
+      }))
+      const gap = frames[1].left - frames[0].right
+      for (let index = 1; index < frames.length; index += 1) {
+        expect(frames[index].centerY).toBeCloseTo(frames[0].centerY, 0)
+        expect(frames[index].left - frames[index - 1].right).toBeCloseTo(gap, 0)
+      }
+      expect(gap).toBeGreaterThanOrEqual(0)
+      if (width === wideWidth) wideGap = gap
+      if (width === narrowWidth) expect(gap).toBeLessThan(wideGap)
+      const [refreshBox, sendBox] = await Promise.all([refresh.boundingBox(), send.boundingBox()])
+      expect(refreshBox!.y).toBeGreaterThanOrEqual(sendBox!.y + sendBox!.height)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
 
@@ -281,6 +297,9 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       range.selectNodeContents(label)
       return range.getClientRects().length > 1 && label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight
     })).toBe(true)
+    await send.scrollIntoViewIfNeeded()
+    await expect(send).toBeInViewport({ ratio: 1 })
+    expect(await actions.evaluate(row => row.scrollLeft)).toBeGreaterThan(0)
 
     await expect(messageNavigator.locator('span')).toHaveCount(2)
     await messageNavigator.tap()

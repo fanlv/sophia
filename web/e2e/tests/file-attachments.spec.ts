@@ -80,20 +80,19 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     body: JSON.stringify({ sessionId: sessionID, modelId: 'e2e-model', type: aiProviderType, workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
   }))
 
-  const usageAfterResources = '.chat-input-options:has(.system-stats-rings) ~ [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
-  const attachmentAfterHistory = `${usageAfterResources} + .chat-input-actions > :has(> .history-btn) ~ .upload-btn`
+  const usageAfterActions = '.chat-input-actions:has(.system-stats-rings) + .chat-input-options > [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
+  const attachmentAfterHistory = '.chat-input-actions > :has(> .history-btn) ~ .upload-btn'
   const sendAfterActions = `${attachmentAfterHistory} + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
   const groupComposer = page.locator('.group-chat-composer')
-  const groupUsage = groupComposer.getByTestId('ai-provider-usage-card')
+  const groupUsage = groupComposer.locator(usageAfterActions)
   await expect(groupUsage.getByTestId('codebuddy-usage')).toBeVisible()
   await expect(groupUsage).not.toContainText('v1.0.0')
   await expect(groupComposer.locator(sendAfterActions)).toBeVisible()
   const history = groupComposer.getByRole('button', { name: 'Presets and history', exact: true })
   const [usageBox, historyBox] = await Promise.all([groupUsage.boundingBox(), history.boundingBox()])
-  expect(historyBox!.x - (usageBox!.x + usageBox!.width)).toBeCloseTo(10)
-  expect(historyBox!.y + historyBox!.height / 2).toBeCloseTo(usageBox!.y + usageBox!.height / 2)
+  expect(usageBox!.y).toBeGreaterThanOrEqual(historyBox!.y + historyBox!.height)
   const groupInputStyle = await groupComposer.getByRole('textbox', { name: 'Message', exact: true }).evaluate(input => {
     const style = getComputedStyle(input)
     return { height: style.height, padding: style.padding }
@@ -108,7 +107,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await homeModel.click()
   await expect(homeComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  const homeUsage = homeComposer.locator(usageAfterResources)
+  const homeUsage = homeComposer.locator(usageAfterActions)
   await expect(homeUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(homeUsage).not.toContainText('v1.0.0')
   await expect(homeComposer.locator(sendAfterActions)).toHaveAttribute('data-testid', 'home-send-button')
@@ -144,7 +143,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await chatModel.click()
   await expect(chatComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  const chatUsage = chatComposer.locator(usageAfterResources)
+  const chatUsage = chatComposer.locator(usageAfterActions)
   await expect(chatUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(chatUsage).not.toContainText('v1.0.0')
   await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')

@@ -1748,7 +1748,6 @@
       "windowMinutes_other": "{{count}} min",
       "windowSeconds_one": "{{count}} sec",
       "windowSeconds_other": "{{count}} sec",
-      "spend": "Spending",
       "spendUsed": "Used",
       "spendCap": "Limit",
       "quotaReset": "Quota resets",

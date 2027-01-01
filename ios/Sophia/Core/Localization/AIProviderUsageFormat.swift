@@ -122,7 +122,7 @@ extension AIProviderUsageWindow {
 
 struct CodexSpendDisplay {
     let title: String
-    let summary: String
+    let summary: String?
     let usedPercent: Double?
     let percentLabel: String?
     let lines: [String]
@@ -164,7 +164,6 @@ struct CodexSpendDisplay {
         } else {
             summary = usedAmount.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
                 ?? limitAmount.map { localized("上限 %@", $0) }
-                ?? "个人支出".localized(in: locale)
         }
     }
 }

@@ -16,16 +16,12 @@ import { fileMentionPrompt } from '../utils/fileMentions';
 import { slashCompletionKeyDown, useSlashCompletion } from '../utils/slashCompletion';
 import { DurationBadge } from './DurationBadge';
 import { TokenUsageBadge } from './TokenUsageBadge';
-import { AIProviderUsageCard } from './AIProviderUsageCard';
-import { SystemStatsRings } from './stats/SystemStatsRings';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
-import { ChatProviderCatalogStatus } from './ChatComposer';
+import { ChatComposerToolbar, ChatProviderCatalogStatus } from './ChatComposer';
 import { useManusDevice } from '../hooks/useManusDevice';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
-import { AttachmentIcon, SendIcon } from './ComposerIcons';
 import { HomeHeader } from './HomeHeader';
 import { TaskListDialog } from './TaskListDialog';
-import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { copyToClipboard } from '../utils/clipboard';
 import { modelDisplayName } from '../utils/aiProviderDisplay';
@@ -182,7 +178,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
   const [jobEnable, setJobEnable] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const handleAttachmentUploaded = useCallback((attachment: UploadedAttachment) => {
     if (attachment.isImage) {
       setPickedImageUrls((current) => current.includes(attachment.path) ? current : [...current, attachment.path]);
@@ -750,22 +745,16 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
               rows={1}
             />
           </div>
-          {canWriteFiles && <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            style={{ display: 'none' }}
-            onChange={(e) => { handleImageSelect(e.target.files); e.target.value = ''; }}
-          />}
-          <div className="chat-input-footer chat-composer-toolbar">
-            <div className="chat-input-options" aria-busy={configurationPending}>
-              {canExecuteJobs && <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
-                defaultEnvironmentId={agentEnvironmentId} disabled={isInitializing || applyingConfiguration}
-                onChange={id => {
-                  setEnvironmentSelection(id);
-                  fileMention.close();
-                  closeSlash();
-                }} />}
+          <ChatComposerToolbar
+            environment={canExecuteJobs && <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
+              defaultEnvironmentId={agentEnvironmentId} disabled={isInitializing || applyingConfiguration}
+              onChange={id => {
+                setEnvironmentSelection(id);
+                fileMention.close();
+                closeSlash();
+              }} />}
+            configurationPending={configurationPending}
+            configuration={<>
               {providerCatalogUnavailable ? (
                 <ChatProviderCatalogStatus error={currentProviderCatalog?.error}
                   onRetry={() => retryProviderCatalog(attempt => attempt + 1)} />
@@ -813,58 +802,49 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                 <DurationBadge variant="total" showIcon showZero />
                 <TokenUsageBadge totalTokens={0} estimated />
               </div>
-              {canReadStats && <SystemStatsRings environmentId={agentId ? environmentId || 'local' : null} />}
-            </div>
-            <AIProviderUsageCard
-              environmentId={environmentId}
-              environmentName={environments.find(environment => environment.id === environmentId)?.name}
-              aiProviderType={selectedAIProvider?.type}
-              displayName={selectedAIProvider?.display_name}
-              canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
-            />
-            <div className="chat-input-actions">
-              <MessagePresetHistoryMenu
-                disabled={!jobEnable || isInitializing || !aiProvidersLoaded || configurationPending}
-                isMobile={isMobile}
-                historyItems={historyItems}
-                onApplyPreset={(preset) => {
-                  const { content } = preset;
-                  setComposerDraft((current) => ({
-                    ...current,
-                    text: current.text ? `${current.text}\n\n${content}` : content,
-                  }));
-                  fileMention.close();
-                  closeSlash();
-                  resetHistoryNavigation();
-                  void applyPresetConfiguration(preset);
-                  fileMention.focusAtEnd();
-                }}
-                onApplyHistory={(item) => {
-                  resetHistoryNavigation();
-                  applyHistoryItem(item);
-                }}
-              />
-              {canWriteFiles && <button
-                className="chat-btn upload-btn"
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isInitializing || !jobEnable || !connected}
-                aria-label={t('chat.uploadAttachment')}
-                title={t('chat.uploadAttachment')}
-              >
-                <AttachmentIcon />
-              </button>}
-              <button
-                className="chat-btn send-btn"
-                onClick={handleSubmit}
-                disabled={(!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || isInitializing || configurationPending || !selectedAIProvider || !jobEnable || !connected || missingAgentDir || pendingAttachments.some((attachment) => attachment.uploading)}
-                aria-label={t('chat.sendMessage')}
-                data-testid="home-send-button"
-              >
-                <SendIcon />
-              </button>
-            </div>
-          </div>
+            </>}
+            canReadStats={canReadStats}
+            statsEnvironmentId={agentId ? environmentId || 'local' : null}
+            usage={{
+              environmentId,
+              environmentName: environments.find(environment => environment.id === environmentId)?.name,
+              aiProviderType: selectedAIProvider?.type,
+              displayName: selectedAIProvider?.display_name,
+              canSwitchCodexAccount: principal?.permissions.includes('ai-provider.manage'),
+            }}
+            history={{
+              disabled: !jobEnable || isInitializing || !aiProvidersLoaded || configurationPending,
+              isMobile,
+              historyItems,
+              onApplyPreset: (preset) => {
+                const { content } = preset;
+                setComposerDraft((current) => ({
+                  ...current,
+                  text: current.text ? `${current.text}\n\n${content}` : content,
+                }));
+                fileMention.close();
+                closeSlash();
+                resetHistoryNavigation();
+                void applyPresetConfiguration(preset);
+                fileMention.focusAtEnd();
+              },
+              onApplyHistory: (item) => {
+                resetHistoryNavigation();
+                applyHistoryItem(item);
+              },
+            }}
+            attachmentLabel={t('chat.uploadAttachment')}
+            attachmentsDisabled={isInitializing || !jobEnable || !connected}
+            onSelectAttachments={canWriteFiles ? handleImageSelect : undefined}
+            send={{
+              onClick: handleSubmit,
+              label: t('chat.sendMessage'),
+              testId: 'home-send-button',
+              disabled: (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0)
+                || isInitializing || configurationPending || !selectedAIProvider || !jobEnable || !connected || missingAgentDir
+                || pendingAttachments.some((attachment) => attachment.uploading),
+            }}
+          />
           {selectedAIProvider && (
             <div
               ref={wsSwitchRef}

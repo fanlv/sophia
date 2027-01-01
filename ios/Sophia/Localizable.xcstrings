@@ -27951,22 +27951,6 @@
         }
       }
     },
-    "个人支出": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Spend limit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "个人支出"
-          }
-        }
-      }
-    },
     "已用 %@": {
       "localizations": {
         "en": {

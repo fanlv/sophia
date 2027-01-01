@@ -153,7 +153,7 @@ struct UsageIndicator: View {
 
     private var spending: some View {
         let amounts = HStack(spacing: 5) {
-            Text(label).foregroundStyle(SophiaTheme.secondaryText)
+            if !label.isEmpty { Text(label).foregroundStyle(SophiaTheme.secondaryText) }
             if let caption { Text(caption).fontWeight(.semibold) }
         }
         let progress = HStack(spacing: 4) {
@@ -310,8 +310,8 @@ struct CodexUsageIndicators: View {
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
         let hasAmount = AIProviderUsageFormat.codexSpendUsed(spend) != nil
         let unavailable = used == nil && !hasAmount ? "暂未提供用量".localized(in: locale) : nil
-        let label = spend.reached == true ? display.title : "个人支出".localized(in: locale)
-        let caption = !hasAmount && spend.limit == nil ? unavailable : display.summary
+        let label = spend.reached == true ? display.title : ""
+        let caption = display.summary ?? unavailable
         let value = [used, caption].compactMap { $0 }.joined(separator: " · ")
         return UsageIndicator(
             label: label,

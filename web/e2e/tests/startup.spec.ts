@@ -534,6 +534,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   const footer = chat.getByTestId('chat-input-footer')
   const modelPicker = footer.getByRole('button', { name: 'Model configuration', exact: true })
   await expect(modelPicker).toContainText('Codex · Original Model')
+  await expect(footer.locator('.codex-spending')).toHaveText(/^\$25 \/ \$100\s*25%$/)
   await expect(footer.locator('.codex-spending .usage-ring')).toHaveText('25%')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
   for (const name of [/5h.*12% used/, /7d.*34% used/, /Banked resets · 0/, /Personal spending limit/]) {
