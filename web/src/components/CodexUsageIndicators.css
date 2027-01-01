@@ -38,6 +38,12 @@
 .codex-quota-bar meter::-webkit-meter-optimum-value { background: var(--meter-fill); }
 .codex-quota-bar meter::-moz-meter-bar { background: var(--meter-fill); }
 
+.ai-provider-usage-inline > .usage-tip-anchor:has(> .codex-quota-bar) {
+  flex: 1 1 10rem;
+  max-width: 18rem;
+  text-align: start;
+}
+
 .codex-composer-credits {
   display: inline-flex;
   align-items: center;

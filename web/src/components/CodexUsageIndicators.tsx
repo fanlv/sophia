@@ -16,7 +16,7 @@ function percentLabel(percent: number, locale: string | undefined) {
 }
 
 function CodexUsageIndicator({ display, label, ringLabel, fitRingLabel, percent, usedLabel, caption, ariaLabel, tip }: {
-  display: UsageDisplay;
+  display: UsageDisplay | 'compact';
   label: string;
   ringLabel: string;
   fitRingLabel?: boolean;
@@ -43,7 +43,7 @@ function CodexUsageIndicator({ display, label, ringLabel, fitRingLabel, percent,
       {caption && <span className="codex-quota-amount">{caption}</span>}
     </span>
   );
-  return display === 'overview' ? bar : <HoverTip tip={tip} ariaLabel={ariaLabel}>{bar}</HoverTip>;
+  return display === 'overview' ? bar : <HoverTip tip={tip} ariaLabel={ariaLabel} scrollable={display === 'compact'}>{bar}</HoverTip>;
 }
 
 export function CodexUsageIndicators({ usage, display = 'ring', showPercentages = false }: {
@@ -105,11 +105,15 @@ export function CodexUsageIndicators({ usage, display = 'ring', showPercentages 
         ))}
       </span>
     )}
-    {usage.spend_limit && <CodexSpendIndicator spend={usage.spend_limit} display={display} overview={overview} />}
+    {usage.spend_limit && <CodexSpendIndicator
+      spend={usage.spend_limit}
+      display={display === 'ring' && !showResetCredits ? 'compact' : display}
+      overview={overview}
+    />}
   </>;
 }
 
-function CodexSpendIndicator({ spend, display, overview }: { spend: CodexSpendLimit; display: UsageDisplay; overview: ReactNode }) {
+function CodexSpendIndicator({ spend, display, overview }: { spend: CodexSpendLimit; display: UsageDisplay | 'compact'; overview: ReactNode }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const used = codexSpendUsed(spend);
@@ -139,7 +143,9 @@ function CodexSpendIndicator({ spend, display, overview }: { spend: CodexSpendLi
   const value = [percentLine, usedLine ?? capLine].filter(Boolean).join(' · ') || unavailable;
   const reset = spend.reset_at != null && spend.reset_at > 0
     ? t('aiProviderUsage.resetAt', { time: formatQuotaDate(spend.reset_at) }) : undefined;
-  const caption = display === 'ring' ? spendAmounts(true).caption ?? spending
+  const summary = spendAmounts(true).caption;
+  const compactUsage = [summary, percentText].filter(Boolean).join(' · ') || unavailable;
+  const caption = display === 'ring' ? summary ?? spending
     : [amounts.caption ?? unavailable, reset].filter(Boolean).join(' · ');
 
   return <CodexUsageIndicator
@@ -148,9 +154,9 @@ function CodexSpendIndicator({ spend, display, overview }: { spend: CodexSpendLi
     ringLabel={ringLabel}
     fitRingLabel
     percent={percent}
-    usedLabel={percentLine}
+    usedLabel={display === 'compact' ? compactUsage : percentLine}
     ariaLabel={[title, value].filter(Boolean).join(' · ')}
-    caption={caption}
+    caption={display === 'compact' ? undefined : caption}
     tip={overview ?? <>
       <span className="usage-tip-line usage-tip-head">{title}</span>
       {percentLine && <span className="usage-tip-line">{percentLine}</span>}

@@ -1860,6 +1860,7 @@ private extension CodexSpendDisplay {
 
 struct AIProviderUsageStrip<Actions: View>: View {
     @EnvironmentObject private var appModel: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
 
     let command: String?
@@ -1897,10 +1898,20 @@ struct AIProviderUsageStrip<Actions: View>: View {
     private var identity: String { "\(usageScope):\(refreshKey ?? 0):\(refreshRevision)" }
 
     var body: some View {
+        let codex = provider == .codex ? usage?.codex : nil
+        // Spend-only workspaces have no window or reset indicators beside the plan.
+        let inlineSpend = codex?.spendLimit != nil && codex?.showsResetCredits == false
+            && requestError == nil && !dynamicTypeSize.isAccessibilitySize
+        let strip = inlineSpend
+            ? AnyLayout(HStackLayout(spacing: 4))
+            : AnyLayout(WrappingHStack(spacing: 4, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true))
         VStack(spacing: 0) {
-            WrappingHStack(spacing: 4, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true) {
+            strip {
                 if let provider {
                     usageContent(for: provider)
+                    if inlineSpend, let spend = codex?.spendLimit {
+                        spendRow(spend, compact: true)
+                    }
                     if let requestError { usageErrorButton(requestError) }
                     refreshButton(for: provider)
                     actions
@@ -1912,9 +1923,9 @@ struct AIProviderUsageStrip<Actions: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if provider == .codex, let spend = usage?.codex?.spendLimit {
+            if !inlineSpend, let spend = codex?.spendLimit {
                 Divider().overlay(SophiaTheme.divider)
-                spendRow(spend)
+                spendRow(spend, compact: false)
             } else if provider == .claude, let value = usage?.claude {
                 additionalClaudeUsage(value)
             } else if provider == .cursor, let value = usage?.cursor {
@@ -2077,20 +2088,36 @@ struct AIProviderUsageStrip<Actions: View>: View {
         }
     }
 
-    private func spendRow(_ spend: CodexAIProviderSpendLimit) -> some View {
+    private func spendRow(_ spend: CodexAIProviderSpendLimit, compact: Bool) -> some View {
         let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: true)
+        let title = spend.reached == true ? display.title : "个人支出".localized(in: locale)
+        let amount = Text(display.summary)
+            .fontWeight(.medium)
+            .foregroundStyle(SophiaTheme.primaryText)
         return Button { showsCodexOverview = true } label: {
             HStack(spacing: 6) {
-                Text(spend.reached == true ? display.title : "个人支出".localized(in: locale))
-                if let percent = display.usedPercent {
-                    ProgressView(value: min(100, max(0, percent)), total: 100)
-                        .progressViewStyle(.linear)
-                        .tint(usageColor(percent))
-                    Text(AIProviderUsageFormat.percent(percent, locale: locale))
+                if compact {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 4) {
+                                if display.summary != title { Text(title) }
+                                Spacer(minLength: 0)
+                                amount
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                if display.summary != title { Text(title) }
+                                amount
+                            }
+                        }
+                        spendProgress(display)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Spacer(minLength: 0)
+                    if display.summary != title { Text(title) }
+                    if display.usedPercent == nil { Spacer(minLength: 0) }
+                    spendProgress(display)
+                    amount
                 }
-                Text(display.summary)
                 Image(systemName: "chevron.right").accessibilityHidden(true)
             }
             .font(.chat(.compact))
@@ -2101,6 +2128,19 @@ struct AIProviderUsageStrip<Actions: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("chat-codex-spend-limit")
+    }
+
+    @ViewBuilder
+    private func spendProgress(_ display: CodexSpendDisplay) -> some View {
+        if let percent = display.usedPercent, let label = display.percentLabel {
+            HStack(spacing: 6) {
+                ProgressView(value: min(100, max(0, percent)), total: 100)
+                    .progressViewStyle(.linear)
+                    .tint(usageColor(percent))
+                    .accessibilityHidden(true)
+                Text(label).fixedSize()
+            }
+        }
     }
 
     private func codexOverview(_ value: CodexAIProviderUsage) -> some View {
