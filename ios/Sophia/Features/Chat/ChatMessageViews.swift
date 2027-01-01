@@ -75,6 +75,7 @@ struct ChatUserMessageNavigator: View {
 
     private static let buttonWidth: CGFloat = 44
     private static let buttonHeight: CGFloat = 72
+    static let handleWidth: CGFloat = 24
     private static let panelPadding: CGFloat = 5
     private static let panelMargin: CGFloat = 6
     private static let animation = Animation.easeInOut(duration: 0.2)
@@ -152,7 +153,7 @@ struct ChatUserMessageNavigator: View {
             Image(systemName: isOpen ? "chevron.compact.right" : "chevron.compact.left")
                 .font(.chat(.headline, weight: .semibold))
                 .foregroundStyle(SophiaTheme.secondaryText)
-                .frame(width: 24, height: Self.buttonHeight)
+                .frame(width: Self.handleWidth, height: Self.buttonHeight)
                 .background(SophiaTheme.elevated.opacity(0.65), in: .rect(topLeadingRadius: 12, bottomLeadingRadius: 12))
                 .frame(width: Self.buttonWidth, alignment: .trailing)
                 .contentShape(Rectangle())

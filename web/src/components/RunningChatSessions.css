@@ -1,8 +1,5 @@
 .running-chat-sessions {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: 12px;
   width: 100%;
   max-width: 1360px;
   margin-inline: auto;
@@ -11,17 +8,12 @@
   container: running-chat-sessions / inline-size;
 }
 
-.running-chat-sessions[data-multiple] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: 4px;
+.running-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
-.running-chat-sessions[data-multiple] .running-chat-preview {
-  grid-area: 2 / 1 / auto / -1;
-}
-
-.running-chat-summary,
 .running-chat-list-scroll h3,
 .running-chat-note {
   font-size: var(--text-control);
@@ -39,18 +31,19 @@
 }
 
 .running-chat-preview {
-  --visible-cards: 3;
-  --card-gap: 8px;
-  --visible-gaps: calc((var(--visible-cards) - 1) * var(--card-gap));
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  max-width: calc(var(--visible-cards) * 22rem + var(--visible-gaps));
-  gap: var(--card-gap);
   overflow: auto hidden;
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+}
+
+.running-chat-preview:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 1px;
+  border-radius: var(--radius-control);
 }
 
 .running-chat-preview::-webkit-scrollbar {
@@ -88,18 +81,12 @@
 }
 
 .running-chat-preview .running-chat-card {
-  flex: 1 0 calc((100% - var(--visible-gaps)) / var(--visible-cards));
-  max-width: 22rem;
+  flex: 0 0 100%;
   scroll-snap-align: start;
-  border: 1px solid var(--border);
+  scroll-snap-stop: always;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--surface);
-}
-
-.running-chat-preview .running-chat-card:only-child {
-  max-width: none;
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  border-color: transparent;
 }
 
 .running-chat-preview .running-chat-card:focus-within {
@@ -175,6 +162,7 @@
 }
 
 .running-chat-confirm.group-chat-button {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -247,36 +235,36 @@
   -webkit-line-clamp: 2;
 }
 
-.running-chat-actions {
-  display: flex;
+.running-chat-all {
   flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-inline-start: auto;
   white-space: nowrap;
 }
 
-.running-chat-scroll {
-  width: 28px;
-  padding: 0;
+.running-chat-pages {
+  display: flex;
+  justify-content: center;
+  margin-top: 5px;
 }
 
-.running-chat-scroll[aria-disabled='true'],
-.running-chat-scroll[aria-disabled='true']:hover {
-  opacity: 0.4;
-  cursor: default;
-  color: var(--muted);
-  background: transparent;
+.running-chat-pages > span {
+  display: grid;
+  flex: 0 1 11px;
+  height: 7px;
+  place-items: center;
 }
 
-.running-chat-scroll[data-direction='-1'] .dropdown-chevron,
-.running-chat-scroll[data-direction='1']:dir(rtl) .dropdown-chevron {
-  transform: rotate(90deg);
+.running-chat-pages > span::before {
+  width: min(7px, 65%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+  transform: scale(0.7);
+  content: '';
 }
 
-.running-chat-scroll[data-direction='1'] .dropdown-chevron,
-.running-chat-scroll[data-direction='-1']:dir(rtl) .dropdown-chevron {
-  transform: rotate(-90deg);
+.running-chat-pages > span[data-current]::before {
+  background: var(--accent-deep);
+  transform: none;
 }
 
 .panel-dialog.running-chat-dialog {
@@ -326,26 +314,7 @@
   font-size: var(--text-control);
 }
 
-@container running-chat-sessions (max-width: 960px) {
-  .running-chat-preview {
-    --visible-cards: 2;
-  }
-}
-
 @container running-chat-sessions (max-width: 680px) {
-  .running-chat-preview {
-    --visible-cards: 1;
-    max-width: none;
-  }
-
-  .running-chat-preview .running-chat-card {
-    max-width: none;
-  }
-
-  .running-chat-preview .running-chat-card:not(:only-child) {
-    flex: 0 0 min(100%, clamp(14rem, 60%, 20rem));
-  }
-
   .running-chat-preview .running-chat-session {
     gap: 5px;
     padding-inline: 7px;
@@ -357,7 +326,7 @@
 }
 
 @media (max-width: 768px) {
-  .running-chat-sessions {
+  .running-chat-row {
     gap: 8px;
   }
 
@@ -368,7 +337,7 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .running-chat-actions .group-chat-button,
+  .running-chat-all.group-chat-button,
   .running-chat-confirm-all.group-chat-button {
     min-height: 44px;
   }
@@ -377,15 +346,5 @@
     min-width: 44px;
     min-height: 44px;
     margin-inline-end: 2px;
-  }
-
-  .running-chat-scroll {
-    width: 44px;
-  }
-}
-
-@media (max-width: 768px) and (pointer: coarse) {
-  .running-chat-scroll {
-    display: none;
   }
 }

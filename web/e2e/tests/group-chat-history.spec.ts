@@ -56,25 +56,46 @@ test('group chat keeps the latest message aligned through a keyboard viewport re
   await expect(page.getByTestId('timeline-back-to-bottom')).toHaveCount(0)
 })
 
-test('mobile compact chat aligns user previews with full messages', async ({ page }) => {
+test('mobile compact chat pairs a question and reply in a single full-width row', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 })
+  const [first, question] = messages(1, 2)
+  const runningSession = { ...question, title: 'Active conversation', mode: 'interactive', startedAt: question.timestamp }
   await page.route(isGroupChat, route => route.fulfill({
-    json: { messages: messages(1, 2), nextCursor: '', revision: 'compact' },
+    json: { messages: [first, question, {
+      ...question, id: 'reply-2', role: 'assistant', questionId: question.id, timestamp: question.timestamp + 100,
+      content: 'Compact reply to question two', state: 'streaming', aiProviderId: 'codex', modelId: 'gpt-5.4',
+    }, {
+      ...question, id: 'message-3', timestamp: question.timestamp + 200, content: 'Another question in the same session', state: 'queued',
+    }], runningSessions: [runningSession], nextCursor: '', revision: 'compact' },
   }))
   const timeline = await openGroupChat(page)
   const navigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
   await expect(navigator).toBeVisible()
 
-  const row = timeline.locator('[data-user-message-id]').last()
-  const fullRight = await row.locator('.user-bubble').evaluate(node => node.getBoundingClientRect().right)
-  await page.getByRole('button', { name: 'Compact view', exact: true }).click()
+  const settings = page.getByTestId('settings-open-button')
+  const compact = page.getByRole('button', { name: 'Compact view', exact: true })
+  const [settingsBounds, compactBounds] = await Promise.all([settings.boundingBox(), compact.boundingBox()])
+  expect(settingsBounds!.y).toBe(compactBounds!.y)
+  expect(settingsBounds!.x + settingsBounds!.width).toBe(compactBounds!.x)
+  await compact.click()
 
+  const row = timeline.locator('[data-user-message-id="group-job-2:session-2:message-2"]')
   const preview = row.locator('.group-chat-preview')
-  const compactRight = await preview.locator('.group-chat-preview-body').evaluate(node => node.getBoundingClientRect().right)
-  expect(compactRight).toBeCloseTo(fullRight, 0)
+  const [timelineBounds, previewBounds] = await Promise.all([timeline.boundingBox(), preview.boundingBox()])
+  const { x, width } = previewBounds!
+  expect(x - timelineBounds!.x).toBeCloseTo(12, 0)
+  expect(timelineBounds!.x + timelineBounds!.width - x - width).toBeCloseTo(20, 0)
+  await expect(timeline.locator('.group-chat-turn')).toHaveCount(3)
+  await expect(preview.locator('.group-chat-preview-prompt')).toHaveText(question.content)
+  await expect(preview.locator('.group-chat-preview-response')).toHaveText('Compact reply to question two')
+  await expect(preview.locator('.group-chat-preview-footer')).toContainText('Running')
   await expect(navigator).toBeVisible()
+  await page.getByTestId('running-chat-sessions').getByRole('button', { name: /Active conversation/ }).click()
+  await expect(row).toBeFocused()
   await preview.click()
   await expect(preview).toHaveAttribute('aria-expanded', 'true')
+  await expect(row.locator('.user-bubble')).toContainText(question.content)
+  await expect(row.getByText('Compact reply to question two', { exact: true })).toBeVisible()
 })
 
 test('group chat opens the message navigator from the side marks and pages on scroll', async ({ page }) => {
@@ -132,14 +153,14 @@ test('group chat opens the message navigator from the side marks and pages on sc
   await expect(list.getByText('Group timeline message 1', { exact: true })).toBeInViewport()
 })
 
-test('mobile chat configuration keeps 28px labels with 44px touch targets', async ({ browser }) => {
+test('mobile chat configuration keeps touch targets and adapts to large text', async ({ browser }) => {
   const viewport = { width: 393, height: 852 }
   const context = await browser.newContext({ ...devices['iPhone 15'], viewport, screen: viewport, baseURL: e2eFrontendURL })
   try {
     const page = await context.newPage()
     await installE2EAuthCookie(page)
     const provider = {
-      ai_provider_id: 'mobile-fixture', type: 'codex', display_name: 'Test provider',
+      ai_provider_id: 'mobile-fixture', type: 'codex', display_name: 'Test provider with a long display name',
       model_id: 'quick', available: true,
       models: { availableModels: [{ modelId: 'quick', name: 'Quick model' }, { modelId: 'deep', name: 'Deep model' }], currentModelId: 'quick' },
       thoughtLevels: { availableThoughtLevels: [{ id: 'high', name: 'High' }], currentThoughtLevelId: 'high' },
@@ -171,7 +192,7 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
     const refresh = footer.getByRole('button', { name: 'Refresh', exact: true })
     const send = footer.getByRole('button', { name: 'Send', exact: true })
     const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
-    await expect(footer.getByRole('button', { name: '5h · 20% used', exact: true })).toBeVisible()
+    await expect(footer.getByRole('button', { name: '5h · 20% used · 80% left', exact: true })).toBeVisible()
     for (const width of [viewport.width, 320]) {
       if (page.viewportSize()?.width !== width) await page.setViewportSize({ ...viewport, width })
       await expect(timeline).toHaveCSS('width', `${width}px`)
@@ -181,7 +202,6 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
       const bounds = await trigger.boundingBox()
       expect(bounds?.height).toBeGreaterThanOrEqual(44)
       expect(bounds?.width).toBeGreaterThanOrEqual(44)
-      expect(await trigger.evaluate(node => getComputedStyle(node, '::before').height)).toBe('28px')
       await trigger.tap({ position: { x: 22, y: 3 } })
       await expect(panel).toBeInViewport()
       await page.keyboard.press('Escape')
@@ -196,14 +216,26 @@ test('mobile chat configuration keeps 28px labels with 44px touch targets', asyn
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
 
+    await page.locator('html').evaluate(node => { node.style.fontSize = '200%' })
     await trigger.tap()
+    const fields = panel.locator('.chat-model-configuration-field')
+    await expect(fields).toHaveCount(3)
+    const [providerField, modelField, thoughtField] = await fields.evaluateAll(buttons =>
+      buttons.map(button => ({ y: button.getBoundingClientRect().top, height: button.getBoundingClientRect().height })))
+    expect(providerField.y).toBe(modelField.y)
+    expect(providerField.height).toBe(modelField.height)
+    expect(thoughtField.y).toBeGreaterThan(modelField.y)
     await panel.getByRole('button', { name: 'Deep model', exact: true }).tap()
     await panel.getByRole('button', { name: 'Thinking level', exact: true }).tap()
     await expect(panel.getByRole('button', { name: 'High', exact: true })).toHaveCount(0)
     await panel.getByRole('button', { name: 'Max', exact: true }).tap()
     await expect(panel.getByRole('button', { name: 'Max', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await page.keyboard.press('Escape')
-    await expect(trigger).toHaveText('Test provider · Deep model · Max')
+    const confirm = panel.getByRole('button', { name: 'Confirm', exact: true })
+    await expect(confirm).toHaveCSS('height', '44px')
+    await confirm.tap()
+    await expect(panel).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toHaveText(`${provider.display_name} · Deep model · Max`)
 
     await expect(messageNavigator.locator('span')).toHaveCount(2)
     await messageNavigator.tap()
@@ -360,6 +392,23 @@ test('home marks all ended cards as seen and keeps failed confirmations availabl
 
   await openGroupChat(page)
   const preview = page.getByTestId('running-chat-sessions')
+  const pageCount = runningSessions.length + ended.length
+  const carousel = preview.locator('.running-chat-preview')
+  const dots = preview.locator('.running-chat-pages > span')
+  await expect(carousel).toHaveAccessibleName(`Page 1 of ${pageCount}`)
+  await expect(dots).toHaveCount(pageCount)
+  await expect(dots.nth(0)).toHaveAttribute('data-current', 'true')
+  const [pageWidth, cardWidth] = await carousel.evaluate(element => [
+    element.getBoundingClientRect().width, element.firstElementChild!.getBoundingClientRect().width,
+  ])
+  expect(cardWidth).toBeCloseTo(pageWidth, 1)
+  await carousel.hover()
+  await page.mouse.wheel(pageWidth, 0)
+  await expect(carousel).toHaveAccessibleName(`Page 2 of ${pageCount}`)
+  await expect(dots.nth(1)).toHaveAttribute('data-current', 'true')
+  await page.mouse.wheel(-pageWidth, 0)
+  await expect(carousel).toHaveAccessibleName(`Page 1 of ${pageCount}`)
+
   const dialog = page.getByTestId('running-chat-sessions-list-modal')
   await preview.getByRole('button', { name: 'View all' }).click()
   const confirmAll = dialog.getByRole('button', { name: 'Mark all as seen' })

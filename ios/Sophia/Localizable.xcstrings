@@ -101,11 +101,6 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Resets %@" } }
       }
     },
-    "Codex 用量" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Codex usage" } }
-      }
-    },
     "此账号还没有分配 Agent。" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No Agent is assigned to this account." } }
@@ -6236,6 +6231,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "执行环境 · 每 5 秒更新"
+          }
+        }
+      }
+    },
+    "每 5 秒更新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates every 5 seconds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每 5 秒更新"
           }
         }
       }
@@ -20788,6 +20799,22 @@
         }
       }
     },
+    "确认" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认"
+          }
+        }
+      }
+    },
     "确认全部更新" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -25771,6 +25798,11 @@
             "value" : "切换 Codex 账号"
           }
         }
+      }
+    },
+    "其他已保存的账号" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Other saved accounts" } }
       }
     },
     "没有其他已保存的账号" : {

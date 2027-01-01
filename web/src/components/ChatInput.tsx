@@ -68,6 +68,7 @@ interface ChatInputProps {
   totalDurationRunningStartedAts?: number[];
   workdir?: string;
   environmentId?: string;
+  environmentName?: string;
   environmentPicker?: ReactNode;
   jobId?: string;
   agentId?: string;
@@ -119,6 +120,7 @@ export function ChatInput({
   totalDurationRunningStartedAts,
   workdir,
   environmentId,
+  environmentName,
   environmentPicker,
   jobId,
   agentId,
@@ -626,7 +628,7 @@ export function ChatInput({
           canReadStats={canReadStats}
           statsEnvironmentId={environmentId || null}
           usage={{
-            aiProviderType: usageAIProviderType, environmentId,
+            aiProviderType: usageAIProviderType, environmentId, environmentName,
             displayName: selectedAIProvider?.display_name,
             refreshKey: usageRefreshKey,
             canSwitchCodexAccount,

@@ -73,6 +73,8 @@ struct ChatComposerCard<Content: View>: View {
 }
 
 struct ChatReplyPreview: View {
+    @ScaledMetric(relativeTo: .footnote) private var minimumWorkdirWidth: CGFloat = 12
+
     let avatar: AgentAvatarView
     let title: String
     let workdir: String?
@@ -86,15 +88,20 @@ struct ChatReplyPreview: View {
         HStack(spacing: 8) {
             avatar
             VStack(alignment: .leading, spacing: 2) {
-                Text(AppLanguage.localizedFormat("回复 %@ · %@", avatar.name, conversationTitle))
-                    .font(.chat(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(AppLanguage.localizedFormat("回复 %@ · %@", avatar.name, conversationTitle))
+                        .font(.chat(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .layoutPriority(1)
+                    if let workdir, !workdir.isEmpty {
+                        Text(workdir)
+                            .frame(minWidth: minimumWorkdirWidth, alignment: .leading)
+                    }
+                }
+                .lineLimit(1)
+                .truncationMode(.tail)
                 Text(quote.isEmpty ? "引用的消息".localizedForApp : quote)
                     .lineLimit(1)
-                if let workdir, !workdir.isEmpty {
-                    Text(workdir).lineLimit(1).truncationMode(.middle)
-                }
             }
             .font(.chat(.detail))
             .foregroundStyle(SophiaTheme.secondaryText)
@@ -888,7 +895,8 @@ struct ChatModelConfigurationPicker: View {
                 statusMessage: isUpdating ? "正在更新模型配置…" : active.isLoading ? "正在刷新思考等级…" : nil,
                 dismissOnSelection: false,
                 header: AnyView(fields),
-                choicesDisabled: isUpdating
+                choicesDisabled: isUpdating,
+                confirmationIdentifier: "\(identifier)-confirm"
             )
             .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .sophiaSheetStyle()
@@ -900,16 +908,32 @@ struct ChatModelConfigurationPicker: View {
         }
     }
 
+    private var fieldColumnCount: Int {
+        if dynamicTypeSize.isAccessibilitySize { return 1 }
+        return dynamicTypeSize >= .xxLarge ? 2 : Field.allCases.count
+    }
+
     private var fields: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 4))
-        return layout {
-            ForEach(Field.allCases) { target in
-                if let item = section(target), target == .aiProvider || item.name?.isEmpty == false || item.canBrowse {
-                    fieldButton(target, section: item)
+        let targets = Field.allCases.filter { target in
+            guard let item = section(target) else { return false }
+            return target == .aiProvider || item.name?.isEmpty == false || item.canBrowse
+        }
+        let columns = fieldColumnCount
+        let rowStarts = Array(stride(from: 0, to: targets.count, by: columns))
+        return Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            ForEach(rowStarts, id: \.self) { start in
+                let row = targets[start..<min(start + columns, targets.count)]
+                GridRow {
+                    ForEach(row) { target in
+                        if let item = section(target) {
+                            fieldButton(target, section: item)
+                                .gridCellColumns(row.count == 1 ? columns : 1)
+                        }
+                    }
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func fieldButton(_ target: Field, section item: Section) -> some View {
@@ -926,8 +950,10 @@ struct ChatModelConfigurationPicker: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 44,
+                   maxHeight: dynamicTypeSize.isAccessibilitySize ? nil : .infinity, alignment: .topLeading)
             .background(selected ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 if selected { RoundedRectangle(cornerRadius: 8).strokeBorder(SophiaTheme.accentDeep, lineWidth: 1) }
@@ -1901,11 +1927,11 @@ struct AIProviderUsageStrip<Actions: View>: View {
     var refreshKey: Int64? = nil
     var allowsCodexAccountSwitch = false
     var environmentID: String? = nil
+    var environmentName: String? = nil
 
     @ViewBuilder let actions: Actions
 
     @State private var showsCodexSheet = false
-    @State private var selectingAccount = false
     @State private var showsUsageError = false
     @State private var refreshRevision: UInt = 0
     @State private var loadedScope: String?
@@ -1974,51 +2000,26 @@ struct AIProviderUsageStrip<Actions: View>: View {
             }
         }
         .sheet(isPresented: $showsCodexSheet) {
-            Group {
-                if selectingAccount, canSwitchAccounts {
-                    CodexAccountSwitchSheet(environmentID: environmentID ?? "local")
-                } else if let codex {
-                    CodexUsageSheet(
-                        usage: codex,
-                        loading: loading,
-                        error: requestError,
-                        refresh: { refreshRevision &+= 1 },
-                        switchAccount: canSwitchAccounts ? { selectingAccount = true } : nil
-                    )
-                }
-            }
-            .presentationDetents(codexSheetDetents)
-            .sophiaSheetStyle()
+            CodexAccountSwitchSheet(
+                environmentID: environmentID ?? "local", environmentName: environmentName,
+                canSwitchAccounts: canSwitchAccounts, currentUsage: codex, usageLoading: loading,
+                usageError: requestError, refreshUsage: { refreshRevision &+= 1 }
+            )
         }
         .onChange(of: environmentID) { _, _ in showsCodexSheet = false }
+        .onChange(of: command) { _, _ in showsCodexSheet = false }
         .onChange(of: usageScope) { _, _ in
             detail = nil
             showsUsageError = false
-            // The picker handles its own successful dismissal, warnings and retries.
-            if !selectingAccount { showsCodexSheet = false }
         }
-    }
-
-    private var codexSheetDetents: Set<PresentationDetent> {
-        if dynamicTypeSize.isAccessibilitySize { return [.large] }
-        if selectingAccount { return [.fraction(0.82), .large] }
-        if let value = usage?.codex,
-           (value.spendLimit != nil && value.showsResetCredits) || !(value.resetCreditExpiries ?? []).isEmpty {
-            return [.fraction(0.72), .large]
-        }
-        if let value = usage?.codex, !value.showsResetCredits, requestError == nil, dynamicTypeSize <= .large {
-            return [.height(canSwitchAccounts ? 376 : 312), .large]
-        }
-        return [.medium, .large]
     }
 
     private var canSwitchAccounts: Bool {
         allowsCodexAccountSwitch && appModel.can("ai-provider.manage")
     }
 
-    private func openCodexSheet(accounts: Bool = false) {
+    private func openCodexSheet() {
         sophiaDismissKeyboard()
-        selectingAccount = accounts
         showsCodexSheet = true
     }
 
@@ -2131,14 +2132,14 @@ struct AIProviderUsageStrip<Actions: View>: View {
 
     private func codexContent(_ value: CodexAIProviderUsage?) -> some View {
         Group {
-            codexPlan(value?.planType)
+            codexPlan(value)
             if let value {
-                if !value.hasQuotaDetails && requestError == nil {
+                if !value.hasQuotaDetails && !value.showsResetCredits && requestError == nil {
                     Text("暂未提供用量".localized(in: locale))
                         .font(.chat(.compact))
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
-                CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex", showOverview: { openCodexSheet() })
+                CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex", onActivate: openCodexSheet)
             } else if !loading && requestError == nil && usage != nil {
                 Text("暂未提供用量")
                     .font(.chat(.compact))
@@ -2154,7 +2155,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
             balance(title: title, amount: display.summary, percent: display.usedPercent)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("查看用量详情")
+        .accessibilityHint("切换 Codex 账号")
         .accessibilityIdentifier("chat-codex-spend-limit")
     }
 
@@ -2189,10 +2190,10 @@ struct AIProviderUsageStrip<Actions: View>: View {
     }
 
     @ViewBuilder
-    private func codexPlan(_ planType: String?) -> some View {
-        let plan = AIProviderUsageFormat.codexPlan(planType, locale: locale)
-        if canSwitchAccounts {
-            Button { openCodexSheet(accounts: true) } label: {
+    private func codexPlan(_ usage: CodexAIProviderUsage?) -> some View {
+        let plan = AIProviderUsageFormat.codexPlan(usage?.planType, locale: locale)
+        if canSwitchAccounts || plan != nil || AIProviderUsageFormat.trimmed(usage?.email) != nil {
+            Button(action: openCodexSheet) {
                 planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -2201,8 +2202,6 @@ struct AIProviderUsageStrip<Actions: View>: View {
             .accessibilityLabel("切换 Codex 账号")
             .accessibilityValue(plan ?? "")
             .accessibilityIdentifier("composer-codex-account-switcher")
-        } else if let plan {
-            planLabel(plan, tinted: true)
         }
     }
 
@@ -2462,7 +2461,6 @@ struct AIProviderUsageStrip<Actions: View>: View {
             try Task.checkCancellation()
             guard requestIdentity == identity else { return }
             usage = response
-            if provider == .codex, response.codex == nil, !selectingAccount { showsCodexSheet = false }
             if (environmentID ?? "local") == "local" {
                 AIProviderUsageCache.setUsage(response, provider: provider, namespace: appModel.serverAddress)
             }

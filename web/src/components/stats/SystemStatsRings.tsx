@@ -1,91 +1,134 @@
+import { Cpu, HardDrive, MemoryStick, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSystemStats } from '../../hooks/useSystemStats';
 import { systemDisks, type SystemCapacityStats } from '../../types/systemStats';
-import { formatBytes, formatCompactCapacity } from '../../utils/bytes';
-import { UsageErrorTip, UsageRing } from '../UsageRing';
+import { formatBytes } from '../../utils/bytes';
+import { copyToClipboard } from '../../utils/clipboard';
+import { showToast } from '../../utils/toast';
+import { PanelDialog } from '../PanelDialog';
+import { RefreshButton } from '../RefreshButton';
+import { UsageRingGraphic } from '../UsageRing';
 import './SystemStatsRings.css';
+
+interface ResourceMetric {
+  label: string;
+  icon: LucideIcon;
+  usage?: number;
+  detail?: string;
+  trailingDetail?: string;
+}
+
+function usageTone(usage = 0) {
+  return usage >= 90 ? 'pct-hi' : usage >= 75 ? 'pct-mid' : 'pct-lo';
+}
 
 export function SystemStatsRings({ environmentId, showPercentages = false }: { environmentId: string | null; showPercentages?: boolean }) {
   const { t, i18n } = useTranslation();
-  const { data, errors, loading } = useSystemStats(environmentId);
+  const { data, errors, loading, refresh } = useSystemStats(environmentId);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const locale = i18n.resolvedLanguage || i18n.language;
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
-  const capacity = (value: SystemCapacityStats | null | undefined) => value
-    ? formatCompactCapacity(value.usedBytes, value.totalBytes, locale)
-    : undefined;
   const unavailable = t(loading && !data ? 'stats.system.loading' : 'stats.system.unavailable');
-  const disks = systemDisks(data);
+  const usageLabel = (usage?: number) => usage == null ? undefined : percent.format(usage / 100);
+  const bytes = (value: number) => formatBytes(value, locale);
+  const title = t('stats.system.title');
+  const diskLabel = t('stats.system.disk');
+  const errorDetail = errors.join('\n\n');
 
-  const metrics = [
-    {
-      id: 'cpu',
-      label: t('stats.system.cpu'),
-      usage: data?.cpu?.usagePercent,
-      detail: data?.cpu && t('stats.system.cores', { count: data.cpu.logicalCores }),
-      icon: <>
-        <rect x="5" y="5" width="14" height="14" rx="2" />
-        <rect x="9" y="9" width="6" height="6" />
-        <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" />
-      </>,
-    },
-    {
-      id: 'memory',
-      label: t('stats.system.memory'),
-      usage: data?.memory?.usagePercent,
-      detail: capacity(data?.memory),
-      icon: <>
-        <rect x="2" y="6" width="20" height="10" rx="2" />
-        <path d="M7 10v2m5-2v2m5-2v2M6 16v3m4-3v3m4-3v3m4-3v3" />
-      </>,
-    },
-    {
-      id: 'disk',
-      label: t('stats.system.disk'),
-      usage: data?.disk?.usagePercent,
-      detail: capacity(data?.disk),
-      icon: <>
-        <path d="M2 13l3-7h14l3 7" />
-        <rect x="2" y="13" width="20" height="6" rx="2" />
-        <path d="M6 16h.1M10 16h.1m4 0h4" />
-      </>,
-    },
+  const capacityMetric = (label: string, icon: LucideIcon, stats?: SystemCapacityStats | null, usageUnavailable = false): ResourceMetric => {
+    if (!stats) return { label, icon };
+    if (usageUnavailable) return { label, icon, detail: stats.totalBytes > 0 ? bytes(stats.totalBytes) : undefined };
+    return {
+      label, icon, usage: stats.usagePercent,
+      detail: t('stats.system.capacity', { used: bytes(stats.usedBytes), total: bytes(stats.totalBytes) }),
+      trailingDetail: t('stats.system.available', { value: bytes(stats.availableBytes) }),
+    };
+  };
+
+  const cpu: ResourceMetric = {
+    label: t('stats.system.cpu'), icon: Cpu, usage: data?.cpu?.usagePercent,
+    detail: data?.cpu?.model,
+    trailingDetail: data?.cpu ? t('stats.system.cores', { count: data.cpu.logicalCores }) : undefined,
+  };
+  const memory = capacityMetric(t('stats.system.memory'), MemoryStick, data?.memory);
+  const disk = capacityMetric(diskLabel, HardDrive, data?.disk, data?.disk?.usageUnavailable);
+  const summary = [cpu, memory, disk];
+  const accessibilityDescription = summary.map(metric =>
+    [metric.label, usageLabel(metric.usage) ?? unavailable, metric.detail, metric.trailingDetail].filter(Boolean).join(' '));
+  if (errorDetail) accessibilityDescription.push(t('stats.system.fetchError'));
+
+  const volumes = systemDisks(data).map(volume => {
+    const name = volume.path === data?.disk?.path ? diskLabel : volume.name || (
+      volume.path === data?.dataDisk?.path ? t('stats.system.dataDisk') : diskLabel
+    );
+    const label = name === volume.path ? name : `${name} · ${volume.path}`;
+    return { key: volume.path, metric: capacityMetric(label, HardDrive, volume, volume.usageUnavailable) };
+  });
+  const cards = [
+    { key: 'cpu', metric: cpu },
+    { key: 'memory', metric: memory },
+    ...(volumes.length ? volumes : [{ key: 'disk', metric: disk }]),
   ];
+  const machineDescription = [data?.hostname, environmentId !== null && t('stats.system.updateInterval')].filter(Boolean).join(' · ');
 
   return (
-    <div className={`system-stats-rings${showPercentages ? ' show-percentages' : ''}`} role="group" aria-label={t('stats.system.title')} aria-busy={loading && !data}>
-      {metrics.map(({ id, label, usage, detail, icon }) => {
-        const displayedPercent = usage == null ? undefined : percent.format(usage / 100);
-        const status = displayedPercent ?? unavailable;
-        const used = usage ?? 0;
-        return (
-          <UsageRing
-            key={id}
-            icon={icon}
-            percent={usage}
-            caption={showPercentages ? displayedPercent ?? '—' : undefined}
-            tone={used >= 90 ? 'pct-hi' : used >= 75 ? 'pct-mid' : 'pct-lo'}
-            ariaLabel={[label, status, detail].filter(Boolean).join(' · ')}
-            scrollable={id === 'disk' && disks.length > 1}
-            title={id === 'disk' && disks.length > 0 ? disks.map(disk => {
-              const diskLabel = disk.path === data?.disk?.path
-                ? t('executionEnvironments.systemDisk')
-                : disk.name || (disk.path === data?.dataDisk?.path ? t('stats.system.dataDisk') : disk.path);
-              const diskStatus = disk.usageUnavailable ? unavailable : percent.format(disk.usagePercent / 100);
-              const diskCapacity = disk.usageUnavailable
-                ? (disk.totalBytes > 0 ? formatBytes(disk.totalBytes, locale) : undefined)
-                : capacity(disk);
-              return <span key={disk.path} className="system-stats-disk-tip">
-                <span className="usage-tip-line usage-tip-head">{diskLabel} · {diskStatus}</span>
-                {diskCapacity && <span className="usage-tip-line">{diskCapacity}</span>}
-              </span>;
-            }) : <>
-              <span className="usage-tip-line usage-tip-head">{label} · {status}</span>
-              {detail && <span className="usage-tip-line">{detail}</span>}
-            </>}
-          />
-        );
-      })}
-      {errors.length > 0 && <UsageErrorTip message={errors.join('\n\n')} label={t('stats.system.fetchError')} />}
-    </div>
+    <>
+      <button
+        type="button"
+        className={`system-stats-rings${showPercentages ? ' show-percentages' : ''}`}
+        aria-label={title}
+        aria-description={accessibilityDescription.join(' · ')}
+        aria-haspopup="dialog"
+        aria-expanded={detailsOpen}
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          setDetailsOpen(true);
+        }}
+      >
+        {summary.map(({ label, icon: Icon, usage }) => (
+          <UsageRingGraphic key={label} icon={<Icon />} percent={usage} tone={usageTone(usage)}
+            caption={showPercentages ? usageLabel(usage) ?? '—' : undefined} />
+        ))}
+        {errorDetail && <span className="usage-inline-error" aria-hidden="true">!</span>}
+      </button>
+      {detailsOpen && createPortal(
+        <PanelDialog title={title} onClose={() => setDetailsOpen(false)} className="system-stats-panel">
+          <div className="system-stats-context">
+            {environmentId !== null && <span className="system-stats-environment">
+              {t(environmentId === 'local' ? 'executionEnvironments.local' : 'executionEnvironments.title')}
+            </span>}
+            <span className="system-stats-host">{machineDescription}</span>
+            <RefreshButton label={t('stats.system.refresh')} loading={loading} aria-disabled={loading || environmentId === null}
+              onClick={() => { if (!loading && environmentId !== null) refresh(); }} />
+          </div>
+          <div className="system-stats-cards" aria-busy={loading && !data}>
+            {cards.map(({ key, metric: { label, icon: Icon, usage, detail, trailingDetail } }) => (
+              <section className="system-stats-metric" key={key}>
+                <div className="system-stats-metric-heading">
+                  <h3><Icon aria-hidden="true" />{label}</h3>
+                  <strong>{usageLabel(usage) ?? '—'}</strong>
+                </div>
+                {usage != null && <meter aria-label={label} max={100} value={Math.max(0, Math.min(100, usage))} data-tone={usageTone(usage)} />}
+                <div className="system-stats-metric-detail">
+                  {detail && <span>{detail}</span>}
+                  {(trailingDetail || usage == null) && <span>{trailingDetail || unavailable}</span>}
+                </div>
+              </section>
+            ))}
+            {errorDetail && <details className="system-stats-error">
+              <summary>{t('stats.system.fetchError')}</summary>
+              <pre>{errorDetail}</pre>
+              <button type="button" className="timer-button" onClick={() => {
+                void copyToClipboard(errorDetail)
+                  .then(() => showToast(t('common.copySuccess')))
+                  .catch(() => showToast(t('common.copyFailed')));
+              }}>{t('common.copy')}</button>
+            </details>}
+          </div>
+        </PanelDialog>, document.body,
+      )}
+    </>
   );
 }

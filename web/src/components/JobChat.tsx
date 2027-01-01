@@ -1577,6 +1577,7 @@ export function JobChat(props: JobChatProps) {
             onSelectAIProvider={canSwitchAIProvider ? handleSelectAIProvider : undefined}
             workdir={resumeSessionId ? replySession?.workdir : composerWorkdir}
             environmentId={resumeSessionId ? replySession?.environmentId : composerEnvironmentId}
+            environmentName={environments.find(environment => environment.id === composerEnvironmentId)?.name}
             jobId={changingEnvironment && !resumeSessionId ? undefined : jobId || existingJobId}
             environmentPicker={canChooseAIProvider && !resumeSessionId ? <>
               <ChatExecutionEnvironmentPicker environments={environments} value={providerEnvironment}

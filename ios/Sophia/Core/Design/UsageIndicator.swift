@@ -42,6 +42,7 @@ struct QuotaMeter: View {
 struct UsageIndicator: View {
     enum Style {
         case composer
+        case account
         case bar
         case detail
     }
@@ -55,7 +56,7 @@ struct UsageIndicator: View {
     var isResetCredit = false
     let identifier: String
     var style: Style = .composer
-    var showOverview: (() -> Void)? = nil
+    var onActivate: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
     @State private var showsTip = false
@@ -74,11 +75,12 @@ struct UsageIndicator: View {
 
     private var indicatorButton: some View {
         Button {
-            if let showOverview { showOverview() } else { showsTip = true }
+            if let onActivate { onActivate() } else { showsTip = true }
         } label: {
             Group {
                 switch style {
                 case .composer: composer
+                case .account: account
                 case .bar, .detail: bar
                 }
             }
@@ -88,7 +90,7 @@ struct UsageIndicator: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(value ?? "")
-        .accessibilityHint("查看用量详情".localized(in: locale))
+        .accessibilityHint((onActivate == nil ? "查看用量详情" : "切换 Codex 账号").localized(in: locale))
         .accessibilityIdentifier(identifier)
         .popover(isPresented: $showsTip, arrowEdge: .bottom) {
             let content = VStack(alignment: .leading, spacing: 6) {
@@ -146,6 +148,25 @@ struct UsageIndicator: View {
         }
     }
 
+    private var account: some View {
+        HStack(spacing: 4) {
+            if isResetCredit {
+                Text(title).foregroundStyle(SophiaTheme.secondaryText)
+            } else {
+                UsageRing(
+                    percent: used,
+                    color: used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success,
+                    diameter: 18
+                ) { EmptyView() }
+                Text(label)
+                if let caption { Text(caption).monospacedDigit() }
+            }
+        }
+        .font(.sophia(.detail))
+        .foregroundStyle(SophiaTheme.primaryText)
+        .fixedSize()
+    }
+
     private var bar: some View {
         let name = Text(label)
         let percentage = percent.map {
@@ -188,38 +209,74 @@ struct CodexUsageIndicators: View {
     let identifierPrefix: String
     var spendIdentifier: String? = nil
     var style: UsageIndicator.Style = .composer
-    var showOverview: (() -> Void)? = nil
+    var onActivate: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
 
     var body: some View {
-        Group {
-            if let window = usage.primaryWindow { windowIndicator(window, key: "primary") }
-            if let window = usage.secondaryWindow { windowIndicator(window, key: "secondary") }
+        if style == .account {
+            VStack(alignment: .leading, spacing: 0) {
+                if usage.showsResetCredits {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            windows
+                            Spacer(minLength: 0)
+                            resetCreditIndicator
+                        }
+                        WrappingHStack(spacing: 8, rowSpacing: 0, rowAlignment: .center) {
+                            windows
+                            resetCreditIndicator
+                        }
+                    }
+                }
+                if let spend = usage.spendLimit { spendIndicator(spend) }
+            }
+        } else {
+            windows
             if style == .composer, usage.showsResetCredits { resetCreditIndicator }
             if style != .composer, let spend = usage.spendLimit { spendIndicator(spend) }
         }
     }
 
+    @ViewBuilder
+    private var windows: some View {
+        if let window = usage.primaryWindow { windowIndicator(window, key: "primary") }
+        if let window = usage.secondaryWindow { windowIndicator(window, key: "secondary") }
+    }
+
+    @ViewBuilder
     private var resetCreditIndicator: some View {
-        UsageIndicator(
-            label: String(usage.resetCredits),
-            percent: usage.resetCredits > 0 ? 100 : 0,
-            title: AppLanguage.localizedFormat("重置卡 %d 张", usage.resetCredits),
-            lines: (usage.resetCreditExpiries ?? []).map {
-                AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate($0, includesDate: true))
-            },
-            isResetCredit: true,
-            identifier: "\(identifierPrefix)-reset-credits",
-            showOverview: showOverview
-        )
+        let title = AppLanguage.localizedFormat("重置卡 %d 张", usage.resetCredits)
+        let identifier = "\(identifierPrefix)-reset-credits"
+        let expiries = usage.resetCreditExpiries ?? []
+        if style == .account, expiries.isEmpty {
+            Text(title)
+                .font(.sophia(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .accessibilityIdentifier(identifier)
+        } else {
+            UsageIndicator(
+                label: String(usage.resetCredits),
+                percent: usage.resetCredits > 0 ? 100 : 0,
+                title: title,
+                lines: expiries.map {
+                    AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate($0, includesDate: true))
+                },
+                isResetCredit: true,
+                identifier: identifier,
+                style: style,
+                onActivate: onActivate
+            )
+        }
     }
 
     private func windowIndicator(_ window: AIProviderUsageWindow, key: String) -> some View {
-        let label = style != .composer ? AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale) : window.durationLabel
+        let compact = style == .composer || style == .account
+        let label = compact ? window.durationLabel : AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale)
         let title = label.isEmpty ? "额度窗口".localized(in: locale) : label
         let amount = AIProviderUsageFormat.percent(window.usedPercent, locale: locale)
         let used = AIProviderUsageFormat.usedLabel(amount, locale: locale)
+        let remaining = AppLanguage.localizedFormat("剩余 %@", AIProviderUsageFormat.percent(100 - window.usedPercent, locale: locale))
         let reset = window.resetTimestamp.map {
             let date = AIProviderUsageFormat.quotaDate($0, includesDate: window.limitWindowSeconds >= 86_400)
             return String(format: "%@ 重置".localized(in: locale), locale: locale, date)
@@ -229,10 +286,10 @@ struct CodexUsageIndicators: View {
             percent: window.usedPercent,
             title: title,
             value: used,
-            caption: style == .composer ? amount : reset,
-            lines: [used, reset].compactMap { $0 },
+            caption: compact ? amount : reset,
+            lines: [used, style == .account ? remaining : nil, reset].compactMap { $0 },
             identifier: "\(identifierPrefix)-\(key)",
-            style: style, showOverview: showOverview
+            style: style, onActivate: onActivate
         )
     }
 
@@ -252,7 +309,7 @@ struct CodexUsageIndicators: View {
             caption: style == .detail && !display.lines.isEmpty ? display.lines.joined(separator: " · ") : caption,
             lines: [used, unavailable].compactMap { $0 } + display.lines,
             identifier: spendIdentifier ?? "\(identifierPrefix)-spend",
-            style: style
+            style: style == .account ? .bar : style
         )
     }
 }

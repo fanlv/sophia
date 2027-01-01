@@ -43,7 +43,10 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(title.isHittable)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)
-        XCTAssertTrue(homeBar.buttons["home-compact-messages"].exists)
+        let compact = homeBar.buttons["home-compact-messages"]
+        XCTAssertTrue(compact.isHittable)
+        XCTAssertEqual(compact.frame.midY, settings.frame.midY, accuracy: 1)
+        XCTAssertEqual(compact.frame.midX - settings.frame.midX, 44, accuracy: 2)
         XCTAssertFalse(homeBar.buttons["new-conversation-button"].exists)
         XCTAssertEqual(homeBar.buttons.count, 4)
 
@@ -95,6 +98,28 @@ final class SophiaUITests: XCTestCase {
         connectionStatus.tap()
         XCTAssertTrue(app.navigationBars["连接状态"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["连接正常"].exists)
+    }
+
+    func testComposerOpensMachineResourcesSheet() {
+        launchDashboard()
+
+        let summary = app.buttons["stats-system-summary"]
+        let sheet = app.navigationBars["机器资源"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        for position in [0.15, 0.5, 0.85] {
+            summary.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.5)).tap()
+            XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Apple M4"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["内存"].exists)
+            XCTAssertTrue(app.staticTexts["磁盘 · /System/Volumes/Data"].exists)
+
+            let refresh = app.buttons["stats-system-refresh"]
+            XCTAssertTrue(refresh.isHittable)
+            refresh.tap()
+            XCTAssertTrue(app.staticTexts["23.7%"].exists)
+            sheet.buttons["stats-system-panel-close"].tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        }
     }
 
     func testHomeOmitsJobDetails() {
@@ -450,8 +475,8 @@ final class SophiaUITests: XCTestCase {
         app.buttons["job-delete-cancel"].tap()
     }
 
-    func testCompactGroupChatAlignsUserPreviewToTrailingMargin() {
-        app.launchArguments = ["--ui-testing-group-chat-history"]
+    func testCompactGroupChatShowsQuestionAndReplyInOneCard() {
+        app.launchArguments = ["--ui-testing-group-chat-short-history"]
         app.launch()
 
         let timeline = app.scrollViews["group-chat-timeline"]
@@ -461,7 +486,12 @@ final class SophiaUITests: XCTestCase {
 
         let preview = timeline.buttons["group-chat-preview-job-30:session-30:message-30"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
-        XCTAssertEqual(timeline.frame.maxX - preview.frame.maxX, 14, accuracy: 1)
+        XCTAssertEqual(preview.frame.minX - timeline.frame.minX, 14, accuracy: 1)
+        XCTAssertEqual(timeline.frame.maxX - preview.frame.maxX, 26, accuracy: 1)
+        XCTAssertTrue(preview.label.contains("Group timeline message 30"))
+        XCTAssertTrue(preview.label.contains("我会先检查现有界面"))
+        XCTAssertTrue(preview.label.contains("运行中"))
+        XCTAssertFalse(timeline.buttons["group-chat-preview-job-30:session-30:reply-30"].exists)
         XCTAssertTrue(navigator.isHittable)
 
         preview.tap()
@@ -764,7 +794,10 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(high.waitForExistence(timeout: 2))
         high.tap()
         XCTAssertTrue(panel.exists)
-        app.dismissSheet(using: panel)
+        let confirm = panel.buttons["chat-model-configuration-confirm"]
+        XCTAssertTrue(confirm.exists)
+        confirm.tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
         let selected = configuration.value as? String ?? ""
         XCTAssertTrue(selected.contains("GPT-5.4"))
         XCTAssertTrue(selected.contains("深入"))

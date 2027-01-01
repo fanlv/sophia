@@ -1,84 +1,115 @@
+import { Check, CircleUserRound, KeyRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { fetchCodexAccounts, mutateCodexAccount, type CodexAccountsResponse } from '../api/codexAccounts';
+import { fetchCodexAccounts, mutateCodexAccount, type CodexAccount, type CodexAccountsResponse } from '../api/codexAccounts';
 import { useCodexAccountUsage } from '../hooks/useCodexAccountUsage';
-import { codexPlanLabel, notifyCodexAccountChanged, notifyCodexUsageChanged } from '../utils/aiProviderUsage';
+import { codexPlanLabel, notifyCodexAccountChanged, notifyCodexUsageChanged, type CodexUsage } from '../utils/aiProviderUsage';
 import { CodexUsageIndicators } from './CodexUsageIndicators';
 import { FormDialog } from './FormDialog';
 
-export function CodexAccountSwitcher({ plan, email, environmentId }: {
-  plan: string;
-  email?: string;
+export function CodexAccountSwitcher({ usage, showPercentages, canSwitch, environmentId, environmentName }: {
+  usage: CodexUsage | null;
+  showPercentages: boolean;
+  canSwitch: boolean;
   environmentId: string;
+  environmentName?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const label = t('settings.codexAccounts.switchTitle');
+  const plan = codexPlanLabel(usage?.plan_type, t);
+  const email = usage?.email?.trim();
+  const openAccounts = () => setOpen(true);
 
   return <>
-    <button
+    {(canSwitch || plan || email) && <button
       type="button"
       className="usage-inline-switch"
       aria-label={label}
       aria-haspopup="dialog"
       aria-expanded={open}
       title={email ? [label, email].join(' · ') : label}
-      onClick={() => setOpen(true)}
+      onClick={openAccounts}
     >
       <span className="usage-inline-plan">
-        {plan}
+        {plan || t('aiProviderUsage.codexAccount')}
         <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="m3 4.5 3 3 3-3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
-    </button>
+    </button>}
+    {usage && !usage.primary_window && !usage.secondary_window && !usage.spend_limit && usage.reset_credits <= 0 && (
+      <span className="usage-lane-label">{t('aiProviderUsage.codexUsageUnavailable')}</span>
+    )}
+    {usage && <CodexUsageIndicators usage={usage} display="composer" showPercentages={showPercentages} openAccounts={openAccounts} />}
     {open && createPortal(
-      <CodexAccountSwitchDialog environmentId={environmentId} onClose={() => setOpen(false)} />,
+      <CodexAccountSwitchDialog environmentId={environmentId} environmentName={environmentName}
+        canSwitch={canSwitch} usage={usage} onClose={() => setOpen(false)} />,
       document.body,
     )}
   </>;
 }
 
-function CodexSwitchAccountUsage({ accountId, revision, environmentId, hasSubscription, blockedReason, switching, onRetry }: {
-  accountId?: string;
-  revision: string;
+function CodexSwitchAccountCard({ account, revision, environmentId, current, currentUsage, blockedReason, switching, onRetry, onActivate }: {
+  account?: CodexAccount;
+  revision?: string;
   environmentId: string;
-  hasSubscription: boolean;
+  current?: boolean;
+  currentUsage?: CodexUsage | null;
   blockedReason?: string;
   switching: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
+  onActivate?: () => void;
 }) {
   const { t } = useTranslation();
+  const apiKey = account?.auth_type === 'api_key';
   const { snapshot, loading, error } = useCodexAccountUsage(
-    accountId, hasSubscription && !blockedReason ? revision : undefined, 0, environmentId,
+    current ? undefined : account?.id, account?.auth_type === 'chatgpt' && !blockedReason ? revision : undefined, 0, environmentId,
   );
+  const usage = snapshot?.usage ?? currentUsage;
   const failure = blockedReason || error;
-  if (failure) return <details className="codex-switch-usage-error">
-    <summary>{t(blockedReason ? 'settings.codexAccounts.usageBlocked' : 'settings.codexAccounts.usageError')}</summary>
-    <pre className="codex-switch-error">{failure}</pre>
-    <button type="button" className="timer-button" disabled={switching} onClick={onRetry}>{t('settings.codexAccounts.retry')}</button>
-  </details>;
-  if (loading) return <span>{t('aiProviderUsage.loading')}</span>;
-  if (!hasSubscription) return <span>{t('settings.codexAccounts.usageAPIKey')}</span>;
-
-  const usage = snapshot?.usage;
-  const plan = codexPlanLabel(usage?.plan_type, t);
-  const hasWindows = Boolean(usage?.primary_window || usage?.secondary_window);
-  const showResetCredits = usage && (usage.reset_credits > 0 || hasWindows);
-
-  return <>
-    {(plan || showResetCredits) && <div className="codex-switch-usage-heading">
-      {plan && <strong>{plan}</strong>}
-      {showResetCredits && <span>{t('settings.codexAccounts.resetCardSummary', { count: usage.reset_credits })}</span>}
-    </div>}
-    {usage && (hasWindows || usage.spend_limit) ? <div className="codex-usage-bars">
-      <CodexUsageIndicators usage={usage} display="bar" />
-    </div> : <span>{t('aiProviderUsage.codexUsageUnavailable')}</span>}
+  const email = account?.email?.trim() || usage?.email?.trim();
+  const name = account?.name.trim() || email || t(apiKey ? 'settings.codexAccounts.apiKey' : 'aiProviderUsage.codexAccount');
+  const plan = apiKey ? t('settings.codexAccounts.apiKey') : codexPlanLabel(usage?.plan_type, t);
+  const Icon = apiKey ? KeyRound : CircleUserRound;
+  const identity = <>
+    <Icon className="codex-switch-account-icon" size={24} aria-hidden="true" />
+    <span className="codex-switch-identity">
+      <strong>{name}</strong>
+      {email && email !== name && <small>{email}</small>}
+    </span>
+    {plan && <span className="codex-switch-plan">{plan}</span>}
+    {current && <Check className="codex-switch-check" size={18} aria-hidden="true" />}
   </>;
+
+  return <div className="codex-switch-account">
+    {onActivate
+      ? <button type="button" className="codex-switch-option" disabled={switching} onClick={onActivate}>{identity}</button>
+      : <div className="codex-switch-option" aria-current={current || undefined}>{identity}</div>}
+    <div className="codex-switch-usage">
+      {failure ? <details className="codex-switch-usage-error">
+        <summary>{t(blockedReason ? 'settings.codexAccounts.usageBlocked' : 'settings.codexAccounts.usageError')}</summary>
+        <pre className="codex-switch-error">{failure}</pre>
+        {onRetry && <button type="button" className="timer-button" disabled={switching} onClick={onRetry}>
+          {t('settings.codexAccounts.retry')}
+        </button>}
+      </details> : loading ? <span role="status">{t('aiProviderUsage.loading')}</span>
+        : apiKey ? <span>{t('settings.codexAccounts.usageAPIKey')}</span>
+        : usage && (usage.primary_window || usage.secondary_window || usage.spend_limit || usage.reset_credits > 0)
+          ? <CodexUsageIndicators usage={usage} display="account" />
+          : <span>{t('aiProviderUsage.codexUsageUnavailable')}</span>}
+    </div>
+  </div>;
 }
 
-function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: string; onClose: () => void }) {
+function CodexAccountSwitchDialog({ environmentId, environmentName, canSwitch, usage, onClose }: {
+  environmentId: string;
+  environmentName?: string;
+  canSwitch: boolean;
+  usage: CodexUsage | null;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<CodexAccountsResponse | null>(null);
   const [error, setError] = useState('');
@@ -87,6 +118,7 @@ function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: s
   const pending = useRef(false);
 
   useEffect(() => {
+    if (!canSwitch) return;
     const controller = new AbortController();
     fetchCodexAccounts(controller.signal, environmentId).then(
       result => {
@@ -97,12 +129,13 @@ function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: s
       reason => { if (!controller.signal.aborted) setError(String(reason)); },
     );
     return () => controller.abort();
-  }, [attempt, environmentId]);
+  }, [attempt, canSwitch, environmentId]);
 
   const current = snapshot?.current.account;
   const alternatives = snapshot?.accounts.filter(account => account.id !== snapshot.current.managed_id) ?? [];
-  const accounts = current ? [current, ...alternatives] : alternatives;
   const label = (key: string) => t('settings.codexAccounts.' + key);
+  const location = environmentId === 'local' ? t('executionEnvironments.local') : environmentName;
+  const currentTitle = [location, label('currentAccount')].filter(Boolean).join(' · ');
 
   const retry = () => {
     if (pending.current) return;
@@ -112,7 +145,7 @@ function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: s
   };
 
   const activate = async (accountId: string) => {
-    if (!snapshot || pending.current) return;
+    if (!canSwitch || !snapshot || pending.current) return;
     pending.current = true;
     setSwitching(true);
     setError('');
@@ -138,6 +171,7 @@ function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: s
   return (
     <FormDialog
       title={label('switchTitle')}
+      className="codex-switch-dialog"
       compact
       busy={switching}
       onClose={onClose}
@@ -148,38 +182,27 @@ function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: s
     >
       {error && <pre className="codex-switch-error" role="alert">{error}</pre>}
       {switching && <p className="form-dialog-message" role="status">{label('switchingAccount')}</p>}
-      {!snapshot && !error && <p className="form-dialog-message" role="status">{label('loadingAccounts')}</p>}
-      {snapshot && accounts.length > 0 && <ul className="codex-switch-list" role="list">
-        {accounts.map(account => {
-          const active = account === current;
-          const name = account.name || account.email || label(account.auth_type === 'api_key' ? 'apiKey' : 'localAccount');
-          return <li className="codex-switch-account" key={active ? 'current' : account.id}>
-            <button
-              type="button"
-              className="timer-button codex-switch-option"
-              aria-current={active || undefined}
-              disabled={active || switching}
-              onClick={() => { void activate(account.id); }}
-            >
-              <span className="codex-switch-identity">
-                <strong>{name}</strong>
-                {account.email && account.email !== name && <small>{account.email}</small>}
-              </span>
-              <span className="codex-switch-status">{label(active ? 'active' : 'switch')}</span>
-            </button>
-            <div className="codex-switch-usage">
-              <CodexSwitchAccountUsage accountId={active ? undefined : account.id}
-                environmentId={environmentId}
-                revision={active ? snapshot.live_revision : snapshot.revision}
-                hasSubscription={account.auth_type === 'chatgpt'} blockedReason={active ? snapshot.current.blocked_reason : undefined}
-                switching={switching} onRetry={retry} />
-            </div>
-          </li>;
-        })}
-      </ul>}
-      {snapshot && alternatives.length === 0 && <p className="form-dialog-message">
-        {label(current ? 'noOtherAccounts' : 'emptyTitle')}
-      </p>}
+      {canSwitch && !snapshot && !error && <p className="form-dialog-message" role="status">{label('loadingAccounts')}</p>}
+      <div className="codex-switch-sections">
+        {((canSwitch && current) || !canSwitch) && <section>
+          <h3>{currentTitle}</h3>
+          <CodexSwitchAccountCard account={canSwitch ? current : undefined} current environmentId={environmentId}
+            revision={snapshot?.live_revision} currentUsage={canSwitch ? undefined : usage} blockedReason={snapshot?.current.blocked_reason}
+            switching={switching} onRetry={canSwitch ? retry : undefined} />
+        </section>}
+        {canSwitch && snapshot && alternatives.length > 0 && <section>
+          <h3>{label('otherAccounts')}</h3>
+          <ul className="codex-switch-list" role="list">
+            {alternatives.map(account => <li key={account.id}>
+              <CodexSwitchAccountCard account={account} revision={snapshot.revision} environmentId={environmentId}
+                switching={switching} onRetry={retry} onActivate={() => { void activate(account.id); }} />
+            </li>)}
+          </ul>
+        </section>}
+        {canSwitch && snapshot && alternatives.length === 0 && <p className="form-dialog-message">
+          {label(current ? 'noOtherAccounts' : 'emptyTitle')}
+        </p>}
+      </div>
     </FormDialog>
   );
 }

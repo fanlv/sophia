@@ -4,7 +4,6 @@ import {
   aiProviderUsageProvider,
   CODEX_ACCOUNT_CHANGED_EVENT,
   codexAccountStorageKey,
-  codexPlanLabel,
   fetchAIProviderUsage,
   formatQuotaDate,
   formatResetAt,
@@ -22,7 +21,6 @@ import {
   type CodeBuddyUsage,
   type UsageWindow,
 } from '../utils/aiProviderUsage';
-import { CodexUsageIndicators } from './CodexUsageIndicators';
 import { CodexAccountSwitcher } from './CodexAccountSwitcher';
 import { RefreshButton } from './RefreshButton';
 import { HoverTip, UsageBar, UsageErrorTip, UsageRing } from './UsageRing';
@@ -30,6 +28,7 @@ import './AIProviderUsageCard.css';
 
 interface AIProviderUsageCardProps {
   environmentId?: string;
+  environmentName?: string;
   aiProviderType?: string;
   displayName?: string;
   refreshKey?: number;
@@ -188,38 +187,14 @@ function UsageRefreshButton({ loading, onClick }: { loading: boolean; onClick: (
   return <RefreshButton label={t('aiProviderUsage.refresh')} compact loading={loading} disabled={loading} onClick={onClick} />;
 }
 
-function CodexQuotaDetails({ value, showPercentages, canSwitchAccount, environmentId }: {
-  value: CodexUsage | null;
-  showPercentages: boolean;
-  canSwitchAccount: boolean;
-  environmentId: string;
-}) {
-  const { t } = useTranslation();
-  const planLabel = codexPlanLabel(value?.plan_type, t);
-  const email = value?.email?.trim();
-  const plan = planLabel || t('aiProviderUsage.codexAccount');
-  const planChip = <span className="usage-inline-plan">{plan}</span>;
-
-  return (
-    <>
-      {canSwitchAccount ? <CodexAccountSwitcher plan={plan} email={email} environmentId={environmentId} />
-        : email ? <HoverTip tip={email}>{planChip}</HoverTip> : planLabel && planChip}
-      {value && !value.primary_window && !value.secondary_window && !value.spend_limit && (
-        <span className="usage-lane-label">{t('aiProviderUsage.codexUsageUnavailable')}</span>
-      )}
-      {value && <CodexUsageIndicators usage={value} showPercentages={showPercentages} />}
-    </>
-  );
-}
-
 /** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
-  aiProviderType, displayName, environmentId, refreshKey, showPercentages = true, canSwitchCodexAccount = false, actions, send,
+  aiProviderType, displayName, environmentId, environmentName, refreshKey, showPercentages = true, canSwitchCodexAccount = false, actions, send,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
   if (!provider) return actions || send ? <div className="chat-input-actions">{actions}{send}</div> : null;
   const scope = environmentId || 'local';
-  return <AIProviderQuotaCard key={scope} provider={provider} environmentId={scope}
+  return <AIProviderQuotaCard key={scope} provider={provider} environmentId={scope} environmentName={environmentName}
     refreshKey={refreshKey} showPercentages={showPercentages} canSwitchCodexAccount={canSwitchCodexAccount} actions={actions} send={send} />;
 }
 
@@ -230,9 +205,10 @@ export function AIProviderUsageCard({
  *  asynchronously — the new data swaps in only once its request returns, so
  *  there is no loading flash. A failed refresh keeps the last cached data and
  *  exposes the full error through a compact warning control. */
-function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercentages, canSwitchCodexAccount, actions, send }: {
+function AIProviderQuotaCard({ provider, environmentId, environmentName, refreshKey, showPercentages, canSwitchCodexAccount, actions, send }: {
   provider: AIProviderUsageProvider;
   environmentId: string;
+  environmentName?: string;
   refreshKey?: number;
   showPercentages: boolean;
   canSwitchCodexAccount: boolean;
@@ -342,11 +318,13 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
   return (
     <div className="ai-provider-usage-inline" data-testid="ai-provider-usage-card" data-provider={provider}>
       {provider === 'codex' && (
-        <CodexQuotaDetails
-          value={codex}
+        <CodexAccountSwitcher
+          key={String(canSwitchCodexAccount)}
+          usage={codex}
           showPercentages={showPercentages}
-          canSwitchAccount={canSwitchCodexAccount}
+          canSwitch={canSwitchCodexAccount}
           environmentId={environmentId}
+          environmentName={environmentName}
         />
       )}
       {loading && !current ? (

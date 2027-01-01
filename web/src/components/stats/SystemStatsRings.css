@@ -1,22 +1,26 @@
 .system-stats-rings {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: none;
-}
-
-.system-stats-rings > button.usage-tip-anchor {
-  width: 26px;
-  min-width: 0;
+  gap: 5px;
   min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
-.system-stats-rings > .usage-tip-anchor:hover {
+.system-stats-rings:hover,
+.system-stats-rings[aria-expanded='true'] {
   background: var(--elevated);
 }
 
-.system-stats-rings.show-percentages > button.usage-tip-anchor {
-  width: auto;
-  padding-inline: 3px;
+.system-stats-rings:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .system-stats-rings.show-percentages .usage-ring {
@@ -24,21 +28,156 @@
   gap: 4px;
 }
 
-.system-stats-disk-tip {
-  display: block;
+.panel-dialog-overlay:has(> .system-stats-panel) {
+  --panel-gutter: 16px;
 }
 
-.system-stats-disk-tip + .system-stats-disk-tip {
-  margin-top: 6px;
+.panel-dialog.system-stats-panel {
+  width: 460px;
+  height: auto;
+  max-height: min(100%, 88dvh);
+  background: var(--canvas);
+  border-radius: 22px;
+}
+
+.panel-dialog-overlay > .system-stats-panel .panel-dialog-header {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
+  padding: 4px var(--panel-gutter);
+}
+
+.system-stats-panel .panel-dialog-title {
+  grid-column: 2;
+  text-align: center;
+}
+
+.system-stats-panel .panel-dialog-actions {
+  justify-self: end;
+}
+
+.system-stats-context {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 2px var(--panel-gutter) 8px;
+  color: var(--muted);
+  font-size: var(--text-control);
+}
+
+.system-stats-environment {
+  flex: none;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.system-stats-host {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.system-stats-cards {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--panel-gutter) max(16px, env(safe-area-inset-bottom));
+}
+
+.system-stats-metric {
+  display: grid;
+  gap: 11px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.system-stats-metric-heading,
+.system-stats-metric-detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.system-stats-metric-heading {
+  align-items: start;
+  font-size: var(--text-heading);
+}
+
+.system-stats-metric-heading h3 {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.system-stats-metric-heading svg {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  color: var(--accent-deep);
+}
+
+.system-stats-metric-detail {
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--text-control);
+  overflow-wrap: anywhere;
+}
+
+.system-stats-metric meter {
+  --meter-fill: var(--success);
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--elevated);
+  overflow: hidden;
+}
+
+.system-stats-metric meter[data-tone='pct-mid'] { --meter-fill: var(--warn); }
+.system-stats-metric meter[data-tone='pct-hi'] { --meter-fill: var(--danger); }
+.system-stats-metric meter::-webkit-meter-bar { border: 0; background: var(--elevated); }
+.system-stats-metric meter::-webkit-meter-optimum-value { background: var(--meter-fill); }
+.system-stats-metric meter::-moz-meter-bar { background: var(--meter-fill); }
+
+.system-stats-error {
+  color: var(--danger);
+  font-size: var(--text-control);
+}
+
+.system-stats-error pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 @media (pointer: coarse) {
-  .system-stats-rings > button.usage-tip-anchor {
-    width: 28px;
+  .system-stats-rings {
+    min-width: 44px;
     min-height: 44px;
   }
+}
 
-  .system-stats-rings.show-percentages > button.usage-tip-anchor {
-    min-width: 44px;
+@media (max-width: 768px) {
+  .panel-dialog-overlay:has(> .system-stats-panel) {
+    align-items: flex-end;
+  }
+
+  .panel-dialog.system-stats-panel {
+    width: min(100%, 460px);
+    border-radius: 24px 24px 0 0;
   }
 }

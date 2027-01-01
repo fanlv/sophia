@@ -826,6 +826,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
             {canReadStats && <SystemStatsRings environmentId={agentId ? environmentId || 'local' : null} />}
             <AIProviderUsageCard
               environmentId={environmentId}
+              environmentName={environments.find(environment => environment.id === environmentId)?.name}
               aiProviderType={selectedAIProvider?.type}
               displayName={selectedAIProvider?.display_name}
               canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}

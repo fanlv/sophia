@@ -148,60 +148,69 @@ const stroke = 3;
 const center = size / 2;
 const radius = (size - stroke) / 2;
 
-export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, placement, scrollable }: {
+interface UsageRingGraphicProps {
   percent?: number;
   label?: string;
   icon?: ReactNode;
-  title: ReactNode;
-  ariaLabel?: string;
   caption?: string;
   tone?: 'credit' | 'credit-empty' | 'pct-lo' | 'pct-mid' | 'pct-hi';
   labelOutside?: boolean;
+}
+
+export function UsageRing({ title, ariaLabel, placement, scrollable, ...graphic }: UsageRingGraphicProps & {
+  title: ReactNode;
+  ariaLabel?: string;
   placement?: TipPlacement;
   scrollable?: boolean;
 }) {
+  return (
+    <HoverTip tip={title} ariaLabel={ariaLabel ?? (typeof title === 'string' ? title : undefined)} placement={placement} scrollable={scrollable}>
+      <UsageRingGraphic {...graphic} />
+    </HoverTip>
+  );
+}
+
+export function UsageRingGraphic({ percent, label = '', icon, caption, tone, labelOutside }: UsageRingGraphicProps) {
   const used = Math.max(0, Math.min(100, percent ?? 0));
   const color = tone ?? (used >= 80 ? 'pct-hi' : used >= 50 ? 'pct-mid' : 'pct-lo');
 
   return (
-    <HoverTip tip={title} ariaLabel={ariaLabel ?? (typeof title === 'string' ? title : undefined)} placement={placement} scrollable={scrollable}>
-      <span className={`usage-ring ${color}${labelOutside ? ' usage-ring-label-outside' : ''}`}>
-        <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-          <circle className="usage-ring-track" cx={center} cy={center} r={radius} strokeWidth={stroke} fill="none" />
-          {used > 0 && (
-            <circle
-              className="usage-ring-arc"
-              cx={center}
-              cy={center}
-              r={radius}
-              strokeWidth={stroke}
-              fill="none"
-              pathLength={100}
-              strokeDasharray={100}
-              strokeDashoffset={100 - used}
-              strokeLinecap="round"
-              transform={`rotate(-90 ${center} ${center})`}
-            />
-          )}
-          {icon ? (
-            <svg className="usage-ring-icon" x="5" y="5" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              {icon}
-            </svg>
-          ) : !labelOutside && (
-            <text
-              className="usage-ring-label"
-              x={center}
-              y={center}
-              dominantBaseline="central"
-              textAnchor="middle"
-              textLength={label.length > 2 ? 13 : undefined}
-              lengthAdjust="spacingAndGlyphs"
-            >{label}</text>
-          )}
-        </svg>
-        {labelOutside && <span className="usage-ring-label">{label}</span>}
-        {caption && <span className="usage-ring-caption">{caption}</span>}
-      </span>
-    </HoverTip>
+    <span className={`usage-ring ${color}${labelOutside ? ' usage-ring-label-outside' : ''}`}>
+      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle className="usage-ring-track" cx={center} cy={center} r={radius} strokeWidth={stroke} fill="none" />
+        {used > 0 && (
+          <circle
+            className="usage-ring-arc"
+            cx={center}
+            cy={center}
+            r={radius}
+            strokeWidth={stroke}
+            fill="none"
+            pathLength={100}
+            strokeDasharray={100}
+            strokeDashoffset={100 - used}
+            strokeLinecap="round"
+            transform={`rotate(-90 ${center} ${center})`}
+          />
+        )}
+        {icon ? (
+          <svg className="usage-ring-icon" x="5" y="5" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            {icon}
+          </svg>
+        ) : !labelOutside && (
+          <text
+            className="usage-ring-label"
+            x={center}
+            y={center}
+            dominantBaseline="central"
+            textAnchor="middle"
+            textLength={label.length > 2 ? 13 : undefined}
+            lengthAdjust="spacingAndGlyphs"
+          >{label}</text>
+        )}
+      </svg>
+      {labelOutside && <span className="usage-ring-label">{label}</span>}
+      {caption && <span className="usage-ring-caption">{caption}</span>}
+    </span>
   );
 }

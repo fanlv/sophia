@@ -17,15 +17,6 @@ const pendingLabels = {
 
 type SessionConfirmation = { card: ChatSessionCard; index: number; saved?: boolean };
 
-function scrollPreview(preview: HTMLDivElement | null, direction: -1 | 1) {
-  const firstCard = preview?.firstElementChild;
-  const nextCard = firstCard?.nextElementSibling;
-  if (preview && firstCard && nextCard) {
-    const step = nextCard.getBoundingClientRect().left - firstCard.getBoundingClientRect().left;
-    preview.scrollBy({ left: direction * step });
-  }
-}
-
 export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   cards: ChatSessionCard[];
   stale: boolean;
@@ -38,8 +29,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   const [confirmationError, setConfirmationError] = useState('');
   const confirmationScope = useRef<{ controller: AbortController; timers: Set<number> } | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
-  const hasBrowsedPreview = useRef(false);
-  const [{ canScrollBack, canScrollForward }, setScrollEdges] = useState({ canScrollBack: false, canScrollForward: false });
+  const [previewPage, setPreviewPage] = useState(0);
   const confirmationById = new Map(confirmations.map(item => [item.card.id, item]));
   const visibleCards = [...cards];
   const visibleJobIds = new Set(cards.map(card => card.session.jobId));
@@ -61,7 +51,8 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   const confirmableCards = groups.ended.filter(({ card }) =>
     card.session.completionVersion && !confirmationById.has(card.id));
   const cardCount = visibleCards.length;
-  const hasOverflow = cardCount > 1 && (canScrollBack || canScrollForward);
+  const hasMultipleCards = cardCount > 1;
+  const page = Math.min(previewPage, cardCount - 1);
   const title = hasEndedCards ? t('groupChat.runningSessions.activity') : t('groupChat.runningSessions.title');
   const summary = stale ? t('groupChat.runningSessions.staleCount', { count: groups.running.length })
     : groups.running.length ? t('groupChat.runningSessions.runningCount', { count: groups.running.length })
@@ -81,43 +72,24 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
 
   useEffect(() => {
     const preview = previewRef.current;
-    if (!preview) return;
+    if (!preview || !hasMultipleCards) return;
 
-    const updateScrollEdges = () => {
-      const offset = Math.abs(preview.scrollLeft);
-      const canScrollBack = offset > 1;
-      const canScrollForward = offset + preview.clientWidth < preview.scrollWidth - 1;
-      setScrollEdges(previous => previous.canScrollBack === canScrollBack && previous.canScrollForward === canScrollForward
-        ? previous : { canScrollBack, canScrollForward });
+    const updatePreviewPage = () => {
+      const width = preview.getBoundingClientRect().width;
+      setPreviewPage(width > 0 ? Math.round(Math.abs(preview.scrollLeft) / width) : 0);
     };
-    const observer = new ResizeObserver(updateScrollEdges);
+    const observer = new ResizeObserver(updatePreviewPage);
     observer.observe(preview);
-    preview.addEventListener('scroll', updateScrollEdges, { passive: true });
+    preview.addEventListener('scroll', updatePreviewPage, { passive: true });
     return () => {
       observer.disconnect();
-      preview.removeEventListener('scroll', updateScrollEdges);
+      preview.removeEventListener('scroll', updatePreviewPage);
     };
-  }, [cardCount]);
-
-  useEffect(() => {
-    const preview = previewRef.current;
-    if (!preview || !hasOverflow || showAll || stale || hasBrowsedPreview.current) return;
-
-    const timer = window.setTimeout(() => {
-      if (document.hidden || hasBrowsedPreview.current || preview.parentElement?.matches(':hover, :focus-within') ||
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      hasBrowsedPreview.current = true;
-      scrollPreview(preview, 1);
-    }, 4000);
-    return () => window.clearTimeout(timer);
-  }, [hasOverflow, showAll, stale]);
-
-  const stopAutoPreview = () => { hasBrowsedPreview.current = true; };
+  }, [hasMultipleCards]);
 
   const hideCards = async (items: SessionConfirmation[]) => {
     const scope = confirmationScope.current;
     if (!scope || items.length === 0) return;
-    stopAutoPreview();
     setConfirmationError('');
     setConfirmations(previous => [...previous, ...items]);
     const { signal } = scope.controller;
@@ -147,7 +119,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
     const pendingLabel = session.waitReason && pendingLabels[session.waitReason];
     const confirmLabel = t('groupChat.runningSessions.confirm', { title: sessionTitle });
     return (
-      <div className="running-chat-card" key={card.id} data-hiding={hiding || undefined}>
+      <div className="running-chat-card" key={session.jobId} data-hiding={hiding || undefined}>
         <button className="running-chat-session" type="button" disabled={!!confirmation}
           data-session-id={session.sessionId} title={preview ? `${agentName} · ${sessionTitle}` : sessionTitle}
           onClick={() => {
@@ -161,7 +133,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
               <span className="running-chat-session-agent">{agentName}</span>
               {ended ? <span className="running-chat-session-ended">{t('groupChat.runningSessions.ended')}</span>
                 : pending ? <span className="running-chat-session-pending">{t(pendingLabel || 'groupChat.runningSessions.pending')}</span>
-                  : <><span>{t('groupChat.runningSessions.running')}</span><DurationBadge startedAt={session.startedAt} /></>}
+                  : <><span>{t(stale ? 'groupChat.runningSessions.lastRunning' : 'groupChat.runningSessions.running')}</span><DurationBadge startedAt={session.startedAt} /></>}
             </span>
           </span>
         </button>
@@ -187,32 +159,23 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   return (
     <>
       {cardCount > 0 && (
-        <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions" data-multiple={cardCount > 1 || stale || undefined}
-          onFocus={stopAutoPreview} onPointerDown={stopAutoPreview}>
-          {(cardCount > 1 || stale) && <strong className="running-chat-summary">{summary}</strong>}
-          <div className="running-chat-preview" ref={previewRef} onWheel={stopAutoPreview}>
-            {visibleCards.map((card, index) => sessionCard(card, index, true))}
-          </div>
-          <div className="running-chat-actions">
-            {hasOverflow && ([-1, 1] as const).map(direction => {
-              const enabled = direction === -1 ? canScrollBack : canScrollForward;
-              const label = t(direction === -1 ? 'groupChat.runningSessions.previous' : 'groupChat.runningSessions.next');
-              return (
-                <button type="button" className="group-chat-button running-chat-scroll" key={direction}
-                  data-direction={direction} aria-label={label} title={label} aria-disabled={!enabled}
-                  onClick={() => {
-                    stopAutoPreview();
-                    if (enabled) scrollPreview(previewRef.current, direction);
-                  }}>
-                  <span className="dropdown-chevron" aria-hidden="true" />
-                </button>
-              );
-            })}
+        <section className="running-chat-sessions" aria-label={title} aria-description={summary} data-testid="running-chat-sessions">
+          <div className="running-chat-row">
+            <div className="running-chat-preview" ref={previewRef} tabIndex={hasMultipleCards ? 0 : undefined}
+              role={hasMultipleCards ? 'group' : undefined}
+              aria-label={hasMultipleCards ? t('groupChat.runningSessions.page', { page: page + 1, count: cardCount }) : undefined}>
+              {visibleCards.map((card, index) => sessionCard(card, index, true))}
+            </div>
             <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
               onClick={() => setShowAll(true)}>
-              {cardCount > 1 ? t('groupChat.runningSessions.viewAllCount', { count: cardCount }) : t('groupChat.runningSessions.viewAll')}
+              {t('groupChat.runningSessions.viewAll')}
             </button>
           </div>
+          {hasMultipleCards && (
+            <div className="running-chat-pages" aria-hidden="true">
+              {visibleCards.map((card, index) => <span key={card.session.jobId} data-current={index === page || undefined} />)}
+            </div>
+          )}
         </section>
       )}
       {!showAll && errorAlert}

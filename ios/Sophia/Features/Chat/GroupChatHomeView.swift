@@ -10,11 +10,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.locale) private var locale
     @State private var composerFocused = false
     let isVisible: Bool
     let onOpen: (ChatRoute) -> Void
+    let onOpenSettings: () -> Void
     @ViewBuilder let homeActions: () -> HomeActions
 
     @State private var history = History()
@@ -72,8 +72,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var sessionConfirmationError: PresentedError?
     @State private var sessionCardsAccount: AppModel.ConversationHomeAccount?
     @State private var showsRunningSessions = false
-    @State private var previewedRunningSessionID: String?
-    @State private var hasBrowsedRunningSessions = false
+    @State private var previewedSessionJobID: String?
     @State private var isOpeningConversation = false
 
     private struct LoadContext: Equatable {
@@ -272,11 +271,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let message: GroupChatMessage
         let width: CGFloat
         let presentation: RowPresentation
-        let expanded: Bool
         @ViewBuilder let content: () -> Content
 
         nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.width == rhs.width && lhs.presentation == rhs.presentation && lhs.expanded == rhs.expanded && lhs.message == rhs.message
+            lhs.width == rhs.width && lhs.presentation == rhs.presentation && lhs.message == rhs.message
         }
 
         var body: some View { content() }
@@ -610,20 +608,38 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if isVisible, canRead || canSend {
+            if isVisible {
                 ToolbarItem(placement: .topBarTrailing) {
-                    toolbarButton("简洁浏览", icon: model.usesCompactHomeMessages ? "list.bullet.rectangle.fill" : "list.bullet.rectangle",
-                                  identifier: "home-compact-messages") {
-                        let anchor = isFollowing ? nil : firstVisibleRowID()
-                        expandedMessageID = nil
-                        model.setCompactHomeMessages(!model.usesCompactHomeMessages)
-                        if let anchor { requestTimelineScroll(.row(anchor, .top)) }
+                    HStack(spacing: 0) {
+                        toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", action: onOpenSettings)
+                        if canRead || canSend { compactModeButton }
                     }
-                    .accessibilityAddTraits(model.usesCompactHomeMessages ? .isSelected : [])
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
         }
+    }
+
+    private var compactModeButton: some View {
+        let selected = model.usesCompactHomeMessages
+        return Button {
+            let anchor = isFollowing ? nil : firstVisibleRowID()
+            expandedMessageID = nil
+            model.setCompactHomeMessages(!selected)
+            if let anchor { requestTimelineScroll(.row(anchor, .top)) }
+        } label: {
+            GroupChatCompactModeIcon()
+                .stroke(SophiaTheme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                .frame(width: 18, height: 18)
+                .padding(6)
+                .background(selected ? SophiaTheme.accent.opacity(0.10) : .clear, in: .rect(cornerRadius: 8))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("简洁浏览")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("home-compact-messages")
     }
 
     @ViewBuilder
@@ -650,6 +666,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return .environment(id: environmentID, workdir: workdir)
         }
         return target.map { .agent(id: $0.id, environmentID: environmentID) }
+    }
+
+    private var canLoadEarlierFromNavigator: Bool { nextCursor != nil && loadContext.connected }
+
+    private var showsMessageNavigator: Bool {
+        isVisible && canRead && (!history.userLinks.isEmpty || canLoadEarlierFromNavigator)
     }
 
     private var chatContent: some View {
@@ -717,21 +739,17 @@ struct GroupChatHomeView<HomeActions: View>: View {
             if !ids.isEmpty { localMessages.removeAll { ids.contains($0.id) } }
         }
         .overlay {
-            if isVisible && canRead {
-                let entries = history.userLinks
-                let canLoadEarlier = nextCursor != nil && loadContext.connected
-                if !entries.isEmpty || canLoadEarlier {
-                    ChatUserMessageNavigator(
-                        entries: entries,
-                        currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
-                        accessibilityPrefix: "group-chat",
-                        loadingEarlier: isLoadingOlder,
-                        onOpen: { composerFocused = false },
-                        onLoadEarlier: canLoadEarlier ? { loadEarlier(fromNavigator: true) } : nil,
-                        onSelect: revealUserMessage
-                    )
-                    .id(loadContext.generation)
-                }
+            if showsMessageNavigator {
+                ChatUserMessageNavigator(
+                    entries: history.userLinks,
+                    currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
+                    accessibilityPrefix: "group-chat",
+                    loadingEarlier: isLoadingOlder,
+                    onOpen: { composerFocused = false },
+                    onLoadEarlier: canLoadEarlierFromNavigator ? { loadEarlier(fromNavigator: true) } : nil,
+                    onSelect: revealUserMessage
+                )
+                .id(loadContext.generation)
             }
         }
         .background(SophiaTheme.canvas)
@@ -869,16 +887,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
             loadError = nil
             serverClock.reset()
             showsRunningSessions = false
-            previewedRunningSessionID = nil
-            hasBrowsedRunningSessions = false
+            previewedSessionJobID = nil
             hidingSessionCards = []
             sessionConfirmationError = nil
         }
-        .onChange(of: cards.map(\.id)) { previousIDs, sessionIDs in
-            if let previewedRunningSessionID,
-               previewedRunningSessionID == previousIDs.first || !sessionIDs.contains(previewedRunningSessionID) {
-                self.previewedRunningSessionID = sessionIDs.first
-            }
+        .onChange(of: cards.map(\.session.jobId)) { previousIDs, jobIDs in
+            guard let previewedSessionJobID, !jobIDs.contains(previewedSessionJobID) else { return }
+            let previousIndex = previousIDs.firstIndex(of: previewedSessionJobID) ?? 0
+            self.previewedSessionJobID = jobIDs.prefix(previousIndex + 1).last
         }
         .sheet(isPresented: $showsRunningSessions) {
             runningSessionsSheet
@@ -902,65 +918,66 @@ struct GroupChatHomeView<HomeActions: View>: View {
         viewportSize: CGSize, presentation: RowPresentation, previews: [LocalMessage]
     ) -> some View {
         let horizontalPadding = SophiaChatMetrics.timelineHorizontalPadding
-        let width = max(0, viewportSize.width - 2 * horizontalPadding)
-        let rows = visibleRows
         let compactMessages = presentation.compactMessages
+        let trailingPadding = compactMessages && showsMessageNavigator ? ChatUserMessageNavigator.handleWidth + 2 : horizontalPadding
+        let width = max(0, viewportSize.width - horizontalPadding - trailingPadding)
+        let rows = visibleRows
+        let turns = compactMessages ? GroupChatCompactTurn.grouping(rows) : []
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
-                    chatTimelineStack(rowCount: rows.count + previews.count, spacing: compactMessages ? 8 : 12) {
-                        ForEach(rows) { row in
-                            let expanded = expandedMessageID == row.id
-                            MessageRow(message: row, width: width, presentation: presentation, expanded: expanded) {
-                                if compactMessages {
-                                    VStack(alignment: row.role == "user" ? .trailing : .leading, spacing: 4) {
-                                        compactMessageRow(row, expanded: expanded)
-                                        if expanded { messageRow(row, width: width) }
+                    chatTimelineStack(rowCount: (compactMessages ? turns.count : rows.count) + previews.count,
+                                      spacing: compactMessages ? 0 : 12) {
+                        if compactMessages {
+                            ForEach(turns) { turn in
+                                VStack(spacing: 8) {
+                                    compactTurnRow(turn)
+                                    if expandedMessageID == turn.id {
+                                        ForEach(turn.messages) { row in
+                                            messageRow(row, width: width)
+                                        }
                                     }
-                                } else {
+                                    Divider().overlay(SophiaTheme.divider)
+                                }
+                                .padding(.top, 8)
+                                .id(turn.id)
+                                .background { timelineHighlight(for: turn.messages.map(\.id)) }
+                            }
+                        } else {
+                            ForEach(rows) { row in
+                                MessageRow(message: row, width: width, presentation: presentation) {
                                     messageRow(row, width: width)
                                 }
-                            }
-                            .equatable()
-                            .id(row.id)
-                            .background {
-                                if navigatorTargetID == row.id {
-                                    RoundedRectangle(cornerRadius: 8).fill(SophiaTheme.accent.opacity(0.12))
-                                } else if let sessionMessageHighlight, sessionMessageHighlight.rowID == row.id {
-                                    SophiaBackgroundHighlight(startedAt: sessionMessageHighlight.startedAt)
-                                }
+                                .equatable()
+                                .id(row.id)
+                                .background { timelineHighlight(for: [row.id]) }
                             }
                         }
                         ForEach(previews) { message in
                             if compactMessages {
-                                let expanded = expandedMessageID == message.id
-                                VStack(alignment: .trailing, spacing: 4) {
-                                    GroupChatMessagePreview(
-                                        id: message.id, agent: message.agent, title: message.jobTitle,
-                                        content: message.intent.payload.content, isUser: true,
-                                        imageCount: message.intent.payload.imagePaths.count,
-                                        fileCount: message.intent.payload.files.count,
-                                        status: message.isSending ? "发送中…".localizedForApp : nil,
-                                        expanded: expanded
-                                    ) { toggleMessageDetails(message.id) }
-                                    if expanded { localMessageRow(message, width: width) }
+                                VStack(spacing: 8) {
+                                    compactLocalMessageRow(message)
+                                    if expandedMessageID == message.id { localMessageRow(message, width: width) }
+                                    Divider().overlay(SophiaTheme.divider)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .padding(.top, 8)
                                 .id(message.id)
                             } else {
                                 localMessageRow(message, width: width)
                             }
                         }
                     }
-                    .padding(.horizontal, horizontalPadding)
-                    .padding(.vertical, 14)
+                    .padding(.leading, horizontalPadding)
+                    .padding(.trailing, trailingPadding)
+                    .padding(.top, compactMessages ? 0 : 14)
+                    .padding(.bottom, 14)
                     .frame(maxWidth: .infinity)
 
                     Color.clear.frame(height: 1).id("group-chat-bottom").accessibilityHidden(true)
                 }
                 // Lay out short histories at the bottom of the measured viewport.
                 // SwiftUI's undersized-content inset can lag behind a keyboard resize.
-                .frame(minHeight: viewportSize.height, alignment: .bottom)
+                .frame(minHeight: viewportSize.height, alignment: compactMessages ? .top : .bottom)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(isFollowing ? .bottom : nil, for: .sizeChanges)
@@ -969,7 +986,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 timelineTracking.visibleIDs = ids
                 let visible = Set(ids)
-                if let user = rows.first(where: { $0.role == "user" && visible.contains($0.id) }) {
+                if let user = rows.first(where: { $0.role == "user" && visible.contains(compactMessages ? $0.compactTurnID : $0.id) }) {
                     visibleUserMessageID = user.id
                 }
             }
@@ -1025,6 +1042,15 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func timelineHighlight(for rowIDs: [String]) -> some View {
+        if let navigatorTargetID, rowIDs.contains(navigatorTargetID) {
+            RoundedRectangle(cornerRadius: 8).fill(SophiaTheme.accent.opacity(0.12))
+        } else if let sessionMessageHighlight, rowIDs.contains(sessionMessageHighlight.rowID) {
+            SophiaBackgroundHighlight(startedAt: sessionMessageHighlight.startedAt)
         }
     }
 
@@ -1242,19 +1268,63 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func compactMessageRow(_ row: GroupChatMessage, expanded: Bool) -> some View {
-        let isUser = row.role == "user"
-        let state = row.error?.isEmpty == false && !isWaitingInQueue(row.state) ? "failed" : row.state
-        return HStack(alignment: .bottom, spacing: 4) {
-            if isUser, !expanded { messageExecutionActions(row, compact: true) }
-            GroupChatMessagePreview(
-                id: row.id, agent: row.agent, title: row.title, content: row.content, isUser: isUser,
-                imageCount: row.imageUrls?.count ?? 0, fileCount: row.fileAttachments?.count ?? 0,
-                status: state.map(statusLabel), failed: state == "failed", expanded: expanded
-            ) { toggleMessageDetails(row.id) }
-            if !isUser, !expanded { messageExecutionActions(row, compact: true) }
+    private func compactTurnRow(_ turn: GroupChatCompactTurn) -> some View {
+        let row = turn.reply ?? turn.first
+        let state = row.state ?? turn.prompt?.state
+        let status: String
+        let color: Color
+        if state == "failed" || (!isWaitingInQueue(state) && turn.messages.contains { $0.error?.isEmpty == false }) {
+            status = "执行失败".localizedForApp
+            color = SophiaTheme.failed
+        } else if state == "processing" || state == "streaming" {
+            status = "运行中".localizedForApp
+            color = SophiaTheme.accentDeep
+        } else if let state {
+            status = statusLabel(state)
+            color = isWaitingInQueue(state) || state == "queued" || state == "pending" ? SophiaTheme.warning : SophiaTheme.secondaryText
+        } else {
+            status = "已结束".localizedForApp
+            color = SophiaTheme.secondaryText
         }
-        .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
+        let prompt = turn.prompt.map(GroupChatCompactPreview.Excerpt.init)
+            ?? turn.reply?.question.flatMap { $0.isEmpty ? nil : .init(content: $0, isUser: true) }
+        return GroupChatCompactPreview(
+            id: turn.id, agent: row.agent, title: row.title, timestamp: turn.first.timestamp,
+            prompt: prompt, response: turn.reply.map(GroupChatCompactPreview.Excerpt.init),
+            metadata: compactMetadata(agent: row.agent, environmentID: row.environmentId, manusEnvironment: row.manusEnvironment,
+                                      providerID: row.aiProviderId, modelID: row.modelId, thoughtLevelID: row.thoughtLevel),
+            status: status, statusColor: color, expanded: expandedMessageID == turn.id
+        ) { toggleMessageDetails(turn.id) }
+    }
+
+    private func compactLocalMessageRow(_ message: LocalMessage) -> some View {
+        let payload = message.intent.payload
+        let environmentID = payload.executionTarget?.environmentID ?? agents.first { $0.id == payload.agentID }?.environmentId
+        return GroupChatCompactPreview(
+            id: message.id, agent: message.agent, title: message.jobTitle, timestamp: message.intent.timestamp,
+            prompt: .init(content: payload.content, isUser: true, imageCount: payload.imagePaths.count, fileCount: payload.files.count),
+            response: nil,
+            metadata: compactMetadata(agent: message.agent, environmentID: environmentID, providerID: payload.provider,
+                                      modelID: payload.model, thoughtLevelID: payload.thought),
+            status: message.isSending ? "发送中…".localizedForApp : nil,
+            statusColor: SophiaTheme.accentDeep,
+            expanded: expandedMessageID == message.id
+        ) { toggleMessageDetails(message.id) }
+    }
+
+    private func compactMetadata(agent: JobAgentIdentity, environmentID: String?, manusEnvironment: String? = nil,
+                                 providerID: String?, modelID: String?, thoughtLevelID: String?) -> String {
+        let id = environmentID ?? "local"
+        let providers = providers(in: id)
+        let provider = providers.first { $0.id == providerID || $0.type == providerID }
+        let manus = manusEnvironment ?? (providerID == "manus" ? "" : nil)
+        let name = manus.map { $0.isEmpty ? "未知环境".localizedForApp : $0 }
+            ?? environments.first { $0.id == id }?.displayName
+            ?? (id == "local" ? "本机" : "未知环境").localizedForApp
+        return [agent.name, name, provider?.displayName ?? providerID,
+                AIProviderConfigurationDisplay.modelName(modelID, aiProviderReference: providerID, aiProviders: providers),
+                AIProviderConfigurationDisplay.thoughtLevelName(thoughtLevelID, aiProviderReference: providerID, aiProviders: providers)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func messageRow(_ row: GroupChatMessage, width: CGFloat) -> some View {
@@ -1343,7 +1413,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .accessibilityIdentifier("group-chat-open-\(row.id)")
         }
         if !row.sessionId.isEmpty { GroupChatFavoriteButton(row: row) }
-        messageExecutionActions(row, compact: false)
+        messageExecutionActions(row)
         if canManageJobs, !row.jobId.isEmpty {
             Button {
                 composerFocused = false
@@ -1360,7 +1430,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     @ViewBuilder
-    private func messageExecutionActions(_ row: GroupChatMessage, compact: Bool) -> some View {
+    private func messageExecutionActions(_ row: GroupChatMessage) -> some View {
         if canSend, row.state == "processing" || row.state == "streaming" {
             Button { Task { await stop(row) } } label: {
                 ChatFooterIcon(systemName: "stop.fill")
@@ -1372,7 +1442,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         if canSend, row.state == "paused" || row.state == "blocked" {
             Button { Task { await continueQueue(row) } } label: {
-                if compact || row.role == "assistant" {
+                if row.role == "assistant" {
                     ChatFooterIcon(systemName: "play.fill")
                 } else {
                     Text("继续").font(.chat(.detail)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -1493,7 +1563,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             AIProviderUsageStrip(
                 command: model.can("ai-provider.read") ? quotaCommand : nil,
                 displayName: quotaProvider?.displayName ?? quotaCommand ?? "",
-                refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID
+                refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID,
+                environmentName: environments.first { $0.id == environmentID }?.displayName
             ) {
                 ChatComposerHistoryButton(identifier: "group-chat-message-history") {
                     composerFocused = false
@@ -1629,11 +1700,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func runningSessionsBar(_ cards: [ChatSessionCard]) -> some View {
         let viewAll = Button {
             sophiaDismissKeyboard()
-            hasBrowsedRunningSessions = true
             showsRunningSessions = true
         } label: {
             HStack(spacing: 3) {
-                if cards.count > 1 { Text("查看全部（\(cards.count)）") } else { Text("查看全部") }
+                Text("查看全部")
                 Image(systemName: "chevron.right")
                     .font(.sophia(.compact, weight: .semibold))
                     .accessibilityHidden(true)
@@ -1646,34 +1716,26 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("running-chat-sessions-view-all")
 
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
         return VStack(spacing: 0) {
-            if cards.count == 1, let card = cards.first {
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
-                    : AnyLayout(HStackLayout(spacing: 8))
-                layout {
+            layout {
+                if cards.count > 1 {
+                    runningSessionsPreview(cards)
+                } else if let card = cards.first {
                     runningSessionCard(card, preview: true)
-                    viewAll.fixedSize()
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(SophiaTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                .padding(.vertical, 6)
-            } else {
-                HStack(spacing: 6) {
-                    if !runningSessionsStale, cards.contains(where: { !$0.ended && !$0.session.isPending }) {
-                        RunningBreathDot(color: SophiaTheme.success)
-                    }
-                    sessionSummary(cards)
-                        .font(.sophia(.detail, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.primaryText)
-                    Spacer(minLength: 4)
-                    runningSessionsPageIndicator(cards)
-                        .frame(maxWidth: 74)
-                    Spacer(minLength: 4)
-                    viewAll
-                }
-                runningSessionsPreview(cards)
+                viewAll.fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(SophiaTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.vertical, 6)
+
+            if cards.count > 1 {
+                runningSessionsPageIndicator(cards)
+                    .padding(.bottom, 4)
             }
         }
         .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
@@ -1683,80 +1745,55 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func runningSessionsPreview(_ cards: [ChatSessionCard]) -> some View {
-        let canAutoPreview = isVisible && scenePhase == .active && !voiceOverEnabled &&
-            !runningSessionsStale && !showsRunningSessions && !hasBrowsedRunningSessions
-        let autoPreviewID = canAutoPreview ? cards.dropFirst().first?.id : nil
-        return ScrollView(.horizontal) {
-            LazyHStack(spacing: 8) {
-                ForEach(cards) { card in
-                    let selected = card.id == (previewedRunningSessionID ?? cards.first?.id)
-                    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(cards, id: \.session.jobId) { card in
                     runningSessionCard(card, preview: true)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(SophiaTheme.surface, in: shape)
-                        .overlay {
-                            if selected && !card.ended && !card.session.isPending && !runningSessionsStale {
-                                RunningBorderSweep(color: SophiaTheme.success, track: SophiaTheme.divider, cornerRadius: 14)
-                                    .allowsHitTesting(false)
-                            } else {
-                                shape.strokeBorder(selected ? SophiaTheme.accent : SophiaTheme.divider)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .containerRelativeFrame(.horizontal) { width, _ in
-                            dynamicTypeSize.isAccessibilitySize ? width : min(width, max(218, min(320, width * 0.58)))
-                        }
-                        .id(card.id)
+                        .containerRelativeFrame(.horizontal)
                 }
             }
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-        .scrollPosition(id: $previewedRunningSessionID, anchor: .leading)
+        .scrollPosition(id: $previewedSessionJobID, anchor: .leading)
         .scrollIndicators(.hidden)
-        .onScrollPhaseChange { _, phase in
-            if phase == .tracking || phase == .interacting {
-                hasBrowsedRunningSessions = true
-            }
-        }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("running-chat-sessions-preview")
-        .padding(.bottom, 6)
-        .task(id: autoPreviewID) {
-            guard let autoPreviewID else { return }
-            do {
-                try await Task.sleep(for: .seconds(4))
-            } catch {
-                return
-            }
-            guard !Task.isCancelled, !hasBrowsedRunningSessions else { return }
-            hasBrowsedRunningSessions = true
-            withAnimation(.easeInOut(duration: 0.35)) {
-                previewedRunningSessionID = autoPreviewID
-            }
-        }
     }
 
     private func runningSessionsPageIndicator(_ cards: [ChatSessionCard]) -> some View {
-        let page = cards.firstIndex { $0.id == previewedRunningSessionID } ?? 0
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) {
+        let page = cards.firstIndex { $0.session.jobId == previewedSessionJobID } ?? 0
+        return GeometryReader { geometry in
+            let slotWidth = min(11, geometry.size.width / CGFloat(cards.count))
+            let dotSize = min(7, slotWidth * 0.65)
+            HStack(spacing: 0) {
                 ForEach(cards.indices, id: \.self) { index in
                     let isCurrent = index == page
                     Circle()
                         .fill(isCurrent ? SophiaTheme.accentDeep : SophiaTheme.secondaryText.opacity(0.55))
-                        .frame(width: 7, height: 7)
+                        .frame(width: dotSize, height: dotSize)
                         .scaleEffect(isCurrent ? 1 : 0.7)
+                        .frame(width: slotWidth)
                 }
             }
-            Text(verbatim: "\(page + 1) / \(cards.count)")
-                .font(.sophia(.compact))
-                .foregroundStyle(SophiaTheme.secondaryText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(height: 7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("第 \(page + 1) 页，共 \(cards.count) 页"))
+        .accessibilityAdjustableAction { direction in
+            let nextPage: Int
+            switch direction {
+            case .increment: nextPage = page + 1
+            case .decrement: nextPage = page - 1
+            @unknown default: return
+            }
+            guard cards.indices.contains(nextPage) else { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                previewedSessionJobID = cards[nextPage].session.jobId
+            }
+        }
         .accessibilityIdentifier("running-chat-sessions-page-indicator")
     }
 
@@ -1893,7 +1930,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .fixedSize(horizontal: false, vertical: true)
 
         let open = Button {
-            if preview { hasBrowsedRunningSessions = true }
             showsRunningSessions = false
             composerFocused = false
             Task {
@@ -1994,7 +2030,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             presentSessionConfirmationError(error)
             return
         }
-        hasBrowsedRunningSessions = true
         hidingSessionCards.append(contentsOf: items.map { $0.item })
         let generation = model.currentConnectionGeneration
         Task {
@@ -2211,7 +2246,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             switch pendingScroll {
             case .bottom: reader.scrollTo("group-chat-bottom", anchor: .bottom)
             case .row(let id, let alignment, let highlight):
-                reader.scrollTo(id, anchor: alignment)
+                let target = model.usesCompactHomeMessages ? history.rows.first { $0.id == id }?.compactTurnID ?? id : id
+                reader.scrollTo(target, anchor: alignment)
                 if highlight { sessionMessageHighlight = SessionMessageHighlight(rowID: id) }
             }
         }
@@ -2221,7 +2257,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let rows = history.rows.dropFirst(hiddenRows)
         if timelineEdges.atTop { return rows.first?.id }
         let visible = Set(timelineTracking.visibleIDs)
-        return rows.first { visible.contains($0.id) }?.id
+        return rows.first { visible.contains(model.usesCompactHomeMessages ? $0.compactTurnID : $0.id) }?.id
     }
 
     private func loadEarlier(manually: Bool = false, fillingViewport: Bool = false, fromNavigator: Bool = false) {
@@ -2638,54 +2674,132 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
 }
 
-private struct GroupChatMessagePreview: View {
+private extension GroupChatMessage {
+    var compactTurnID: String {
+        guard role == "assistant", let questionId, !questionId.isEmpty else { return id }
+        return "\(jobId):\(sessionId):\(questionId)"
+    }
+}
+
+private struct GroupChatCompactTurn: Identifiable {
+    let id: String
+    let first: GroupChatMessage
+    let messages: [GroupChatMessage]
+
+    var prompt: GroupChatMessage? { messages.first { $0.role == "user" } }
+    var reply: GroupChatMessage? { messages.last { $0.role == "assistant" } }
+
+    static func grouping(_ rows: [GroupChatMessage]) -> [Self] {
+        let grouped = Dictionary(grouping: rows, by: \.compactTurnID)
+        var seen: Set<String> = []
+        return rows.compactMap { row in
+            let id = row.compactTurnID
+            guard seen.insert(id).inserted, let messages = grouped[id] else { return nil }
+            return Self(id: id, first: row, messages: messages)
+        }
+    }
+}
+
+private struct GroupChatCompactModeIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            for y in [0.16, 0.50, 0.84] {
+                path.move(to: CGPoint(x: rect.width * 0.40, y: rect.height * y))
+                path.addLine(to: CGPoint(x: rect.width * 0.93, y: rect.height * y))
+            }
+            for y in [0.27, 0.73] {
+                path.move(to: CGPoint(x: rect.width * 0.07, y: rect.height * (y - 0.11)))
+                path.addLine(to: CGPoint(x: rect.width * 0.20, y: rect.height * y))
+                path.addLine(to: CGPoint(x: rect.width * 0.07, y: rect.height * (y + 0.11)))
+            }
+        }
+    }
+}
+
+private struct GroupChatCompactPreview: View {
+    struct Excerpt {
+        let content: String
+        let isUser: Bool
+        let imageCount: Int
+        let fileCount: Int
+
+        init(content: String, isUser: Bool, imageCount: Int = 0, fileCount: Int = 0) {
+            self.content = content
+            self.isUser = isUser
+            self.imageCount = imageCount
+            self.fileCount = fileCount
+        }
+
+        init(_ row: GroupChatMessage) {
+            self.init(content: row.content, isUser: row.role == "user",
+                      imageCount: row.imageUrls?.count ?? 0, fileCount: row.fileAttachments?.count ?? 0)
+        }
+
+        var attachmentCount: Int { imageCount + fileCount }
+
+        @MainActor var text: String {
+            let source = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if (source == "[image]" && imageCount > 0) || (source == "[file]" && fileCount > 0) { return "" }
+            let text = ChatComposerReferences(String(source.prefix(4096)), includeAgents: isUser).display
+                .replacingOccurrences(of: #"(?m)^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|\z)"#,
+                                      with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"(?m)^[ \t]*\|[^\n]*\|[ \t]*\r?$"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"!?\[([^\]\n]*)\]\([^)\n]*\)"#, with: "$1", options: .regularExpression)
+                .replacingOccurrences(of: #"(?m)^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-+*][ \t]+|\d+\.[ \t]+)"#,
+                                      with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"(\*\*|__|~~|`)([^\n]+?)\1"#, with: "$2", options: .regularExpression)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let preview = text.prefix(160)
+            return String(preview) + (preview.endIndex < text.endIndex ? "…" : "")
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let id: String
     let agent: JobAgentIdentity
     let title: String
-    let content: String
-    let isUser: Bool
-    let imageCount: Int
-    let fileCount: Int
+    let timestamp: Int64
+    let prompt: Excerpt?
+    let response: Excerpt?
+    let metadata: String
     let status: String?
-    var failed = false
+    let statusColor: Color
     let expanded: Bool
     let onToggle: () -> Void
 
     var body: some View {
-        let attachmentCount = imageCount + fileCount
-        let previewText = expanded ? "" : excerpt
-        Button(action: onToggle) {
-            VStack(alignment: isUser ? .trailing : .leading, spacing: 3) {
-                if !expanded { metadata }
+        let promptText = expanded ? "" : prompt?.text ?? ""
+        let responseText = expanded ? "" : response?.text ?? ""
+        return Button(action: onToggle) {
+            VStack(alignment: .leading, spacing: 8) {
+                header
+                if !expanded, let prompt, !promptText.isEmpty || prompt.attachmentCount > 0 {
+                    excerpt(promptText, attachmentCount: prompt.attachmentCount)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(SophiaTheme.accent.opacity(0.08), in: .rect(cornerRadius: 12))
+                }
                 HStack(spacing: 8) {
                     if expanded {
                         Text("收起原文")
-                    } else if !previewText.isEmpty {
-                        Text(verbatim: previewText).lineLimit(2)
-                    } else if attachmentCount == 0 {
+                    } else if let response, !responseText.isEmpty || response.attachmentCount > 0 {
+                        excerpt(responseText, attachmentCount: response.attachmentCount)
+                    } else {
                         Text("查看原文")
+                            .foregroundStyle(SophiaTheme.secondaryText)
                     }
-                    if !expanded, attachmentCount > 0 {
-                        HStack(spacing: 3) {
-                            Image(systemName: "paperclip")
-                            Text(verbatim: String(attachmentCount))
-                        }
-                        .font(.chat(.detail))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("附件")
-                        .accessibilityValue(Text(verbatim: String(attachmentCount)))
-                    }
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.chat(.detail, weight: .semibold))
                         .accessibilityHidden(true)
                 }
                 .font(.chat(.reading))
-                .foregroundStyle(isUser && !expanded ? SophiaTheme.onAccent : SophiaTheme.primaryText)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(isUser && !expanded ? SophiaTheme.accent : SophiaTheme.surface, in: .rect(cornerRadius: 8))
+                if !expanded { footer }
             }
-            .frame(minHeight: 44)
+            .foregroundStyle(SophiaTheme.primaryText)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2693,41 +2807,65 @@ private struct GroupChatMessagePreview: View {
         .accessibilityIdentifier("group-chat-preview-\(id)")
     }
 
-    private var metadata: some View {
+    private var header: some View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return HStack(spacing: 5) {
+        return HStack(spacing: 8) {
             AgentAvatarView(name: agent.name, url: agent.avatarUrl,
-                            tint: SophiaTheme.agentTint(agent.id, color: agent.color), size: 18)
+                            tint: SophiaTheme.agentTint(agent.id, color: agent.color), size: 24)
                 .accessibilityHidden(true)
-            Text(verbatim: isUser ? "@\(agent.name)" : agent.name)
-                .font(.chat(.detail, weight: .semibold))
-                .lineLimit(1)
             Text(verbatim: trimmedTitle.isEmpty ? "未命名会话".localizedForApp : trimmedTitle)
-                .lineLimit(1)
+                .font(.sophia(.regular, weight: .semibold))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if timestamp > 0 {
+                Text(verbatim: chatTimeLabel(timestamp))
+                    .font(.sophia(.compact))
+                    .monospacedDigit()
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+    }
+
+    private var footer: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Text(verbatim: metadata)
+                .font(.sophia(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let status {
                 Text(verbatim: status)
-                    .foregroundStyle(failed ? SophiaTheme.failed : SophiaTheme.secondaryText)
+                    .font(.sophia(.detail, weight: .medium))
+                    .foregroundStyle(statusColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(statusColor.opacity(0.08), in: .rect(cornerRadius: 8))
                     .layoutPriority(1)
             }
         }
-        .font(.chat(.detail))
-        .foregroundStyle(SophiaTheme.secondaryText)
     }
 
-    private var excerpt: String {
-        let source = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        if (source == "[image]" && imageCount > 0) || (source == "[file]" && fileCount > 0) { return "" }
-        let text = ChatComposerReferences(String(source.prefix(4096)), includeAgents: isUser).display
-            .replacingOccurrences(of: #"(?m)^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|\z)"#,
-                                  with: " ", options: .regularExpression)
-            .replacingOccurrences(of: #"(?m)^[ \t]*\|[^\n]*\|[ \t]*\r?$"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: #"!?\[([^\]\n]*)\]\([^)\n]*\)"#, with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"(?m)^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-+*][ \t]+|\d+\.[ \t]+)"#,
-                                  with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(\*\*|__|~~|`)([^\n]+?)\1"#, with: "$2", options: .regularExpression)
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let preview = text.prefix(160)
-        return String(preview) + (preview.endIndex < text.endIndex ? "…" : "")
+    private func excerpt(_ text: String, attachmentCount: Int) -> some View {
+        HStack(spacing: 6) {
+            if !text.isEmpty {
+                Text(verbatim: text).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+            }
+            if attachmentCount > 0 {
+                HStack(spacing: 3) {
+                    Image(systemName: "paperclip")
+                    Text(verbatim: String(attachmentCount))
+                }
+                .font(.chat(.detail))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("附件")
+                .accessibilityValue(Text(verbatim: String(attachmentCount)))
+            }
+        }
+        .font(.chat(.reading))
     }
 }
 

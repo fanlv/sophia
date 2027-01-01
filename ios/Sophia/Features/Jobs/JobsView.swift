@@ -190,14 +190,11 @@ struct JobsView: View {
                         .disabled(homeScope == nil || activeHomeSelection?.isCreating == true)
                     }
                     .sharedBackgroundVisibility(.hidden)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button") {
-                        sophiaDismissKeyboard()
-                        path.append(.settings)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", action: openSettings)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
             .sheet(item: $directoryAgent) { agent in
                 AgentDirectoryBrowserView(
@@ -236,6 +233,11 @@ struct JobsView: View {
         return model.connectionRevision
     }
 
+    private func openSettings() {
+        sophiaDismissKeyboard()
+        path.append(.settings)
+    }
+
     @ViewBuilder
     private var homeContent: some View {
         if showsGroupChatHome {
@@ -247,6 +249,7 @@ struct JobsView: View {
                     sophiaDismissKeyboard()
                     path.append(.job(route))
                 },
+                onOpenSettings: openSettings,
                 homeActions: { homeActions }
             )
             .id(model.groupChatScope)

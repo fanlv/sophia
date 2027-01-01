@@ -1,4 +1,4 @@
-import { ChevronDown, Paperclip, Play, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Paperclip, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -29,6 +29,7 @@ import { isImeComposing } from '../utils/keyboard';
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { findMainAgent } from '../utils/agent';
+import { formatMessageTime } from '../utils/time';
 import { AgentAvatar } from './AgentAvatar';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
 import { useManusDevice } from '../hooks/useManusDevice';
@@ -82,7 +83,7 @@ function readCompactMessages() {
   try { return localStorage.getItem(compactMessagesKey) === 'true'; } catch { return false; }
 }
 
-function messageExcerpt(row: GroupMessage) {
+function messageExcerpt(row: Pick<GroupMessage, 'content' | 'role' | 'imageUrls' | 'fileAttachments'>) {
   const source = row.content.trim();
   if ((source === '[image]' && row.imageUrls?.length) || (source === '[file]' && row.fileAttachments?.length)) return '';
   const text = projectComposerMentions(source.slice(0, 4096), row.role === MessageRoleEnum.USER).text
@@ -95,6 +96,18 @@ function messageExcerpt(row: GroupMessage) {
     .trim();
   const characters = Array.from(text);
   return characters.length > 160 ? characters.slice(0, 160).join('') + '…' : text;
+}
+
+function CompactMessageExcerpt({ text, row }: { text: string; row?: GroupMessage }) {
+  const { t } = useTranslation();
+  const attachments = (row?.imageUrls?.length ?? 0) + (row?.fileAttachments?.length ?? 0);
+  return <>
+    {text && <span className="group-chat-preview-text">{text}</span>}
+    {attachments > 0 && <span className="group-chat-preview-attachments" role="img"
+      aria-label={t('groupChat.compact.attachments', { count: attachments })}>
+      <Paperclip size={13} aria-hidden="true" /> {attachments}
+    </span>}
+  </>;
 }
 
 interface ConfigurationChoices {
@@ -200,10 +213,10 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
     jumpToRow, jumpToSessionMessage, loadEarlier, cached, sessionCards, removeSessionCards,
   } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full',
     principal?.user.id, forgetRemovedMessages);
-  const toggleMessageDetails = useCallback((id: string) => {
-    const expanding = expandedMessage !== id;
+  const toggleMessageDetails = useCallback((turnId: string, id: string) => {
+    const expanding = expandedMessage !== turnId;
     preserveLayoutPosition({ id, reveal: expanding });
-    setExpandedMessage(expanding ? id : undefined);
+    setExpandedMessage(expanding ? turnId : undefined);
   }, [expandedMessage, preserveLayoutPosition]);
 
   function toggleCompactMessages() {
@@ -570,10 +583,13 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
         return { destination, create, existingJob, execution, intent, copied, content };
       });
       const pending = deliveries.filter(({ intent }) => !intent.accepted);
-      const previews: LocalMessage[] = pending.map(({ destination, existingJob, intent, content }) => ({
+      const previews: LocalMessage[] = pending.map(({ destination, existingJob, execution, intent, content }) => ({
         ...message, content, role: MessageRoleEnum.USER, deliveryStatus: 'sending',
         id: intent.id, timestamp: intent.timestamp, jobId: existingJob ?? '', sessionId: reply?.sessionId ?? '',
         agent: destination.agent, agentId: destination.id, workdir: destination.workdir, environmentId: destination.environmentId, title: reply?.title ?? '',
+        aiProviderId: execution.aiProviderType ?? reply?.aiProviderId,
+        modelId: execution.modelId ?? reply?.modelId,
+        thoughtLevel: execution.acpThoughtLevel ?? reply?.thoughtLevel,
       }));
       follow();
       setLocalMessages(current => [...current, ...previews.filter(row => !confirmedIds.has(row.id))]);
@@ -709,99 +725,65 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
     if (!active || !canManageJobs) setJobToDelete(undefined);
   }, [active, canManageJobs]);
 
-  const messageRows = useMemo(() => timelineRows.map(row => {
-    const id = groupChatRowID(row);
-    const assistant = row.role === MessageRoleEnum.ASSISTANT;
-    const expanded = expandedMessage === id;
-    const showPreview = compactMessages && !expanded;
-    const local = 'deliveryStatus' in row;
-    const queueWaitLabel = row.state ? queueWaitLabels[row.state] : undefined;
-    const jobTitle = row.title?.trim() || t('groupChat.runningSessions.untitled');
-    const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
-    const providerName = replyProvider?.display_name || row.aiProviderId;
-    const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
-    const configuration = [providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ');
-    const replyEnvironmentId = row.environmentId || 'local';
-    const reference = row.replyTo;
-    const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
-    const favoriteLabel = t(isFavorite ? 'sessionFavorites.remove' : 'sessionFavorites.add');
-    const continueLabel = t('groupChat.continue');
-    const continueWithIcon = assistant || showPreview;
-    const executionAction = canExecute && (
-      row.state === 'processing' || row.state === 'streaming' ? (
-        <button type="button" className="message-action-btn"
-          title={t('groupChat.stop')} aria-label={t('groupChat.stop')} onClick={() => {
-            void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/stop`, post({}))
-              .then(() => refresh()).catch(err => setError(String(err)));
-          }}>
-          <svg className="group-chat-stop-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-            <rect x="4" y="4" width="16" height="16" rx="2" />
+  const messageRows = useMemo(() => {
+    function renderMessage(row: GroupMessage, nested = false) {
+      const id = groupChatRowID(row);
+      const assistant = row.role === MessageRoleEnum.ASSISTANT;
+      const local = 'deliveryStatus' in row;
+      const queueWaitLabel = row.state ? queueWaitLabels[row.state] : undefined;
+      const jobTitle = row.title?.trim() || t('groupChat.runningSessions.untitled');
+      const replyProvider = providerCatalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
+      const providerName = replyProvider?.display_name || row.aiProviderId;
+      const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(replyProvider, row.modelId, row.thoughtLevel);
+      const configuration = [providerName, modelName, thoughtLevelName].filter(Boolean).join(' · ');
+      const replyEnvironmentId = row.environmentId || 'local';
+      const reference = row.replyTo;
+      const isFavorite = favoriteKeys.has(sessionFavoriteKey(row));
+      const favoriteLabel = t(isFavorite ? 'sessionFavorites.remove' : 'sessionFavorites.add');
+      const continueLabel = t('groupChat.continue');
+      const executionAction = canExecute && (
+        row.state === 'processing' || row.state === 'streaming' ? (
+          <button type="button" className="message-action-btn"
+            title={t('groupChat.stop')} aria-label={t('groupChat.stop')} onClick={() => {
+              void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/stop`, post({}))
+                .then(() => refresh()).catch(err => setError(String(err)));
+            }}>
+            <svg className="group-chat-stop-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="2" />
+            </svg>
+          </button>
+        ) : (row.state === 'paused' || row.state === 'blocked') && (
+          <button type="button" className={assistant ? 'message-action-btn' : 'group-chat-button'}
+            title={continueLabel} aria-label={continueLabel} onClick={() => {
+              void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/message-queue/continue`, post({}))
+                .then(() => refresh()).catch(err => setError(String(err)));
+            }}>{assistant ? <Play size={14} fill="currentColor" aria-hidden="true" /> : continueLabel}</button>
+        )
+      );
+      const footerActions = <>
+        {!local && row.sessionId && canExecute && <MessageReplyButton disabled={sending} onClick={() => startReply(row)} />}
+        {!local && row.jobId && (row.sessionId || queueWaitLabel) && <a className="message-action-btn"
+          href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
+          title={jobTitle} aria-label={t('groupChat.open')}>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M13 4h7v7m0-7-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
           </svg>
-        </button>
-      ) : (row.state === 'paused' || row.state === 'blocked') && (
-        <button type="button" className={continueWithIcon ? 'message-action-btn' : 'group-chat-button'}
-          title={continueLabel} aria-label={continueLabel} onClick={() => {
-            void requestJSON(`/api/v1/job/${encodeURIComponent(row.jobId)}/message-queue/continue`, post({}))
-              .then(() => refresh()).catch(err => setError(String(err)));
-          }}>{continueWithIcon ? <Play size={14} fill="currentColor" aria-hidden="true" /> : continueLabel}</button>
-      )
-    );
-    const footerActions = <>
-      {!local && row.sessionId && canExecute && <MessageReplyButton disabled={sending} onClick={() => startReply(row)} />}
-      {!local && row.jobId && (row.sessionId || queueWaitLabel) && <a className="message-action-btn"
-        href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
-        title={jobTitle} aria-label={t('groupChat.open')}>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M13 4h7v7m0-7-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
-        </svg>
-      </a>}
-      {!local && row.sessionId && canRead && <button type="button" className="message-action-btn group-chat-favorite"
-        disabled={!favorites || updatingFavorite} aria-pressed={isFavorite} aria-label={favoriteLabel} title={favoriteLabel}
-        onClick={() => { void setFavorite(row, !isFavorite).catch(err => setError(String(err))); }}>
-        <SidebarIcon name="favorite" size={14} filled={isFavorite} />
-      </button>}
-      {executionAction}
-      {!local && row.jobId && canManageJobs && <button type="button" className="message-action-btn group-chat-delete"
-        disabled={deletingJob} title={t('sidebar.deleteJob')} aria-label={t('sidebar.deleteJob')} onClick={() => setJobToDelete(row)}>
-        <Trash2 size={14} aria-hidden="true" />
-      </button>}
-    </>;
-    const attachmentCount = (row.fileAttachments?.length ?? 0) + (row.imageUrls?.length ?? 0);
-    const state = row.error && !queueWaitLabel ? 'failed' : row.state;
-    const status = local && row.deliveryStatus === 'sending' ? t('chat.messageSending')
-      : queueWaitLabel ? t(queueWaitLabel) : state ? t('groupChat.state.' + state, { defaultValue: state }) : '';
-    const preview = showPreview ? messageExcerpt(row) : '';
-    return (
-      <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={id}
-        id={id} data-job-id={local ? undefined : row.jobId}
-        data-user-message-id={assistant || local ? undefined : id} tabIndex={-1}>
-        {compactMessages && (
-          <div className="group-chat-preview-row">
-            <button type="button" className="group-chat-preview" aria-expanded={expanded} onClick={() => toggleMessageDetails(id)}>
-              {!expanded && (
-                <span className="group-chat-preview-meta">
-                  <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={18} />
-                  <strong>{assistant ? row.agent.name || t('groupChat.runningSessions.agent') : '@' + row.agent.name}</strong>
-                  <span className="group-chat-preview-title" title={jobTitle}>{jobTitle}</span>
-                  {status && <span className="group-chat-message-state" data-state={state}>{status}</span>}
-                </span>
-              )}
-              <span className="group-chat-preview-body">
-                <span className="group-chat-preview-text">
-                  {expanded ? t('groupChat.compact.collapse') : preview || (!attachmentCount && t('groupChat.compact.open'))}
-                </span>
-                {!expanded && attachmentCount > 0 && (
-                  <span className="group-chat-preview-attachments" role="img" aria-label={t('groupChat.compact.attachments', { count: attachmentCount })}>
-                    <Paperclip size={13} aria-hidden="true" /> {attachmentCount}
-                  </span>
-                )}
-                <ChevronDown size={14} className="group-chat-preview-chevron" aria-hidden="true" />
-              </span>
-            </button>
-            {!expanded && executionAction}
-          </div>
-        )}
-        {!showPreview && <>
+        </a>}
+        {!local && row.sessionId && canRead && <button type="button" className="message-action-btn group-chat-favorite"
+          disabled={!favorites || updatingFavorite} aria-pressed={isFavorite} aria-label={favoriteLabel} title={favoriteLabel}
+          onClick={() => { void setFavorite(row, !isFavorite).catch(err => setError(String(err))); }}>
+          <SidebarIcon name="favorite" size={14} filled={isFavorite} />
+        </button>}
+        {executionAction}
+        {!local && row.jobId && canManageJobs && <button type="button" className="message-action-btn group-chat-delete"
+          disabled={deletingJob} title={t('sidebar.deleteJob')} aria-label={t('sidebar.deleteJob')} onClick={() => setJobToDelete(row)}>
+          <Trash2 size={14} aria-hidden="true" />
+        </button>}
+      </>;
+      return (
+        <article className={assistant ? 'group-chat-message' : 'group-chat-message user'} key={id}
+          id={nested ? undefined : id} data-job-id={nested || local ? undefined : row.jobId}
+          data-user-message-id={nested || assistant || local ? undefined : id} tabIndex={nested ? undefined : -1}>
           <div className={assistant ? 'group-chat-message-meta assistant-reply-provider' : 'group-chat-message-meta'}>
             <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={22} />
             {assistant ? (
@@ -831,11 +813,91 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
           {row.error && <details className="group-chat-disclosure"><summary>{t('groupChat.errorDetails')}</summary>
             <pre className="group-chat-error-detail">{row.error}</pre>
           </details>}
-        </>}
-      </article>
-    );
-  }), [beginBrowsing, canExecute, canManageJobs, canRead, compactMessages, deletingJob, environments, expandedMessage, favoriteKeys, favorites,
-    providerCatalog, refresh, reveal, sending, setFavorite, startReply, t, timelineRows, toggleMessageDetails, updatingFavorite]);
+        </article>
+      );
+    }
+
+    if (!compactMessages) return timelineRows.map(row => renderMessage(row));
+
+    const turns = new Map<string, GroupMessage[]>();
+    for (const row of timelineRows) {
+      const turnId = row.role === MessageRoleEnum.ASSISTANT && row.questionId
+        ? groupChatRowID({ ...row, id: row.questionId }) : groupChatRowID(row);
+      const turn = turns.get(turnId);
+      if (turn) turn.push(row);
+      else turns.set(turnId, [row]);
+    }
+
+    return Array.from(turns, ([turnId, turn]) => {
+      const prompt = turn.find(row => row.role === MessageRoleEnum.USER);
+      const reply = turn.find(row => row.role === MessageRoleEnum.ASSISTANT);
+      const first = prompt ?? turn[0];
+      const row = reply ?? first;
+      const local = 'deliveryStatus' in first;
+      const id = groupChatRowID(first);
+      const replyId = prompt && reply ? groupChatRowID(reply) : undefined;
+      const expanded = expandedMessage === turnId;
+      const title = row.title?.trim() || t('groupChat.runningSessions.untitled');
+      const time = formatMessageTime(first.timestamp);
+      const environmentId = row.environmentId || 'local';
+      const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviders[environmentId]?.aiProviders ?? emptyProviders;
+      const provider = catalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
+      const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(provider, row.modelId, row.thoughtLevel);
+      const executionEnvironment = environmentId === 'local'
+        ? t('executionEnvironments.local') : environments.find(item => item.id === environmentId)?.name;
+      const environment = row.manusEnvironment ?? (row.aiProviderId === 'manus' ? '' : executionEnvironment);
+      const metadata = [row.agent.name, environment || t('executionEnvironments.unknown'),
+        provider?.display_name || row.aiProviderId, modelName, thoughtLevelName].filter(Boolean).join(' · ');
+      const state = row.state ?? prompt?.state;
+      const queueWaitLabel = state ? queueWaitLabels[state] : undefined;
+      const failed = state === 'failed' || (!queueWaitLabel && turn.some(message => !!message.error));
+      const running = state === 'processing' || state === 'streaming';
+      const sendingLocally = local && first.deliveryStatus === 'sending';
+      let status = local ? '' : t('groupChat.runningSessions.ended');
+      let badgeState = state;
+      if (failed) {
+        status = t('groupChat.state.failed');
+        badgeState = 'failed';
+      } else if (running || sendingLocally) {
+        status = t(sendingLocally ? 'chat.messageSending' : 'groupChat.runningSessions.running');
+        badgeState = 'streaming';
+      } else if (queueWaitLabel || state === 'queued' || state === 'pending') {
+        status = t(queueWaitLabel ?? 'groupChat.runningSessions.pending');
+        badgeState = 'pending';
+      } else if (state) {
+        status = t(`groupChat.state.${state}`, { defaultValue: state });
+      }
+      const promptText = expanded ? '' : messageExcerpt(prompt ?? { role: MessageRoleEnum.USER, content: reply?.question ?? '' });
+      const replyText = !expanded && reply ? messageExcerpt(reply) : '';
+      const showPrompt = !expanded && !!(promptText || prompt?.imageUrls?.length || prompt?.fileAttachments?.length);
+      const showReply = !expanded && !!(replyText || reply?.imageUrls?.length || reply?.fileAttachments?.length);
+
+      return <article className="group-chat-turn" id={id} key={turnId} tabIndex={-1}
+        data-job-id={local ? undefined : first.jobId} data-reply-row-id={replyId}
+        data-user-message-id={prompt && !local ? id : undefined}>
+        <button type="button" className="group-chat-preview" aria-expanded={expanded} onClick={() => toggleMessageDetails(turnId, id)}>
+          <span className="group-chat-preview-header">
+            <AgentAvatar name={row.agent.name} avatarUrl={row.agent.avatarUrl} color={row.agent.color} size={24} />
+            <strong className="group-chat-preview-title" title={title}>{title}</strong>
+            {time && <time dateTime={new Date(first.timestamp).toISOString()}>{time}</time>}
+          </span>
+          {showPrompt && <span className="group-chat-preview-prompt"><CompactMessageExcerpt text={promptText} row={prompt} /></span>}
+          <span className="group-chat-preview-response">
+            {showReply ? <CompactMessageExcerpt text={replyText} row={reply} /> :
+              <span>{t(expanded ? 'groupChat.compact.collapse' : 'groupChat.compact.open')}</span>}
+            {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+          </span>
+          {!expanded && <span className="group-chat-preview-footer">
+            <span>{metadata}</span>
+            {status && <span className="group-chat-message-state" data-state={badgeState}>{status}</span>}
+          </span>}
+        </button>
+        {expanded && <div className="group-chat-turn-details">{turn.map(message => renderMessage(message, true))}</div>}
+      </article>;
+    });
+  }, [beginBrowsing, canExecute, canManageJobs, canRead, compactMessages, deletingJob, environments, expandedMessage, favoriteKeys, favorites,
+    localProviderCatalog, providerCatalog, refresh, remoteProviders, reveal, sending, setFavorite, startReply, t, timelineRows, toggleMessageDetails,
+    updatingFavorite]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
@@ -1042,6 +1104,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
               usage={{
                 aiProviderType: canReadAIProviders ? quotaProviderType : undefined,
                 environmentId: targetEnvironmentId,
+                environmentName: environments.find(environment => environment.id === targetEnvironmentId)?.name,
                 displayName: quotaProvider?.display_name,
                 refreshKey: usageRefreshKey,
                 canSwitchCodexAccount: principal?.permissions.includes('ai-provider.manage'),

@@ -484,17 +484,36 @@ test('single-session composer switches Codex accounts and sends with preset conf
       thoughtLevels: { currentThoughtLevelId: selection.thoughtLevel ?? 'high', availableThoughtLevels: [{ id: 'high', name: 'High' }] },
     } })
   })
-  const account = { id: 'alternate-codex', name: 'Alternate Codex account', auth_type: 'api_key' }
+  const currentAccount = { id: 'current-codex', name: 'Everyday', email: 'current@example.com', auth_type: 'chatgpt' }
+  const account = { id: 'alternate-codex', name: 'Alternate Codex account', email: 'alternate@example.com', auth_type: 'chatgpt' }
+  const window = (used_percent: number, limit_window_seconds: number) => ({
+    used_percent, limit_window_seconds, reset_after_seconds: 0, reset_at: 0,
+  })
+  const codexUsage = {
+    plan_type: 'plus', email: currentAccount.email, reset_credits: 0,
+    primary_window: window(12, 18_000), secondary_window: window(34, 604_800),
+    spend_limit: { unit: 'usd', limit: 100, used: 25 },
+  }
   let codeBuddyUsageReady = false
   await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => {
     const type = new URL(route.request().url()).searchParams.get('type')
     return route.fulfill({ json: {
       code: 0,
+      codex: type === 'codex' ? codexUsage : undefined,
       codebuddy: type === 'codebuddy' && codeBuddyUsageReady ? { cost: 25, quota: 100 } : undefined,
     } })
   })
-  await page.route('**/api/v1/ai-provider/codex/accounts', route =>
-    route.fulfill({ json: { code: 0, revision: 'stored', live_revision: 'active', accounts: [account], current: {} } }))
+  await page.route('**/api/v1/ai-provider/codex/accounts', route => route.fulfill({ json: {
+    code: 0, revision: 'stored', live_revision: 'active', accounts: [currentAccount, account],
+    current: { account: currentAccount, managed_id: currentAccount.id },
+  } }))
+  await page.route('**/api/v1/ai-provider/codex/accounts/current/usage?*', route =>
+    route.fulfill({ json: { code: 0, usage: codexUsage } }))
+  await page.route(`**/api/v1/ai-provider/codex/accounts/${account.id}/usage?*`, route =>
+    route.fulfill({ json: { code: 0, usage: {
+      plan_type: 'pro', email: account.email, reset_credits: 2,
+      primary_window: window(24, 18_000), secondary_window: window(16, 604_800),
+    } } }))
   const activatePath = `/api/v1/ai-provider/codex/accounts/${account.id}/activate`
   await page.route(`**${activatePath}`, route => route.fulfill({ json: { code: 0 } }))
   await page.route('**/api/v1/config/message-presets/global', route =>
@@ -510,7 +529,20 @@ test('single-session composer switches Codex accounts and sends with preset conf
   const modelPicker = footer.getByRole('button', { name: 'Model configuration', exact: true })
   await expect(modelPicker).toContainText('Codex · Original Model')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
+  for (const name of [/5h.*12% used/, /7d.*34% used/, /Banked resets · 0/, /Personal spending limit/]) {
+    await footer.getByRole('button', { name }).click()
+    await expect(codexDialog).toBeVisible()
+    await codexDialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(codexDialog).toBeHidden()
+  }
   await footer.getByRole('button', { name: 'Switch Codex account' }).click()
+  await expect(codexDialog.getByRole('heading', { name: 'Local · Current account' })).toBeVisible()
+  await expect(codexDialog.getByRole('heading', { name: 'Other saved accounts' })).toBeVisible()
+  await expect(codexDialog.locator('[aria-current="true"]')).toHaveText(/Everyday.*current@example.com.*Plus/)
+  await expect(codexDialog.getByText('5h 12%', { exact: true })).toBeVisible()
+  await expect(codexDialog.getByText('Banked resets · 0', { exact: true })).toBeVisible()
+  await expect(codexDialog.getByRole('button', { name: /Alternate Codex account.*Pro/ })).toBeVisible()
+  await expect(codexDialog.getByText('Banked resets · 2', { exact: true })).toBeVisible()
   const activated = page.waitForRequest(request => new URL(request.url()).pathname === activatePath && request.method() === 'POST')
   await codexDialog.getByRole('button', { name: account.name }).click()
   expect((await activated).postDataJSON()).toMatchObject({ revision: 'stored', live_revision: 'active' })
@@ -1007,7 +1039,7 @@ test('auth gate shows probe failure and retry can recover in a real browser', as
   await expectAgentReady(page)
 })
 
-test('the mobile navigation drawer opens settings without resizing the page', async ({ page }) => {
+test('the mobile home header opens settings without resizing the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const { promise: settingsModuleReady, resolve: releaseSettingsModule } = Promise.withResolvers<void>()
   await page.route(url => url.pathname.endsWith('/settings/GeneralSettings.tsx'), async (route) => {
@@ -1028,7 +1060,7 @@ test('the mobile navigation drawer opens settings without resizing the page', as
   ])
   expect(timelineBounds!.y).toBeGreaterThanOrEqual(menuBounds!.y + menuBounds!.height)
   const agentBounds = await agent.boundingBox()
-  await expect(settingsButton).toBeHidden()
+  await expect(settingsButton).toBeVisible()
   await menu.click()
   await expect(drawer.getByRole('button', { name: 'Close navigation' })).toBeFocused()
   await page.keyboard.press('Escape')
@@ -1043,7 +1075,6 @@ test('the mobile navigation drawer opens settings without resizing the page', as
   await expect(drawer.getByRole('button', { name: 'Timer management' })).toHaveAttribute('aria-current', 'page')
   await drawer.getByRole('button', { name: 'Group chat' }).click()
   await expect(page.getByTestId('group-chat-home')).toBeVisible()
-  await menu.click()
 
   try {
     await settingsButton.click()
@@ -1053,12 +1084,11 @@ test('the mobile navigation drawer opens settings without resizing the page', as
 
     await modal.getByTestId('settings-close-button').click()
     await expect(modal).toHaveCount(0)
-    await expect(menu).toBeFocused()
+    await expect(settingsButton).toBeFocused()
   } finally {
     releaseSettingsModule()
   }
 
-  await menu.click()
   await settingsButton.click()
   await expect(modal.getByTestId('settings-language-select')).toBeVisible()
   expect(await agent.boundingBox()).toEqual(agentBounds)

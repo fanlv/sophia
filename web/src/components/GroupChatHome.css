@@ -149,7 +149,14 @@
 }
 
 .group-chat-rows--compact {
-  gap: 9px;
+  gap: 0;
+  margin-block-start: 0;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .group-chat-timeline-region:has(.user-message-navigation) .group-chat-rows--compact {
+    padding-inline-end: 14px;
+  }
 }
 
 .group-chat-message {
@@ -161,31 +168,26 @@
   overflow-wrap: anywhere;
 }
 
-.group-chat-preview-row {
-  display: flex;
-  align-items: flex-end;
-  justify-self: start;
-  gap: 4px;
+.group-chat-turn {
   min-width: 0;
-  max-width: min(100%, 42rem);
-}
-
-.group-chat-message.user .group-chat-preview-row {
-  flex-direction: row-reverse;
-  justify-self: end;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--border);
 }
 
 .group-chat-preview {
   display: grid;
-  align-content: center;
-  gap: 3px;
+  gap: 8px;
+  inline-size: 100%;
   min-width: 0;
+  min-block-size: var(--touch-target-size);
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
   color: var(--fg);
   background: transparent;
-  font: inherit;
+  font-size: var(--text-control);
+  line-height: 1.4;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -194,57 +196,72 @@
   outline-offset: 2px;
 }
 
-.group-chat-preview-meta,
-.group-chat-preview-body,
+.group-chat-preview-header,
+.group-chat-preview-prompt,
+.group-chat-preview-response,
+.group-chat-preview-footer,
 .group-chat-preview-attachments {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
-.group-chat-preview-meta {
-  flex-wrap: wrap;
-  gap: 2px 6px;
+.group-chat-preview-header time,
+.group-chat-preview-footer {
   color: var(--muted);
   font-size: var(--text-caption);
 }
 
-.group-chat-message.user .group-chat-preview-meta {
-  justify-content: flex-end;
+.group-chat-preview-header time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
-.group-chat-preview-meta :is(strong, .group-chat-preview-title) {
+.group-chat-preview-title {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+  font-size: var(--text-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.group-chat-preview-title {
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--border-strong);
+.group-chat-preview-prompt {
+  min-block-size: 40px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--accent-soft);
 }
 
-.group-chat-preview-body {
-  gap: 8px;
-  justify-content: space-between;
-  padding: 6px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  font-size: var(--text-control);
-  line-height: 1.4;
-  text-align: start;
+.group-chat-preview-response > svg {
+  flex: none;
+  margin-inline-start: auto;
 }
 
-.group-chat-preview:hover .group-chat-preview-body {
-  border-color: var(--accent-border);
+.group-chat-preview-footer {
+  flex-wrap: wrap;
 }
 
-.group-chat-message.user .group-chat-preview[aria-expanded="false"] .group-chat-preview-body {
-  color: var(--user-bubble-fg);
-  background: var(--user-bubble-bg);
-  border-color: transparent;
+.group-chat-preview-footer > :first-child {
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
+
+.group-chat-preview-footer .group-chat-message-state {
+  padding: 4px 8px;
+  font-weight: 600;
+}
+
+.group-chat-preview-footer .group-chat-message-state[data-state="pending"] {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.group-chat-turn-details {
+  display: grid;
+  gap: 12px;
+  padding-block-start: 8px;
 }
 
 .group-chat-preview-text {
@@ -256,34 +273,10 @@
   -webkit-line-clamp: 2;
 }
 
-.group-chat-preview-text:empty {
-  display: none;
-}
-
 .group-chat-preview-attachments {
+  flex: none;
   gap: 3px;
   font-size: var(--text-caption);
-}
-
-.group-chat-preview-attachments,
-.group-chat-preview-chevron,
-.group-chat-preview-row > .message-action-btn {
-  flex: none;
-}
-
-.group-chat-preview[aria-expanded="true"] .group-chat-preview-chevron {
-  transform: rotate(180deg);
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .group-chat-preview,
-  .group-chat-preview-row > .message-action-btn {
-    min-block-size: var(--touch-target-size);
-  }
-
-  .group-chat-preview-row > .message-action-btn {
-    min-inline-size: var(--touch-target-size);
-  }
 }
 
 .group-chat-message-meta {
@@ -458,7 +451,7 @@
 }
 
 @media (max-width: 768px) {
-  .group-chat-rows {
+  .group-chat-rows:not(.group-chat-rows--compact) {
     gap: 10px;
   }
 

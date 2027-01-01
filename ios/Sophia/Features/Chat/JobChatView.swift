@@ -1418,7 +1418,8 @@ struct JobChatView<HomeActions: View>: View {
                         displayName: composerAIProviderLabel,
                         refreshKey: Int64(chat.terminalStateVersion),
                         allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
-                        environmentID: composerEnvironmentID
+                        environmentID: composerEnvironmentID,
+                        environmentName: environments.first { $0.id == composerEnvironmentID }?.displayName
                     ) {
                         ChatComposerHistoryButton {
                             composerFocused = false

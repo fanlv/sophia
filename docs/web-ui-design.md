@@ -99,9 +99,9 @@
 
 首页和单 Session 聊天页输入框下的用量卡片展示套餐、额度或金额，发送按钮位于用量卡片之后。 [AIProviderUsageCard](../web/src/components/AIProviderUsageCard.tsx)
 
-Codex 在聊天栏和账号页用横向进度条表示已用比例。聊天栏显示窗口时长和已用百分比，有额度窗口时保留重置卡张数。点按窗口查看剩余额度、已用比例、重置时间、重置卡和个人支出。在切换面板中，当前账号置顶，各账号的套餐和用量分卡展示。CodeBuddy 显示本月支出和可用的额度信息。 [Codex 用量组件](../web/src/components/CodexUsageIndicators.tsx)
+Codex 在聊天栏和账号设置页用横向进度条表示已用比例。聊天栏显示窗口时长和已用百分比，有额度窗口时保留重置卡张数。点按套餐、额度窗口、重置卡或个人支出均打开「切换 Codex 账号」。面板将当前账号置顶并打勾，各账号的卡片显示套餐、环形用量和重置卡数量。具备管理权限时，点按其他账号可切换。点按卡片内的用量可查看重置时间等详情。CodeBuddy 显示本月支出和可用的额度信息。 [Codex 用量组件](../web/src/components/CodexUsageIndicators.tsx)
 
-Codex 工作区仅提供个人支出时，聊天栏在套餐旁直接显示金额、上限、已用比例和进度条。点按可查看精确金额和重置时间。 [Magpie 项目](https://github.com/yetone/magpie) · [Codex 工作区用量案例](https://github.com/yetone/magpie/issues/4259)
+Codex 工作区仅提供个人支出时，聊天栏在套餐旁直接显示金额、上限、已用比例和进度条。账号卡片的个人支出项可查看精确金额和重置时间。 [Magpie 项目](https://github.com/yetone/magpie) · [Codex 工作区用量案例](https://github.com/yetone/magpie/issues/4259)
 
 ## 文案与本地化
 

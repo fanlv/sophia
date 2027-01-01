@@ -1545,11 +1545,8 @@ struct SophiaChoice: Identifiable {
     /// 重新读取 `footnote` 的动作。非空时行尾出现刷新按钮，供读取失败后重试。
     let footnoteRetry: (() -> Void)?
     let disabled: Bool
-    let detailTruncationMode: Text.TruncationMode
     let tint: Color?
     let systemImage: String?
-    /// 可独立交互的行内容，放在选中按钮下方。
-    let supplementaryContent: AnyView?
 
     init(
         id: String,
@@ -1562,10 +1559,8 @@ struct SophiaChoice: Identifiable {
         footnoteDetail: String? = nil,
         footnoteRetry: (() -> Void)? = nil,
         disabled: Bool = false,
-        detailTruncationMode: Text.TruncationMode = .tail,
         tint: Color? = nil,
-        systemImage: String? = nil,
-        supplementaryContent: AnyView? = nil
+        systemImage: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -1577,10 +1572,8 @@ struct SophiaChoice: Identifiable {
         self.footnoteDetail = footnoteDetail
         self.footnoteRetry = footnoteRetry
         self.disabled = disabled
-        self.detailTruncationMode = detailTruncationMode
         self.tint = tint
         self.systemImage = systemImage
-        self.supplementaryContent = supplementaryContent
     }
 }
 
@@ -1603,8 +1596,7 @@ struct SophiaChoiceSheet: View {
     let dismissOnSelection: Bool
     let header: AnyView?
     let choicesDisabled: Bool
-    let cardActionTitle: String?
-    private var separateCards: Bool { cardActionTitle != nil }
+    let confirmationIdentifier: String?
 
     /// 行内 `footnote` 对应的完整错误。用弹窗内的二级 sheet 展示，
     /// 避免和根视图的错误 sheet 抢同一个 presentation。
@@ -1620,7 +1612,7 @@ struct SophiaChoiceSheet: View {
         dismissOnSelection: Bool = true,
         header: AnyView? = nil,
         choicesDisabled: Bool = false,
-        cardActionTitle: String? = nil
+        confirmationIdentifier: String? = nil
     ) {
         self.title = title
         self.choices = choices
@@ -1631,39 +1623,52 @@ struct SophiaChoiceSheet: View {
         self.dismissOnSelection = dismissOnSelection
         self.header = header
         self.choicesDisabled = choicesDisabled
-        self.cardActionTitle = cardActionTitle
+        self.confirmationIdentifier = confirmationIdentifier
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header
-                    .padding(.horizontal, 20)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    header.padding(.horizontal, 20)
+                }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let statusMessage {
-                            Text(statusMessage.localizedForApp)
-                                .font(.sophia(.detail))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .padding(.horizontal, 4)
-                        }
-                        if !sections.isEmpty {
-                            ForEach(sections.indices, id: \.self) { index in
-                                let section = sections[index]
-                                choiceGroup(section.choices, title: section.title?.localizedForApp)
+                    VStack(spacing: 0) {
+                        if dynamicTypeSize.isAccessibilitySize { header }
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let statusMessage {
+                                Text(statusMessage.localizedForApp)
+                                    .font(.sophia(.detail))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                                    .padding(.horizontal, 4)
                             }
-                        } else if !choices.isEmpty {
-                            choiceGroup(choices)
+                            if !sections.isEmpty {
+                                ForEach(sections.indices, id: \.self) { index in
+                                    let section = sections[index]
+                                    choiceGroup(section.choices, title: section.title?.localizedForApp)
+                                }
+                            } else if !choices.isEmpty {
+                                choiceGroup(choices)
+                            }
                         }
+                        .padding(.top, 8)
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 8)
                     .padding(.bottom, 24)
                 }
                 .id(accessibilityPrefix)
             }
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(title)
+            .toolbar {
+                if let confirmationIdentifier {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        toolbarButton("确认", icon: "checkmark", identifier: confirmationIdentifier) { dismiss() }
+                            .disabled(choicesDisabled)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
         }
         .sheet(item: $footnoteError) { error in
             ErrorDetailView(error: error)
@@ -1681,54 +1686,19 @@ struct SophiaChoiceSheet: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
-            if separateCards {
-                LazyVStack(spacing: 12) {
-                    ForEach(groupChoices) { choice in
-                        choiceContent(choice)
-                            .background(SophiaTheme.surface, in: .rect(cornerRadius: 18))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 18).strokeBorder(
-                                    choice.id == selection ? SophiaTheme.accent.opacity(0.65) : SophiaTheme.divider,
-                                    lineWidth: 1
-                                )
-                                .allowsHitTesting(false)
-                            }
+            LazyVStack(spacing: 0) {
+                ForEach(Array(groupChoices.enumerated()), id: \.element.id) { index, choice in
+                    choiceRow(choice)
+                    if index < groupChoices.count - 1 {
+                        Divider().overlay(SophiaTheme.divider).padding(.leading, 54)
                     }
                 }
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(groupChoices.enumerated()), id: \.element.id) { index, choice in
-                        choiceContent(choice)
-                        if index < groupChoices.count - 1 {
-                            Divider().overlay(SophiaTheme.divider).padding(.leading, 54)
-                        }
-                    }
-                }
-                .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(SophiaTheme.divider.opacity(0.8), lineWidth: 1)
-                }
             }
-        }
-    }
-
-    private func choiceContent(_ choice: SophiaChoice) -> some View {
-        VStack(spacing: 0) {
-            choiceRow(choice)
-            if let content = choice.supplementaryContent {
-                content
-                    .padding(.leading, separateCards ? 14 : 54)
-                    .padding(.trailing, 14)
-                    .padding(.bottom, separateCards ? 14 : 10)
+            .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(SophiaTheme.divider.opacity(0.8), lineWidth: 1)
             }
-        }
-    }
-
-    // Keep the read-only current account legible even though it cannot be activated.
-    private struct ChoiceButtonStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.opacity(configuration.isPressed ? 0.55 : 1)
         }
     }
 
@@ -1796,7 +1766,6 @@ struct SophiaChoiceSheet: View {
                                 }
                             }
                             .lineLimit(detailLineLimit(for: choice))
-                            .truncationMode(choice.detailTruncationMode)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         if !choice.badges.isEmpty {
@@ -1809,15 +1778,7 @@ struct SophiaChoiceSheet: View {
                     // 额度角标可能折成多行，始终按内容的完整高度撑开选项行。
                     .fixedSize(horizontal: false, vertical: true)
 
-                    if let cardActionTitle, !choice.disabled {
-                        Text(cardActionTitle)
-                            .font(.sophia(.detail, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.accentDeep)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(SophiaTheme.planBadgeBackground, in: Capsule())
-                            .fixedSize()
-                    } else if choice.systemImage != nil {
+                    if choice.systemImage != nil {
                         Image(systemName: "checkmark")
                             .font(.sophia(.detail, weight: .semibold))
                             .foregroundStyle(SophiaTheme.accentDeep)
@@ -1832,14 +1793,9 @@ struct SophiaChoiceSheet: View {
                 .frame(minHeight: 60)
                 .contentShape(Rectangle())
             }
-            Group {
-                if separateCards {
-                    button.buttonStyle(ChoiceButtonStyle())
-                        .opacity((choice.disabled || choicesDisabled) && !selected ? 0.45 : 1)
-                } else {
-                    button.buttonStyle(.plain).opacity(choice.disabled ? 0.45 : 1)
-                }
-            }
+            button
+            .buttonStyle(.plain)
+            .opacity(choice.disabled ? 0.45 : 1)
             .disabled(choice.disabled || choicesDisabled)
             .accessibilityLabel(choiceLabel(choice))
             .accessibilityAddTraits(selected ? .isSelected : [])

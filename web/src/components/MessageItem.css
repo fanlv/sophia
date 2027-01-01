@@ -205,7 +205,6 @@
 
 .message-reply-preview-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
   column-gap: 8px;
 }
@@ -225,7 +224,8 @@
 }
 
 .message-reply-preview-workdir {
-  flex: 1 1 14em;
+  flex: 1 1 0;
+  min-width: 1em;
   font-family: var(--font-mono);
 }
 

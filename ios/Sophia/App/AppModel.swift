@@ -2321,6 +2321,7 @@ final class AppModel: ObservableObject {
                 }
                 messages.append(question.merging([
                     "id": "reply-30", "role": "assistant", "state": "streaming", "timestamp": startedAt, "startedAt": startedAt,
+                    "questionId": "message-30",
                     "roundUsage": ["id": "round-30", "startedAt": startedAt, "totalTokens": 43_710, "estimated": false],
                     "content": "我会先检查现有界面，再调整消息和输入区的布局。", "activity": activity
                 ]) { _, replyValue in replyValue })

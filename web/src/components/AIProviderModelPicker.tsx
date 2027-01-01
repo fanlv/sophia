@@ -134,6 +134,7 @@ export function ChatModelConfigurationPicker({
       optionsLocked={updating}
       className={active?.id === 'device' ? 'chat-model-configuration chat-model-configuration-device' : 'chat-model-configuration'}
       mobileTitle={title}
+      confirmLabel={t('common.confirm')}
       dismissOnSelection={false}
       onChange={value => {
         if (value !== active?.value) active?.select?.(value);

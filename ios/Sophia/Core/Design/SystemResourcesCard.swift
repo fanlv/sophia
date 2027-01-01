@@ -157,7 +157,10 @@ struct SystemResourcesCard: View {
 
     private var resourceSummary: some View {
         let metrics = summaryMetrics
-        return Button { isDetailsExpanded = true } label: {
+        return Button {
+            sophiaDismissKeyboard()
+            isDetailsExpanded = true
+        } label: {
             HStack(spacing: 4) {
                 ForEach(metrics, id: \.icon) { metric in
                     let usage = metric.usage ?? 0
@@ -191,48 +194,146 @@ struct SystemResourcesCard: View {
         .accessibilityValue(metrics.map { "\($0.title) \($0.value)" }.joined(separator: " · "))
         .accessibilityHint("查看用量详情")
         .accessibilityIdentifier("stats-system-summary")
-        .popover(isPresented: $isDetailsExpanded, arrowEdge: placement == .composer ? .bottom : .top) {
-            let content = VStack(alignment: .leading, spacing: 8) {
-                Text("机器资源")
-                    .font(.sophia(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                ForEach(summaryMetrics, id: \.icon) { metric in
-                    LabeledContent(metric.title, value: metric.value)
-                        .font(.sophia(.detail))
-                        .monospacedDigit()
-                }
-                if let report {
-                    let otherVolumes = report.storageVolumes.filter { $0.path != report.disk?.path }
-                    if !otherVolumes.isEmpty {
-                        Divider().overlay(SophiaTheme.divider)
-                    }
-                    ForEach(otherVolumes, id: \.path) { disk in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(report.diskTitle(disk, locale: locale))
-                                .font(.sophia(.detail, weight: .semibold))
-                            Text(diskSummary(disk))
-                                .font(.sophia(.detail))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .monospacedDigit()
+        .sheet(isPresented: $isDetailsExpanded) { resourcePanel }
+    }
+
+    private var resourcePanel: some View {
+        NavigationStack {
+            VStack(spacing: 8) {
+                panelHeader.padding(.horizontal, 16)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        let cpu = report?.cpu
+                        let memory = report?.memory
+                        panelMetric(
+                            title: "CPU".localized(in: locale), icon: "cpu", usage: cpu?.usagePercent,
+                            detail: cpu?.model, trailingDetail: cpu.map {
+                                String(format: "%d 个逻辑核心".localized(in: locale), $0.logicalCores)
+                            }
+                        )
+                        panelMetric(
+                            title: "内存".localized(in: locale), icon: "memorychip", usage: memory?.usagePercent,
+                            detail: memory.map { capacity(used: $0.usedBytes, total: $0.totalBytes) },
+                            trailingDetail: memory.map { available($0.availableBytes) }
+                        )
+                        if let report, !report.storageVolumes.isEmpty {
+                            ForEach(report.storageVolumes, id: \.path) { disk in
+                                panelDiskMetric(disk, in: report)
+                            }
+                        } else {
+                            panelMetric(title: "磁盘".localized(in: locale), icon: "internaldrive", usage: nil)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityElement(children: .combine)
+                        errorButton.frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
                 }
-                errorButton
+                .accessibilityIdentifier("stats-system-panel")
             }
-            .padding(14)
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
+            .sophiaSheetRoot(Text("机器资源")) { isDetailsExpanded = false }
+            .toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { isDetailsExpanded = false } label: {
+                        Image(systemName: "xmark")
+                            .font(.sophia(.control, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                    .accessibilityIdentifier("stats-system-panel-close")
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
-            .frame(width: 240)
-            .presentationCompactAdaptation(.popover)
-            .presentationBackground(SophiaTheme.surface)
             .sheet(item: $presentedError) { error in
                 ErrorDetailView(error: error)
             }
         }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.6), .large])
+        .sophiaSheetStyle()
+    }
+
+    private func panelDiskMetric(_ disk: SystemDiskStats, in report: SystemStatsReport) -> some View {
+        let name = disk.path == report.disk?.path ? "磁盘".localized(in: locale) : report.diskTitle(disk, locale: locale)
+        let title = name == disk.path ? name : "\(name) · \(disk.path)"
+        let usage = disk.usageUnavailable == true ? nil : disk.usagePercent
+        let detail: String? = if usage != nil {
+            capacity(used: disk.usedBytes, total: disk.totalBytes)
+        } else {
+            disk.totalBytes > 0 ? bytes(disk.totalBytes) : nil
+        }
+        return panelMetric(title: title, icon: "internaldrive", usage: usage,
+                           detail: detail, trailingDetail: usage.map { _ in available(disk.availableBytes) })
+    }
+
+    private var panelHeader: some View {
+        HStack(spacing: 8) {
+            if let environmentID {
+                let environmentLabel: LocalizedStringKey = environmentID == "local" ? "本机" : "执行环境"
+                Text(environmentLabel)
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(SophiaTheme.planBadgeBackground, in: .rect(cornerRadius: 8))
+                let subtitle = [report?.hostname ?? "", "每 5 秒更新".localized(in: locale)].filter { !$0.isEmpty }
+                Text(verbatim: subtitle.joined(separator: " · "))
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
+            Spacer(minLength: 0)
+            refreshButton
+        }
+    }
+
+    private func panelMetric(title: String, icon: String, usage: Double?, detail: String? = nil, trailingDetail: String? = nil) -> some View {
+        let leading = detail.flatMap { $0.isEmpty ? nil : $0 }
+        let trailing = trailingDetail ?? (usage == nil ? unavailableText : nil)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Label {
+                    Text(verbatim: title)
+                } icon: {
+                    Image(systemName: icon)
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                }
+                Spacer(minLength: 8)
+                Text(usage.map(percent) ?? "—").monospacedDigit()
+            }
+            .font(.sophia(.headline, weight: .semibold))
+            .foregroundStyle(SophiaTheme.primaryText)
+
+            if let usage {
+                ProgressView(value: min(100, max(0, usage)), total: 100)
+                    .tint(usageColor(usage))
+                    .accessibilityLabel(title)
+            }
+            Group {
+                if let leading, let trailing {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text(verbatim: leading).fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 8)
+                            Text(verbatim: trailing).fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: leading)
+                            Text(verbatim: trailing)
+                        }
+                    }
+                } else if let detail = leading ?? trailing {
+                    Text(verbatim: detail)
+                }
+            }
+            .font(.sophia(.detail))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .statsCard(stroke: SophiaTheme.fieldBorder, contentPadding: 14)
     }
 
     private var summaryMetrics: [SummaryMetric] {
@@ -246,8 +347,11 @@ struct SystemResourcesCard: View {
                 value: report?.memory.map { compactCapacity(used: $0.usedBytes, total: $0.totalBytes) } ?? unavailableText
             ),
             SummaryMetric(
-                title: "磁盘".localized(in: locale), icon: "internaldrive", usage: report?.disk?.usagePercent,
-                value: report?.disk.map { compactCapacity(used: $0.usedBytes, total: $0.totalBytes) } ?? unavailableText
+                title: "磁盘".localized(in: locale), icon: "internaldrive",
+                usage: report?.disk.flatMap { $0.usageUnavailable == true ? nil : $0.usagePercent },
+                value: report?.disk.map {
+                    $0.usageUnavailable == true ? unavailableText : compactCapacity(used: $0.usedBytes, total: $0.totalBytes)
+                } ?? unavailableText
             ),
         ]
     }
@@ -257,8 +361,8 @@ struct SystemResourcesCard: View {
     }
 
     private var refreshButton: some View {
-        SophiaRefreshButton(title: "刷新机器资源") { refreshRevision &+= 1 }
-            .disabled(isLoading)
+        SophiaRefreshButton(title: "刷新机器资源", isLoading: isLoading && placement != .card) { refreshRevision &+= 1 }
+            .disabled(isLoading || environmentID == nil)
             .accessibilityIdentifier("stats-system-refresh")
     }
 
@@ -279,7 +383,7 @@ struct SystemResourcesCard: View {
     }
 
     private func percent(_ usage: Double) -> String {
-        (usage / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+        (usage / 100).formatted(.percent.precision(.fractionLength(0...1)).locale(locale))
     }
 
     private func resourceMetric(title: String, icon: String, usage: Double?, detail: String?, accessibilityDetail: String? = nil) -> some View {

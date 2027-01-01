@@ -29,7 +29,6 @@ struct JobDetailView: View {
                     if let latestError = detail.latestRunLastError ?? graphState?.lastError, !latestError.isEmpty {
                         latestErrorCard(latestError)
                     }
-                    if detail.isActive { stopButton }
                 }
             }
             .padding(20)
@@ -38,9 +37,9 @@ struct JobDetailView: View {
         .sophiaNavigationTitle(summary.displayTitle)
         .sophiaPlainNavigationBackButton()
         .toolbar {
-            if model.can("stats.read") {
+            if detail?.isActive == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    SystemResourcesCard(environmentID: detail?.environmentId ?? summary.environmentId ?? "local", placement: .toolbar)
+                    stopButton
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -262,18 +261,19 @@ struct JobDetailView: View {
 
     private var stopButton: some View {
         Button(role: .destructive) { confirmsStop = true } label: {
-            HStack {
-                if stopping { ProgressView() }
-                Text(stopping ? "正在停止…" : "停止 Job")
-                Spacer()
-                Image(systemName: "stop.fill")
+            if stopping {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(SophiaTheme.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            } else {
+                ToolbarActionLabel(icon: "stop.fill", caption: nil)
             }
-            .font(.sophia(.regular, weight: .semibold))
-            .padding(.horizontal, 18)
-            .frame(height: 52)
-            .background(SophiaTheme.failed.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
         }
-        .disabled(stopping)
+        .buttonStyle(.plain)
+        .disabled(loading || stopping)
+        .accessibilityLabel(stopping ? "正在停止…" : "停止 Job")
+        .accessibilityIdentifier("job-detail-stop-button")
     }
 
     private func load() async {

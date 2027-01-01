@@ -161,6 +161,11 @@ interface TimelineAnchor {
   reveal?: boolean;
 }
 
+function timelineRowElement(content: HTMLElement | null, id: string) {
+  return document.getElementById(id) ??
+    content?.querySelector<HTMLElement>(`[data-reply-row-id="${CSS.escape(id)}"]`);
+}
+
 function viewportAnchor(node: HTMLElement, content: HTMLElement | null, excludedJobs?: ReadonlySet<string>, excludedRows?: ReadonlySet<string>): TimelineAnchor | undefined {
   const viewportTop = node.getBoundingClientRect().top;
   for (const child of content?.children ?? []) {
@@ -426,7 +431,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   const preserveLayoutPosition = useCallback((target?: { id: string; reveal: boolean }) => {
     const node = timeline.current;
     if (!node) return;
-    const row = target && document.getElementById(target.id);
+    const row = target && timelineRowElement(content.current, target.id);
     if (row) beginBrowsing(true);
     if (!reading.current) return;
     if (row) {
@@ -463,11 +468,17 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     pendingAnchor.current = undefined;
     const jump = pendingJump.current;
     pendingJump.current = undefined;
-    const target = jump && document.getElementById(jump.id);
+    const target = jump && timelineRowElement(content.current, jump.id);
+    // Switching views can replace a reply's row with its turn, or restore the two rows.
+    const previousReplyId = anchor?.element.getAttribute('data-reply-row-id');
+    const anchoredRow = anchor?.element.isConnected ? anchor.element : anchor && (
+      timelineRowElement(content.current, anchor.element.id) ??
+      (previousReplyId ? timelineRowElement(content.current, previousReplyId) : undefined)
+    );
     if (target) {
       centerRow(node, target, jump?.highlight);
-    } else if (anchor?.element.isConnected) {
-      const bounds = anchor.element.getBoundingClientRect();
+    } else if (anchor && anchoredRow) {
+      const bounds = anchoredRow.getBoundingClientRect();
       const top = anchor.reveal ? Math.max(0, Math.min(anchor.top, node.clientHeight - bounds.height)) : anchor.top;
       node.scrollTop += bounds.top - node.getBoundingClientRect().top - top;
     } else if (!reading.current) {
@@ -527,7 +538,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       return;
     }
     beginBrowsing();
-    const element = document.getElementById(id);
+    const element = timelineRowElement(content.current, id);
     const node = timeline.current;
     if (node && element) {
       centerRow(node, element);

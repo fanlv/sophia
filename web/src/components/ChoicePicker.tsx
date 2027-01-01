@@ -23,7 +23,7 @@ export interface ChoiceOption {
 
 export function ChoicePicker({
   id, label, value, onChange, disabled, options, emptyLabel, valueLabel, valueTitle, leading, trailing, className, preferBelow = false, mobileTitle,
-  iconGrid = false, menuHeader, menuStatus, dismissOnSelection = true, optionsLocked = false,
+  iconGrid = false, menuHeader, menuStatus, dismissOnSelection = true, optionsLocked = false, confirmLabel,
 }: ChoicePickerProps & {
   options: ChoiceOption[];
   leading?: ReactNode;
@@ -37,6 +37,7 @@ export function ChoicePicker({
   menuStatus?: ReactNode;
   dismissOnSelection?: boolean;
   optionsLocked?: boolean;
+  confirmLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find(item => item.value === value);
@@ -187,7 +188,16 @@ export function ChoicePicker({
   };
 
   const items = isOpen && [...defaults, ...options].map(renderOption);
+  const sheetTitle = isMobile ? mobileTitle : undefined;
   const menuItems = <>
+    {confirmLabel ? (
+      <div className="choice-picker-confirmation">
+        <h2 className="choice-picker-sheet-title">{sheetTitle ?? label}</h2>
+        <button type="button" className="choice-picker-confirm" disabled={optionsLocked} onClick={closeAndFocus}>
+          {confirmLabel}
+        </button>
+      </div>
+    ) : sheetTitle && <h2 className="choice-picker-sheet-title">{sheetTitle}</h2>}
     {menuHeader}
     {menuStatus}
     {iconGrid ? <div className="choice-picker-icon-options">{items}</div> : items}
@@ -233,7 +243,6 @@ export function ChoicePicker({
       {isOpen && (isMobile ? (
         <div className="mobile-dropdown-overlay" onClick={event => { if (event.target === event.currentTarget) closeAndFocus(); }}>
           <div className="mobile-dropdown-sheet" ref={menuRef} id={menuId} role="group" aria-label={label} onKeyDown={moveOptionFocus}>
-            {mobileTitle && <h2 className="choice-picker-sheet-title">{mobileTitle}</h2>}
             {menuItems}
           </div>
         </div>

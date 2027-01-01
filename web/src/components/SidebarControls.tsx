@@ -27,6 +27,7 @@ const icons = {
   timers: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   stats: <path d="M18 20V10M12 20V4M6 20v-6" />,
   history: <path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />,
+  compact: <path d="M10 4h12M10 12h12M10 20h12M2 4l3 2.5L2 9m0 6 3 2.5L2 20" />,
   files: <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />,
   instructions: <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h8" />,
   terminal: <path d="m4 6 6 6-6 6m9 0h7" />,

@@ -207,6 +207,42 @@ button.model-tag {
   overscroll-behavior: contain;
 }
 
+.choice-picker-confirmation {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 8px 4px;
+  background: var(--surface);
+}
+
+.choice-picker-confirmation .choice-picker-sheet-title {
+  margin: 0;
+  font-size: var(--text-heading);
+  overflow-wrap: anywhere;
+}
+
+.choice-picker-confirm {
+  min-width: var(--inline-control-height);
+  min-height: var(--inline-control-height);
+  padding-inline: 8px;
+  border-radius: var(--radius-control);
+  color: var(--accent-deep);
+  font-size: var(--text-control);
+  font-weight: 600;
+}
+
+.choice-picker-confirm:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.choice-picker-confirm:disabled {
+  color: var(--muted);
+}
+
 .chat-input-options > .chat-model-selector.chat-model-configuration,
 .chat-input-options > .chat-model-configuration > .model-tag {
   max-width: min(20rem, 100%);
@@ -227,22 +263,17 @@ button.model-tag {
 }
 
 .chat-model-configuration-fields {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
   gap: 4px;
   padding: 4px 0 8px;
-  background: var(--surface);
 }
 
 .chat-model-configuration-field {
-  flex: 1 1 0;
   min-width: 0;
   min-height: 44px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: start;
   gap: 2px;
   padding: 4px 8px;
@@ -257,9 +288,10 @@ button.model-tag {
 
 .chat-model-configuration-field strong {
   max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-control);
   font-weight: 600;
   color: var(--fg);

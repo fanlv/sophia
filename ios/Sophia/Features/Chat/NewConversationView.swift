@@ -393,7 +393,8 @@ struct NewConversationView: View {
             } usage: {
                 AIProviderUsageStrip(
                     command: aiProvider?.type, displayName: aiProviderName,
-                    allowsCodexAccountSwitch: true, environmentID: environmentID
+                    allowsCodexAccountSwitch: true, environmentID: environmentID,
+                    environmentName: environments.first { $0.id == environmentID }?.displayName
                 ) {
                     ChatComposerHistoryButton(identifier: "new-task-message-history") {
                         composerFocused = false
