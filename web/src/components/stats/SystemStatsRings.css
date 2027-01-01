@@ -23,6 +23,10 @@
   outline-offset: 2px;
 }
 
+.system-stats-rings .usage-ring {
+  flex-direction: row;
+}
+
 .system-stats-rings .usage-ring-caption {
   white-space: nowrap;
 }

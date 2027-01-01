@@ -169,6 +169,10 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       models: { availableModels: [{ modelId: 'quick', name: 'Quick model' }, { modelId: 'deep', name: 'Deep model' }], currentModelId: 'quick' },
       thoughtLevels: { availableThoughtLevels: [{ id: 'high', name: 'High' }], currentThoughtLevelId: 'high' },
     }
+    const environmentName = 'Test execution environment with a long name for checking the composer on narrow screens'
+    await page.route('**/api/v1/execution-environments', route => route.fulfill({
+      json: { environments: [{ id: 'fixture-environment', name: environmentName, status: 'online', canExecute: true }] },
+    }))
     await page.route('**/api/v1/ai-provider/list', route => route.fulfill({
       json: { code: 0, job_enable: true, ai_provider_list: [provider] },
     }))
@@ -204,6 +208,12 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       await expect(messageNavigator).toHaveCSS('width', '44px')
       await expect(messageNavigator).toHaveCSS('height', '44px')
       await expect(trigger).toBeVisible()
+      const configurationValues = trigger.locator('.choice-picker-value > span')
+      await expect(configurationValues).toHaveCount(3)
+      expect(await configurationValues.evaluateAll(values => {
+        const top = values[0].getBoundingClientRect().top
+        return values.every(value => value.getBoundingClientRect().top === top)
+      })).toBe(true)
       const bounds = await trigger.boundingBox()
       expect(bounds?.height).toBeGreaterThanOrEqual(44)
       expect(bounds?.width).toBeGreaterThanOrEqual(44)
@@ -259,6 +269,18 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     await favorites.getByRole('button', favoriteDeep).tap()
     await expect(favorites).toHaveCount(0)
     await close.tap()
+
+    const environmentPicker = footer.getByRole('button', { name: 'Execution environments', exact: true })
+    await environmentPicker.tap()
+    await page.getByRole('button', { name: new RegExp(environmentName) }).tap()
+    const environmentLabel = environmentPicker.locator('.choice-picker-name')
+    await expect(environmentLabel).toHaveText(environmentName)
+    await expect(environmentLabel).toHaveCSS('text-overflow', 'clip')
+    expect(await environmentLabel.evaluate(label => {
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      return range.getClientRects().length > 1 && label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight
+    })).toBe(true)
 
     await expect(messageNavigator.locator('span')).toHaveCount(2)
     await messageNavigator.tap()

@@ -577,7 +577,7 @@ struct JobChatView<HomeActions: View>: View {
 
     @ViewBuilder
     private var sessionDestination: some View {
-        if let id = resumeSessionID, chat.interactiveSessionIDs.count > 1 {
+        if chat.sessionView == nil, let id = reply?.sessionID, chat.interactiveSessionIDs.count > 1 {
             let provider = handoffEndpoint(sessionID: id, fallbackProviderID: nil).provider
             HStack(spacing: 5) {
                 Image(systemName: "arrowshape.turn.up.left")

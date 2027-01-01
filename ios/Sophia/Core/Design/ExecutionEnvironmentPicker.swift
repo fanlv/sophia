@@ -196,7 +196,7 @@ struct ExecutionEnvironmentPicker: View {
             } label: {
                 if usesComposerStyle {
                     ComposerMetadataChip(icon: ExecutionEnvironmentIcon.symbol(for: displayedID, environment: selected),
-                                         text: selectionName, accessibilityLabel: title.localizedForApp, isPicker: true, lineLimit: 1)
+                                         text: selectionName, accessibilityLabel: title.localizedForApp, isPicker: true, lineLimit: nil)
                 } else {
                     triggerLabel
                 }

@@ -161,11 +161,11 @@ struct SystemResourcesCard: View {
             sophiaDismissKeyboard()
             isDetailsExpanded = true
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: placement == .composer ? 2 : 4) {
                 ForEach(metrics, id: \.icon) { metric in
                     let usage = metric.usage ?? 0
-                    VStack(spacing: 2) {
-                        UsageRing(percent: usage, color: usageColor(usage), diameter: placement == .composer ? 18 : 20) {
+                    HStack(spacing: 1) {
+                        UsageRing(percent: usage, color: usageColor(usage), diameter: placement == .composer ? 14 : 20) {
                             Image(systemName: metric.icon)
                                 .resizable()
                                 .scaledToFit()
@@ -176,6 +176,7 @@ struct SystemResourcesCard: View {
                             Text(verbatim: metric.caption ?? "—")
                                 .font(.chat(.compact, weight: .medium))
                                 .monospacedDigit()
+                                .lineLimit(1)
                                 .foregroundStyle(SophiaTheme.secondaryText)
                         }
                     }
@@ -374,9 +375,8 @@ struct SystemResourcesCard: View {
     private var summaryMetrics: [SummaryMetric] {
         let disk = report?.disk.flatMap { $0.usageUnavailable == true ? nil : $0 }
         let diskAvailable = disk.map {
-            let value = (Double($0.availableBytes) / 1_000_000_000)
-                .formatted(.number.precision(.fractionLength(0...1)).locale(locale))
-            return "\(value) GB"
+            (Double($0.availableBytes) / 1_000_000_000)
+                .formatted(.number.precision(.fractionLength(0)).locale(locale))
         }
         return [
             SummaryMetric(
@@ -389,8 +389,8 @@ struct SystemResourcesCard: View {
             ),
             SummaryMetric(
                 title: "磁盘".localized(in: locale), icon: "internaldrive", usage: disk?.usagePercent,
-                caption: diskAvailable,
-                accessibilityValue: diskAvailable.map { String(format: "可用 %@".localized(in: locale), $0) }
+                caption: diskAvailable.map { "\($0)G" },
+                accessibilityValue: diskAvailable.map { String(format: "可用 %@".localized(in: locale), "\($0) GB") }
             ),
         ]
     }

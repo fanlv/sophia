@@ -32,6 +32,7 @@ interface ChatInputProps {
   onStop?: () => void;
   reply?: MessageReplyTarget;
   replyPreview?: ReactNode;
+  resumeSessionId?: string;
   sessionDestination?: ReactNode;
   providerCatalogStatus?: ReactNode;
   onUploadingChange?: (uploading: boolean) => void;
@@ -93,6 +94,7 @@ export function ChatInput({
   onStop,
   reply,
   replyPreview,
+  resumeSessionId,
   sessionDestination,
   providerCatalogStatus,
   onUploadingChange,
@@ -300,7 +302,7 @@ export function ChatInput({
       return;
     }
     if (isLoading && !canQueue) return;
-    if (isLoading && !reply && !sessionDestination && isKnownCommand(input) && !isReadOnlyCommand(input)) {
+    if (isLoading && !resumeSessionId && isKnownCommand(input) && !isReadOnlyCommand(input)) {
       showToast(t('chat.commandUnavailableWhileRunning'));
       return;
     }

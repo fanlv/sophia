@@ -736,15 +736,11 @@ private struct ChatComposerToolbarLayout: Layout {
     private func row(for width: CGFloat?, subviews: Subviews) -> (AnyLayout, CGFloat) {
         guard let width, width.isFinite else { return (AnyLayout(HStackLayout(spacing: 0)), maximumInset) }
         let idealWidth = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
-        let minimum = ProposedViewSize(width: 0, height: nil)
-        let fittingWidth = idealWidth <= width ? idealWidth : subviews.reduce(CGFloat.zero) {
-            $0 + $1.sizeThatFits(minimum).width
-        }
-        if fittingWidth > width {
+        if idealWidth > width {
             let layout = WrappingHStack(spacing: 0, rowAlignment: .center, distributeEvenly: true, alignLastItemToTrailing: true)
             return (AnyLayout(layout), min(maximumInset, width / 2))
         }
-        let inset = min(maximumInset, (width - fittingWidth) / 2)
+        let inset = min(maximumInset, (width - idealWidth) / 2)
         let gapCount = CGFloat(max(1, subviews.count - 1))
         let gap = max(0, width - 2 * inset - idealWidth) / gapCount
         return (AnyLayout(HStackLayout(spacing: gap)), inset)
@@ -930,19 +926,16 @@ struct ChatModelConfigurationPicker: View {
             isPresented = true
         } label: {
             HStack(spacing: 5) {
-                WrappingHStack(spacing: 5, rowSpacing: 2, rowAlignment: .center) {
-                    HStack(spacing: 4) {
-                        AIProviderIdentityIcon(iconUrl: providerIconURL)
-                            .id(providerIconURL)
-                        Text(verbatim: providerName)
-                            .fontWeight(.semibold)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
-                        Text(verbatim: detail)
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                HStack(spacing: 4) {
+                    AIProviderIdentityIcon(iconUrl: providerIconURL)
+                        .id(providerIconURL)
+                    Text(verbatim: providerName)
+                        .fontWeight(.semibold)
+                }
+                ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
+                    Text(verbatim: detail)
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .layoutPriority(1)
                 }
                 if activeField != nil {
                     Image(systemName: "chevron.down")
@@ -951,7 +944,7 @@ struct ChatModelConfigurationPicker: View {
                 }
             }
             .font(.chat(.detail, weight: .medium))
-            .multilineTextAlignment(.leading)
+            .lineLimit(1)
             .foregroundStyle(SophiaTheme.primaryText)
             .padding(.vertical, 4)
             .frame(minHeight: 44, alignment: .leading)

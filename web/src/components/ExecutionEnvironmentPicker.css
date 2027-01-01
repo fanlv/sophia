@@ -35,6 +35,7 @@
 }
 
 .execution-environment-picker-composer :is(.choice-picker-name, .model-dropdown-name) {
+  text-overflow: clip;
   white-space: normal;
   overflow-wrap: anywhere;
 }

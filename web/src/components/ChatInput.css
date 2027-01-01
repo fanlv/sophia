@@ -190,10 +190,6 @@
   max-width: 100%;
 }
 
-.chat-input-options > .chat-model-selector.chat-model-configuration {
-  max-width: min(32rem, 100%);
-}
-
 .chat-input-options > .chat-model-configuration > .model-tag {
   max-width: 100%;
   color: var(--fg);
@@ -202,12 +198,16 @@
 
 .chat-input-options > .chat-model-configuration > .model-tag > .choice-picker-value {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 1em;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: start;
+  min-width: 0;
+  column-gap: var(--composer-button-gap);
   line-height: 1.35;
+}
+
+.chat-model-configuration :is(.choice-picker-name, .chat-model-detail) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-model-configuration .choice-picker-name {
@@ -215,17 +215,12 @@
 }
 
 .chat-model-detail {
-  position: relative;
-  max-width: 100%;
   color: var(--muted);
 }
 
-/* Put the separator in the gap. The label clips it when a field starts a line. */
-.chat-model-separator {
-  position: absolute;
-  inset-inline-start: -1em;
-  width: 1em;
-  text-align: center;
+.chat-model-detail[data-field="thought"] {
+  flex-shrink: 0;
+  max-width: 50%;
 }
 
 .chat-input-options .system-stats-rings {
@@ -282,14 +277,6 @@
 
 @container (max-width: 20rem) {
   .chat-input-options:has(.chat-model-detail[data-field="device"]) .chat-model-configuration {
-    order: -1;
-    flex-basis: 100%;
-  }
-}
-
-/* Enlarged resource rings can otherwise squeeze a short model name to one letter per line. */
-@container (max-width: 10rem) {
-  .chat-input-options > .chat-model-configuration {
     order: -1;
     flex-basis: 100%;
   }

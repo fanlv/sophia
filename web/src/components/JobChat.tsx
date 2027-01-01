@@ -1540,8 +1540,9 @@ export function JobChat(props: JobChatProps) {
             onSend={handleSendMessage}
             onUploadingChange={setUploading}
             reply={reply}
-            sessionDestination={resumeSessionId && sessionView.ids.length > 1
-              ? <SessionDestination id={resumeSessionId} name={resolveAIProviderForSession(resumeSessionId).displayName} />
+            resumeSessionId={resumeSessionId}
+            sessionDestination={!focusedSessionId && reply && sessionView.ids.length > 1
+              ? <SessionDestination id={reply.sessionId} name={resolveAIProviderForSession(reply.sessionId).displayName} />
               : undefined}
             replyPreview={reply && <MessageReplyPreview
               agent={jobAgent ?? { name: agent?.title || agentTitle || '', avatarUrl: agent?.avatarUrl, color: agent?.color }}

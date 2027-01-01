@@ -26,9 +26,11 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   const diskPath = panel.getByText(externalPath, { exact: true })
   const rings = trigger.locator('.usage-ring')
   await expect(rings).toHaveCount(3)
-  await expect(trigger.locator('.usage-ring-caption')).toHaveText(['18%', '55%', '104.2 GB'])
+  await expect(trigger.locator('.usage-ring-caption')).toHaveText(['18%', '55%', '104G'])
   for (let index = 0; index < 3; index += 1) {
-    await rings.nth(index).tap()
+    const ring = rings.nth(index)
+    await expect(ring).toHaveCSS('flex-direction', 'row')
+    await ring.tap()
     await expect(panel).toBeVisible()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     await expect(cpu).toHaveAttribute('value', '18.4')

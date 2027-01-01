@@ -57,7 +57,7 @@ export function SystemStatsRings({ environmentId }: { environmentId: string | nu
   const memory = capacityMetric(t('stats.system.memory'), MemoryStick, data?.memory);
   const disk = capacityMetric(diskLabel, HardDrive, data?.disk, data?.disk?.usageUnavailable);
   const diskAvailable = data?.disk && !data.disk.usageUnavailable
-    ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(data.disk.availableBytes / 1_000_000_000)} GB`
+    ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(data.disk.availableBytes / 1_000_000_000)}G`
     : undefined;
   const summary = [cpu, memory].map(metric => ({
     ...metric,

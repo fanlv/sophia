@@ -210,7 +210,7 @@ export function ChatModelConfigurationPicker({
       valueLabel={summary[0]?.name || title}
       trailing={summary.slice(1).map(section => (
         <span className="chat-model-detail" key={section.id} data-field={section.id}>
-          <span className="chat-model-separator"> · </span>{section.name}
+          {' · '}{section.name}
         </span>
       ))}
       valueTitle={sections.map(section => section.fullName ?? section.name).filter(Boolean).join(' · ') || title}
