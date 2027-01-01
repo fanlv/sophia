@@ -642,6 +642,15 @@ test('Codex queue status replaces the running card and opens the conversation', 
   }
   const scheduled = { ...session, jobId: 'scheduled-job', scheduleId: 'test-schedule', title: 'Scheduled conversation' }
   let waitReason: 'quota_waiting' | 'quota_account_waiting' | 'quota_dispatch_waiting' | undefined
+  await page.route(`**/api/v1/job/${session.jobId}/message-queue`, route => route.fulfill({ json: {
+    queue: {
+      jobId: session.jobId, version: 1, items: [{
+        id: 'waiting-message', state: 'queued', createdAt: session.startedAt,
+        messages: [{ role: 'user', content: 'Queued conversation message' }],
+        wait: { reason: 'quota_dispatch_waiting' },
+      }],
+    },
+  } }))
   await page.route(url => url.pathname === '/api/v1/job/group-chat', route => route.fulfill({ json: {
     messages: [],
     runningSessions: waitReason
@@ -674,7 +683,37 @@ test('Codex queue status replaces the running card and opens the conversation', 
   await expect(row.getByText('Queued for dispatch', { exact: true })).toBeVisible()
   await row.click()
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', session.jobId)
+  const queuedMessage = page.getByTestId('chat-queued-item').filter({ hasText: 'Queued conversation message' })
+  await expect(queuedMessage).toBeFocused()
+  await expect.poll(() => queuedMessage.evaluate(element => element.getAnimations().length)).toBe(1)
+  await expect.poll(() => queuedMessage.evaluate(element => element.getAnimations().length)).toBe(0)
 })
+
+for (const card of [
+  { title: 'Scheduled conversation', status: 'running', scheduleId: 'test-schedule' },
+  { title: 'Completed conversation outside the home timeline', completionVersion: 1 },
+]) {
+  test(`home card focuses the reply in the job detail for ${card.title}`, async ({ page }) => {
+    const session = {
+      ...card,
+      jobId: e2ePagedHistoryJobID, sessionId: e2ePagedHistorySessionID,
+      agentId: 'agent-1', agent: { id: 'agent-1', name: 'Main Agent' },
+      mode: 'interactive', startedAt: Date.now() - 1000,
+    }
+    await page.route(url => url.pathname === '/api/v1/job/group-chat', route => route.fulfill({ json: {
+      messages: [], nextCursor: '', revision: 'job-detail-focus',
+      ...(card.completionVersion ? { endedSessions: [session] } : { runningSessions: [session] }),
+    } }))
+
+    await openAppWithAuth(page)
+    await page.getByTestId('running-chat-sessions').getByRole('button', { name: new RegExp(card.title) }).click()
+    await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', session.jobId)
+    const reply = page.getByTestId('message-item').filter({ hasText: e2ePagedHistoryLastAnswer })
+    await expect(reply).toBeFocused()
+    await expect.poll(() => reply.evaluate(element => element.getAnimations().length)).toBe(1)
+    await expect.poll(() => reply.evaluate(element => element.getAnimations().length)).toBe(0)
+  })
+}
 
 test('auth gate asks for credentials when the session cookie is absent', async ({ page }) => {
   await page.context().clearCookies()
@@ -1356,6 +1395,9 @@ test('startup recovers interrupted jobs and allows confirming their home cards',
   await expect(confirm).toBeVisible()
   await cards.getByRole('button', { name: new RegExp(detail.title) }).click()
   await expect(page).toHaveURL(url => url.searchParams.get('jobId') === e2eInterruptedRunningJobID)
+  const header = page.getByTestId('job-chat-header')
+  await expect(header).toBeFocused()
+  await expect.poll(() => header.evaluate(element => element.getAnimations().length)).toBe(1)
   await page.goBack()
   await confirm.check()
   await expect(confirm).toHaveCount(0)

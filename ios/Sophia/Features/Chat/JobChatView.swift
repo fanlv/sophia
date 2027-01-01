@@ -150,6 +150,8 @@ struct JobChatView<HomeActions: View>: View {
     @State private var followBottomRequests = 0
     @State private var navigatorTargetID: String?
     @State private var visibleUserMessageID: String?
+    @State private var homeSessionReady = false
+    @State private var homeSessionHighlight: (target: HomeSessionHighlightTarget, startedAt: Date)?
     /// 时间线内容区的实际宽度（已扣掉列表的水平内边距），气泡按它算宽度上限。
     @State private var timelineContentWidth: CGFloat = 0
     @State private var openReplyProcesses: Set<String> = []
@@ -169,6 +171,12 @@ struct JobChatView<HomeActions: View>: View {
     @State private var webDestination: ChatWebDestination?
     @State private var composerFocused = false
     @State private var timelineProjection = ChatTimelineProjection()
+
+    private enum HomeSessionHighlightTarget: Equatable {
+        case message(String)
+        case queuedMessage(String)
+        case overview
+    }
 
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: appModel) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || appModel.chatFileImportCount > 0 }
@@ -219,6 +227,8 @@ struct JobChatView<HomeActions: View>: View {
         }
         .onChange(of: route.summary.id) { _, _ in
             restorePersistentDraft()
+            homeSessionReady = false
+            homeSessionHighlight = nil
         }
         .onChange(of: selectedAIProvider?.id) { _, _ in
             configuredModels = nil
@@ -229,6 +239,9 @@ struct JobChatView<HomeActions: View>: View {
         }
         .task(id: streamRequest) {
             guard let streamRequest, !Task.isCancelled else { return }
+            defer {
+                if route.homeSessionFocus != nil, !Task.isCancelled { homeSessionReady = true }
+            }
             if appModel.isRunningUITests {
                 chat.startUITestPreview(
                     route: route,
@@ -388,14 +401,15 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var chatContent: some View {
-        VStack(spacing: 0) {
+        let showsAgentHeader = jobAgent != nil || route.summary.agentId != nil || agentWorkdir != nil
+        return VStack(spacing: 0) {
             if isHomeConversation {
                 HomeActionBar {
                     homeActions
                     jobActions
                 }
             }
-            if jobAgent != nil || route.summary.agentId != nil || agentWorkdir != nil {
+            if showsAgentHeader {
                 ChatComposerAgentFooter(
                     agentID: jobAgent?.id ?? route.summary.agentId,
                     name: agentName ?? route.summary.agentId,
@@ -408,9 +422,13 @@ struct JobChatView<HomeActions: View>: View {
                     isDeletedAgent: jobAgent?.deleted == true,
                     dismissKeyboard: { composerFocused = false }
                 )
+                .background { homeSessionBackground(for: .overview) }
             }
             sessionBar
             sessionTimeline
+                .background {
+                    if !showsAgentHeader { homeSessionBackground(for: .overview) }
+                }
                 .task(id: chat.sessionView?.requestID) { await chat.loadSelectedSession() }
             if let sessionID = chat.sessionView?.id ?? chat.sessionID, visibleProvider == "manus",
                scenePhase == .active, appModel.phase == .connected {
@@ -815,6 +833,37 @@ struct JobChatView<HomeActions: View>: View {
         requestTimelineAnchorRestore(id)
     }
 
+    @ViewBuilder
+    private func homeSessionBackground(for target: HomeSessionHighlightTarget) -> some View {
+        if let homeSessionHighlight, homeSessionHighlight.target == target {
+            SophiaBackgroundHighlight(startedAt: homeSessionHighlight.startedAt)
+        }
+    }
+
+    private func focusHomeSession(_ proxy: ScrollViewProxy) {
+        guard homeSessionReady, homeSessionHighlight == nil, let focus = route.homeSessionFocus else { return }
+        let target: HomeSessionHighlightTarget
+        switch focus {
+        case .queue:
+            target = chat.serverQueue.items.first.map { .queuedMessage($0.id) } ?? .overview
+        case .message(let sessionID):
+            let messages = timeline.rows.compactMap { row -> ChatMessage? in
+                guard case .message(let message, _, _) = row, !message.isRoundHeadPinned,
+                      message.kind == .user || message.kind == .assistant else { return nil }
+                return message
+            }
+            let sessionMessage = sessionID.flatMap { id in messages.last { $0.sourceSessionID == id } }
+            if let message = sessionMessage ?? messages.last {
+                beginTimelineBrowsing()
+                withTransaction(Transaction(animation: nil)) { proxy.scrollTo(message.id, anchor: .center) }
+                target = .message(message.id)
+            } else {
+                target = .overview
+            }
+        }
+        homeSessionHighlight = (target, Date())
+    }
+
     private var messageList: some View {
         GeometryReader { viewport in
             messageList(viewportHeight: viewport.size.height)
@@ -912,8 +961,13 @@ struct JobChatView<HomeActions: View>: View {
                                         }
                                     }
                                     .id(row.id)
-                                    .background(navigatorTargetID == row.id ? SophiaTheme.accent.opacity(0.12) : .clear,
-                                                in: .rect(cornerRadius: 8))
+                                    .background {
+                                        if navigatorTargetID == row.id {
+                                            RoundedRectangle(cornerRadius: 8).fill(SophiaTheme.accent.opacity(0.12))
+                                        } else {
+                                            homeSessionBackground(for: .message(row.id))
+                                        }
+                                    }
                                     .padding(.bottom, needsSpacing ? rowSpacing : 0)
                                 }
                             }
@@ -1051,6 +1105,7 @@ struct JobChatView<HomeActions: View>: View {
             .onChange(of: timelineAnchorRestoreRequests) { _, _ in
                 restorePendingTimelineAnchor(proxy)
             }
+            .onChange(of: homeSessionReady, initial: true) { _, _ in focusHomeSession(proxy) }
             .onChange(of: route.summary.id) { _, _ in
                 cancelEarlierPageLoad()
                 navigatorTargetID = nil
@@ -1162,6 +1217,7 @@ struct JobChatView<HomeActions: View>: View {
                                 onShowError: { chat.showQueueError(item) },
                                 onDelete: { Task { await chat.deleteQueuedMessage(id: item.id) } }
                             )
+                            .background { homeSessionBackground(for: .queuedMessage(item.id)) }
                         }
                     }
                 }

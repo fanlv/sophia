@@ -48,7 +48,6 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
   const [copiedError, setCopiedError] = useState<string | null>(null);
   const [copyError, setCopyError] = useState('');
   const usesCache = cache?.status === 'stale';
-  const isConnected = status === 'connected';
   const isConnecting = status === 'connecting';
   const title = t('connection.title');
   const statusLabel = t(`connection.${status}`);
@@ -84,42 +83,20 @@ export function ConnectionIndicator({ cache }: { cache?: JobListCache }) {
           dialog.current?.showModal();
         }}
       >
-        <svg width="18" height="18" viewBox={isConnected ? '0 0 1024 1024' : '0 0 24 24'} aria-hidden="true">
-          {isConnected ? (
-            <path
-              fill="currentColor"
-              d="M512 0C226.742857 0 0 226.742857 0 512s226.742857 512 512 512 512-226.742857 512-512-226.742857-512-512-512z
-                M416.914286 694.857143H321.828571C212.114286 694.857143 124.342857 607.085714 124.342857 512
-                c0-102.4 87.771429-182.857143 197.485714-182.857143h87.771429c21.942857 0 51.2 21.942857 51.2 36.571429
-                0 21.942857-14.628571 43.885714-43.885714 43.885714H321.828571c-51.2 0-95.085714 43.885714-95.085714 95.085714
-                s43.885714 95.085714 95.085714 95.085715h95.085715c21.942857 0 43.885714 29.257143 43.885714 51.2
-                s-14.628571 43.885714-43.885714 43.885714z
-                M512 577.828571c-36.571429 0-65.828571-29.257143-65.828571-65.828571s29.257143-65.828571 65.828571-65.828571
-                65.828571 29.257143 65.828571 65.828571-29.257143 65.828571-65.828571 65.828571z
-                m190.171429 117.028572H607.085714c-21.942857 0-43.885714-14.628571-43.885714-36.571429
-                s14.628571-43.885714 43.885714-43.885714h95.085715c51.2 0 95.085714-43.885714 95.085714-95.085714
-                s-43.885714-95.085714-95.085714-95.085715H607.085714c-21.942857 0-43.885714-21.942857-43.885714-43.885714
-                s14.628571-43.885714 43.885714-43.885714h95.085715c109.714286 0 197.485714 80.457143 197.485714 182.857143
-                s-87.771429 175.542857-197.485714 175.542857z"
-            />
+        <svg
+          width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9.5" strokeOpacity={isConnecting ? 0.2 : 1} />
+          {isConnecting ? (
+            <circle className="connection-indicator-arc" cx="12" cy="12" r="9.5" pathLength="3" strokeDasharray="1 2" />
           ) : (
-            <>
-              <circle cx="12" cy="12" r="12" fill="currentColor" />
-              <g fill="none" stroke="var(--connection-fg)" strokeWidth="2" strokeLinecap="round">
-                <path
-                  d="M9 8.5H7.5a3.5 3.5 0 0 0 0 7H9"
-                  className={isConnecting ? 'connection-indicator-link connection-indicator-link-left' : undefined}
-                />
-                <path
-                  d="M15 8.5h1.5a3.5 3.5 0 0 1 0 7H15"
-                  className={isConnecting ? 'connection-indicator-link' : undefined}
-                />
-                {status === 'failed' && <path d="M10.5 10.5l3 3 M13.5 10.5l-3 3" />}
-              </g>
-              {isConnecting && (
-                <rect className="connection-indicator-connector" x="9.5" y="11" width="5" height="2" rx="1" fill="var(--connection-fg)" />
-              )}
-            </>
+            <path
+              key={status}
+              className="connection-indicator-mark"
+              strokeWidth="2.25"
+              d={status === 'connected' ? 'M7.5 12l3 3 6-6' : 'M9 9l6 6M15 9l-6 6'}
+            />
           )}
         </svg>
         <span className="app-sidebar-label">{title}</span>

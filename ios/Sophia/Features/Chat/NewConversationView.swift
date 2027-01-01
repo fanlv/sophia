@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 
 struct ChatRoute: Hashable {
+    enum HomeSessionFocus: Hashable {
+        case message(sessionID: String?)
+        case queue
+    }
+
     struct PrefetchedDetail: Hashable {
         let detail: JobDetail
 
@@ -29,6 +34,7 @@ struct ChatRoute: Hashable {
     var initialImagePaths: [String]?
     var initialFileAttachments: [FileAttachment]?
     var targetSessionID: String?
+    var homeSessionFocus: HomeSessionFocus?
     var prefetchedDetail: PrefetchedDetail?
 
     init(
@@ -42,6 +48,7 @@ struct ChatRoute: Hashable {
         initialImagePaths: [String]? = nil,
         initialFileAttachments: [FileAttachment]? = nil,
         targetSessionID: String? = nil,
+        homeSessionFocus: HomeSessionFocus? = nil,
         prefetchedDetail: JobDetail? = nil
     ) {
         self.summary = summary
@@ -54,6 +61,7 @@ struct ChatRoute: Hashable {
         self.initialImagePaths = initialImagePaths
         self.initialFileAttachments = initialFileAttachments
         self.targetSessionID = targetSessionID
+        self.homeSessionFocus = homeSessionFocus
         self.prefetchedDetail = prefetchedDetail.map(PrefetchedDetail.init)
     }
 }

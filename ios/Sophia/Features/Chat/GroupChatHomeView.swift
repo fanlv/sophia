@@ -95,7 +95,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private static var automaticPageLimit: Int { 3 }
-    private static var sessionHighlightDuration: TimeInterval { 1.2 }
 
     private struct WindowStart {
         let id: String
@@ -114,7 +113,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         case row(String, UnitPoint, highlight: Bool = false)
     }
 
-    private struct SessionMessageHighlight: Equatable {
+    private struct SessionMessageHighlight {
         let rowID: String
         let startedAt = Date()
     }
@@ -922,15 +921,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
                             .equatable()
                             .id(row.id)
                             .background {
-                                if let sessionMessageHighlight, sessionMessageHighlight.rowID == row.id {
-                                    TimelineView(.animation) { frame in
-                                        let elapsed = frame.date.timeIntervalSince(sessionMessageHighlight.startedAt)
-                                        let progress = min(1, max(0, elapsed / Self.sessionHighlightDuration))
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(SophiaTheme.accent.opacity(0.28 * (1 - progress)))
-                                    }
-                                } else if navigatorTargetID == row.id {
+                                if navigatorTargetID == row.id {
                                     RoundedRectangle(cornerRadius: 8).fill(SophiaTheme.accent.opacity(0.12))
+                                } else if let sessionMessageHighlight, sessionMessageHighlight.rowID == row.id {
+                                    SophiaBackgroundHighlight(startedAt: sessionMessageHighlight.startedAt)
                                 }
                             }
                         }
@@ -1010,14 +1004,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             .onChange(of: scrollRequests) { _, _ in
                 restoreTimelineScroll(reader)
-            }
-            .task(id: sessionMessageHighlight) { [sessionMessageHighlight] in
-                guard let sessionMessageHighlight else { return }
-                do { try await Task.sleep(for: .seconds(Self.sessionHighlightDuration)) }
-                catch { return }
-                if self.sessionMessageHighlight == sessionMessageHighlight {
-                    self.sessionMessageHighlight = nil
-                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 guard loadContext.active, isFollowing, !timelineTracking.userIsScrolling, pendingScroll == nil else { return }
@@ -1851,11 +1837,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
             showsRunningSessions = false
             composerFocused = false
             Task {
-                let opensConversation = card.ended
-                    ? session.mode == "interactive" && session.sessionId.isEmpty
-                    : session.isPending || session.mode == "graph" || session.scheduleId?.isEmpty == false
+                let opensConversation = session.mode == "graph" || (card.ended
+                    ? session.sessionId.isEmpty
+                    : session.isPending || session.scheduleId?.isEmpty == false)
                 if opensConversation {
-                    await openConversation(jobID: session.jobId, sessionID: session.sessionId.isEmpty ? nil : session.sessionId)
+                    await openSessionJob(session)
                 } else {
                     await revealSessionMessage(session)
                 }
@@ -2039,9 +2025,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             let latest = liveReply()
             guard let row = latest ?? locatedMessage else {
-                let summary = ended ? "会话状态" : "正在回复"
-                let detail = ended ? "首页没有这条会话的消息。" : "当前没有可定位的回复。"
-                model.present(APIError(summary: summary.localizedForApp, detail: detail.localizedForApp))
+                await openSessionJob(session)
                 return
             }
             cancelEarlierPage()
@@ -2049,7 +2033,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             isFollowing = false
             history = History(pages: livePages, locatedMessage: latest == nil ? locatedMessage : nil)
             windowStart = WindowStart(id: row.id, earlierRows: groupChatPageRows - 1)
-            requestTimelineScroll(.row(row.id, .top, highlight: !ended))
+            requestTimelineScroll(.row(row.id, .top, highlight: true))
         } catch {
             if !Task.isCancelled, loadContext == context, generation == timelineTracking.locateGeneration {
                 model.present(error)
@@ -2243,15 +2227,22 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func openConversation(jobID: String, sessionID: String?) async {
+    private func openSessionJob(_ session: RunningChatSession) async {
+        let sessionID = session.sessionId.isEmpty ? nil : session.sessionId
+        await openConversation(jobID: session.jobId, sessionID: sessionID,
+                               homeSessionFocus: session.isPending ? .queue : .message(sessionID: sessionID))
+    }
+
+    private func openConversation(jobID: String, sessionID: String?, homeSessionFocus: ChatRoute.HomeSessionFocus? = nil) async {
         guard isVisible, loadContext.connected, canRead, !isOpeningConversation else { return }
         if let summary = model.jobSummary(id: jobID) {
-            onOpen(ChatRoute(summary: summary, targetSessionID: summary.mode == "graph" ? sessionID : nil))
+            onOpen(ChatRoute(summary: summary, targetSessionID: summary.mode == "graph" ? sessionID : nil,
+                             homeSessionFocus: homeSessionFocus))
             return
         }
         await withJobDetail(jobID) { detail in
             onOpen(ChatRoute(summary: detail.summary, targetSessionID: detail.mode == "graph" ? sessionID : nil,
-                             prefetchedDetail: detail))
+                             homeSessionFocus: homeSessionFocus, prefetchedDetail: detail))
         }
     }
 

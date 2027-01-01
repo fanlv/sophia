@@ -1,54 +1,37 @@
 .connection-indicator svg {
-  color: var(--connection-icon, var(--success));
+  color: var(--success);
+  transition: color var(--motion-base) var(--ease-out);
 }
 
-.connection-indicator[data-state='connecting'] {
-  --connection-fg: var(--on-connecting);
-  --connection-icon: var(--connecting);
+.connection-indicator circle {
+  transition: stroke-opacity var(--motion-base) var(--ease-out);
 }
 
-.connection-indicator[data-state='failed'] {
-  --connection-fg: var(--on-danger);
-  --connection-icon: var(--danger);
+.connection-indicator[data-state='connecting'] svg {
+  color: var(--connecting);
 }
 
-.connection-indicator-link,
-.connection-indicator-connector {
-  /* Keep the connection animation running in reduced-motion mode. */
-  animation-duration: 1.5s !important;
-  animation-iteration-count: infinite !important;
-  animation-timing-function: ease-in-out;
+.connection-indicator[data-state='failed'] svg {
+  color: var(--danger);
 }
 
-.connection-indicator-link {
-  --connection-link-offset: 1px;
-  animation-name: connection-link-approach;
-}
-
-.connection-indicator-link-left {
-  --connection-link-offset: -1px;
-}
-
-.connection-indicator-connector {
-  transform-box: fill-box;
+.connection-indicator-arc {
   transform-origin: center;
-  animation-name: connection-connector-pulse;
+  /* Keep the in-progress cue running in reduced-motion mode. */
+  animation: connection-spin 1.4s linear infinite !important;
 }
 
-@keyframes connection-link-approach {
-  0%, 100% { transform: translateX(var(--connection-link-offset)); }
-  50% { transform: translateX(calc(var(--connection-link-offset) * -0.6)); }
+.connection-indicator-mark {
+  transform-origin: center;
+  animation: connection-mark-in var(--motion-base) var(--ease-out);
 }
 
-@keyframes connection-connector-pulse {
-  0%, 100% {
-    opacity: 0.4;
-    transform: scaleX(0.4);
-  }
-  50% {
-    opacity: 1;
-    transform: scaleX(1);
-  }
+@keyframes connection-spin {
+  to { transform: rotate(1turn); }
+}
+
+@keyframes connection-mark-in {
+  from { opacity: 0; transform: scale(0.75); }
 }
 
 .connection-dialog {

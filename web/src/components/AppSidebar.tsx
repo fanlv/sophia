@@ -105,7 +105,6 @@ interface AppSidebarProps {
   activeView?: AgentView;
   isGroupChat: boolean;
   onOpenGroupChat?: () => void;
-  onOpenSessionSearch?: () => void;
   availableViews: AgentView[];
   onOpenView: (view: AgentView) => void;
   onReturnToConversation?: () => void;
@@ -268,7 +267,7 @@ function SidebarFavorites({ collapsed, expandSidebar, closeDrawer, favorites, on
 
 export function AppSidebar({
   children, logoUrl, activeView, isGroupChat, onOpenGroupChat, availableViews, onOpenView, onReturnToConversation,
-  onOpenSessionSearch, onOpenSettings, settingsOpen, sessionFavorites, onOpenFavorite,
+  onOpenSettings, settingsOpen, sessionFavorites, onOpenFavorite,
 }: AppSidebarProps) {
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
@@ -327,11 +326,6 @@ export function AppSidebar({
                 aria-current={isGroupChat ? 'page' : undefined} />}
               {!isDrawer && compactViewButton}
             </div>
-          )}
-          {onOpenSessionSearch && (
-            <SidebarButton icon="search" label={t('sessionSearch.title')} onClick={onOpenSessionSearch}
-              title={`${t('sessionSearch.title')} (⌘K / Ctrl+K)`} aria-haspopup="dialog"
-              aria-keyshortcuts="Meta+K Control+K" />
           )}
           {viewOrder.filter(view => availableViews.includes(view)).map(view => (
             <SidebarButton key={view} icon={view} label={t(viewLabels[view])}

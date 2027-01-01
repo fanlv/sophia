@@ -5,7 +5,7 @@ import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarG
 import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
 import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
 import { createChatTimelineProjector, timelineTurnStart } from '../utils/chatTimeline';
-import { focusTimelineRow } from '../utils/chatTimelineScroll';
+import { flashChatBackground, focusTimelineRow } from '../utils/chatTimelineScroll';
 import type { IconShareInfo } from '../utils/url';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
@@ -71,6 +71,7 @@ export interface MessageListHandle {
    */
   forceFollowAndScrollToBottom: () => void;
   jumpToMessage: (messageId: string, thinking?: boolean) => void;
+  focusRecentMessage: (sessionId?: string) => boolean;
 }
 
 const INITIAL_MESSAGE_COUNT = 80;
@@ -211,6 +212,7 @@ export function MessageList({
   const [openProcesses, setOpenProcesses] = useState(() => new Set<string>());
   const [projectTimeline] = useState(createChatTimelineProjector);
   const pendingJumpRef = useRef<MessageJump | null>(null);
+  const jumpHighlightRef = useRef<Animation>(undefined);
   const revealedTargetRef = useRef<SessionMessageTarget | undefined>(undefined);
   const [seekResult, setSeekResult] = useState<{ target: SessionMessageTarget; error?: string }>();
   const hasTarget = !!messageTarget && messages.some(message => message.id === messageTarget.messageId
@@ -344,8 +346,8 @@ export function MessageList({
       element.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
     if (jump.highlight) {
-      element.classList.add('step-jump-flash');
-      window.setTimeout(() => element.classList.remove('step-jump-flash'), 1200);
+      jumpHighlightRef.current?.cancel();
+      jumpHighlightRef.current = flashChatBackground(element);
     }
   }, []);
 
@@ -379,6 +381,16 @@ export function MessageList({
     }
   }, [beginBrowsing, firstVisibleMessageIndex, messages, pinnedHeadCount, revealJump, scrollContextKey]);
 
+  const focusRecentMessage = useCallback((sessionId?: string) => {
+    const rows = Array.from(contentRef.current?.querySelectorAll<HTMLElement>(
+      '[data-message-role="assistant"], [data-message-role="user"]:not([data-round-head-pinned])',
+    ) ?? []);
+    const row = (sessionId ? rows.filter(element => element.dataset.sessionId === sessionId).at(-1) : undefined) ?? rows.at(-1);
+    if (!row?.dataset.messageId) return false;
+    jumpToMessage(row.dataset.messageId, false, true, true);
+    return true;
+  }, [jumpToMessage]);
+
   useLayoutEffect(() => {
     const jump = pendingJumpRef.current;
     const container = containerRef.current;
@@ -392,7 +404,8 @@ export function MessageList({
   useImperativeHandle(controlsRef, () => ({
     forceFollowAndScrollToBottom,
     jumpToMessage,
-  }), [forceFollowAndScrollToBottom, jumpToMessage]);
+    focusRecentMessage,
+  }), [focusRecentMessage, forceFollowAndScrollToBottom, jumpToMessage]);
 
   // Render-time pending-flag maintenance: while browsing, drift between the
   // latest-bubble fingerprint and the browsing snapshot means new content

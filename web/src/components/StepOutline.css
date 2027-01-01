@@ -124,16 +124,6 @@
   display: none;
 }
 
-/* Brief highlight on the bubble a step-outline row jumps to. */
-.step-jump-flash {
-  animation: step-jump-flash 1.2s ease-out;
-}
-
-@keyframes step-jump-flash {
-  0% { background-color: rgba(34, 197, 94, 0.18); }
-  100% { background-color: transparent; }
-}
-
 /* Mobile: render as an overlay drawer anchored to the right edge. */
 @media (max-width: 1024px) {
   .step-outline {

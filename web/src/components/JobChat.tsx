@@ -5,6 +5,7 @@ import { useJobChat, type JobSnapshotIdentity } from '../hooks/useJobChat';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
 import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useTaskList } from '../hooks/useTaskList';
+import type { RunningChatSession } from '../hooks/useChatSessionCards';
 import { MessageList, type MessageListHandle, type TimelineViewState } from './MessageList';
 import { JobSessionBar, SessionDestination } from './JobSessionBar';
 import { MessageReplyPreview } from './MessageItem';
@@ -29,6 +30,7 @@ import { TerminalDialog } from './TerminalDialog';
 import { MessageRoleEnum, MessageStatusEnum, type AIProviderInfo, type UserMessage, type FileAttachment, type AgentSummary } from '../types';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { registerAgentColors } from '../utils/agent';
+import { flashChatBackground } from '../utils/chatTimelineScroll';
 import { aiProviderConfigurationLabels, ensureAIProviderDisplays, invalidateAIProviderDisplays, modelDisplayName, peekAIProviderDisplay, useAIProviderDisplayVersion } from '../utils/aiProviderDisplay';
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
@@ -79,6 +81,7 @@ interface JobChatProps {
   initialEnvironmentId?: string;
   initialSessionId?: string;
   messageTarget?: SessionMessageTarget;
+  homeSession?: RunningChatSession;
   initialModelId?: string;
   initialAIProviderType?: string;
   initialAcpThoughtLevel?: string;
@@ -103,7 +106,7 @@ interface JobChatProps {
 
 export function JobChat(props: JobChatProps) {
   const { existingJobId, initialMessage, initialMessageClientId, initialImageUrls, initialFileAttachments, initialWorkdir, initialEnvironmentId, initialSessionId, initialModelId, initialAIProviderType, initialAcpThoughtLevel, agentId, agentTitle, shareToken, isReadonly, onBack, onJobLoaded, onInitialMessageAccepted, onSelectJob, onDeleteJob, onStartNewChat, onSwitchAgentChat, onJobNotFound } = props;
-  const { messageTarget } = props;
+  const { messageTarget, homeSession } = props;
   const { t } = useTranslation();
   const principal = useAuthPrincipal();
   const canOpenTaskList = !isReadonly && !!onSelectJob && (principal?.permissions.includes('job.read') ?? false);
@@ -190,6 +193,7 @@ export function JobChat(props: JobChatProps) {
     queueMessage,
     cancelQueuedMessage,
     queuedMessages,
+    messageQueueLoaded,
     messageQueuePaused,
     messageQueuePauseReason,
     continueMessageQueue,
@@ -834,11 +838,28 @@ export function JobChat(props: JobChatProps) {
   // whatever was true the last time JobChat happened to re-render — which on
   // an idle conversation is never.
   const messageListControlsRef = useRef<MessageListHandle | null>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const revealedHomeSession = useRef<RunningChatSession>(undefined);
   // Pushed up from MessageList whenever the mode changes, so the floating
   // button is driven by real state on both edges: appearing when the user
   // scrolls away from the bottom, disappearing when the list returns to it.
   const [timelineView, setTimelineView] = useState<TimelineViewState>({ browsing: false, hasPending: false });
   const { id: focusedSessionId, select: selectSession, reply, setReply, resumeSessionId, pending: sessionPending } = sessionView;
+  useEffect(() => {
+    if (!homeSession || revealedHomeSession.current === homeSession || isLoadingHistory || sessionPending) return;
+    const pending = homeSession.status === 'pending';
+    if (pending && !isGraph && !messageQueueLoaded) return;
+    revealedHomeSession.current = homeSession;
+    const chat = chatRef.current;
+    if (!isGraph && !pending && messageListControlsRef.current?.focusRecentMessage(homeSession.sessionId)) return;
+    const queued = pending ? chat?.querySelector<HTMLElement>('.chat-queued-item') : undefined;
+    const target = queued ?? chat?.querySelector<HTMLElement>('header.job-chat-header');
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      flashChatBackground(target);
+    }
+  }, [homeSession, isGraph, isLoadingHistory, messageQueueLoaded, sessionPending]);
   const [uploading, setUploading] = useState(false);
   const sessionSwitchDisabled = initialDispatchPending || uploading || changingACPConfiguration;
   const switchSession = useCallback((id?: string) => {
@@ -1082,7 +1103,7 @@ export function JobChat(props: JobChatProps) {
 
   return (
     <ServerClockProvider getServerNow={getServerNow}>
-    <div className="chatbot-container" data-testid="job-chat" data-job-id={jobId || existingJobId || ''} data-job-mode={isGraph ? 'graph' : 'interactive'} data-loading={isLoading ? 'true' : 'false'}>
+    <div ref={chatRef} className="chatbot-container" data-testid="job-chat" data-job-id={jobId || existingJobId || ''} data-job-mode={isGraph ? 'graph' : 'interactive'} data-loading={isLoading ? 'true' : 'false'}>
       <header className={isReadonly ? 'chatbot-header' : 'chatbot-header job-chat-header'} data-testid="job-chat-header">
         <div className="header-left">
           {!isReadonly && (

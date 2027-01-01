@@ -5,12 +5,14 @@ struct GraphRunView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.taskListChatID) private var taskListChatID
     let summary: JobSummary
+    var highlightOnOpen = false
 
     @State private var snapshot: GraphRunStatusResponse?
     @State private var loading = true
     @State private var pendingAction: GraphAction?
     @State private var confirmation: GraphAction?
     @State private var configurationDraft: GraphConfig?
+    @State private var openingHighlight: Date?
 
     private var status: String { snapshot?.run?.status ?? summary.status }
     private var progress: GraphProgressSummary? { snapshot?.progress ?? snapshot?.run?.progress }
@@ -48,6 +50,9 @@ struct GraphRunView: View {
             .padding(20)
         }
         .background(SophiaTheme.canvas)
+        .onAppear {
+            if highlightOnOpen, openingHighlight == nil { openingHighlight = Date() }
+        }
         .sophiaNavigationTitle(summary.displayTitle)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -189,6 +194,9 @@ struct GraphRunView: View {
             }
         }
         .padding(18)
+        .background {
+            if let openingHighlight { SophiaBackgroundHighlight(startedAt: openingHighlight, cornerRadius: 18) }
+        }
         .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(SophiaTheme.divider))
     }

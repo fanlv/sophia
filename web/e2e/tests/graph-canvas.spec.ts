@@ -216,6 +216,19 @@ test('graph canvas: run a workflow with a Prompt Agent to completion', async ({ 
   const miniShell = page.getByTestId('graph-run-canvas').getByTestId('graph-node-shell')
   await expect(miniShell).toBeAttached({ timeout: 15_000 })
   await expect(miniShell).toHaveClass(/run-succeeded/, { timeout: 15_000 })
+
+  const jobResponse = await request.get(`/api/v1/job/${jobId}`)
+  expect(jobResponse.ok(), await jobResponse.text()).toBeTruthy()
+  const { title } = await jobResponse.json() as { title: string }
+  await page.getByRole('button', { name: 'Back to home' }).click()
+  const activity = page.getByTestId('running-chat-sessions')
+  const completed = activity.getByRole('button').filter({ hasText: title }).filter({ hasText: 'Ended' })
+  await completed.click()
+  await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', jobId)
+  const header = page.getByTestId('job-chat-header')
+  await expect(header).toBeFocused()
+  await expect.poll(() => header.evaluate(element => element.getAnimations().length)).toBe(1)
+  await expect.poll(() => header.evaluate(element => element.getAnimations().length)).toBe(0)
 })
 
 test('graph canvas: fixed Loop node executes every iteration and renders Graph sessions', async ({ page, request }) => {

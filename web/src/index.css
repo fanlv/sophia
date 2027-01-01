@@ -84,7 +84,6 @@
   /* iOS status semantics */
   --success: #16653d;
   --connecting: #1d4e9b;
-  --on-connecting: #ffffff;
   --connecting-soft: #eaf2ff;
   --running: #16653d;
   --danger: #ab293c;
@@ -198,7 +197,6 @@
 
   --success: #a4e4b5;
   --connecting: #a7cbfc;
-  --on-connecting: #07152e;
   --connecting-soft: #222f43;
   --running: #a4e4b5;
   --danger: #ffadb7;

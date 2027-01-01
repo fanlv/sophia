@@ -10,7 +10,7 @@ import { useConnectionStatus } from '../contexts/ConnectionStatus';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { useACPThoughtLevels } from '../hooks/useACPThoughtLevels';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
-import type { ChatSessionCard } from '../hooks/useChatSessionCards';
+import type { ChatSessionCard, RunningChatSession } from '../hooks/useChatSessionCards';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
 import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useComposerMention } from '../hooks/useComposerMention';
@@ -137,9 +137,10 @@ const queueWaitLabels: Record<string, string> = {
   environment_waiting: 'chat.queueWaitEnvironment',
 };
 
-export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl, sessionFavorites }: {
+export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, refreshKey, logoUrl, sessionFavorites }: {
   active: boolean;
   onOpenConversation: (jobId: string, agentId?: string, sessionId?: string) => void;
+  onOpenSessionJob: (session: RunningChatSession) => void;
   refreshKey?: number;
   logoUrl?: string;
   sessionFavorites: SessionFavorites;
@@ -645,18 +646,14 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
   }, [jumpToRow, onOpenConversation, rows]);
 
   async function openSessionCard({ session, ended }: ChatSessionCard) {
-    const opensConversation = ended
-      ? session.mode === 'interactive' && !session.sessionId
-      : session.status === 'pending' || session.mode === 'graph' || !!session.scheduleId;
+    setError('');
+    const opensConversation = session.mode === 'graph' || (ended ? !session.sessionId : session.status === 'pending' || !!session.scheduleId);
     if (opensConversation) {
-      onOpenConversation(session.jobId, session.agentId, session.mode === 'graph' ? session.sessionId || undefined : undefined);
+      onOpenSessionJob(session);
       return;
     }
-    setError('');
     try {
-      if (await jumpToSessionMessage(session) === false) {
-        setError(t(ended ? 'groupChat.runningSessions.messageUnavailable' : 'groupChat.runningSessions.replyUnavailable'));
-      }
+      if (await jumpToSessionMessage(session) === false) onOpenSessionJob(session);
     } catch (err) {
       setError(String(err));
     }

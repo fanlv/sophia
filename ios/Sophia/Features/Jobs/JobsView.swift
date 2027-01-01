@@ -94,7 +94,7 @@ struct JobsView: View {
                         .sophiaPlainNavigationBackButton()
                     case .job(let route, _):
                         if route.summary.mode == "graph", route.targetSessionID == nil {
-                            GraphRunView(summary: route.summary)
+                            GraphRunView(summary: route.summary, highlightOnOpen: route.homeSessionFocus != nil)
                         } else {
                             JobChatView(route: route)
                         }

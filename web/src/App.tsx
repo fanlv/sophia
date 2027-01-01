@@ -16,6 +16,7 @@ import { useAuthPrincipal } from './auth';
 import { fetchLatestConversationJobId } from './api/jobs';
 import type { SessionMessageMatch } from './api/sessionSearch';
 import type { ChatExecutionTarget } from './api/executionEnvironments';
+import type { RunningChatSession } from './hooks/useChatSessionCards';
 import type { JobSnapshotIdentity } from './hooks/useJobChat';
 import { useSessionFavorites } from './hooks/useSessionFavorites';
 import { claimJobCreateIntent, clearJobCreateIntent, clearJobCreateIntentScope } from './utils/jobCreateIntent';
@@ -109,6 +110,7 @@ function AgentApp() {
   const [currentJobId, setCurrentJobId] = useState<string | undefined>(() => getJobIdFromUrl());
   const [initialSessionId, setInitialSessionId] = useState<string | undefined>(() => getSessionIdFromUrl());
   const [messageTarget, setMessageTarget] = useState(getMessageTargetFromUrl);
+  const [homeSession, setHomeSession] = useState<RunningChatSession>();
   const [shareToken] = useState<string | undefined>(() => getShareTokenFromUrl());
   const isReadonly = !!shareToken;
   const sessionFavorites = useSessionFavorites(!isReadonly && canReadJobs ? userId : undefined);
@@ -172,6 +174,7 @@ function AgentApp() {
     setInitialAcpThoughtLevel(undefined);
     setInitialSessionId(undefined);
     setMessageTarget(undefined);
+    setHomeSession(undefined);
   }, []);
 
   useEffect(() => {
@@ -481,7 +484,8 @@ function AgentApp() {
     setShowChat(false);
   }, [showGroupChatHome, resetInitialChat]);
 
-  const handleSelectJob = useCallback(async (jobId: string, jobAgentId?: string, sessionId?: string, messageId?: string) => {
+  const handleSelectJob = useCallback(async (jobId: string, jobAgentId?: string, sessionId?: string, messageId?: string,
+    selectedHomeSession?: RunningChatSession) => {
     if (!(await canLeaveAgentView())) return;
     cancelHomeJobLookup();
     setMissingJobNotice(null);
@@ -494,6 +498,7 @@ function AgentApp() {
     resetInitialChat();
     setInitialSessionId(sessionId);
     if (sessionId && messageId) setMessageTarget({ jobId, sessionId, messageId });
+    setHomeSession(selectedHomeSession);
     setCurrentJobId(jobId);
     setShowChat(true);
   }, [canLeaveAgentView, cancelHomeJobLookup, currentAgent, resetInitialChat]);
@@ -1020,7 +1025,6 @@ function AgentApp() {
       activeView={visibleView}
       isGroupChat={groupChatVisible}
       onOpenGroupChat={principal?.permissions.includes('agent.read') ? handleOpenGroupChat : undefined}
-      onOpenSessionSearch={canSearchSessions ? () => setShowSessionSearch(true) : undefined}
       availableViews={availableViews}
       onOpenView={handleChangeAgentView}
       onReturnToConversation={visibleView === 'stats' && showChat && currentJobId && canReadJobs
@@ -1033,6 +1037,8 @@ function AgentApp() {
       <div className={groupChatVisible ? 'app-main' : undefined} hidden={!groupChatVisible}>
         <Suspense fallback={chatFallback}>
           <GroupChatHome key={userId} active={groupChatVisible} onOpenConversation={handleSelectJob} refreshKey={homeRefreshKey}
+            onOpenSessionJob={session => void handleSelectJob(session.jobId, session.agentId,
+              session.mode === 'graph' ? session.sessionId || undefined : undefined, undefined, session)}
             logoUrl={logoUrl} sessionFavorites={sessionFavorites} />
         </Suspense>
       </div>
@@ -1104,6 +1110,7 @@ function AgentApp() {
               initialEnvironmentId={initialEnvironmentId}
               initialSessionId={initialSessionId}
               messageTarget={messageTarget?.jobId === currentJobId ? messageTarget : undefined}
+              homeSession={homeSession?.jobId === currentJobId ? homeSession : undefined}
               initialModelId={initialModelId}
               initialAIProviderType={initialAIProviderType}
               initialAcpThoughtLevel={initialAcpThoughtLevel}

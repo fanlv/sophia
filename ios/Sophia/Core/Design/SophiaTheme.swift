@@ -29,7 +29,6 @@ enum SophiaTheme {
     static let terminalGreenMuted = dynamic(light: 0x4D7C0F, dark: 0xA3E635)
     static let success = dynamic(light: 0x16A34A, dark: 0x4ADE80)
     static let connecting = dynamic(light: 0x2563EB, dark: 0x60A5FA)
-    static let onConnecting = dynamic(light: 0xFFFFFF, dark: 0x07152E)
     static let running = terminalGreen
     static let warning = dynamic(light: 0xA16207, dark: 0xFACC15)
     /// AI 提供商生命周期操作使用稳定的功能分色：安装绿、升级蓝、卸载红。
@@ -580,6 +579,32 @@ enum SophiaRunningMotion {
     private static func cycleProgress(at date: Date, period: Double) -> Double {
         let elapsed = date.timeIntervalSinceReferenceDate
         return elapsed.truncatingRemainder(dividingBy: period) / period
+    }
+}
+
+struct SophiaBackgroundHighlight: View {
+    let startedAt: Date
+    var cornerRadius: CGFloat = 8
+
+    @State private var finishedHighlight: Date?
+    private static let duration: TimeInterval = 1.2
+
+    var body: some View {
+        if finishedHighlight != startedAt {
+            TimelineView(.animation) { frame in
+                let elapsed = frame.date.timeIntervalSince(startedAt)
+                let progress = min(1, max(0, elapsed / Self.duration))
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(SophiaTheme.accent.opacity(0.28 * (1 - progress)))
+            }
+            .task(id: startedAt) {
+                do { try await Task.sleep(for: .seconds(max(0, Self.duration + startedAt.timeIntervalSinceNow))) }
+                catch { return }
+                finishedHighlight = startedAt
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 

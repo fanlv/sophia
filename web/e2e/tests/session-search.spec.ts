@@ -15,6 +15,7 @@ test.beforeEach(async ({ page }) => {
 test('opens Cmd+K on the home page and finds an older message in its transcript', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('group-chat-home')).toBeVisible()
+  await expect(page.getByTestId('app-sidebar').getByRole('button', { name: 'Search conversations', exact: true })).toHaveCount(0)
   await page.keyboard.press('Meta+k')
 
   const search = page.getByRole('dialog', { name: 'Search conversations' })
@@ -42,7 +43,7 @@ test('opens Cmd+K on the home page and finds an older message in its transcript'
 test('searches preceding provider sessions and opens the selected assistant reply', async ({ page }) => {
   await page.goto(`/?jobId=${e2eHandoffJobID}`)
   await expect(page.getByTestId('message-list')).toBeVisible()
-  await page.getByRole('button', { name: 'Search conversations', exact: true }).click()
+  await page.keyboard.press('Control+k')
   const search = page.getByRole('dialog', { name: 'Search conversations' })
   await search.getByRole('combobox').fill('handoff answer')
   await expect(search.getByRole('option')).toHaveCount(e2eHandoffSessions.length)

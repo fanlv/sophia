@@ -485,6 +485,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
   // Pending message queue (interactive mode only: messages composed while a run is in progress)
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
+  const [messageQueueLoaded, setMessageQueueLoaded] = useState(false);
   const [messageQueuePaused, setMessageQueuePaused] = useState(false);
   const [messageQueuePauseReason, setMessageQueuePauseReason] = useState<string | null>(null);
   const messageQueueVersionRef = useRef(-1);
@@ -839,6 +840,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           console.warn('[messageQueue] initial refresh failed:', err);
           setError(err instanceof Error ? err.message : String(err));
         }
+      }).finally(() => {
+        if (!cancelled) setMessageQueueLoaded(true);
       });
     };
     refresh();
@@ -880,6 +883,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     setPublicAgentName(null);
     setMessages(initialUserMessage ? [initialUserMessage] : []);
     setQueuedMessages([]);
+    setMessageQueueLoaded(false);
     queuedMessagesRef.current = [];
     knownQueuedMessagesRef.current.clear();
     foregroundMessageIdsRef.current.clear();
@@ -3494,6 +3498,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     cancelQueuedMessage,
     clearQueuedMessages,
     queuedMessages,
+    messageQueueLoaded,
     messageQueuePaused,
     messageQueuePauseReason,
     continueMessageQueue,

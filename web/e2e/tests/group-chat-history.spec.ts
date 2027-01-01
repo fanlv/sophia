@@ -305,6 +305,8 @@ for (const outsideHead of [false, true]) {
     await expect(page).toHaveURL(homeUrl)
     await expect(card).toBeInViewport()
     await expect(card).toBeFocused()
+    await expect(card).not.toHaveCSS('background-color', restingBackground)
+    await expect(card).toHaveCSS('background-color', restingBackground)
     await expect(process).toHaveAttribute('data-active', 'false')
 
     if (outsideHead) {
