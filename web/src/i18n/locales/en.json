@@ -338,6 +338,8 @@
     "resetIn": "resets in {{time}}",
     "resetAt": "resets at {{time}}",
     "resetCredits": "Reset credits",
+    "remainingAmount": "{{amount}} left",
+    "monthToDate": "Month to date",
     "codexUsage": "Codex usage",
     "creditExpiry": "expires {{time}}",
     "codexAccount": "Codex account",

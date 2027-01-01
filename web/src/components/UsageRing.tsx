@@ -5,6 +5,27 @@ import { copyToClipboard } from '../utils/clipboard';
 import { showToast } from '../utils/toast';
 import './UsageRing.css';
 
+export function UsageBar({ label, value, percent, caption, compact }: {
+  label: string;
+  value?: string;
+  percent?: number;
+  caption?: string;
+  compact?: boolean;
+}) {
+  const used = percent == null ? undefined : Math.max(0, Math.min(100, percent));
+  return (
+    <span className={compact ? 'usage-quota-bar usage-quota-window' : 'usage-quota-bar'}>
+      <span className="usage-quota-caption">
+        <span>{label}</span>
+        {value && <strong>{value}</strong>}
+      </span>
+      {used != null && <meter max={100} value={used} aria-hidden="true"
+        data-tone={used >= 80 ? 'danger' : used >= 50 ? 'warning' : undefined} />}
+      {caption && <span className="usage-quota-amount">{caption}</span>}
+    </span>
+  );
+}
+
 type TipPlacement = 'top' | 'bottom';
 
 export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'top', scrollable = false }: {
@@ -127,7 +148,7 @@ const stroke = 3;
 const center = size / 2;
 const radius = (size - stroke) / 2;
 
-export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, fitLabel, placement, scrollable }: {
+export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption, tone, labelOutside, placement, scrollable }: {
   percent?: number;
   label?: string;
   icon?: ReactNode;
@@ -136,15 +157,11 @@ export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption
   caption?: string;
   tone?: 'credit' | 'credit-empty' | 'pct-lo' | 'pct-mid' | 'pct-hi';
   labelOutside?: boolean;
-  fitLabel?: boolean;
   placement?: TipPlacement;
   scrollable?: boolean;
 }) {
   const used = Math.max(0, Math.min(100, percent ?? 0));
   const color = tone ?? (used >= 80 ? 'pct-hi' : used >= 50 ? 'pct-mid' : 'pct-lo');
-  const labelStyle = fitLabel
-    ? { fontFamily: 'var(--font-mono)', fontSize: Math.min(8, size / Math.max(1, label.length)) }
-    : undefined;
 
   return (
     <HoverTip tip={title} ariaLabel={ariaLabel ?? (typeof title === 'string' ? title : undefined)} placement={placement} scrollable={scrollable}>
@@ -177,9 +194,8 @@ export function UsageRing({ percent, label = '', icon, title, ariaLabel, caption
               y={center}
               dominantBaseline="central"
               textAnchor="middle"
-              style={labelStyle}
-              textLength={!fitLabel && label.length > 2 ? 13 : undefined}
-              lengthAdjust={fitLabel ? undefined : 'spacingAndGlyphs'}
+              textLength={label.length > 2 ? 13 : undefined}
+              lengthAdjust="spacingAndGlyphs"
             >{label}</text>
           )}
         </svg>

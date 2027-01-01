@@ -334,6 +334,8 @@
     "resetIn": "{{time}}后重置",
     "resetAt": "{{time}} 重置",
     "resetCredits": "额度重置券",
+    "remainingAmount": "剩余 {{amount}}",
+    "monthToDate": "本月已用",
     "codexUsage": "Codex 用量",
     "creditExpiry": "{{time}} 过期",
     "codexAccount": "Codex 账号",

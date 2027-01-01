@@ -123,10 +123,6 @@ extension View {
             .padding(.bottom, 16)
             .background(.thinMaterial)
     }
-
-    func chatComposerTapTarget() -> some View {
-        contentShape(.interaction, Rectangle().inset(by: -7))
-    }
 }
 
 struct ChatComposerInput<Actions: View>: View {
@@ -623,21 +619,46 @@ struct ChatComposerReferences: Equatable {
     }
 }
 
-struct ChatComposerToolbar<Configuration: View, Usage: View>: View {
+private extension EnvironmentValues {
+    @Entry var showsComposerHistoryLabel = false
+}
+
+struct ChatComposerToolbar<Configuration: View, Machine: View, Actions: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let configuration: Configuration
-    @ViewBuilder let usage: Usage
+    @ViewBuilder let machine: Machine
+    @ViewBuilder let usage: AIProviderUsageStrip<Actions>
 
     var body: some View {
+        let hasUsage = usage.provider != nil
+        let stackMachine = !hasUsage || typeSize.isAccessibilitySize
         VStack(spacing: 0) {
-            Divider().overlay(SophiaTheme.divider.opacity(0.7))
-            WrappingHStack(spacing: 5, rowSpacing: 2, rowAlignment: .center, distributeEvenly: true) {
+            Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
+            HStack(spacing: 10) {
                 configuration
+                Spacer(minLength: 0)
+                if !stackMachine { machine }
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            usage
+            .padding(.horizontal, 12)
+
+            VStack(spacing: 0) {
+                if stackMachine {
+                    HStack(spacing: 8) {
+                        machine
+                        Spacer(minLength: 0)
+                        if !hasUsage {
+                            HStack(spacing: 0) { usage.actions }
+                                .environment(\.showsComposerHistoryLabel, !typeSize.isAccessibilitySize)
+                        }
+                    }
+                    .padding(.leading, 5)
+                }
+                if hasUsage { usage }
+            }
+            .padding(.horizontal, 6)
+            .background(SophiaTheme.elevated.opacity(0.48))
         }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 2)
+        .clipShape(.rect(bottomLeadingRadius: 20, bottomTrailingRadius: 20))
     }
 }
 
@@ -659,12 +680,26 @@ struct ChatComposerActionIcon: View {
 }
 
 struct ChatComposerHistoryButton: View {
+    @Environment(\.showsComposerHistoryLabel) private var showsLabel
     var identifier = "chat-message-history"
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            ChatComposerActionIcon(icon: "clock.arrow.circlepath")
+            if showsLabel {
+                ViewThatFits(in: .horizontal) {
+                    Label("预置消息与历史", systemImage: "clock.arrow.circlepath")
+                        .font(.chat(.detail, weight: .medium))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .fixedSize()
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    ChatComposerActionIcon(icon: "clock.arrow.circlepath")
+                }
+            } else {
+                ChatComposerActionIcon(icon: "clock.arrow.circlepath")
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("预置消息与历史")
@@ -800,13 +835,39 @@ struct ChatModelConfigurationPicker: View {
             dismissKeyboard()
             isPresented = true
         } label: {
-            ComposerMetadataChip(
-                aiProviderIconUrl: providerIconURL,
-                text: summary.isEmpty ? "模型配置".localizedForApp : summary,
-                accessibilityLabel: "模型配置".localizedForApp,
-                showsDisclosure: activeField != nil
-            )
-            .chatComposerTapTarget()
+            HStack(spacing: 6) {
+                AIProviderIdentityIcon(iconUrl: providerIconURL)
+                    .id(providerIconURL)
+                let name = provider.name.flatMap(AIProviderUsageFormat.trimmed)
+                let details = [model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name, device?.name]
+                    .compactMap(AIProviderUsageFormat.trimmed)
+                    .joined(separator: " · ")
+                let primary = Text(verbatim: name ?? (details.isEmpty ? "模型配置".localizedForApp : ""))
+                    .fontWeight(.semibold)
+                let secondary = Text(verbatim: details).foregroundStyle(SophiaTheme.secondaryText)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        primary
+                        if !details.isEmpty { secondary }
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        primary
+                        if !details.isEmpty { secondary }
+                    }
+                }
+                .font(.chat(.detail, weight: .medium))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                if activeField != nil {
+                    Image(systemName: "chevron.down")
+                        .font(.chat(.compact, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+            }
+            .foregroundStyle(SophiaTheme.primaryText)
+            .padding(.vertical, 4)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(activeField == nil && error == nil)
@@ -861,7 +922,9 @@ struct ChatModelConfigurationPicker: View {
                 Text(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "—")
                     .font(.sophia(.detail, weight: .semibold))
                     .foregroundStyle(SophiaTheme.primaryText)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 8)
@@ -1021,56 +1084,26 @@ struct ChatComposerAgentFooter: View {
 }
 
 struct ComposerMetadataChip: View {
-    let icon: String?
-    let aiProviderIconUrl: String?
+    let icon: String
     let text: String
     let accessibilityLabel: String
-    let showsDisclosure: Bool
-
-    init(icon: String, text: String, accessibilityLabel: String) {
-        self.icon = icon
-        aiProviderIconUrl = nil
-        self.text = text
-        self.accessibilityLabel = accessibilityLabel
-        showsDisclosure = false
-    }
-
-    init(aiProviderIconUrl: String?, text: String, accessibilityLabel: String, showsDisclosure: Bool = false) {
-        icon = nil
-        self.aiProviderIconUrl = aiProviderIconUrl
-        self.text = text
-        self.accessibilityLabel = accessibilityLabel
-        self.showsDisclosure = showsDisclosure
-    }
-
-    private var resolvedSystemIcon: String? {
-        guard let icon else { return nil }
-        return UIImage(systemName: icon) == nil ? "questionmark.square.dashed" : icon
-    }
+    var isPicker = false
 
     var body: some View {
         HStack(spacing: 4) {
-            if let icon = resolvedSystemIcon {
-                Image(systemName: icon)
-                    .id(icon)
-                    .font(.chat(.detail, weight: .semibold))
-            } else {
-                AIProviderIdentityIcon(iconUrl: aiProviderIconUrl)
-                    .id(aiProviderIconUrl)
-            }
-            Text(text)
+            Image(systemName: UIImage(systemName: icon) == nil ? "questionmark.square.dashed" : icon)
                 .font(.chat(.detail, weight: .medium))
-                .lineLimit(1)
-            if showsDisclosure {
-                Image(systemName: "chevron.down")
-                    .font(.chat(.compact, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
+            Text(text)
+                .font(.chat(isPicker ? .detail : .compact, weight: .medium))
+                .lineLimit(2)
+                .truncationMode(.middle)
         }
-        .foregroundStyle(SophiaTheme.primaryText)
-        .padding(.horizontal, 6)
-        .frame(minHeight: 30)
-        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .foregroundStyle(isPicker ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
+        .padding(.horizontal, isPicker ? 7 : 0)
+        .frame(minHeight: 28)
+        .background(isPicker ? SophiaTheme.elevated : Color.clear, in: Capsule())
+        .frame(minWidth: isPicker ? 44 : nil, minHeight: isPicker ? 44 : nil)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -1871,7 +1904,8 @@ struct AIProviderUsageStrip<Actions: View>: View {
 
     @ViewBuilder let actions: Actions
 
-    @State private var showsCodexOverview = false
+    @State private var showsCodexSheet = false
+    @State private var selectingAccount = false
     @State private var showsUsageError = false
     @State private var refreshRevision: UInt = 0
     @State private var loadedScope: String?
@@ -1879,13 +1913,8 @@ struct AIProviderUsageStrip<Actions: View>: View {
     @State private var loading = false
     @State private var requestError: APIError?
     @State private var detail: AIProviderUsageDetail?
-    @State private var codexAccountEnvironment: CodexAccountEnvironment?
 
-    private struct CodexAccountEnvironment: Identifiable {
-        let id: String
-    }
-
-    private var provider: AIProviderUsageProvider? {
+    fileprivate var provider: AIProviderUsageProvider? {
         guard let command else { return nil }
         return AIProviderUsageProvider.resolve(command: command, displayName: displayName)
     }
@@ -1902,30 +1931,27 @@ struct AIProviderUsageStrip<Actions: View>: View {
         // Spend-only workspaces have no window or reset indicators beside the plan.
         let inlineSpend = codex?.spendLimit != nil && codex?.showsResetCredits == false
             && requestError == nil && !dynamicTypeSize.isAccessibilitySize
-        let strip = inlineSpend
-            ? AnyLayout(HStackLayout(spacing: 4))
-            : AnyLayout(WrappingHStack(spacing: 4, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true))
+        let inlineBalance = inlineSpend || (provider == .codebuddy && requestError == nil && !dynamicTypeSize.isAccessibilitySize)
+        let layout = inlineBalance
+            ? AnyLayout(HStackLayout(spacing: 10))
+            : AnyLayout(WrappingHStack(spacing: 5, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true))
         VStack(spacing: 0) {
-            strip {
-                if let provider {
-                    usageContent(for: provider)
-                    if inlineSpend, let spend = codex?.spendLimit {
-                        spendRow(spend, compact: true)
+            if let provider {
+                HStack(spacing: 0) {
+                    layout {
+                        usageContent(for: provider)
+                        if inlineSpend, let spend = codex?.spendLimit { spendRow(spend) }
+                        if let requestError { usageErrorButton(requestError) }
                     }
-                    if let requestError { usageErrorButton(requestError) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 5)
                     refreshButton(for: provider)
                     actions
-                } else {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        actions
-                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             if !inlineSpend, let spend = codex?.spendLimit {
                 Divider().overlay(SophiaTheme.divider)
-                spendRow(spend, compact: false)
+                spendRow(spend).padding(.horizontal, 6)
             } else if provider == .claude, let value = usage?.claude {
                 additionalClaudeUsage(value)
             } else if provider == .cursor, let value = usage?.cursor {
@@ -1947,17 +1973,53 @@ struct AIProviderUsageStrip<Actions: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .popover(isPresented: $showsCodexOverview, arrowEdge: .bottom) {
-            if let value = usage?.codex {
-                codexOverview(value)
+        .sheet(isPresented: $showsCodexSheet) {
+            Group {
+                if selectingAccount, canSwitchAccounts {
+                    CodexAccountSwitchSheet(environmentID: environmentID ?? "local")
+                } else if let codex {
+                    CodexUsageSheet(
+                        usage: codex,
+                        loading: loading,
+                        error: requestError,
+                        refresh: { refreshRevision &+= 1 },
+                        switchAccount: canSwitchAccounts ? { selectingAccount = true } : nil
+                    )
+                }
             }
+            .presentationDetents(codexSheetDetents)
+            .sophiaSheetStyle()
         }
+        .onChange(of: environmentID) { _, _ in showsCodexSheet = false }
         .onChange(of: usageScope) { _, _ in
             detail = nil
             showsUsageError = false
-            showsCodexOverview = false
-            codexAccountEnvironment = nil
+            // The picker handles its own successful dismissal, warnings and retries.
+            if !selectingAccount { showsCodexSheet = false }
         }
+    }
+
+    private var codexSheetDetents: Set<PresentationDetent> {
+        if dynamicTypeSize.isAccessibilitySize { return [.large] }
+        if selectingAccount { return [.fraction(0.82), .large] }
+        if let value = usage?.codex,
+           (value.spendLimit != nil && value.showsResetCredits) || !(value.resetCreditExpiries ?? []).isEmpty {
+            return [.fraction(0.72), .large]
+        }
+        if let value = usage?.codex, !value.showsResetCredits, requestError == nil, dynamicTypeSize <= .large {
+            return [.height(canSwitchAccounts ? 376 : 312), .large]
+        }
+        return [.medium, .large]
+    }
+
+    private var canSwitchAccounts: Bool {
+        allowsCodexAccountSwitch && appModel.can("ai-provider.manage")
+    }
+
+    private func openCodexSheet(accounts: Bool = false) {
+        sophiaDismissKeyboard()
+        selectingAccount = accounts
+        showsCodexSheet = true
     }
 
     private func usageErrorButton(_ error: APIError) -> some View {
@@ -2001,14 +2063,16 @@ struct AIProviderUsageStrip<Actions: View>: View {
     }
 
     private func refreshButton(for provider: AIProviderUsageProvider) -> some View {
-        SophiaRefreshButton(
-            title: loading ? "正在获取 AI 提供商用量" : "刷新 AI 提供商用量",
-            isLoading: loading,
-            compact: true
-        ) {
-            refreshRevision &+= 1
+        Button { refreshRevision &+= 1 } label: {
+            if loading {
+                ProgressView().controlSize(.small).frame(width: 44, height: 44)
+            } else {
+                ChatComposerActionIcon(icon: "arrow.clockwise")
+            }
         }
-        .frame(width: 44, height: 44)
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .accessibilityLabel(loading ? Text("正在获取 AI 提供商用量") : Text("刷新 AI 提供商用量"))
         .accessibilityIdentifier("composer-usage-refresh")
         .task(id: identity) {
             requestError = nil
@@ -2020,11 +2084,6 @@ struct AIProviderUsageStrip<Actions: View>: View {
             }
             guard !appModel.isRunningUITests else { return }
             await refresh(provider)
-        }
-        .sheet(item: $codexAccountEnvironment) { environment in
-            CodexAccountSwitchSheet(environmentID: environment.id)
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
         }
         .popover(item: $detail, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { value in
             VStack(alignment: .leading, spacing: 6) {
@@ -2079,7 +2138,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
                         .font(.chat(.compact))
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
-                CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex", showOverview: { showsCodexOverview = true })
+                CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex", showOverview: { openCodexSheet() })
             } else if !loading && requestError == nil && usage != nil {
                 Text("暂未提供用量")
                     .font(.chat(.compact))
@@ -2088,123 +2147,52 @@ struct AIProviderUsageStrip<Actions: View>: View {
         }
     }
 
-    private func spendRow(_ spend: CodexAIProviderSpendLimit, compact: Bool) -> some View {
+    private func spendRow(_ spend: CodexAIProviderSpendLimit) -> some View {
         let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: true)
         let title = spend.reached == true ? display.title : "个人支出".localized(in: locale)
-        let amount = Text(display.summary)
-            .fontWeight(.medium)
-            .foregroundStyle(SophiaTheme.primaryText)
-        return Button { showsCodexOverview = true } label: {
-            HStack(spacing: 6) {
-                if compact {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 4) {
-                                if display.summary != title { Text(title) }
-                                Spacer(minLength: 0)
-                                amount
-                            }
-                            VStack(alignment: .leading, spacing: 1) {
-                                if display.summary != title { Text(title) }
-                                amount
-                            }
-                        }
-                        spendProgress(display)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    if display.summary != title { Text(title) }
-                    if display.usedPercent == nil { Spacer(minLength: 0) }
-                    spendProgress(display)
-                    amount
-                }
-                Image(systemName: "chevron.right").accessibilityHidden(true)
-            }
-            .font(.chat(.compact))
-            .foregroundStyle(SophiaTheme.secondaryText)
-            .monospacedDigit()
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+        return Button { openCodexSheet() } label: {
+            balance(title: title, amount: display.summary, percent: display.usedPercent)
         }
         .buttonStyle(.plain)
+        .accessibilityHint("查看用量详情")
         .accessibilityIdentifier("chat-codex-spend-limit")
     }
 
-    @ViewBuilder
-    private func spendProgress(_ display: CodexSpendDisplay) -> some View {
-        if let percent = display.usedPercent, let label = display.percentLabel {
-            HStack(spacing: 6) {
-                ProgressView(value: min(100, max(0, percent)), total: 100)
-                    .progressViewStyle(.linear)
-                    .tint(usageColor(percent))
-                    .accessibilityHidden(true)
-                Text(label).fixedSize()
+    private func balance(title: String, amount: String, percent: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            let titleLabel = Text(title).foregroundStyle(SophiaTheme.secondaryText)
+            let numbers = HStack(spacing: 7) {
+                Text(amount).foregroundStyle(SophiaTheme.primaryText).fontWeight(.semibold)
+                if let percent {
+                    Text(AIProviderUsageFormat.percent(percent, locale: locale))
+                        .foregroundStyle(percent >= 80 ? SophiaTheme.failed : SophiaTheme.secondaryText)
+                }
             }
+            .monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    if title != amount { titleLabel }
+                    Spacer(minLength: 0)
+                    numbers
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if title != amount { titleLabel }
+                    numbers
+                }
+            }
+            .font(.chat(.detail))
+            .fixedSize(horizontal: false, vertical: true)
+            if let percent { QuotaMeter(percent: percent) }
         }
-    }
-
-    private func codexOverview(_ value: CodexAIProviderUsage) -> some View {
-        let content = VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Codex 用量").font(.chat(.regular, weight: .semibold))
-                Spacer()
-                if let plan = AIProviderUsageFormat.codexPlan(value.planType, locale: locale) {
-                    planLabel(plan, tinted: true)
-                }
-            }
-            CodexUsageIndicators(usage: value, identifierPrefix: "codex-overview", style: .detail)
-            if value.showsResetCredits {
-                Divider()
-                Label(AppLanguage.localizedFormat("重置卡 %d 张", value.resetCredits), systemImage: "ticket")
-                ForEach(Array((value.resetCreditExpiries ?? []).enumerated()), id: \.offset) { _, expiry in
-                    Text(AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate(expiry, includesDate: true)))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                }
-            }
-            if let requestError {
-                Button("查看 AI 提供商用量错误") {
-                    showsCodexOverview = false
-                    appModel.present(requestError)
-                }
-                .foregroundStyle(SophiaTheme.failed)
-                .accessibilityIdentifier("codex-overview-error")
-            }
-            HStack {
-                if allowsCodexAccountSwitch && appModel.can("ai-provider.manage") {
-                    Button("切换账号") {
-                        showsCodexOverview = false
-                        codexAccountEnvironment = CodexAccountEnvironment(id: environmentID ?? "local")
-                    }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("codex-overview-switch")
-                }
-                Spacer()
-                SophiaRefreshButton(isLoading: loading, showsTitle: true) {
-                    refreshRevision &+= 1
-                }
-                .accessibilityIdentifier("codex-overview-refresh")
-            }
-            .foregroundStyle(SophiaTheme.accentDeep)
-        }
-        .font(.chat(.detail))
-        .padding(14)
-        .foregroundStyle(SophiaTheme.primaryText)
-        return ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }
-        }
-        .frame(width: 292)
-        .presentationCompactAdaptation(.popover)
-        .presentationBackground(SophiaTheme.surface)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private func codexPlan(_ planType: String?) -> some View {
         let plan = AIProviderUsageFormat.codexPlan(planType, locale: locale)
-        if allowsCodexAccountSwitch, appModel.can("ai-provider.manage") {
-            Button {
-                codexAccountEnvironment = CodexAccountEnvironment(id: environmentID ?? "local")
-            } label: {
+        if canSwitchAccounts {
+            Button { openCodexSheet(accounts: true) } label: {
                 planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -2358,55 +2346,31 @@ struct AIProviderUsageStrip<Actions: View>: View {
         }
     }
 
+    @ViewBuilder
     private func codebuddyContent(_ value: CodeBuddyAIProviderUsage) -> some View {
         let cost = value.cost.map(AIProviderUsageFormat.cny) ?? displayValue(value.costText)
         let quota = value.quota.map(AIProviderUsageFormat.cny) ?? displayValue(value.quotaText)
-        let color = value.usedPercent.map { usageColor($0) } ?? SophiaTheme.primaryText
-        return Group {
-            if let cost {
-                Button {
-                    var lines: [String] = []
-                    if let quota {
-                        lines.append("\("本月已用".localizedForApp) \(cost) / \(quota)")
-                    }
-                    // 额度为 “-” 之类的特殊状态：说明清楚为什么只有已用金额、没有百分比。
-                    if value.quota == nil {
-                        lines.append("额度处于特殊状态，仅显示已用金额".localizedForApp)
-                    }
-                    if let username = displayValue(value.username) { lines.append(username) }
-                    detail = AIProviderUsageDetail(title: "CodeBuddy · \("本月".localizedForApp)", lines: lines)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "creditcard")
-                            .font(.chat(.detail, weight: .medium))
-                        Text(cost)
-                            .font(.chat(.detail, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(color)
-                        if let quota {
-                            Text("/ \(quota)")
-                                .monospacedDigit()
-                                .foregroundStyle(SophiaTheme.secondaryText.opacity(0.75))
-                        }
-                        if let percent = value.usedPercent {
-                            Text(AIProviderUsageFormat.percent(percent, locale: locale)).monospacedDigit()
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(SophiaTheme.divider)
-                                Capsule()
-                                    .fill(color)
-                                    .frame(width: max(2, 38 * min(max(percent, 0), 100) / 100))
-                            }
-                            .frame(width: 38, height: 4)
-                        }
-                    }
-                    .font(.chat(.detail))
-                    .foregroundStyle(SophiaTheme.secondaryText)
+        if let cost {
+            let amount = quota.map { "\(cost) / \($0)" } ?? cost
+            Button {
+                var lines = ["\("本月已用".localizedForApp) \(amount)"]
+                if value.quota == nil {
+                    lines.append("额度处于特殊状态，仅显示已用金额".localizedForApp)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    "CodeBuddy \("本月已用".localizedForApp) \(cost)" + (quota.map { " / \($0)" } ?? "")
-                )
+                if let username = displayValue(value.username) { lines.append(username) }
+                detail = AIProviderUsageDetail(title: "CodeBuddy · \("本月".localizedForApp)", lines: lines)
+            } label: {
+                balance(title: "本月已用".localizedForApp, amount: amount, percent: value.usedPercent)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("CodeBuddy · \("本月已用".localizedForApp) \(amount)")
+            .accessibilityValue(value.usedPercent.map { AIProviderUsageFormat.percent($0, locale: locale) } ?? "")
+            .accessibilityHint("查看用量详情")
+            .accessibilityIdentifier("composer-codebuddy-spend")
+        } else {
+            Text("暂未提供用量")
+                .font(.chat(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
         }
     }
 
@@ -2419,10 +2383,10 @@ struct AIProviderUsageStrip<Actions: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .font(.chat(.compact, weight: .semibold))
+        .font(.chat(.detail, weight: .semibold))
         .foregroundStyle(tinted ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
         .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .padding(.vertical, 5)
         .background(tinted ? SophiaTheme.planBadgeBackground : SophiaTheme.elevated, in: Capsule())
         .accessibilityLabel("\("套餐".localizedForApp) \(value)")
     }
@@ -2498,6 +2462,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
             try Task.checkCancellation()
             guard requestIdentity == identity else { return }
             usage = response
+            if provider == .codex, response.codex == nil, !selectingAccount { showsCodexSheet = false }
             if (environmentID ?? "local") == "local" {
                 AIProviderUsageCache.setUsage(response, provider: provider, namespace: appModel.serverAddress)
             }
@@ -2510,11 +2475,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
         }
     }
 
-    private func usageColor(_ percent: Double) -> Color {
-        if percent >= 80 { return SophiaTheme.failed }
-        if percent >= 50 { return SophiaTheme.warning }
-        return SophiaTheme.success
-    }
+    private func usageColor(_ percent: Double) -> Color { QuotaMeter.color(percent) }
 
     private func windowLabel(_ window: AIProviderUsageWindow) -> String {
         let label = window.durationLabel

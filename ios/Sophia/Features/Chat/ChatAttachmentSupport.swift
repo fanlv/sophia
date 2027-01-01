@@ -410,8 +410,8 @@ struct ChatPendingAttachmentStrip: View {
                                     Image(systemName: "xmark")
                                         .font(.chat(.compact, weight: .bold))
                                         .foregroundStyle(SophiaTheme.primaryText)
-                                        .frame(width: 28, height: 28)
-                                        .background(.thinMaterial, in: Circle())
+                                        .frame(width: 22, height: 22)
+                                        .background(.ultraThinMaterial, in: Circle())
                                         .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())
                                 }
@@ -509,13 +509,13 @@ struct ChatPendingAttachmentStrip: View {
             }
 
             Text("编辑".localizedForApp)
-                .font(.chat(.detail, weight: .semibold))
+                .font(.chat(.compact, weight: .semibold))
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.66))
+                .padding(.vertical, 4)
+                .background(Color.black.opacity(0.56))
         }
-        .frame(width: 104, height: 104)
+        .frame(width: 80, height: 80)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)

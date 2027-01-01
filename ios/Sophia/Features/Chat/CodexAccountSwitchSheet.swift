@@ -77,7 +77,8 @@ struct CodexAccountSwitchSheet: View {
             selection: Binding(get: { "current" }, set: { id in Task { await activate(id) } }),
             accessibilityPrefix: "codex-account-switch-option",
             statusMessage: statusMessage,
-            dismissOnSelection: false
+            dismissOnSelection: false,
+            cardActionTitle: "切换".localized(in: locale)
         )
         .interactiveDismissDisabled(switching)
         .task(id: loadAttempt) { await load() }
@@ -103,10 +104,12 @@ struct CodexAccountSwitchSheet: View {
             id: rowID,
             title: title,
             detail: email,
-            footnote: current ? "当前使用".localizedForApp : nil,
+            status: current ? SophiaStatusIndicator(text: "当前使用".localizedForApp, tint: SophiaTheme.accentDeep) : nil,
             footnoteDetail: usageError,
             footnoteRetry: usageError != nil && !switching ? { retry() } : nil,
             disabled: switching || current,
+            detailTruncationMode: .middle,
+            systemImage: hasSubscription ? "person.fill" : "key.fill",
             supplementaryContent: AnyView(
                 usageSummary(read?.usage, rowID: rowID, hasSubscription: hasSubscription, failed: usageError != nil)
                     .task(id: request) {
@@ -117,26 +120,11 @@ struct CodexAccountSwitchSheet: View {
     }
 
     private func usageSummary(_ usage: CodexAIProviderUsage?, rowID: String, hasSubscription: Bool, failed: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(SophiaTheme.divider.opacity(0.7))
             if let usage {
-                let plan = AIProviderUsageFormat.codexPlan(usage.planType, locale: locale)
-                if plan != nil || usage.showsResetCredits {
-                    WrappingHStack(spacing: 8, rowAlignment: .center) {
-                        if let plan {
-                            Text(plan)
-                                .font(.sophia(.detail, weight: .semibold))
-                                .foregroundStyle(SophiaTheme.primaryText)
-                        }
-                        if usage.showsResetCredits {
-                            Text(AppLanguage.localizedFormat("重置卡 %d 张", usage.resetCredits))
-                        }
-                    }
-                }
-                if usage.hasQuotaDetails {
-                    CodexUsageIndicators(usage: usage, identifierPrefix: "codex-switch-quota-\(rowID)", style: .bar)
-                } else {
-                    Text("暂未提供用量")
-                }
+                CodexPlanLine(usage: usage, showsCredits: true)
+                CodexQuotaBreakdown(usage: usage, compact: true, identifier: "codex-switch-quota-\(rowID)")
             } else if failed {
                 Text("用量加载失败")
                     .foregroundStyle(SophiaTheme.failed)
@@ -229,5 +217,230 @@ struct CodexAccountSwitchSheet: View {
 
     private func present(_ error: Error, title: String) {
         failure = PresentedError(title: title, detail: (error as? APIError)?.detail ?? String(describing: error))
+    }
+}
+
+struct CodexUsageSheet: View {
+    let usage: CodexAIProviderUsage
+    let loading: Bool
+    let error: APIError?
+    let refresh: () -> Void
+    let switchAccount: (() -> Void)?
+
+    @State private var presentedError: PresentedError?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    CodexPlanLine(usage: usage, showsCredits: false)
+                    CodexQuotaBreakdown(usage: usage, compact: false, identifier: "codex-overview")
+                    if usage.showsResetCredits {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Label("重置卡", systemImage: "ticket")
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                                Spacer()
+                                Text("\(usage.resetCredits)").fontWeight(.semibold)
+                            }
+                            ForEach(Array((usage.resetCreditExpiries ?? []).enumerated()), id: \.offset) { _, expiry in
+                                Text(AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate(expiry, includesDate: true)))
+                                    .font(.sophia(.detail))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                            }
+                        }
+                        .padding(14)
+                        .background(SophiaTheme.surface, in: .rect(cornerRadius: 16))
+                        .accessibilityElement(children: .combine)
+                    }
+                    if let error {
+                        Button {
+                            presentedError = PresentedError(title: error.summary, detail: error.detail)
+                        } label: {
+                            Label("查看 AI 提供商用量错误", systemImage: "exclamationmark.triangle")
+                                .frame(minHeight: 44)
+                        }
+                        .foregroundStyle(SophiaTheme.failed)
+                        .accessibilityIdentifier("codex-overview-error")
+                    }
+                }
+                .font(.sophia(.regular))
+                .foregroundStyle(SophiaTheme.primaryText)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let switchAccount {
+                    Button(action: switchAccount) {
+                        Label("切换账号", systemImage: "arrow.left.arrow.right")
+                            .font(.sophia(.control, weight: .semibold))
+                            .foregroundStyle(SophiaTheme.accentDeep)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(SophiaTheme.planBadgeBackground, in: .rect(cornerRadius: 14))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .background(SophiaTheme.canvas)
+                    .accessibilityIdentifier("codex-overview-switch")
+                }
+            }
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("Codex 用量")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SophiaRefreshButton(isLoading: loading, action: refresh)
+                        .accessibilityIdentifier("codex-overview-refresh")
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        .sheet(item: $presentedError) { ErrorDetailView(error: $0) }
+    }
+}
+
+private struct CodexPlanLine: View {
+    @Environment(\.locale) private var locale
+    let usage: CodexAIProviderUsage
+    let showsCredits: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let plan = AIProviderUsageFormat.codexPlan(usage.planType, locale: locale) {
+                Text(plan)
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(SophiaTheme.planBadgeBackground, in: Capsule())
+            }
+            if showsCredits {
+                if usage.showsResetCredits {
+                    Spacer(minLength: 0)
+                    Label(AppLanguage.localizedFormat("重置卡 %d 张", usage.resetCredits), systemImage: "ticket")
+                }
+            } else if let email = AIProviderUsageFormat.trimmed(usage.email) {
+                Text(verbatim: email)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+        }
+        .font(.sophia(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+    }
+}
+
+private struct CodexQuotaBreakdown: View {
+    let usage: CodexAIProviderUsage
+    let compact: Bool
+    let identifier: String
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(spacing: compact ? 8 : 12) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            if usage.primaryWindow != nil || usage.secondaryWindow != nil {
+                layout {
+                    if let window = usage.primaryWindow { windowCard(window, key: "primary") }
+                    if let window = usage.secondaryWindow { windowCard(window, key: "secondary") }
+                }
+            }
+            if let spend = usage.spendLimit { spendingCard(spend) }
+            if !usage.hasQuotaDetails { Text("暂未提供用量") }
+        }
+        .monospacedDigit()
+        .font(.sophia(compact ? .compact : .detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+    }
+
+    private func windowCard(_ window: AIProviderUsageWindow, key: String) -> some View {
+        let percent = window.usedPercent
+        let remaining = AIProviderUsageFormat.percent(100 - percent, locale: locale)
+        let name = AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale)
+        return VStack(alignment: .leading, spacing: compact ? 5 : 10) {
+            if compact {
+                valueRow(name, value: AppLanguage.localizedFormat("剩余 %@", remaining))
+            } else {
+                Text(name).font(.sophia(.regular, weight: .medium))
+                remainingLabel(remaining, exhausted: percent >= 100)
+            }
+            QuotaMeter(percent: percent)
+            Text(AIProviderUsageFormat.usedLabel(AIProviderUsageFormat.percent(percent, locale: locale), locale: locale))
+            if let time = window.resetTimestamp {
+                resetTime(time)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compact ? 0 : 14)
+        .background(compact ? Color.clear : SophiaTheme.surface, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("\(identifier)-\(key)")
+    }
+
+    private func spendingCard(_ spend: CodexAIProviderSpendLimit) -> some View {
+        let display = CodexSpendDisplay(spend, locale: locale)
+        let used = AIProviderUsageFormat.codexSpendUsed(spend)
+        let remaining = spend.remaining ?? spend.limit.flatMap { limit in used.map { max(0, limit - $0) } }
+        let title = spend.reached == true ? display.title : "个人支出".localized(in: locale)
+        let percent = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
+        return VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+            valueRow(title, value: percent ?? "")
+            if let remaining {
+                let balance = AIProviderUsageFormat.codexSpendAmount(remaining, unit: spend.unit, locale: locale)
+                remainingLabel(balance, exhausted: spend.reached == true || remaining <= 0)
+            }
+            if let percent = display.usedPercent { QuotaMeter(percent: percent) }
+            if used != nil && spend.limit != nil {
+                valueRow("已用".localized(in: locale), value: display.summary)
+            } else if used != nil || spend.limit != nil {
+                Text(display.summary)
+            } else if display.usedPercent == nil && remaining == nil {
+                Text("暂未提供用量")
+            }
+            if let time = spend.resetAt, time > 0 { resetTime(time) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compact ? 0 : 16)
+        .background(compact ? Color.clear : SophiaTheme.surface, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("\(identifier)-spend")
+    }
+
+    private func remainingLabel(_ value: String, exhausted: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("剩余").fixedSize()
+            Text(value)
+                .font(.sophia(compact ? .regular : .display, weight: .semibold))
+                .foregroundStyle(exhausted ? SophiaTheme.failed : SophiaTheme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLanguage.localizedFormat("剩余 %@", value))
+    }
+
+    private func valueRow(_ name: String, value: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                Text(name)
+                Spacer(minLength: 0)
+                Text(value).fontWeight(.medium).foregroundStyle(SophiaTheme.primaryText)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(value).fontWeight(.medium).foregroundStyle(SophiaTheme.primaryText)
+            }
+        }
+    }
+
+    private func resetTime(_ time: Int64) -> some View {
+        Label(AppLanguage.localizedFormat("%@ 重置", AIProviderUsageFormat.quotaDate(time, includesDate: true)),
+              systemImage: "clock")
+            .font(.sophia(.compact))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

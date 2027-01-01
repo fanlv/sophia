@@ -162,7 +162,7 @@ struct SystemResourcesCard: View {
                 ForEach(metrics, id: \.icon) { metric in
                     let usage = metric.usage ?? 0
                     HStack(spacing: 3) {
-                        UsageRing(percent: usage, color: usageColor(usage), diameter: 20) {
+                        UsageRing(percent: usage, color: usageColor(usage), diameter: placement == .composer ? 18 : 20) {
                             Image(systemName: metric.icon)
                                 .resizable()
                                 .scaledToFit()
@@ -183,8 +183,8 @@ struct SystemResourcesCard: View {
                         .foregroundStyle(SophiaTheme.failed)
                 }
             }
-            .frame(minWidth: 44, minHeight: placement == .composer && !showsPercentages ? 30 : 44)
-            .contentShape(.interaction, Rectangle().inset(by: placement == .composer && !showsPercentages ? -7 : 0))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("机器资源")

@@ -1399,6 +1399,8 @@ struct JobChatView<HomeActions: View>: View {
                 }
 
                 ChatComposerToolbar {
+                    if resumeSessionID == nil { composerContext } else { sessionDestination }
+                } machine: {
                     if resumeSessionID == nil, route.summary.mode != "graph", appModel.can("job.execute") {
                         ChatExecutionEnvironmentControls(
                             environments: environments,
@@ -1407,8 +1409,6 @@ struct JobChatView<HomeActions: View>: View {
                         )
                         .disabled(chat.loading || changingACPConfiguration)
                     }
-                    if resumeSessionID == nil { composerContext } else { sessionDestination }
-
                     if appModel.can("stats.read") {
                         SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
                     }

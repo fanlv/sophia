@@ -196,8 +196,7 @@ struct ExecutionEnvironmentPicker: View {
             } label: {
                 if usesComposerStyle {
                     ComposerMetadataChip(icon: ExecutionEnvironmentIcon.symbol(for: displayedID, environment: selected),
-                                         text: selectionName, accessibilityLabel: title.localizedForApp)
-                        .chatComposerTapTarget()
+                                         text: selectionName, accessibilityLabel: title.localizedForApp, isPicker: true)
                 } else {
                     triggerLabel
                 }

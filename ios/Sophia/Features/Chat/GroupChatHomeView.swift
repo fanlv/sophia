@@ -1477,15 +1477,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
             .compactMap(\.finishedAt).max()
         return ChatComposerToolbar {
-            Group {
-                ChatExecutionEnvironmentControls(
-                    environments: environments,
-                    selection: Binding(get: { environmentSelection }, set: selectEnvironment),
-                    defaultEnvironmentID: defaultEnvironmentID, identifier: "group-chat-execution-environment",
-                    usesReplyDefault: reply != nil
-                )
-                composerConfiguration
-            }
+            composerConfiguration.disabled(isSending)
+        } machine: {
+            ChatExecutionEnvironmentControls(
+                environments: environments,
+                selection: Binding(get: { environmentSelection }, set: selectEnvironment),
+                defaultEnvironmentID: defaultEnvironmentID, identifier: "group-chat-execution-environment",
+                usesReplyDefault: reply != nil
+            )
             .disabled(isSending)
             if model.can("stats.read") {
                 SystemResourcesCard(environmentID: statsEnvironmentID, placement: .composer)

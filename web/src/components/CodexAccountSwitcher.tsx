@@ -165,7 +165,7 @@ function CodexAccountSwitchDialog({ environmentId, onClose }: { environmentId: s
                 <strong>{name}</strong>
                 {account.email && account.email !== name && <small>{account.email}</small>}
               </span>
-              {active && <span className="codex-switch-current">{label('active')}</span>}
+              <span className="codex-switch-status">{label(active ? 'active' : 'switch')}</span>
             </button>
             <div className="codex-switch-usage">
               <CodexSwitchAccountUsage accountId={active ? undefined : account.id}

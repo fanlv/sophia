@@ -220,6 +220,29 @@
     border-top: 1px solid var(--border);
   }
 
+  .chat-composer-toolbar .chat-model-configuration > .model-tag {
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  .chat-composer-toolbar .chat-model-configuration > .model-tag > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+    line-height: 1.35;
+  }
+
+  .chat-composer-toolbar .chat-model-configuration > .model-tag::before {
+    height: 100%;
+    background: transparent;
+  }
+
+  .chat-composer-toolbar > .ai-provider-usage-inline {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    padding-inline: 6px;
+    border-radius: 14px;
+  }
+
   .chat-composer-toolbar .send-btn {
     border-radius: 50%;
   }

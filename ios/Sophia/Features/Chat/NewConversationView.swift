@@ -369,6 +369,15 @@ struct NewConversationView: View {
             }
 
             ChatComposerToolbar {
+                VStack(alignment: .leading, spacing: 0) {
+                    configurationControls
+                    HStack(spacing: 10) {
+                        ChatComposerDurationChip(label: "0ms")
+                        ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
+                    }
+                    .padding(.bottom, 6)
+                }
+            } machine: {
                 ChatExecutionEnvironmentControls(
                     environments: environments,
                     selection: Binding(get: { environmentSelection }, set: { id in
@@ -378,10 +387,6 @@ struct NewConversationView: View {
                     }),
                     defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment"
                 )
-                configurationControls
-                ChatComposerDurationChip(label: "0ms")
-                ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
-
                 if model.can("stats.read") {
                     SystemResourcesCard(environmentID: environmentID, placement: .composer)
                 }

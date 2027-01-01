@@ -25,7 +25,7 @@ import {
 import { CodexUsageIndicators } from './CodexUsageIndicators';
 import { CodexAccountSwitcher } from './CodexAccountSwitcher';
 import { RefreshButton } from './RefreshButton';
-import { HoverTip, UsageErrorTip, UsageRing } from './UsageRing';
+import { HoverTip, UsageBar, UsageErrorTip, UsageRing } from './UsageRing';
 import './AIProviderUsageCard.css';
 
 interface AIProviderUsageCardProps {
@@ -57,6 +57,27 @@ function formatCNY(n: number): string {
   return Number.isInteger(n)
     ? n.toLocaleString()
     : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function CodeBuddyBalance({ usage }: { usage: CodeBuddyUsage }) {
+  const { t, i18n } = useTranslation();
+  const used = usage.cost != null ? `¥${formatCNY(usage.cost)}` : usage.cost_text;
+  const total = usage.quota != null ? `¥${formatCNY(usage.quota)}` : usage.quota_text;
+  const amount = [used, total].filter(Boolean).join(' / ');
+  const percent = usage.used_percent == null ? null
+    : new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'percent', maximumFractionDigits: 1 }).format(usage.used_percent / 100);
+  return (
+    <HoverTip tip={<>
+      <span className="usage-tip-line usage-tip-head">{t('aiProviderUsage.codebuddyUsed', { used, total })}</span>
+      {usage.quota == null && <span className="usage-tip-line">{t('aiProviderUsage.codebuddyQuotaUnavailable')}</span>}
+      {usage.username && <span className="usage-tip-line">{usage.username}</span>}
+    </>}>
+      <span className="usage-balance" data-testid="codebuddy-usage">
+        <UsageBar label={t('aiProviderUsage.monthToDate')} value={[amount, percent].filter(Boolean).join(' · ')}
+          percent={usage.used_percent ?? undefined} />
+      </span>
+    </HoverTip>
+  );
 }
 
 function UsageErrorIndicator({ message }: { message: string }) {
@@ -450,33 +471,7 @@ function AIProviderQuotaCard({ provider, environmentId, refreshKey, showPercenta
           </HoverTip>
         </>
       ) : provider === 'codebuddy' && codebuddy ? (
-        <>
-          <HoverTip
-            tip={
-              <>
-                <span className="usage-tip-line usage-tip-head">
-                  {t('aiProviderUsage.codebuddyUsed', {
-                    used: codebuddy.cost != null ? `¥${formatCNY(codebuddy.cost)}` : codebuddy.cost_text,
-                    total: codebuddy.quota != null ? `¥${formatCNY(codebuddy.quota)}` : codebuddy.quota_text,
-                  })}
-                </span>
-                {codebuddy.quota == null && (
-                  <span className="usage-tip-line">{t('aiProviderUsage.codebuddyQuotaUnavailable')}</span>
-                )}
-                {codebuddy.username && <span className="usage-tip-line">{codebuddy.username}</span>}
-              </>
-            }
-          >
-            <span className="usage-inline-metric usage-codebuddy" data-testid="codebuddy-usage">
-              <b className={codebuddy.used_percent != null ? pctClass(codebuddy.used_percent) : ''}>
-                {codebuddy.cost != null ? `¥${formatCNY(codebuddy.cost)}` : codebuddy.cost_text}
-              </b>
-              <span className="usage-qoder-total">
-                / {codebuddy.quota != null ? `¥${formatCNY(codebuddy.quota)}` : codebuddy.quota_text}
-              </span>
-            </span>
-          </HoverTip>
-        </>
+        <CodeBuddyBalance usage={codebuddy} />
       ) : provider === 'kimi' && kimi ? (
         <>
           {[kimi.weekly, kimi.five_hour].map((window, index) => {
