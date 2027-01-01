@@ -816,6 +816,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
               <span className="group-chat-reply-label">
                 {row.agent.name && `${row.agent.name} · `}
                 <ReplyExecutionEnvironment id={replyEnvironmentId}
+                  manusEnvironment={row.manusEnvironment ?? (row.aiProviderId === 'manus' ? '' : undefined)}
                   environment={environments.find(environment => environment.id === replyEnvironmentId)} />
                 {configuration && ` · ${configuration}`}
               </span>

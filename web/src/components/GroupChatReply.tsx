@@ -45,6 +45,7 @@ export interface GroupMessage {
   fileAttachments?: FileAttachment[];
   handoffPrompt?: HandoffPromptReference;
   aiProviderId?: string;
+  manusEnvironment?: string;
   modelId?: string;
   thoughtLevel?: string;
   startedAt?: number;

@@ -578,8 +578,12 @@ struct ChatReplyProvider: View {
                 )
             ].compactMap { $0 }.joined(separator: " · ")
             let environmentID = identity.environmentID ?? "local"
-            let name = environment?.displayName ?? (environmentID == "local" ? "本机" : "未知环境").localizedForApp
-            let icon = Image(systemName: ExecutionEnvironmentIcon.symbol(for: environmentID, environment: environment))
+            let manus = identity.manusEnvironment ?? (identity.aiProviderReference == "manus" ? "" : nil)
+            let name = manus.map { $0.isEmpty ? "未知环境".localizedForApp : $0 }
+                ?? environment?.displayName ?? (environmentID == "local" ? "本机" : "未知环境").localizedForApp
+            let symbol = manus.map { $0.contains(" • ") ? "desktopcomputer" : "cloud" }
+                ?? ExecutionEnvironmentIcon.symbol(for: environmentID, environment: environment)
+            let icon = Image(systemName: symbol)
             let agentName = agent?.name ?? ""
             let agentPrefix = agentName.isEmpty ? "" : "\(agentName) · "
             Text("\(agentPrefix)\(icon) \(name) · \(configuration)")

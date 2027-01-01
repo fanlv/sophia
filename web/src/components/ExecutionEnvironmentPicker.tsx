@@ -70,8 +70,19 @@ export function ExecutionEnvironmentIconPicker({ id, environment, disabled, onCh
   );
 }
 
-export function ReplyExecutionEnvironment({ id, environment }: { id: string; environment?: ExecutionEnvironment }) {
+export function ReplyExecutionEnvironment({ id, environment, manusEnvironment }: {
+  id: string;
+  environment?: ExecutionEnvironment;
+  manusEnvironment?: string;
+}) {
   const { t } = useTranslation();
+  if (manusEnvironment !== undefined) {
+    const Icon = manusEnvironment.includes(' • ') ? Monitor : Cloud;
+    return <span className="assistant-reply-environment" title={t('chat.manusDevice')}>
+      <Icon className="execution-environment-icon" strokeWidth={1.7} aria-hidden="true" />
+      {manusEnvironment || t('executionEnvironments.unknown')}
+    </span>;
+  }
   const name = id === 'local' ? t('executionEnvironments.local') : environment?.name || t('executionEnvironments.unknown');
   return <span className="assistant-reply-environment">
     <ExecutionEnvironmentIcon id={id} environment={environment} />{name}

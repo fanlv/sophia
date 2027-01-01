@@ -31,6 +31,7 @@ type Service interface {
 	// UpdateACPThoughtLevel is the thought_level counterpart to UpdateACPMode.
 	UpdateACPThoughtLevel(sid, acpThoughtLevel string) error
 	UpdateAgentInstructionsSession(sid, acpSessionID string) error
+	UpdateManusEnvironment(sid, name string) error
 	UpdateManusPlan(sid string, plan []model.ManusPlanEntry) error
 	ManusPlan(sid string) []model.ManusPlanEntry
 	// UpdateTitle atomically sets Title + UpdatedAt and persists.

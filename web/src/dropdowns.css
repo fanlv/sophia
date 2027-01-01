@@ -217,6 +217,10 @@ button.model-tag {
   scroll-padding-top: 60px;
 }
 
+.chat-model-configuration-device .configuration-picker-menu {
+  width: min(28rem, calc(100vw - 24px));
+}
+
 .chat-model-configuration .mobile-dropdown-sheet {
   max-height: 65dvh;
   scroll-padding-top: 60px;
@@ -379,6 +383,11 @@ button.model-dropdown-item:focus-visible {
 .model-dropdown-provider {
   font-size: var(--text-caption);
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.chat-model-configuration-device .model-dropdown-name {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 

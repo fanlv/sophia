@@ -2193,6 +2193,7 @@ struct SessionMessagesResponse: Decodable, Sendable {
     let workdir: String?
     let acpMode: String?
     let acpThoughtLevel: String?
+    let manusEnvironment: String?
     let aiProviders: [String: AIProviderDisplayInfo]?
     let page: MessagePageInfo?
 }
@@ -2297,6 +2298,7 @@ struct ChatReplyIdentity: Hashable, Sendable {
     let modelID: String?
     let thoughtLevelID: String?
     var environmentID: String? = nil
+    var manusEnvironment: String? = nil
 }
 
 struct ChatMessage: Identifiable, Hashable, Sendable {
@@ -2553,6 +2555,7 @@ struct ServerEventValue: Decodable, Sendable {
     let version: Int64?
     let roundUsage: RoundUsage?
     let handoffPrompt: HandoffPromptReference?
+    let manusEnvironment: String?
 }
 
 struct CreateJobResponse: Decodable, Sendable {
@@ -2798,6 +2801,7 @@ struct GroupChatMessage: Codable, Identifiable, Equatable, Sendable {
     let imageUrls: [String]?
     let fileAttachments: [FileAttachment]?
     let aiProviderId: String?
+    let manusEnvironment: String?
     let modelId: String?
     let thoughtLevel: String?
     let startedAt: Int64?
@@ -2825,7 +2829,7 @@ struct GroupChatMessage: Codable, Identifiable, Equatable, Sendable {
         case messageID = "id"
         case jobId, sessionId, agentId, workdir, environmentId, title, agent, timestamp, role, content
         case questionId, question, replyTo, replyToSessionId, quote, state, error, imageUrls, fileAttachments
-        case aiProviderId, modelId, thoughtLevel, startedAt, finishedAt, roundUsage, tokenUsage, replying, activity, references
+        case aiProviderId, manusEnvironment, modelId, thoughtLevel, startedAt, finishedAt, roundUsage, tokenUsage, replying, activity, references
         case handoffPrompt
     }
 }

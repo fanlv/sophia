@@ -634,7 +634,10 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const [sessionLoadErrors, setSessionLoadErrors] = useState<Map<string, string>>(new Map());
 
   // Per-session AI Provider metadata for the historical replies.
-  const sessionMetaMapRef = useRef<Map<string, { modelId: string | null; type: string | null; acpThoughtLevel: string | null; environmentId?: string; workdir?: string }>>(new Map());
+  const sessionMetaMapRef = useRef<Map<string, {
+    modelId: string | null; type: string | null; acpThoughtLevel: string | null;
+    environmentId?: string; workdir?: string; manusEnvironment?: string;
+  }>>(new Map());
   // Stable identity on purpose: consumers put this in effect dependency lists
   // (JobChat resolves historical AI Provider references from it). A fresh closure per
   // render re-fires those effects on every render, and one of them fetches —
@@ -1095,12 +1098,14 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         if (!isGraph && event.sessionId && (event.aiProviderId || event.environmentId)) {
           const sid = event.sessionId;
           const previous = sessionMetaMapRef.current.get(sid);
+          const type = event.aiProviderId ?? previous?.type ?? null;
           const meta = {
-            type: event.aiProviderId ?? previous?.type ?? null,
+            type,
             modelId: event.modelId ?? previous?.modelId ?? null,
             acpThoughtLevel: event.acpThoughtLevel ?? previous?.acpThoughtLevel ?? null,
             environmentId: event.environmentId ?? previous?.environmentId,
             workdir: event.workdir ?? previous?.workdir,
+            manusEnvironment: !isPublic && type === 'manus' ? previous?.manusEnvironment ?? '' : undefined,
           };
           sessionMetaMapRef.current.set(sid, meta);
           const sessionIds = historySessionIdsRef.current;
@@ -1436,6 +1441,16 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         break;
 
       case EventTypeEnum.CUSTOM:
+        if (event.name === 'manus_environment') {
+          const name = (event.value as { manusEnvironment?: unknown } | undefined)?.manusEnvironment;
+          if (!isPublic && typeof name === 'string') {
+            const previous = sessionMetaMapRef.current.get(event.sessionId);
+            sessionMetaMapRef.current.set(event.sessionId, {
+              modelId: null, acpThoughtLevel: null, ...previous, type: 'manus', manusEnvironment: name,
+            });
+          }
+          break;
+        }
         if (event.name === 'manus_changed') {
           setManusRevision(n => n + 1);
           break;
@@ -1566,12 +1581,15 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       }
 
       if (isCurrentJob() && (!beforeCursor || !sessionMetaMapRef.current.has(sid))) {
+        const previous = sessionMetaMapRef.current.get(sid);
         sessionMetaMapRef.current.set(sid, {
           modelId: data.modelId || null,
           type: data.type || null,
           acpThoughtLevel: data.acpThoughtLevel || null,
           environmentId: data.messages?.[0]?.environmentId,
           workdir: data.workdir,
+          manusEnvironment: isPublic ? undefined : data.manusEnvironment || previous?.manusEnvironment ||
+            (data.type === 'manus' ? '' : undefined),
         });
       }
 

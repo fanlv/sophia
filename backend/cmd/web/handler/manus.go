@@ -9,14 +9,65 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/workdir"
 	"github.com/fanlv/sophia/backend/services/agent"
+	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
+	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/auth"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/services/session"
 	"github.com/fanlv/sophia/backend/types/agui"
 	"github.com/fanlv/sophia/backend/types/model"
 )
+
+// An empty name means Manus did not provide a device name for this session.
+func (h *Handler) manusEnvironment(s *model.Session) *string {
+	if s == nil || firstNonEmptyString(s.AIProviderID, s.Type) != "manus" {
+		return nil
+	}
+	name := h.manusEnvironmentName(s)
+	return &name
+}
+
+func (h *Handler) manusEnvironmentName(s *model.Session) string {
+	if s.ManusEnvironment != "" {
+		return s.ManusEnvironment
+	}
+	// Older sessions saved only the adapter's opaque mode ID.
+	if s.ACPMode == "sandbox" {
+		return model.ManusSandboxName
+	}
+	if s.ACPMode == "" || h.settingsService == nil || h.sessionEnvironment(s) != model.LocalEnvironmentID {
+		return ""
+	}
+	provider, ok := catalog.FindBuiltinByID("manus")
+	if !ok {
+		return ""
+	}
+	entry, ok := probe.CachedAIProviderValidation("manus", catalog.BindingForBuiltin(provider).Revision, h.settingsService.GetACPEnvVersion("manus"))
+	if ok && entry.Modes != nil {
+		for _, mode := range entry.Modes.AvailableModes {
+			if mode.Id == s.ACPMode {
+				return model.ManusEnvironmentName(mode.Name)
+			}
+		}
+	}
+	return ""
+}
+
+func (h *Handler) reportManusEnvironment(ctx context.Context, s *model.Session, ss session.Service, name string) {
+	if name == "" {
+		name = h.manusEnvironmentName(s)
+	} else if err := ss.UpdateManusEnvironment(s.ID, name); err != nil {
+		logger.Warnf(ctx, "[manus] save execution environment: sessionId=%s err=%v", s.ID, err)
+	}
+	h.jobService.Publish(s.JobID, &model.CustomEvent{
+		BaseEvent: model.BaseEvent{Type: model.EventTypeCustom, JobID: s.JobID, SessionID: s.ID, Timestamp: time.Now().UnixMilli()},
+		Name:      model.CustomNameManusEnvironment,
+		Value:     map[string]string{"manusEnvironment": name},
+	})
+}
 
 func (h *Handler) manusTurn(ctx context.Context, s *model.Session, ss session.Service, handler agui.EventHandler, projectID string) *pkgacp.ManusTurn {
 	// Send only invalidations over the existing stream. The decision ID and

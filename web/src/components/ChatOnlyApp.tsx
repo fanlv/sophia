@@ -166,6 +166,7 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
     </header>
     <MessageList messages={chat.messages} isLoading={chat.isLoading} agent={chat.jobAgent}
       timelineSessionId={chat.timelineSessionId} activeRoundStartedAt={chat.roundStartedAt}
+      resolveSessionLocation={sessionId => ({ manusEnvironment: chat.getSessionMeta(sessionId)?.manusEnvironment })}
       scrollContextKey={jobID} hasMoreEarlier={chat.hasMoreEarlierMessages} onNeedEarlier={chat.loadEarlierMessages}
       messageTarget={messageTarget} />
     {chat.timelineSessionId && chat.sessionType === 'manus' && (

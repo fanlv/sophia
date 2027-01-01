@@ -368,6 +368,22 @@ func (m *serviceImpl) ManusPlan(sid string) []model.ManusPlanEntry {
 	return s.ManusPlan
 }
 
+func (m *serviceImpl) UpdateManusEnvironment(sid, name string) error {
+	state := m.persistState(sid)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	cp, ok := m.snapshot(sid)
+	if !ok || state.deleted || cp.ManusEnvironment == name {
+		return nil
+	}
+	cp.ManusEnvironment = name
+	if err := m.repo.Save(sid, &cp); err != nil {
+		return err
+	}
+	m.commit(sid, func(s *model.Session) { s.ManusEnvironment = name })
+	return nil
+}
+
 func (m *serviceImpl) UpdateManusPlan(sid string, plan []model.ManusPlanEntry) error {
 	state := m.persistState(sid)
 	state.mu.Lock()

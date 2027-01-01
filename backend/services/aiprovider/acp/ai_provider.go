@@ -83,6 +83,8 @@ type ACPAIProvider struct {
 	// SetSessionConfigOption keyed by this id. Empty when the AI Provider advertises
 	// no mode config option, in which case the fallback is disabled.
 	modeConfigID string
+	// manusEnvironment is the display name of the selected Manus execution device.
+	manusEnvironment string
 
 	// promptUsage tracks the ACP session-cumulative counters last observed by
 	// Sophia. Run is serialized by runSem, but the cursor lives under mu with
@@ -256,6 +258,7 @@ func NewACPAIProvider(ctx context.Context, store SessionStore, sessionID, aiProv
 	// Neither thought_level nor (on some backends) mode has a usable dedicated
 	// RPC.
 	var thoughtLevelConfigID, modeConfigID string
+	var manusEnvironment string
 	if existingACPSession != "" {
 		acpSessionID = pkgacp.SessionID(existingACPSession)
 		var sessResp *pkgacp.SessionResponse
@@ -280,6 +283,7 @@ func NewACPAIProvider(ctx context.Context, store SessionStore, sessionID, aiProv
 		}
 		thoughtLevelConfigID = thoughtLevelConfigIDFromSession(sessResp)
 		modeConfigID = modeConfigIDFromSession(sessResp)
+		manusEnvironment = manusEnvironmentFromSession(sessResp)
 		if drifted {
 			// The restore kept the subprocess's own conversation as the
 			// source of truth; disk moved outside ACP Runs since the last
@@ -304,6 +308,7 @@ func NewACPAIProvider(ctx context.Context, store SessionStore, sessionID, aiProv
 		acpSessionID = pkgacp.SessionID(sessResp.SessionID)
 		thoughtLevelConfigID = thoughtLevelConfigIDFromSession(sessResp)
 		modeConfigID = modeConfigIDFromSession(sessResp)
+		manusEnvironment = manusEnvironmentFromSession(sessResp)
 
 		// Freshly-minted subprocess session: its "synced point" is the
 		// current disk snapshot. Persist both id and fingerprint
@@ -329,6 +334,7 @@ func NewACPAIProvider(ctx context.Context, store SessionStore, sessionID, aiProv
 		workdir:              workdir,
 		thoughtLevelConfigID: thoughtLevelConfigID,
 		modeConfigID:         modeConfigID,
+		manusEnvironment:     manusEnvironment,
 		sessionStore:         store,
 		sessionID:            sessionID,
 		runSem:               make(chan struct{}, 1),
@@ -574,6 +580,7 @@ func (a *ACPAIProvider) reconnect(ctx context.Context, report PhaseReporter, old
 	a.currentThoughtLevel = ""
 	a.thoughtLevelConfigID = thoughtLevelConfigID
 	a.modeConfigID = modeConfigID
+	a.manusEnvironment = manusEnvironmentFromSession(sessResp)
 	a.mu.Unlock()
 
 	return conn, newSessionID, nil
@@ -687,6 +694,7 @@ func (a *ACPAIProvider) restoreACPSession(ctx context.Context) error {
 	a.currentThoughtLevel = ""
 	a.thoughtLevelConfigID = thoughtLevelConfigID
 	a.modeConfigID = modeConfigID
+	a.manusEnvironment = manusEnvironmentFromSession(sessResp)
 	a.mu.Unlock()
 	a.storeFingerprint(fp)
 	logger.Infof(ctx, "[acp] restored subprocess session via %s: sessionId=%s old=%s restored=%s syncedCount=%d syncedHash=%s", restoreMethod, a.sessionID, oldSession, restoredSession, fp.Count, fp.Hash)
@@ -703,8 +711,9 @@ type PhaseReporter func(phase, detail string)
 
 // Handoff supplies the first prompt after a provider switch and optionally records it.
 type Handoff struct {
-	Manus             *pkgacp.ManusTurn
-	ProviderAccountID string
+	Manus                  *pkgacp.ManusTurn
+	ProviderAccountID      string
+	ReportManusEnvironment func(context.Context, string)
 	// PrepareAttachments builds a transient copy without modifying persisted messages.
 	PrepareAttachments func(context.Context, []*chatmessage.Message, *pkgacp.Conn) ([]*chatmessage.Message, []pkgacp.PromptFile, error)
 	LoadPrompt         func(context.Context, []*chatmessage.Message) (string, error)
@@ -947,6 +956,12 @@ func (a *ACPAIProvider) Run(
 	}
 	a.runUsingSession.Store(true)
 	defer a.runUsingSession.Store(false)
+	if handoff.ReportManusEnvironment != nil {
+		a.mu.RLock()
+		name := a.manusEnvironment
+		a.mu.RUnlock()
+		handoff.ReportManusEnvironment(runCtx, name)
+	}
 	releaseSessionSetup()
 
 	// The current turn may also be rendered inside a handoff. Prepare its
@@ -1851,6 +1866,7 @@ func (a *ACPAIProvider) setMode(ctx context.Context, mode string) (*pkgacp.Sessi
 	}
 	a.mu.Lock()
 	a.currentMode = mode
+	a.manusEnvironment = manusEnvironmentFromSession(resp)
 	a.mu.Unlock()
 	logger.Debugf(ctx, "[acp] set mode: acpSession=%s mode=%s", acpSession, mode)
 	return resp, nil

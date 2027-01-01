@@ -26,27 +26,28 @@ import (
 
 type groupChatMessage struct {
 	model.HistoryMessage
-	JobID         string                 `json:"jobId"`
-	SessionID     string                 `json:"sessionId"`
-	AgentID       string                 `json:"agentId"`
-	EnvironmentID string                 `json:"environmentId,omitempty"`
-	Workdir       string                 `json:"workdir"`
-	Title         string                 `json:"title"`
-	Agent         model.JobAgentIdentity `json:"agent"`
-	AIProviderID  string                 `json:"aiProviderId,omitempty"`
-	ModelID       string                 `json:"modelId,omitempty"`
-	ThoughtLevel  string                 `json:"thoughtLevel,omitempty"`
-	QuestionID    string                 `json:"questionId,omitempty"`
-	Question      string                 `json:"question,omitempty"`
-	ReplyTo       string                 `json:"replyTo,omitempty"`
-	Quote         string                 `json:"quote,omitempty"`
-	State         string                 `json:"state,omitempty"`
-	Error         string                 `json:"error,omitempty"`
-	Timestamp     int64                  `json:"timestamp"`
-	Activity      []groupChatActivity    `json:"activity,omitempty"`
-	References    []string               `json:"references,omitempty"`
-	Replying      bool                   `json:"replying,omitempty"`
-	TokenUsage    *model.TokenUsage      `json:"tokenUsage,omitempty"`
+	JobID            string                 `json:"jobId"`
+	SessionID        string                 `json:"sessionId"`
+	AgentID          string                 `json:"agentId"`
+	EnvironmentID    string                 `json:"environmentId,omitempty"`
+	Workdir          string                 `json:"workdir"`
+	Title            string                 `json:"title"`
+	Agent            model.JobAgentIdentity `json:"agent"`
+	AIProviderID     string                 `json:"aiProviderId,omitempty"`
+	ManusEnvironment *string                `json:"manusEnvironment,omitempty"`
+	ModelID          string                 `json:"modelId,omitempty"`
+	ThoughtLevel     string                 `json:"thoughtLevel,omitempty"`
+	QuestionID       string                 `json:"questionId,omitempty"`
+	Question         string                 `json:"question,omitempty"`
+	ReplyTo          string                 `json:"replyTo,omitempty"`
+	Quote            string                 `json:"quote,omitempty"`
+	State            string                 `json:"state,omitempty"`
+	Error            string                 `json:"error,omitempty"`
+	Timestamp        int64                  `json:"timestamp"`
+	Activity         []groupChatActivity    `json:"activity,omitempty"`
+	References       []string               `json:"references,omitempty"`
+	Replying         bool                   `json:"replying,omitempty"`
+	TokenUsage       *model.TokenUsage      `json:"tokenUsage,omitempty"`
 
 	ReplyToSessionID string `json:"replyToSessionId,omitempty"`
 }
@@ -457,6 +458,7 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 			sessionBase.Workdir = firstNonEmptyString(session.Workdir, base.Workdir)
 			sessionBase.EnvironmentID = firstNonEmptyString(session.EnvironmentID, base.EnvironmentID)
 			sessionBase.AIProviderID = firstNonEmptyString(session.AIProviderID, session.Type)
+			sessionBase.ManusEnvironment = h.manusEnvironment(session)
 			sessionBase.ModelID = session.ModelID
 			sessionBase.ThoughtLevel = session.ACPThoughtLevel
 			if showHandoffPrompts && session.CarryConversationContext {

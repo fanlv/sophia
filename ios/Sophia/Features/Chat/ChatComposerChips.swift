@@ -658,7 +658,7 @@ struct ChatModelConfigurationPicker: View {
             case .aiProvider: "AI 提供商"
             case .model: "模型"
             case .thoughtLevel: "思考等级"
-            case .manusDevice: "Manus 执行设备"
+            case .manusDevice: "Manus 执行环境"
             }
         }
     }
@@ -691,11 +691,32 @@ struct ChatModelConfigurationPicker: View {
     static func manusDevice(_ provider: AIProviderSummary?, selection: Binding<ManusDeviceSelection>,
                             scope: ManusDeviceSelection.Scope) -> Section? {
         guard let provider, let id = provider.manusDeviceID(selection.wrappedValue.selectedID(in: scope)),
-              let choices = provider.modes?.availableModes else { return nil }
+              let modes = provider.modes?.availableModes else { return nil }
+        let separator = " · "
+        let desktopPrefix = "Desktop\(separator)"
+        let cloudPrefix = "Cloud Computer\(separator)"
+        let choices = modes.map { mode in
+            var name = mode.name
+            if name.hasPrefix(desktopPrefix) {
+                let device = name.dropFirst(desktopPrefix.count)
+                if let divider = device.range(of: separator) {
+                    name = String(device[..<divider.lowerBound])
+                    let path = device[divider.upperBound...]
+                    if let folder = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last {
+                        name += " • \(folder)"
+                    }
+                } else {
+                    name = String(device)
+                }
+            } else if name.hasPrefix(cloudPrefix) {
+                name = String(name.dropFirst(cloudPrefix.count))
+            }
+            return SophiaChoice(id: mode.id, title: name)
+        }
         return Section(
             selection: id,
-            name: choices.first { $0.id == id }?.name,
-            choices: choices.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.description) },
+            name: choices.first { $0.id == id }?.title,
+            choices: choices,
             select: { selection.wrappedValue = ManusDeviceSelection(scope: scope, deviceID: $0) }
         )
     }

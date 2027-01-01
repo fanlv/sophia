@@ -587,6 +587,7 @@ func (h *Handler) JobEvents(ctx context.Context, c *app.RequestContext) {
 				case *model.CustomEvent:
 					switch event.Name {
 					case model.CustomNameRoundUsage, model.CustomNameTokenUsage,
+						model.CustomNameManusEnvironment,
 						model.CustomNameJobTitleGenerationFailed, model.CustomNameJobTitleGenerationErrorCleared:
 						if entry.Seq > 0 {
 							reader.Ack(entry.Seq)

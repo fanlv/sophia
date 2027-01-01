@@ -181,6 +181,7 @@ func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 		response.Workdir = s.Workdir
 		response.ACPMode = s.ACPMode
 		response.ACPThoughtLevel = s.ACPThoughtLevel
+		response.ManusEnvironment = h.manusEnvironment(s)
 		if !page.HasMore && sessionIndex > 0 {
 			if previous, exists := sessions.Get(sessionIDs[sessionIndex-1]); exists {
 				handoff := h.providerHandoff(ctx, previous, s)
@@ -279,14 +280,15 @@ func (h *Handler) GetSessionMessages(ctx context.Context, c *app.RequestContext)
 	}
 
 	h.writeMessageHistory(ctx, c, model.GetMessagesResponse{
-		ModelID:         s.ModelID,
-		Type:            s.Type,
-		Messages:        h.projectMessageHistory(ctx, c, j.ID, sessionID, s, chatMessages, sourceOffsets),
-		TokenUsage:      tokenUsage,
-		Workdir:         s.Workdir,
-		ACPMode:         s.ACPMode,
-		ACPThoughtLevel: s.ACPThoughtLevel,
-		Page:            pageInfo,
+		ModelID:          s.ModelID,
+		Type:             s.Type,
+		Messages:         h.projectMessageHistory(ctx, c, j.ID, sessionID, s, chatMessages, sourceOffsets),
+		TokenUsage:       tokenUsage,
+		Workdir:          s.Workdir,
+		ACPMode:          s.ACPMode,
+		ACPThoughtLevel:  s.ACPThoughtLevel,
+		ManusEnvironment: h.manusEnvironment(s),
+		Page:             pageInfo,
 	})
 }
 

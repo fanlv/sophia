@@ -4135,7 +4135,7 @@
     "拒绝" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Decline"}}}},
     "仅允许本次" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Allow once"}}}},
     "已处理，刷新" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Refresh after review"}}}},
-    "Manus 执行设备" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manus device"}}}},
+    "Manus 执行环境" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manus environment"}}}},
     "最近的积分变动" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Recent credit changes"}}}},
     "本轮 %@ Token" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens this turn"}}}},
     "正在刷新模型价格表…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Refreshing model prices…"}}}},

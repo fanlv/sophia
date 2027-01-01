@@ -62,6 +62,7 @@ interface ConfigurationSection {
   label: string;
   value: string;
   name?: string;
+  fullName?: string;
   options: ChoiceOption[];
   select?: (value: string) => void;
   loading?: boolean;
@@ -110,9 +111,10 @@ export function ChatModelConfigurationPicker({
     loading: loadingThoughtLevels,
   }];
   if (device) {
+    const selected = device.options.find(option => option.value === device.value);
     sections.push({
       id: 'device', label: t('chat.manusDevice'), ...device,
-      name: device.options.find(option => option.value === device.value)?.label,
+      name: selected?.label, fullName: selected?.title,
     });
   }
   const canBrowse = (section: ConfigurationSection) => section.loading || (!!section.select && section.options.length > 0);
@@ -125,11 +127,12 @@ export function ChatModelConfigurationPicker({
       label={title}
       value={active?.value ?? ''}
       valueLabel={summary || title}
+      valueTitle={visible.map(section => section.fullName ?? section.name).filter(Boolean).join(' · ') || title}
       leading={selectedProvider?.icon_url ? <AIProviderIcon url={selectedProvider.icon_url} /> : <ConfigurationIcon kind="model" />}
       options={active?.loading ? [] : active?.options ?? []}
       disabled={disabled || (!active && !error)}
       optionsLocked={updating}
-      className="chat-model-configuration"
+      className={active?.id === 'device' ? 'chat-model-configuration chat-model-configuration-device' : 'chat-model-configuration'}
       mobileTitle={title}
       dismissOnSelection={false}
       onChange={value => {
@@ -144,7 +147,7 @@ export function ChatModelConfigurationPicker({
                 aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={section.name ? valueId : undefined}
                 disabled={!canBrowse(section)} onClick={() => setField(section.id)}>
                 <span>{section.label}</span>
-                {section.name && <strong id={valueId} title={section.name}>{section.name}</strong>}
+                {section.name && <strong id={valueId} title={section.fullName ?? section.name}>{section.name}</strong>}
               </button>
             );
           })}

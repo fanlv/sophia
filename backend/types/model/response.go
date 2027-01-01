@@ -95,15 +95,16 @@ type ToolCallInfo struct {
 }
 
 type GetMessagesResponse struct {
-	SessionID       string           `json:"sessionId,omitempty"`
-	ModelID         string           `json:"modelId"`
-	Type            string           `json:"type,omitempty"`
-	Messages        []HistoryMessage `json:"messages"`
-	TokenUsage      *TokenUsage      `json:"tokenUsage,omitempty"`
-	Workdir         string           `json:"workdir,omitempty"`
-	ACPMode         string           `json:"acpMode,omitempty"`
-	ACPThoughtLevel string           `json:"acpThoughtLevel,omitempty"`
-	Page            *MessagePageInfo `json:"page,omitempty"`
+	SessionID        string           `json:"sessionId,omitempty"`
+	ModelID          string           `json:"modelId"`
+	Type             string           `json:"type,omitempty"`
+	Messages         []HistoryMessage `json:"messages"`
+	TokenUsage       *TokenUsage      `json:"tokenUsage,omitempty"`
+	Workdir          string           `json:"workdir,omitempty"`
+	ACPMode          string           `json:"acpMode,omitempty"`
+	ACPThoughtLevel  string           `json:"acpThoughtLevel,omitempty"`
+	ManusEnvironment *string          `json:"manusEnvironment,omitempty"`
+	Page             *MessagePageInfo `json:"page,omitempty"`
 }
 
 type MessagePageInfo struct {

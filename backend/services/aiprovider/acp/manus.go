@@ -7,8 +7,22 @@ import (
 	"strings"
 	"sync"
 
+	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/types/model"
 )
+
+func manusEnvironmentFromSession(resp *pkgacp.SessionResponse) string {
+	selection := resp.ModeConfigSelect()
+	if selection == nil || selection.ConfigID != "execution_device" {
+		return ""
+	}
+	for _, option := range selection.Options {
+		if option.Value == selection.CurrentValue {
+			return model.ManusEnvironmentName(option.Name)
+		}
+	}
+	return ""
+}
 
 // Pending decisions belong to one live reverse request. Each gets a fresh
 // ID, including when the same Manus event is redisplayed after a reconnect.

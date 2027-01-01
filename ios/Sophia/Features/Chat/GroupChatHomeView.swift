@@ -1248,7 +1248,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     identity: ChatReplyIdentity(aiProviderReference: row.aiProviderId,
                                                 aiProviderName: provider?.displayName ?? row.aiProviderId,
                                                 iconUrl: provider?.iconUrl, modelID: row.modelId, thoughtLevelID: row.thoughtLevel,
-                                                environmentID: environmentID),
+                                                environmentID: environmentID, manusEnvironment: row.manusEnvironment),
                     aiProviders: providerCatalog,
                     agent: row.agent,
                     environment: environments.first { $0.id == environmentID },

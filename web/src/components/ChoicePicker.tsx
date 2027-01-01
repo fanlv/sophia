@@ -14,6 +14,7 @@ export interface ChoicePickerProps {
 export interface ChoiceOption {
   value: string;
   label: string;
+  title?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
   description?: string;
@@ -21,12 +22,13 @@ export interface ChoiceOption {
 }
 
 export function ChoicePicker({
-  id, label, value, onChange, disabled, options, emptyLabel, valueLabel, leading, trailing, className, preferBelow = false, mobileTitle,
+  id, label, value, onChange, disabled, options, emptyLabel, valueLabel, valueTitle, leading, trailing, className, preferBelow = false, mobileTitle,
   iconGrid = false, menuHeader, menuStatus, dismissOnSelection = true, optionsLocked = false,
 }: ChoicePickerProps & {
   options: ChoiceOption[];
   leading?: ReactNode;
   trailing?: ReactNode;
+  valueTitle?: string;
   className?: string;
   preferBelow?: boolean;
   mobileTitle?: string;
@@ -127,7 +129,7 @@ export function ChoicePicker({
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [isOpen, isMobile, preferBelow, options.length]);
+  }, [isOpen, isMobile, preferBelow, options.length, className]);
 
   const moveOptionFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
@@ -158,6 +160,7 @@ export function ChoicePicker({
         key={option.value}
         type="button"
         className={`model-dropdown-item${active ? ' active' : ''}${option.disabled ? ' disabled' : ''}`}
+        title={option.title}
         aria-label={iconGrid ? option.label : undefined}
         aria-pressed={active}
         aria-disabled={optionsLocked || undefined}
@@ -201,7 +204,7 @@ export function ChoicePicker({
         ref={triggerRef}
         type="button"
         className="model-tag"
-        title={valueLabel}
+        title={valueTitle ?? valueLabel}
         aria-label={label}
         aria-describedby={valueId}
         aria-expanded={isOpen}

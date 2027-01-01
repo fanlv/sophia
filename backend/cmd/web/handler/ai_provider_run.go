@@ -103,6 +103,9 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	files.manus = binding.AIProviderID == "manus"
 	if files.manus {
 		conversationHandoff.Manus = h.manusTurn(ctx, s, ss, handler, manusProjectID)
+		conversationHandoff.ReportManusEnvironment = func(ctx context.Context, name string) {
+			h.reportManusEnvironment(ctx, s, ss, name)
+		}
 	}
 	if err := registerAIProviderRuntimeBinding(binding); err != nil {
 		return fmt.Errorf(

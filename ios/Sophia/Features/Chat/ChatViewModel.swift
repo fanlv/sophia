@@ -198,6 +198,7 @@ final class ChatViewModel: ObservableObject {
     private var preferredSessionID: String?
     @Published private var modelID: String?
     @Published private(set) var manusRevision: UInt64 = 0
+    @Published private var manusEnvironment: (sessionID: String, name: String)?
     @Published private var aiProviderType: String?
     @Published private var aiProviderDisplayName: String?
     @Published private var aiProviderIconUrl: String?
@@ -308,7 +309,8 @@ final class ChatViewModel: ObservableObject {
             iconUrl: aiProviderDisplayIconUrl,
             modelID: modelIDForDisplay,
             thoughtLevelID: thoughtLevelIDForDisplay,
-            environmentID: environmentID ?? "local"
+            environmentID: environmentID ?? "local",
+            manusEnvironment: manusEnvironment?.sessionID == sessionID ? manusEnvironment?.name : nil
         )
     }
     var showsDuration: Bool {
@@ -394,6 +396,7 @@ final class ChatViewModel: ObservableObject {
         }
         loadedConnectionRevision = nil
         historyGeneration &+= 1
+        manusEnvironment = nil
         historyPrefetchTask?.cancel()
         historyPrefetchTask = nil
         prefetchedHistoryPage = nil
@@ -1168,7 +1171,8 @@ final class ChatViewModel: ObservableObject {
             iconUrl: displayValue(aiProviderInfo?.iconUrl),
             modelID: displayValue(response.modelId),
             thoughtLevelID: displayValue(response.acpThoughtLevel),
-            environmentID: displayValue(history.first?.environmentId) ?? environmentID
+            environmentID: displayValue(history.first?.environmentId) ?? environmentID,
+            manusEnvironment: response.manusEnvironment
         )
         for index in converted.indices where converted[index].kind != .user && converted[index].kind != .system {
             converted[index].replyIdentity = identity
@@ -2123,6 +2127,10 @@ final class ChatViewModel: ObservableObject {
 
     private func applyCustomEvent(_ event: ServerEvent) {
         switch event.name {
+        case "manus_environment":
+            if let sessionID = event.sessionId, let name = event.value?.manusEnvironment {
+                manusEnvironment = (sessionID, name)
+            }
         case "manus_changed":
             manusRevision &+= 1
         case "handoff_prompt":
@@ -2575,6 +2583,9 @@ final class ChatViewModel: ObservableObject {
         modelID = response.modelId
         thoughtLevelID = response.acpThoughtLevel
         sessionWorkdir = response.workdir
+        if let sessionID = response.sessionId ?? sessionID, let name = response.manusEnvironment {
+            manusEnvironment = (sessionID, name)
+        }
         if let reference = displayValue(response.type) {
             aiProviderType = reference
             if draftAIProvider?.matches(
@@ -2643,7 +2654,8 @@ final class ChatViewModel: ObservableObject {
         guard let reference = identity.aiProviderReference, let info = aiProviderDisplayInfo(for: reference) else { return identity }
         return ChatReplyIdentity(aiProviderReference: info.aiProviderId, aiProviderName: resolvedAIProviderName(info),
                                  iconUrl: info.iconUrl, modelID: identity.modelID,
-                                 thoughtLevelID: identity.thoughtLevelID, environmentID: identity.environmentID)
+                                 thoughtLevelID: identity.thoughtLevelID, environmentID: identity.environmentID,
+                                 manusEnvironment: identity.manusEnvironment)
     }
 
     private func applyTerminalDuration(_ event: ServerEvent) {

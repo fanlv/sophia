@@ -26,7 +26,7 @@ interface MessageListProps {
   resolveAIProviderForSession?: (sessionId?: string) => { iconUrl?: string; displayName?: string; modelName?: string; thoughtLevelName?: string };
   resolveHandoffProvider?: (reference: string) => { iconUrl?: string; displayName: string };
   executionEnvironments?: ExecutionEnvironment[];
-  resolveSessionLocation?: (sessionId: string) => { environmentId?: string; workdir?: string } | null;
+  resolveSessionLocation?: (sessionId: string) => { environmentId?: string; workdir?: string; manusEnvironment?: string } | null;
   agent?: JobAgentIdentity;
   jobId?: string;
   environmentId?: string;
@@ -617,8 +617,8 @@ export function MessageList({
               const { id, sessionId, environmentId: messageEnvironmentId } = row.replyProvider;
               const resolved = resolveAIProviderForSession?.(sessionId);
               const displayName = resolved?.displayName ?? aiProviderDisplayName;
-              const replyEnvironmentId = messageEnvironmentId || (sessionId && resolveSessionLocation?.(sessionId)?.environmentId)
-                || environmentId || 'local';
+              const session = sessionId ? resolveSessionLocation?.(sessionId) : undefined;
+              const replyEnvironmentId = messageEnvironmentId || session?.environmentId || environmentId || 'local';
               return (
                 <div className="assistant-reply-provider" key={'provider:' + id}>
                   {agent ? (
@@ -633,9 +633,10 @@ export function MessageList({
                   )}
                   <span>
                     {agent?.name && `${agent.name} · `}
-                    {executionEnvironments && <>
+                    {!shareToken && (executionEnvironments || session?.manusEnvironment !== undefined) && <>
                       <ReplyExecutionEnvironment id={replyEnvironmentId}
-                        environment={executionEnvironments.find(environment => environment.id === replyEnvironmentId)} />
+                        environment={executionEnvironments?.find(environment => environment.id === replyEnvironmentId)}
+                        manusEnvironment={session?.manusEnvironment} />
                       {' · '}
                     </>}
                     {[displayName || t('chat.assistant'), resolved?.modelName, resolved?.thoughtLevelName].filter(Boolean).join(' · ')}
