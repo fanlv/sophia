@@ -1429,7 +1429,7 @@ struct CodexAIProviderUsage: Codable, Hashable, Sendable {
 
     var hasQuotaDetails: Bool { primaryWindow != nil || secondaryWindow != nil || spendLimit != nil }
 
-    var showsResetCredits: Bool { resetCredits > 0 || (hasQuotaDetails && spendLimit == nil) }
+    var showsResetCredits: Bool { resetCredits > 0 || primaryWindow != nil || secondaryWindow != nil }
 
     enum CodingKeys: String, CodingKey {
         case email

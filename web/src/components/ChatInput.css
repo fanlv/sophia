@@ -178,6 +178,53 @@
   display: contents;
 }
 
+.chat-input-footer:has(.ai-provider-usage-inline) .chat-input-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--composer-button-gap);
+  min-width: 0;
+}
+
+.chat-input-footer > .ai-provider-usage-inline {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.chat-input-footer > .ai-provider-usage-inline > .chat-input-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--composer-button-gap);
+  margin-inline-start: auto;
+}
+
+@media (max-width: 768px) {
+  .chat-input-footer > .ai-provider-usage-inline {
+    flex-basis: 100%;
+  }
+
+  .chat-input-footer .system-stats-rings {
+    margin-inline-start: auto;
+  }
+
+  .chat-input-wrapper:has(.chat-composer-input) {
+    border-radius: 18px;
+  }
+
+  .chat-composer-toolbar {
+    margin-inline: 4px;
+    border-top: 1px solid var(--border);
+  }
+
+  .chat-composer-toolbar .send-btn {
+    border-radius: 50%;
+  }
+}
+
 .chat-input-footer .system-stats-rings {
   column-gap: var(--composer-button-gap);
 }

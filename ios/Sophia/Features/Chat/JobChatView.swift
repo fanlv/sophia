@@ -1368,49 +1368,7 @@ struct JobChatView<HomeActions: View>: View {
                     workdir: resumeSessionID == nil ? composerWorkdir : reply?.workdir ?? chat.sessionView?.workdir,
                     environmentID: targetEnvironmentID,
                     jobID: changesEnvironment && resumeSessionID == nil ? nil : route.summary.id
-                )
-
-                ChatComposerToolbar {
-                    if resumeSessionID == nil, route.summary.mode != "graph", appModel.can("job.execute") {
-                        ChatExecutionEnvironmentControls(
-                            environments: environments,
-                            selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
-                            identifier: "chat-execution-environment"
-                        )
-                        .disabled(chat.loading || changingACPConfiguration)
-                    }
-                    if resumeSessionID == nil { composerContext } else { sessionDestination }
-
-                    if appModel.can("stats.read") {
-                        SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
-                    }
-
-                    if resumeSessionID == nil { composerAIProviderUsage }
-
-                    ChatComposerHistoryButton {
-                        composerFocused = false
-                        loadSentMessageHistory()
-                        showsMessageLibrary = true
-                    }
-                    .disabled(chat.loading || changingACPConfiguration)
-
-                    if chat.visibleRunning {
-                        Button(role: .destructive) {
-                            composerFocused = false
-                            confirmsStop = true
-                        } label: {
-                            ChatComposerActionIcon(
-                                icon: "stop.fill",
-                                foreground: SophiaTheme.onAccent,
-                                background: SophiaTheme.chatStop,
-                                weight: .bold
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("停止生成")
-                        .accessibilityIdentifier("chat-stop")
-                    }
-
+                ) {
                     ChatComposerAttachmentButton(
                         hasAttachments: hasPendingAttachment,
                         dismissKeyboard: { composerFocused = false },
@@ -1438,6 +1396,54 @@ struct JobChatView<HomeActions: View>: View {
                     .opacity(chat.sending ? 0.55 : 1)
                     .accessibilityLabel("发送消息")
                     .accessibilityIdentifier("chat-send")
+                }
+
+                ChatComposerToolbar {
+                    if resumeSessionID == nil, route.summary.mode != "graph", appModel.can("job.execute") {
+                        ChatExecutionEnvironmentControls(
+                            environments: environments,
+                            selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
+                            identifier: "chat-execution-environment"
+                        )
+                        .disabled(chat.loading || changingACPConfiguration)
+                    }
+                    if resumeSessionID == nil { composerContext } else { sessionDestination }
+
+                    if appModel.can("stats.read") {
+                        SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
+                    }
+                } usage: {
+                    AIProviderUsageStrip(
+                        command: resumeSessionID == nil && appModel.can("ai-provider.read") ? aiProviderRuntimeType : nil,
+                        displayName: composerAIProviderLabel,
+                        refreshKey: Int64(chat.terminalStateVersion),
+                        allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
+                        environmentID: composerEnvironmentID
+                    ) {
+                        ChatComposerHistoryButton {
+                            composerFocused = false
+                            loadSentMessageHistory()
+                            showsMessageLibrary = true
+                        }
+                        .disabled(chat.loading || changingACPConfiguration)
+
+                        if chat.visibleRunning {
+                            Button(role: .destructive) {
+                                composerFocused = false
+                                confirmsStop = true
+                            } label: {
+                                ChatComposerActionIcon(
+                                    icon: "stop.fill",
+                                    foreground: SophiaTheme.onAccent,
+                                    background: SophiaTheme.chatStop,
+                                    weight: .bold
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("停止生成")
+                            .accessibilityIdentifier("chat-stop")
+                        }
+                    }
                 }
                 .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
@@ -1492,20 +1498,6 @@ struct JobChatView<HomeActions: View>: View {
                 } else {
                     ChatComposerDurationChip(label: chat.durationLabel(at: .now))
                 }
-            }
-        }
-    }
-
-    private var composerAIProviderUsage: some View {
-        Group {
-            if appModel.can("ai-provider.read"), let aiProviderType = aiProviderRuntimeType {
-                AIProviderUsageStrip(
-                    command: aiProviderType,
-                    displayName: composerAIProviderLabel,
-                    refreshKey: Int64(chat.terminalStateVersion),
-                    allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
-                    environmentID: composerEnvironmentID
-                )
             }
         }
     }

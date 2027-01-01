@@ -1,6 +1,111 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "用量暂时不可用" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Usage temporarily unavailable" } }
+      }
+    },
+    "未能获取当前账号的用量。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t load usage for the current account." } }
+      }
+    },
+    "当前显示的是上次获取的用量。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Showing the last available usage figures." } }
+      }
+    },
+    "重新获取" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Try again" } }
+      }
+    },
+    "每周额度" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Weekly quota" } }
+      }
+    },
+    "上次运行中" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Last seen running" } }
+      }
+    },
+    "输入第一条消息后创建新任务。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send your first message to create a task." } }
+      }
+    },
+    "切换 Agent" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch Agent" } }
+      }
+    },
+    "工作流" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Flow" } }
+      }
+    },
+    "约定" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Rules" } }
+      }
+    },
+    "定时" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Timers" } }
+      }
+    },
+    "%lld 个运行中" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld running" } }
+      }
+    },
+    "%lld 个排队中" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld queued" } }
+      }
+    },
+    "%lld 个已结束" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld ended" } }
+      }
+    },
+    "运行中 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Running %@" } }
+      }
+    },
+    "标为已读后，任务和历史对话仍会保留。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Marking sessions as read keeps your tasks and conversation history." } }
+      }
+    },
+    "全部标为已读" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark all as read" } }
+      }
+    },
+    "标为已读" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark as read" } }
+      }
+    },
+    "全部会话" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "All sessions" } }
+      }
+    },
+    "重置卡 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Resets %@" } }
+      }
+    },
+    "Codex 用量" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Codex usage" } }
+      }
+    },
     "此账号还没有分配 Agent。" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No Agent is assigned to this account." } }

@@ -65,7 +65,7 @@ function CodexSwitchAccountUsage({ accountId, revision, environmentId, hasSubscr
   const usage = snapshot?.usage;
   const plan = codexPlanLabel(usage?.plan_type, t);
   const hasWindows = Boolean(usage?.primary_window || usage?.secondary_window);
-  const showResetCredits = usage && (usage.reset_credits > 0 || (hasWindows && !usage.spend_limit));
+  const showResetCredits = usage && (usage.reset_credits > 0 || hasWindows);
 
   return <>
     {(plan || showResetCredits) && <div className="codex-switch-usage-heading">

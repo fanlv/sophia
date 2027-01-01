@@ -193,7 +193,7 @@ function CodexQuotaDetails({ value, showPercentages, canSwitchAccount, environme
 
 /** Compact quota strip shown in chat composer footers for supported AI Providers. */
 export function AIProviderUsageCard({
-  aiProviderType, displayName, environmentId, refreshKey, showPercentages = false, canSwitchCodexAccount = false, actions, send,
+  aiProviderType, displayName, environmentId, refreshKey, showPercentages = true, canSwitchCodexAccount = false, actions, send,
 }: AIProviderUsageCardProps) {
   const provider = aiProviderUsageProvider(aiProviderType, displayName);
   if (!provider) return actions || send ? <div className="chat-input-actions">{actions}{send}</div> : null;

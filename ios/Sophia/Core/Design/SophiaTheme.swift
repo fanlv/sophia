@@ -1274,19 +1274,43 @@ func sophiaDismissKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
+extension EnvironmentValues {
+    @Entry var showsHomeActionCaptions = false
+}
+
+struct ToolbarActionLabel: View {
+    @Environment(\.showsHomeActionCaptions) private var showsCaptions
+    let icon: String
+    let caption: LocalizedStringKey?
+    var width: CGFloat = 44
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.sophia(.regular, weight: .semibold))
+                .foregroundStyle(SophiaTheme.accent)
+            if showsCaptions, let caption {
+                Text(caption)
+                    .font(.sophia(.compact))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .frame(minWidth: width, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
 @MainActor
 func toolbarButton(
     _ title: LocalizedStringKey,
     icon: String,
     identifier: String,
+    caption: LocalizedStringKey? = nil,
     action: @escaping () -> Void
 ) -> some View {
     Button(action: action) {
-        Image(systemName: icon)
-            .font(.sophia(.regular, weight: .semibold))
-            .foregroundStyle(SophiaTheme.accent)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+        ToolbarActionLabel(icon: icon, caption: caption)
     }
     .buttonStyle(.plain)
     .accessibilityLabel(Text(title))
@@ -1297,12 +1321,22 @@ struct HomeActionBar<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        WrappingHStack(spacing: 0, rowAlignment: .center) {
+        WrappingHStack(spacing: 0, rowAlignment: .center, distributeEvenly: true) {
             content
         }
+        .environment(\.showsHomeActionCaptions, true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
-        .background(SophiaTheme.canvas)
+        .padding(.bottom, 4)
+        .background {
+            // Treat the gutters as their own tap target so that UIKit does not
+            // expand the outermost shortcut into the keyboard dismissal area.
+            SophiaTheme.canvas
+                .contentShape(Rectangle())
+                .onTapGesture { sophiaDismissKeyboard() }
+                .accessibilityHidden(true)
+        }
+        .overlay(alignment: .bottom) { Divider().overlay(SophiaTheme.divider).allowsHitTesting(false) }
     }
 }
 
@@ -1316,6 +1350,7 @@ struct WrappingHStack: Layout {
     let spacing: CGFloat
     var rowSpacing: CGFloat? = nil
     var rowAlignment: RowAlignment = .top
+    var distributeEvenly = false
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -1324,7 +1359,7 @@ struct WrappingHStack: Layout {
     ) -> CGSize {
         let maxWidth = proposal.width ?? .greatestFiniteMagnitude
         let result = layout(subviews: subviews, maxWidth: maxWidth)
-        return CGSize(width: result.width, height: result.height)
+        return CGSize(width: distributeEvenly ? proposal.width ?? result.width : result.width, height: result.height)
     }
 
     func placeSubviews(
@@ -1355,7 +1390,7 @@ struct WrappingHStack: Layout {
             var size = subviews[index].sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
             size.width = min(size.width, maxWidth)
             if x > 0, x + size.width > maxWidth {
-                alignRowItems(&items, from: rowStartIndex, rowHeight: rowHeight)
+                alignRowItems(&items, from: rowStartIndex, rowHeight: rowHeight, maxWidth: maxWidth)
                 x = 0
                 y += rowHeight + (rowSpacing ?? spacing)
                 rowHeight = 0
@@ -1366,14 +1401,20 @@ struct WrappingHStack: Layout {
             rowHeight = max(rowHeight, size.height)
             x += size.width + spacing
         }
-        alignRowItems(&items, from: rowStartIndex, rowHeight: rowHeight)
+        alignRowItems(&items, from: rowStartIndex, rowHeight: rowHeight, maxWidth: maxWidth)
         return (items, usedWidth, items.isEmpty ? 0 : y + rowHeight)
     }
 
-    private func alignRowItems(_ items: inout [Item], from startIndex: Int, rowHeight: CGFloat) {
-        guard rowAlignment == .center else { return }
+    private func alignRowItems(_ items: inout [Item], from startIndex: Int, rowHeight: CGFloat, maxWidth: CGFloat) {
+        guard let last = items.last else { return }
+        let count = items.count - startIndex
+        let space = max(0, maxWidth - last.origin.x - last.size.width)
+        let gap = distributeEvenly && count > 1 ? space / CGFloat(count - 1) : 0
         for index in startIndex..<items.count {
-            items[index].origin.y += (rowHeight - items[index].size.height) / 2
+            items[index].origin.x += gap * CGFloat(index - startIndex)
+            if rowAlignment == .center {
+                items[index].origin.y += (rowHeight - items[index].size.height) / 2
+            }
         }
     }
 

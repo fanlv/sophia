@@ -193,9 +193,13 @@ struct NewConversationView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer()
-                .contentShape(Rectangle())
-                .onTapGesture { composerFocused = false }
+            if let agent, !composerFocused {
+                conversationSummary(agent)
+            } else {
+                Spacer()
+                    .contentShape(Rectangle())
+                    .onTapGesture { composerFocused = false }
+            }
             aiProviderStatusNotice
                 .padding(.horizontal, 12)
             if let workdirError { ChatWorkdirErrorButton(detail: workdirError) }
@@ -243,9 +247,75 @@ struct NewConversationView: View {
         }
     }
 
+    private func conversationSummary(_ agent: AgentSummary) -> some View {
+        let environment = environments.first { $0.id == environmentID }?.name
+            ?? (environmentID == "local" ? "本机".localizedForApp : environmentID)
+        let modelName = AIProviderConfigurationDisplay.modelName(
+            modelID, aiProviderReference: aiProviderID, aiProviders: aiProviders
+        )
+        let thought = thoughtLevelChoices.first { $0.id == thoughtLevelID }?.title.localizedForApp
+        let configuration = [aiProviderName.localizedForApp, modelName, thought]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return ScrollView {
+            VStack(spacing: 12) {
+                AgentAvatarView(name: agent.displayName, url: agent.avatarUrl,
+                                tint: SophiaTheme.agentTint(agent.id, color: agent.color), size: 48)
+                Text("新建对话")
+                    .font(.sophia(.headline, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                Text(verbatim: "\(agent.displayName) · \(environment)")
+                VStack(spacing: 0) {
+                    LabeledContent("工作目录") {
+                        Text(workdir.isEmpty ? "—" : workdir)
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 12)
+                    Divider()
+                    Button {
+                        showsConfiguration = true
+                    } label: {
+                        HStack {
+                            Text("模型")
+                            Spacer(minLength: 8)
+                            Text(configuration).multilineTextAlignment(.trailing)
+                            Image(systemName: "chevron.down").accessibilityHidden(true)
+                        }
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(aiProviders.isEmpty || creating)
+                    .accessibilityIdentifier("new-conversation-summary-configuration")
+                }
+                .padding(.horizontal, 14)
+                .sophiaRecordListStyle()
+                Text("输入第一条消息后创建新任务。")
+            }
+            .font(.sophia(.detail))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .padding(16)
+            .frame(maxWidth: 540)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.center, for: .alignment)
+    }
+
     private var composer: some View {
         let uploads = draftAttachments.all
         return ChatComposerCard {
+            if let agent {
+                ChatComposerAgentFooter(
+                    agentID: agent.id,
+                    name: agent.displayName,
+                    workdir: workdir,
+                    avatarUrl: agent.avatarUrl,
+                    color: agent.color, isInHeader: true,
+                    dismissKeyboard: { composerFocused = false }
+                )
+            }
+            Divider().overlay(SophiaTheme.divider).padding(.horizontal, 10)
             ChatPendingAttachmentStrip(
                 uploads: uploads,
                 dismissKeyboard: { composerFocused = false },
@@ -263,36 +333,7 @@ struct NewConversationView: View {
                 focus: $composerFocused,
                 identifier: "new-conversation-message",
                 workdir: workdir, environmentID: environmentID
-            )
-
-            ChatComposerToolbar {
-                ChatExecutionEnvironmentControls(
-                    environments: environments,
-                    selection: Binding(get: { environmentSelection }, set: { id in
-                        environmentSelection = id
-                        hasExplicitConfigurationSelection = false
-                        pendingPresetThoughtLevel = nil
-                    }),
-                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment"
-                )
-                configurationControls
-                ChatComposerDurationChip(label: "0ms")
-                ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
-
-                if model.can("stats.read") {
-                    SystemResourcesCard(environmentID: environmentID, placement: .composer)
-                }
-                if let aiProvider {
-                    AIProviderUsageStrip(command: aiProvider.type, displayName: aiProviderName, allowsCodexAccountSwitch: true, environmentID: environmentID)
-                        .id(aiProvider.type)
-                }
-
-                ChatComposerHistoryButton(identifier: "new-task-message-history") {
-                    composerFocused = false
-                    loadSentMessageHistory()
-                    showsMessageLibrary = true
-                }
-
+            ) {
                 ChatComposerAttachmentButton(
                     hasAttachments: !uploads.isEmpty,
                     dismissKeyboard: { composerFocused = false },
@@ -311,7 +352,7 @@ struct NewConversationView: View {
                     if creating {
                         ProgressView()
                             .controlSize(.small)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 44, height: 44)
                     } else {
                         ChatComposerActionIcon(
                             icon: "arrow.up",
@@ -326,17 +367,37 @@ struct NewConversationView: View {
                 .accessibilityLabel(creating ? Text("正在创建…") : Text("发送消息"))
                 .accessibilityIdentifier("new-conversation-create")
             }
-            .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
 
-            if let agent {
-                ChatComposerAgentFooter(
-                    agentID: agent.id,
-                    name: agent.displayName,
-                    workdir: workdir,
-                    avatarUrl: agent.avatarUrl,
-                    dismissKeyboard: { composerFocused = false }
+            ChatComposerToolbar {
+                ChatExecutionEnvironmentControls(
+                    environments: environments,
+                    selection: Binding(get: { environmentSelection }, set: { id in
+                        environmentSelection = id
+                        hasExplicitConfigurationSelection = false
+                        pendingPresetThoughtLevel = nil
+                    }),
+                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment"
                 )
+                configurationControls
+                ChatComposerDurationChip(label: "0ms")
+                ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
+
+                if model.can("stats.read") {
+                    SystemResourcesCard(environmentID: environmentID, placement: .composer)
+                }
+            } usage: {
+                AIProviderUsageStrip(
+                    command: aiProvider?.type, displayName: aiProviderName,
+                    allowsCodexAccountSwitch: true, environmentID: environmentID
+                ) {
+                    ChatComposerHistoryButton(identifier: "new-task-message-history") {
+                        composerFocused = false
+                        loadSentMessageHistory()
+                        showsMessageLibrary = true
+                    }
+                }
             }
+            .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
         }
         .disabled(creating)
         .chatComposerDock()

@@ -37,3 +37,33 @@
 .codex-quota-bar meter::-webkit-meter-bar { border: 0; background: var(--border-strong); }
 .codex-quota-bar meter::-webkit-meter-optimum-value { background: var(--meter-fill); }
 .codex-quota-bar meter::-moz-meter-bar { background: var(--meter-fill); }
+
+.codex-composer-credits {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.codex-composer-overview {
+  display: grid;
+  width: min(16rem, calc(100vw - 56px));
+  gap: 10px;
+  padding: 4px;
+  text-align: start;
+  white-space: normal;
+}
+
+.codex-composer-overview :is(.codex-quota-caption span, .codex-quota-amount) {
+  color: inherit;
+}
+
+.ai-provider-usage-inline .usage-ring-label-outside .usage-ring-label {
+  color: var(--fg);
+  font-size: var(--text-caption);
+}
+
+.ai-provider-usage-inline .usage-ring-label-outside > svg {
+  width: 1rem;
+  height: 1rem;
+}

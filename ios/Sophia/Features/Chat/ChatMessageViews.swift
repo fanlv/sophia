@@ -467,15 +467,15 @@ struct UserMessageBubble<FooterActions: View>: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
+            if let reply = message.reply {
+                Text(reply.quote.isEmpty ? "引用的消息".localizedForApp : reply.quote)
+                    .font(.chat(.compact))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .lineLimit(1)
+                    .padding(.leading, 6)
+                    .overlay(alignment: .leading) { Rectangle().fill(SophiaTheme.accent.opacity(0.4)).frame(width: 2) }
+            }
             VStack(alignment: .leading, spacing: 9) {
-                if let reply = message.reply {
-                    Text(reply.quote.isEmpty ? "引用的消息".localizedForApp : reply.quote)
-                        .font(.chat(.compact))
-                        .foregroundStyle(SophiaTheme.onAccent)
-                        .lineLimit(1)
-                        .padding(.leading, 6)
-                        .overlay(alignment: .leading) { Rectangle().fill(SophiaTheme.onAccent).frame(width: 2) }
-                }
                 ForEach(message.imagePaths, id: \.self) { path in
                     AuthenticatedMessageImage(path: path)
                 }
@@ -493,12 +493,12 @@ struct UserMessageBubble<FooterActions: View>: View {
                     }
                 }
             }
-            .padding(.horizontal, message.isShellOutput ? 4 : 16)
-            .padding(.vertical, message.isShellOutput ? 4 : 12)
-            .frame(maxWidth: SophiaChatMetrics.userBubbleMaxWidth(contentWidth: contentWidth), alignment: .leading)
+            .padding(.horizontal, message.isShellOutput ? 4 : 14)
+            .padding(.vertical, message.isShellOutput ? 4 : 10)
             .background(SophiaTheme.accent, in: UnevenRoundedRectangle(
                 topLeadingRadius: 17, bottomLeadingRadius: 17, bottomTrailingRadius: 5, topTrailingRadius: 17, style: .continuous
             ))
+            .frame(maxWidth: SophiaChatMetrics.userBubbleMaxWidth(contentWidth: contentWidth), alignment: .trailing)
 
             WrappingHStack(spacing: 4, rowAlignment: .center) {
                 if let timestamp = message.timestamp {
@@ -754,7 +754,33 @@ struct AssistantMessageCard<FooterActions: View>: View {
     }
 
     private var replyFooter: some View {
-        WrappingHStack(spacing: 4, rowAlignment: .center) {
+        VStack(alignment: .leading, spacing: 2) {
+            replyMetrics
+            WrappingHStack(spacing: 0, rowSpacing: 0, rowAlignment: .center) {
+                if message.isFinished, !message.content.isEmpty {
+                    Button {
+                        showsTextSelection = true
+                    } label: {
+                        ChatFooterIcon(systemName: "text.cursor")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("选择回复文本")
+                    .accessibilityIdentifier("assistant-select-text")
+
+                    CopyIconButton(
+                        text: message.content, appearance: .plain,
+                        hitTarget: SophiaChatMetrics.footerActionSize, minimumWidth: SophiaChatMetrics.footerActionMinimumWidth
+                    )
+                    .accessibilityIdentifier("chat-message-copy")
+                }
+                footerActions()
+            }
+        }
+        .foregroundStyle(SophiaTheme.secondaryText)
+    }
+
+    private var replyMetrics: some View {
+        WrappingHStack(spacing: 7, rowAlignment: .center) {
             if !message.isFinished {
                 StreamingDot(color: SophiaTheme.accent)
             }
@@ -799,27 +825,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
             if showSessionID, let sessionID = message.sourceSessionID {
                 ChatSessionIDLabel(sessionID: sessionID, selectSession: selectSession)
             }
-            HStack(spacing: 0) {
-                if message.isFinished, !message.content.isEmpty {
-                    Button {
-                        showsTextSelection = true
-                    } label: {
-                        ChatFooterIcon(systemName: "text.cursor")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("选择回复文本")
-                    .accessibilityIdentifier("assistant-select-text")
-
-                    CopyIconButton(
-                        text: message.content, appearance: .plain,
-                        hitTarget: SophiaChatMetrics.footerActionSize, minimumWidth: SophiaChatMetrics.footerActionMinimumWidth
-                    )
-                    .accessibilityIdentifier("chat-message-copy")
-                }
-                footerActions()
-            }
         }
-        .foregroundStyle(SophiaTheme.secondaryText)
     }
 
     private var shellReply: some View {

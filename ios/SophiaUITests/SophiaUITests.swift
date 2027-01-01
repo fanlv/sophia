@@ -35,17 +35,17 @@ final class SophiaUITests: XCTestCase {
 
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         let homeBar = app.navigationBars["Sophia Studio"]
-        let title = homeBar.staticTexts["home-agent-title"]
+        let title = homeBar.buttons["home-agent-title"]
         let connectionStatus = homeBar.buttons["connection-status-button"]
         let settings = homeBar.buttons["home-settings-button"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.label, "Sophia Studio")
-        XCTAssertFalse(homeBar.buttons["home-agent-title"].exists)
+        XCTAssertTrue(title.isHittable)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)
         XCTAssertTrue(homeBar.buttons["home-compact-messages"].exists)
         XCTAssertFalse(homeBar.buttons["new-conversation-button"].exists)
-        XCTAssertEqual(homeBar.buttons.count, 3)
+        XCTAssertEqual(homeBar.buttons.count, 4)
 
         let workflow = app.buttons["new-graph-workflow-button"]
         XCTAssertFalse(app.buttons["home-more-menu"].exists)
@@ -438,9 +438,9 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(tokens.waitForExistence(timeout: 5))
         XCTAssertTrue(select.isHittable)
         XCTAssertTrue(delete.isHittable)
-        XCTAssertEqual(select.frame.midY, tokens.frame.midY, accuracy: 1)
-        XCTAssertEqual(delete.frame.midY, tokens.frame.midY, accuracy: 1)
-        XCTAssertEqual(select.frame.minX - tokens.frame.maxX, 4, accuracy: 1)
+        XCTAssertLessThanOrEqual(tokens.frame.maxY, select.frame.minY)
+        XCTAssertEqual(delete.frame.midY, select.frame.midY, accuracy: 1)
+        XCTAssertLessThan(select.frame.maxX, delete.frame.minX)
         XCTAssertLessThanOrEqual(delete.frame.maxX, timeline.frame.maxX)
         XCTAssertGreaterThanOrEqual(delete.frame.width, 24)
         XCTAssertGreaterThanOrEqual(delete.frame.height, 44)
@@ -1544,11 +1544,10 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["AI 提供商版本 v1.0.0"].exists)
         XCTAssertFalse(app.buttons["刷新 AI 提供商用量"].exists)
 
-        var controls = [resources, history]
+        var controls = [attachment, voice, send, resources, history]
         if let stopID {
             controls.append(app.buttons[stopID])
         }
-        controls.append(contentsOf: [attachment, voice, send])
         for control in controls {
             XCTAssertTrue(control.exists)
         }
@@ -1563,11 +1562,10 @@ final class SophiaUITests: XCTestCase {
         let agentFooter = app.buttons["agent-footer"]
         XCTAssertTrue(agentFooter.exists)
         let chatEditor = app.textViews["chat-composer"]
-        if chatEditor.exists {
-            XCTAssertLessThan(agentFooter.frame.maxY, chatEditor.frame.minY)
-        } else {
-            XCTAssertEqual(app.frame.maxY - agentFooter.frame.maxY, 20, accuracy: 1)
-        }
+        let editor = chatEditor.exists ? chatEditor : app.textViews["new-conversation-message"]
+        XCTAssertLessThanOrEqual(agentFooter.frame.maxY, editor.frame.minY)
+        XCTAssertEqual(attachment.frame.midY, send.frame.midY, accuracy: 2)
+        XCTAssertLessThanOrEqual(send.frame.maxY, resources.frame.minY)
 
         let screenshotAttachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshotAttachment.name = screenshot

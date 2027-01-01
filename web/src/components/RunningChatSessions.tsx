@@ -48,13 +48,25 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
     visibleCards.splice(index, 0, card);
     visibleJobIds.add(card.session.jobId);
   }
-  const hasEndedCards = visibleCards.some(card => card.ended);
-  const confirmableCards = visibleCards.flatMap((card, index) =>
-    card.ended && card.session.completionVersion && !confirmationById.has(card.id) ? [{ card, index }] : []);
+  const groups = {
+    running: [] as SessionConfirmation[],
+    pending: [] as SessionConfirmation[],
+    ended: [] as SessionConfirmation[],
+  };
+  visibleCards.forEach((card, index) => {
+    const status = card.ended ? 'ended' : card.session.status === 'pending' ? 'pending' : 'running';
+    groups[status].push({ card, index });
+  });
+  const hasEndedCards = groups.ended.length > 0;
+  const confirmableCards = groups.ended.filter(({ card }) =>
+    card.session.completionVersion && !confirmationById.has(card.id));
   const cardCount = visibleCards.length;
   const hasOverflow = cardCount > 1 && (canScrollBack || canScrollForward);
-  const title = hasEndedCards ? t('groupChat.runningSessions.activity') : stale
-    ? t('groupChat.runningSessions.staleCount', { count: cardCount }) : t('groupChat.runningSessions.title');
+  const title = hasEndedCards ? t('groupChat.runningSessions.activity') : t('groupChat.runningSessions.title');
+  const summary = stale ? t('groupChat.runningSessions.staleCount', { count: groups.running.length })
+    : groups.running.length ? t('groupChat.runningSessions.runningCount', { count: groups.running.length })
+      : groups.pending.length ? t('groupChat.runningSessions.pendingCount', { count: groups.pending.length })
+        : t('groupChat.runningSessions.endedCount', { count: groups.ended.length });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,20 +157,19 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
           <AgentAvatar name={agentName} avatarUrl={session.agent.avatarUrl} color={session.agent.color} size={24} />
           <span className="running-chat-session-details">
             <span className="running-chat-session-title">{sessionTitle}</span>
-            {(preview || pending || ended) && (
-              <span className="running-chat-session-meta">
-                {preview && <span className="running-chat-session-agent">{agentName}</span>}
-                {ended ? <span className="running-chat-session-ended">{t('groupChat.runningSessions.ended')}</span>
-                  : pending ? <span className="running-chat-session-pending">{t(pendingLabel || 'groupChat.runningSessions.pending')}</span>
-                    : <DurationBadge startedAt={session.startedAt} />}
-              </span>
-            )}
+            <span className="running-chat-session-meta">
+              <span className="running-chat-session-agent">{agentName}</span>
+              {ended ? <span className="running-chat-session-ended">{t('groupChat.runningSessions.ended')}</span>
+                : pending ? <span className="running-chat-session-pending">{t(pendingLabel || 'groupChat.runningSessions.pending')}</span>
+                  : <><span>{t('groupChat.runningSessions.running')}</span><DurationBadge startedAt={session.startedAt} /></>}
+            </span>
           </span>
         </button>
         {ended && (
           <label className="group-chat-button running-chat-confirm" title={confirmLabel}>
-            <input type="checkbox" aria-label={confirmLabel} checked={!!confirmation} disabled={!!confirmation}
+            <input type="checkbox" aria-label={confirmLabel} checked={!!confirmation} disabled={!!confirmation || !session.completionVersion}
               onChange={event => { if (event.target.checked) void hideCards([{ card, index }]); }} />
+            <span className="running-chat-confirm-label">{t('groupChat.runningSessions.markRead')}</span>
             {hiding && <EyeOff size={16} className="running-chat-hidden-icon" aria-hidden="true" />}
           </label>
         )}
@@ -176,8 +187,9 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
   return (
     <>
       {cardCount > 0 && (
-        <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions"
+        <section className="running-chat-sessions" aria-label={title} data-testid="running-chat-sessions" data-multiple={cardCount > 1 || stale || undefined}
           onFocus={stopAutoPreview} onPointerDown={stopAutoPreview}>
+          {(cardCount > 1 || stale) && <strong className="running-chat-summary">{summary}</strong>}
           <div className="running-chat-preview" ref={previewRef} onWheel={stopAutoPreview}>
             {visibleCards.map((card, index) => sessionCard(card, index, true))}
           </div>
@@ -198,7 +210,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
             })}
             <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
               onClick={() => setShowAll(true)}>
-              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: cardCount }) : t('groupChat.runningSessions.viewAll')}
+              {cardCount > 1 ? t('groupChat.runningSessions.viewAllCount', { count: cardCount }) : t('groupChat.runningSessions.viewAll')}
             </button>
           </div>
         </section>
@@ -216,9 +228,15 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
           {errorAlert}
           {cardCount > 0 ? (
             <div className="running-chat-list-scroll">
-              <ul className="record-list-surface running-chat-list" role="list">
-                {visibleCards.map((card, index) => <li key={card.id}>{sessionCard(card, index, false)}</li>)}
-              </ul>
+              {(['running', 'pending', 'ended'] as const).map(status => groups[status].length > 0 && (
+                <section key={status}>
+                  <h3>{t(`groupChat.runningSessions.${status}`)} · {groups[status].length}</h3>
+                  <ul className="record-list-surface running-chat-list" role="list">
+                    {groups[status].map(({ card, index }) => <li key={card.id}>{sessionCard(card, index, false)}</li>)}
+                  </ul>
+                </section>
+              ))}
+              {hasEndedCards && <p className="running-chat-note">{t('groupChat.runningSessions.markReadHint')}</p>}
             </div>
           ) : (
             <p className="running-chat-empty" role="status">{t('groupChat.runningSessions.empty')}</p>

@@ -54,6 +54,7 @@ struct JobsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Binding var path: [Destination]
+    @Environment(\.conversationAgentPickerRequest) private var agentPickerRequest
     @Binding var homeSelection: HomeSelection?
     @Binding var presentsTaskList: Bool
     @Binding var presentsSessionFavorites: Bool
@@ -70,6 +71,19 @@ struct JobsView: View {
     @State private var scheduledTasksSelection = ScheduledTasksView.Selection()
     @State private var timerJobRequest: TimerJobRequest?
 
+    // Scroll views can consume a left-edge drag when the system back button is hidden.
+    // Only pop the page that received the gesture, in case navigation already changed.
+    private func homeReturnGesture(from destination: Destination) -> some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onEnded { drag in
+                guard drag.startLocation.x <= 24,
+                      drag.translation.width >= 72,
+                      drag.translation.width > abs(drag.translation.height),
+                      path.last == destination else { return }
+                path.removeLast()
+            }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             homePage
@@ -83,6 +97,7 @@ struct JobsView: View {
                         )
                     case .stats:
                         StatsView(onOpenAgent: onOpenStatsAgent)
+                            .simultaneousGesture(homeReturnGesture(from: .stats))
                     case .settings:
                         SettingsView()
                     case .graphLaunch:
@@ -92,6 +107,7 @@ struct JobsView: View {
                         }
                         .sophiaNavigationTitle("创建 Graph Workflow 任务")
                         .sophiaPlainNavigationBackButton()
+                        .simultaneousGesture(homeReturnGesture(from: .graphLaunch))
                     case .job(let route, _):
                         if route.summary.mode == "graph", route.targetSessionID == nil {
                             GraphRunView(summary: route.summary, highlightOnOpen: route.homeSessionFocus != nil)
@@ -223,6 +239,7 @@ struct JobsView: View {
     @ViewBuilder
     private var homeContent: some View {
         if showsGroupChatHome {
+            let title = model.mainAgent.map { Text(verbatim: $0.displayName) } ?? Text("对话")
             GroupChatHomeView(
                 isVisible: path.isEmpty,
                 onOpen: { route in
@@ -233,10 +250,28 @@ struct JobsView: View {
                 homeActions: { homeActions }
             )
             .id(model.groupChatScope)
-            .sophiaNavigationTitle(
-                model.mainAgent.map { Text(verbatim: $0.displayName) } ?? Text("对话"),
-                accessibilityIdentifier: "home-agent-title"
-            )
+            .sophiaNavigationTitle(title, accessibilityIdentifier: "home-agent-title") {
+                if let agentPickerRequest {
+                    Button {
+                        sophiaDismissKeyboard()
+                        agentPickerRequest.wrappedValue = ConversationAgentPickerRequest(selectedAgentID: model.mainAgent?.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            title
+                            Image(systemName: "chevron.down")
+                                .font(.sophia(.compact, weight: .semibold))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("切换 Agent")
+                } else {
+                    title.accessibilityAddTraits(.isHeader)
+                }
+            }
         } else if let selection = activeHomeSelection, let chat = selection.chat {
             JobChatView(
                 route: chat.route,
@@ -444,13 +479,13 @@ struct JobsView: View {
             TaskListToolbarButton { presentsTaskList = true }
 
             if model.can("job.read") {
-                toolbarButton("收藏的会话", icon: "star", identifier: "session-favorites-button") {
+                toolbarButton("收藏的会话", icon: "star", identifier: "session-favorites-button", caption: "收藏") {
                     sophiaDismissKeyboard()
                     presentsSessionFavorites = true
                 }
             }
 
-            toolbarButton("创建 Graph Workflow 任务", icon: "point.3.connected.trianglepath.dotted", identifier: "new-graph-workflow-button") {
+            toolbarButton("创建 Graph Workflow 任务", icon: "point.3.connected.trianglepath.dotted", identifier: "new-graph-workflow-button", caption: "工作流") {
                 sophiaDismissKeyboard()
                 path.append(.graphLaunch)
             }
@@ -458,7 +493,7 @@ struct JobsView: View {
         .disabled(activeHomeSelection?.isCreating == true)
 
         if activeHomeSelection != nil || homeAgentOverride != nil {
-            toolbarButton("群聊", icon: "bubble.left.and.bubble.right", identifier: "group-chat-home-button") {
+            toolbarButton("群聊", icon: "bubble.left.and.bubble.right", identifier: "group-chat-home-button", caption: "群聊") {
                 sophiaDismissKeyboard()
                 homeAgentOverride = nil
                 homeSelection = nil
@@ -469,14 +504,14 @@ struct JobsView: View {
         if let selection = activeHomeSelection, selection.chat == nil, let agent = homeAgent {
             Group {
                 if model.can("file.read") {
-                    toolbarButton("查看目录", icon: "folder", identifier: "new-task-agent-files") {
+                    toolbarButton("查看目录", icon: "folder", identifier: "new-task-agent-files", caption: "文件") {
                         sophiaDismissKeyboard()
                         directoryAgent = agent
                     }
                 }
 
                 if model.can("terminal.open") {
-                    toolbarButton("打开终端", icon: "terminal", identifier: "new-task-terminal") {
+                    toolbarButton("打开终端", icon: "terminal", identifier: "new-task-terminal", caption: "终端") {
                         sophiaDismissKeyboard()
                         terminalAgent = agent
                     }
@@ -486,19 +521,19 @@ struct JobsView: View {
         }
 
         if model.can("file.read") {
-            toolbarButton("项目约定", icon: "doc.text", identifier: "home-project-conventions") {
+            toolbarButton("项目约定", icon: "doc.text", identifier: "home-project-conventions", caption: "约定") {
                 sophiaDismissKeyboard()
                 presentsProjectConventions = true
             }
         }
 
-        toolbarButton("定时任务", icon: "calendar.badge.clock", identifier: "home-scheduled-tasks-button") {
+        toolbarButton("定时任务", icon: "calendar.badge.clock", identifier: "home-scheduled-tasks-button", caption: "定时") {
             sophiaDismissKeyboard()
             scheduledTasksSelection = ScheduledTasksView.Selection()
             path.append(.scheduledTasks)
         }
 
-        toolbarButton("使用统计", icon: "chart.xyaxis.line", identifier: "home-stats-button") {
+        toolbarButton("使用统计", icon: "chart.xyaxis.line", identifier: "home-stats-button", caption: "统计") {
             sophiaDismissKeyboard()
             path.append(.stats)
         }
@@ -720,7 +755,7 @@ struct TaskListToolbarButton: View {
     let action: () -> Void
 
     var body: some View {
-        toolbarButton("任务列表", icon: "list.bullet", identifier: "task-list-button") {
+        toolbarButton("任务列表", icon: "list.bullet", identifier: "task-list-button", caption: "任务") {
             sophiaDismissKeyboard()
             action()
         }

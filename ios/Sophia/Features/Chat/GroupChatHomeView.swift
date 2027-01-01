@@ -591,10 +591,13 @@ struct GroupChatHomeView<HomeActions: View>: View {
         showingCachedHead || livePages.isEmpty || loadError != nil || !model.connectionState.isConnected
     }
 
-    private var runningSessionsTitle: Text {
-        let cards = visibleSessionCards
-        if cards.contains(where: \.ended) { return Text("会话状态") }
-        return runningSessionsStale ? Text("上次运行中 \(cards.count)") : Text("运行中的会话")
+    private func sessionSummary(_ cards: [ChatSessionCard]) -> Text {
+        let running = cards.filter { !$0.ended && !$0.session.isPending }.count
+        if runningSessionsStale { return Text("上次运行中 \(running)") }
+        if running > 0 { return Text("\(running) 个运行中") }
+        let pending = cards.filter { !$0.ended }.count
+        if pending > 0 { return Text("\(pending) 个排队中") }
+        return Text("\(cards.count) 个已结束")
     }
 
     var body: some View {
@@ -1170,8 +1173,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private func localMessageRow(_ preview: LocalMessage, width: CGFloat) -> some View {
         let payload = preview.intent.payload
         return VStack(alignment: .trailing, spacing: 5) {
-            userRecipient(preview.agent)
-            jobTitleLabel(preview.jobTitle)
+            userRecipient(preview.agent, title: preview.jobTitle)
             if let quote = payload.quote { quoteLabel(quote) }
             UserMessageBubble(message: ChatMessage(
                 id: preview.id, kind: .user, content: payload.content, detail: nil,
@@ -1193,13 +1195,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .environment(\.openURL, messageLinks(workdir: payload.workdir, jobID: payload.jobID ?? "", environmentID: payload.executionTarget?.environmentID))
     }
 
-    private func userRecipient(_ agent: JobAgentIdentity, state: String? = nil) -> some View {
+    private func userRecipient(_ agent: JobAgentIdentity, title: String, state: String? = nil) -> some View {
         HStack(spacing: 6) {
             AgentAvatarView(name: agent.name, url: agent.avatarUrl,
                             tint: SophiaTheme.agentTint(agent.id, color: agent.color), size: 22)
             Text("@\(agent.name)").font(.chat(.detail, weight: .semibold))
             if agent.deleted == true { Text("已删除") }
-            if let state { Text(statusLabel(state)) }
+            Text(verbatim: "·").accessibilityHidden(true)
+            jobTitleLabel(title)
+            if let state {
+                Text(statusLabel(state))
+                    .font(.chat(.compact, weight: .medium))
+                    .foregroundStyle(isWaitingInQueue(state) ? SophiaTheme.warning : SophiaTheme.secondaryText)
+                    .layoutPriority(1)
+            }
         }
         .font(.chat(.detail))
         .foregroundStyle(SophiaTheme.secondaryText)
@@ -1217,9 +1226,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         Text(ChatComposerReferences(quote).display)
             .lineLimit(1).font(.chat(.detail))
             .foregroundStyle(SophiaTheme.secondaryText)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.leading, 9)
+            .overlay(alignment: .leading) { Rectangle().fill(SophiaTheme.accent.opacity(0.4)).frame(width: 2) }
     }
 
     private func messageLinks(workdir: String, jobID: String, environmentID: String?) -> OpenURLAction {
@@ -1255,7 +1263,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let environmentID = row.environmentId ?? "local"
         return VStack(alignment: isUser ? .trailing : .leading, spacing: 5) {
             if isUser {
-                userRecipient(row.agent, state: row.state)
+                userRecipient(row.agent, title: row.title, state: row.state)
             } else {
                 ChatReplyProvider(
                     identity: ChatReplyIdentity(aiProviderReference: row.aiProviderId,
@@ -1265,10 +1273,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     aiProviders: providerCatalog,
                     agent: row.agent,
                     environment: environments.first { $0.id == environmentID },
-                    labelWeight: .regular
+                    labelWeight: .semibold
                 )
+                jobTitleLabel(row.title)
             }
-            jobTitleLabel(row.title)
             if isUser, let reference = row.replyTo {
                 Button {
                     revealReference(reference, for: row)
@@ -1419,8 +1427,41 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     : primaryID == nil ? "发给主 Agent，或用 @ 提及 Agent" : "用 @ 提及 Agent，用 # 引用文件",
                 text: $draft, focus: $composerFocused, identifier: "group-chat-composer", workdir: workdir,
                 environmentID: environmentID, jobID: changesEnvironment ? nil : reply?.jobId,
-                agents: reply == nil ? agents : nil
-            )
+                agents: reply == nil ? agents : nil, actionsDisabled: !canSend
+            ) {
+                ChatComposerAttachmentButton(
+                    hasAttachments: !draftAttachments.all.isEmpty,
+                    dismissKeyboard: { composerFocused = false },
+                    uploads: $pendingAttachments,
+                    importCount: $attachmentImportCount,
+                    presentError: model.present,
+                    identifier: "group-chat-attachment"
+                )
+
+                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+
+                Button {
+                    composerFocused = false
+                    Task { await send() }
+                } label: {
+                    if isSending {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 44, height: 44)
+                    } else {
+                        ChatComposerActionIcon(
+                            icon: "arrow.up",
+                            foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
+                            background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
+                            weight: .bold
+                        )
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(sendDisabled)
+                .accessibilityLabel("发送消息")
+                .accessibilityIdentifier("group-chat-send")
+            }
             .disabled(isSending)
             composerToolbar
                 .disabled(!canSend)
@@ -1449,55 +1490,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
             if model.can("stats.read") {
                 SystemResourcesCard(environmentID: statsEnvironmentID, placement: .composer)
             }
-            if model.can("ai-provider.read"), let quotaCommand {
-                AIProviderUsageStrip(
-                    command: quotaCommand, displayName: quotaProvider?.displayName ?? quotaCommand,
-                    refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID
-                )
-            }
-
-            Group {
+        } usage: {
+            AIProviderUsageStrip(
+                command: model.can("ai-provider.read") ? quotaCommand : nil,
+                displayName: quotaProvider?.displayName ?? quotaCommand ?? "",
+                refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID
+            ) {
                 ChatComposerHistoryButton(identifier: "group-chat-message-history") {
                     composerFocused = false
                     loadSentMessageHistory()
                     showsMessageLibrary = true
                 }
-                .disabled(isImportingAttachments)
-
-                ChatComposerAttachmentButton(
-                    hasAttachments: !draftAttachments.all.isEmpty,
-                    dismissKeyboard: { composerFocused = false },
-                    uploads: $pendingAttachments,
-                    importCount: $attachmentImportCount,
-                    presentError: model.present,
-                    identifier: "group-chat-attachment"
-                )
-
-                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                .disabled(isImportingAttachments || isSending)
             }
-            .disabled(isSending)
-
-            Button {
-                composerFocused = false
-                Task { await send() }
-            } label: {
-                if isSending {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 30, height: 30)
-                } else {
-                    ChatComposerActionIcon(
-                        icon: "arrow.up",
-                        foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                        background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
-                        weight: .bold
-                    )
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(sendDisabled)
-            .accessibilityLabel("发送消息")
-            .accessibilityIdentifier("group-chat-send")
         }
     }
 
@@ -1628,83 +1633,109 @@ struct GroupChatHomeView<HomeActions: View>: View {
             hasBrowsedRunningSessions = true
             showsRunningSessions = true
         } label: {
-            (cards.count > 1 ? Text("查看全部（\(cards.count)）") : Text("查看全部"))
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accentDeep)
-                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                .contentShape(Rectangle())
+            HStack(spacing: 3) {
+                if cards.count > 1 { Text("查看全部（\(cards.count)）") } else { Text("查看全部") }
+                Image(systemName: "chevron.right")
+                    .font(.sophia(.compact, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(.sophia(.compact, weight: .semibold))
+            .foregroundStyle(SophiaTheme.accentDeep)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("running-chat-sessions-view-all")
-        let preview = runningSessionsPreview(cards)
 
-        return Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .trailing, spacing: 0) {
-                    preview
-                    viewAll
-                }
-            } else {
-                HStack(alignment: .top, spacing: 8) {
-                    preview
+        return VStack(spacing: 0) {
+            if cards.count == 1, let card = cards.first {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    runningSessionCard(card, preview: true)
                     viewAll.fixedSize()
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(SophiaTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                .padding(.vertical, 6)
+            } else {
+                HStack(spacing: 6) {
+                    if !runningSessionsStale, cards.contains(where: { !$0.ended && !$0.session.isPending }) {
+                        RunningBreathDot(color: SophiaTheme.success)
+                    }
+                    sessionSummary(cards)
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                    Spacer(minLength: 4)
+                    runningSessionsPageIndicator(cards)
+                        .frame(maxWidth: 74)
+                    Spacer(minLength: 4)
+                    viewAll
+                }
+                runningSessionsPreview(cards)
             }
         }
         .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
-        .padding(.vertical, 2)
-        .overlay(alignment: .bottom) { Divider().overlay(SophiaTheme.divider).allowsHitTesting(false) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(runningSessionsTitle)
+        .accessibilityLabel(sessionSummary(cards))
         .accessibilityIdentifier("running-chat-sessions")
     }
 
-    @ViewBuilder
     private func runningSessionsPreview(_ cards: [ChatSessionCard]) -> some View {
-        if cards.count == 1, let card = cards.first {
-            runningSessionCard(card, preview: true)
-        } else {
-            let canAutoPreview = isVisible && scenePhase == .active && !voiceOverEnabled &&
-                !runningSessionsStale && !showsRunningSessions && !hasBrowsedRunningSessions
-            let autoPreviewID = canAutoPreview ? cards.dropFirst().first?.id : nil
-            VStack(spacing: 2) {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 0) {
-                        ForEach(cards) { card in
-                            runningSessionCard(card, preview: true)
-                                .containerRelativeFrame(.horizontal)
-                                .id(card.id)
+        let canAutoPreview = isVisible && scenePhase == .active && !voiceOverEnabled &&
+            !runningSessionsStale && !showsRunningSessions && !hasBrowsedRunningSessions
+        let autoPreviewID = canAutoPreview ? cards.dropFirst().first?.id : nil
+        return ScrollView(.horizontal) {
+            LazyHStack(spacing: 8) {
+                ForEach(cards) { card in
+                    let selected = card.id == (previewedRunningSessionID ?? cards.first?.id)
+                    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    runningSessionCard(card, preview: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(SophiaTheme.surface, in: shape)
+                        .overlay {
+                            if selected && !card.ended && !card.session.isPending && !runningSessionsStale {
+                                RunningBorderSweep(color: SophiaTheme.success, track: SophiaTheme.divider, cornerRadius: 14)
+                                    .allowsHitTesting(false)
+                            } else {
+                                shape.strokeBorder(selected ? SophiaTheme.accent : SophiaTheme.divider)
+                                    .allowsHitTesting(false)
+                            }
                         }
-                    }
-                    .scrollTargetLayout()
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            dynamicTypeSize.isAccessibilitySize ? width : min(width, max(218, min(320, width * 0.58)))
+                        }
+                        .id(card.id)
                 }
-                .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-                .scrollPosition(id: $previewedRunningSessionID, anchor: .leading)
-                .scrollIndicators(.hidden)
-                .onScrollPhaseChange { _, phase in
-                    if phase == .tracking || phase == .interacting {
-                        hasBrowsedRunningSessions = true
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("running-chat-sessions-preview")
-
-                runningSessionsPageIndicator(cards)
             }
-            .padding(.bottom, 4)
-            .task(id: autoPreviewID) {
-                guard let autoPreviewID else { return }
-                do {
-                    try await Task.sleep(for: .seconds(4))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled, !hasBrowsedRunningSessions else { return }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+        .scrollPosition(id: $previewedRunningSessionID, anchor: .leading)
+        .scrollIndicators(.hidden)
+        .onScrollPhaseChange { _, phase in
+            if phase == .tracking || phase == .interacting {
                 hasBrowsedRunningSessions = true
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    previewedRunningSessionID = autoPreviewID
-                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("running-chat-sessions-preview")
+        .padding(.bottom, 6)
+        .task(id: autoPreviewID) {
+            guard let autoPreviewID else { return }
+            do {
+                try await Task.sleep(for: .seconds(4))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, !hasBrowsedRunningSessions else { return }
+            hasBrowsedRunningSessions = true
+            withAnimation(.easeInOut(duration: 0.35)) {
+                previewedRunningSessionID = autoPreviewID
             }
         }
     }
@@ -1732,6 +1763,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private var runningSessionsSheet: some View {
         let cards = visibleSessionCards
+        let runningCards = cards.filter { !$0.ended && !$0.session.isPending }
+        let queuedCards = cards.filter { !$0.ended && $0.session.isPending }
         let endedCards = cards.filter(\.ended)
         let hidingIDs = Set(hidingSessionCards.map(\.card.id))
         let canConfirm = endedCards.contains { $0.session.completionVersion != nil && !hidingIDs.contains($0.id) }
@@ -1744,43 +1777,35 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
                 } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(cards) { card in
-                            if card.id != cards.first?.id {
-                                Divider()
-                                    .overlay(SophiaTheme.divider)
-                                    .padding(.leading, 48)
-                                    .padding(.trailing, 14)
-                            }
-                            runningSessionCard(card, preview: false)
+                    VStack(alignment: .leading, spacing: 14) {
+                        if runningSessionsStale {
+                            Text("上次运行中 \(runningCards.count)")
+                                .font(.sophia(.detail))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                        }
+                        sessionSection("运行中", cards: runningCards)
+                        sessionSection("排队中", cards: queuedCards)
+                        sessionSection("已结束", cards: endedCards, canConfirm: canConfirm)
+                        if !endedCards.isEmpty {
+                            Text("标为已读后，任务和历史对话仍会保留。")
+                                .font(.sophia(.compact))
+                                .foregroundStyle(SophiaTheme.secondaryText)
                         }
                     }
-                    .sophiaRecordListStyle()
                     .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
                     .padding(.vertical, 12)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if !endedCards.isEmpty {
-                    Button {
-                        hideSessionCards(Set(endedCards.map(\.id)))
-                    } label: {
-                        Text("一键确认所有")
-                            .font(.sophia(.detail, weight: .semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(canConfirm ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-                    .disabled(!canConfirm)
-                    .accessibilityIdentifier("running-chat-confirm-all")
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
-                    .background(SophiaTheme.canvas)
-                }
-            }
             .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle(runningSessionsTitle)
+            .sophiaNavigationTitle(Text("全部会话"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    toolbarButton("关闭", icon: "xmark", identifier: "running-chat-sessions-close") {
+                        showsRunningSessions = false
+                    }
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("running-chat-sessions-list")
             .accessibilityAction(.escape) { showsRunningSessions = false }
@@ -1791,6 +1816,41 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .sophiaSheetStyle()
         .sheet(item: $sessionConfirmationError) { error in
             ErrorDetailView(error: error)
+        }
+    }
+
+    @ViewBuilder
+    private func sessionSection(_ title: LocalizedStringKey, cards: [ChatSessionCard], canConfirm: Bool? = nil) -> some View {
+        if !cards.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(title)
+                    Text(verbatim: "· \(cards.count)")
+                    Spacer()
+                    if let canConfirm {
+                        Button("全部标为已读") { hideSessionCards(Set(cards.map(\.id))) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(canConfirm ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                            .frame(minHeight: 44)
+                            .disabled(!canConfirm)
+                            .accessibilityIdentifier("running-chat-confirm-all")
+                    }
+                }
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .padding(.horizontal, 6)
+                LazyVStack(spacing: 0) {
+                    ForEach(cards) { card in
+                        if card.id != cards.first?.id {
+                            Divider().overlay(SophiaTheme.divider).padding(.leading, 48)
+                        }
+                        runningSessionCard(card, preview: false)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                    }
+                }
+                .sophiaRecordListStyle()
+            }
         }
     }
 
@@ -1820,9 +1880,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
                 Text(label.localizedForApp)
                     .foregroundStyle(SophiaTheme.statusColor("pending"))
-            } else if preview {
+            } else {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt)))
+                    let duration = ChatViewModel.formatDuration(max(0, serverClock.now() - session.startedAt))
+                    Text(runningSessionsStale ? "上次运行中".localizedForApp + " " + duration : AppLanguage.localizedFormat("运行中 %@", duration))
                         .monospacedDigit()
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
@@ -1847,43 +1908,40 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
             }
         } label: {
-            HStack(spacing: preview ? 6 : 10) {
-                AgentAvatarView(name: agentName, url: session.agent.avatarUrl,
-                                tint: SophiaTheme.agentTint(session.agent.id, color: session.agent.color),
-                                size: preview ? 18 : 24)
-                Group {
-                    if preview {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                titleLabel.lineLimit(1)
-                                agentLabel
-                                detailLabel
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-
-                            HStack(spacing: 6) {
-                                titleLabel
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                VStack(alignment: .trailing, spacing: 0) {
-                                    agentLabel
-                                    detailLabel
-                                }
-                            }
-                        }
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            titleLabel.fixedSize(horizontal: false, vertical: true)
-                            detailLabel
-                        }
-                    }
+            HStack(spacing: 6) {
+                if !preview || session.agent.avatarUrl?.isEmpty == false {
+                    AgentAvatarView(name: agentName, url: session.agent.avatarUrl,
+                                    tint: SophiaTheme.agentTint(session.agent.id, color: session.agent.color),
+                                    size: preview ? 18 : 24)
+                } else if !card.ended && !session.isPending {
+                    RunningBreathDot(color: SophiaTheme.success, active: !runningSessionsStale)
+                        .frame(width: 14)
+                } else {
+                    Image(systemName: card.ended ? "checkmark.circle" : "clock")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(session.isPending && !card.ended ? SophiaTheme.warning : SophiaTheme.accentDeep)
+                        .accessibilityHidden(true)
                 }
+                VStack(alignment: .leading, spacing: 3) {
+                    titleLabel
+                        .lineLimit(preview && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    HStack(spacing: 4) {
+                        agentLabel
+                        Text(verbatim: "·").foregroundStyle(SophiaTheme.secondaryText)
+                        detailLabel.layoutPriority(1)
+                    }
+                    .font(.sophia(.compact))
+                }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if !preview && !card.ended {
+                    Image(systemName: "chevron.right")
+                        .font(.sophia(.compact))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, preview ? 8 : 14)
-            .padding(.vertical, preview ? 0 : 10)
-            .frame(minHeight: preview ? 44 : 52)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1893,14 +1951,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
             open.disabled(hiding != nil)
             if card.ended {
                 let confirmLabel = AppLanguage.localizedFormat("确认已阅「%@」", title)
-                Toggle(isOn: Binding(get: { hiding != nil }, set: { checked in
-                    if checked { hideSessionCards([card.id]) }
-                })) {
-                    Text(verbatim: confirmLabel)
+                Button {
+                    hideSessionCards([card.id])
+                } label: {
+                    Text("标为已读")
+                        .font(.sophia(.compact, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .toggleStyle(SophiaCheckmarkToggleStyle(layout: .bare))
+                .buttonStyle(.plain)
+                .fixedSize()
                 .opacity(hiding?.showsIcon == true ? 0 : 1)
-                .disabled(hiding != nil)
+                .disabled(hiding != nil || session.completionVersion == nil)
                 .overlay {
                     if hiding?.showsIcon == true {
                         Image(systemName: "eye.slash")

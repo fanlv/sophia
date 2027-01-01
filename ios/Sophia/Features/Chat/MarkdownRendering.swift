@@ -165,7 +165,7 @@ struct MarkdownMessageView: View {
                 .lineSpacing(streamingLineSpacing)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: tone == .user ? nil : .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ChatTextCache.blocks(from: text)) { block in
@@ -208,7 +208,7 @@ struct MarkdownMessageView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: tone == .user ? nil : .infinity, alignment: .leading)
         }
     }
 
@@ -270,7 +270,7 @@ struct MarkdownTextBlock: View {
             .foregroundStyle(tone.foreground)
             .lineSpacing(lineSpacing)
             .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: tone == .user ? nil : .infinity, alignment: .leading)
     }
 }
 

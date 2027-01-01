@@ -28,6 +28,7 @@ struct UsageIndicator: View {
     enum Style {
         case ring
         case bar
+        case detail
     }
 
     let label: String
@@ -39,6 +40,7 @@ struct UsageIndicator: View {
     var isResetCredit = false
     let identifier: String
     var style: Style = .ring
+    var showOverview: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .caption2) private var ringDiameter: CGFloat = 22
@@ -56,14 +58,24 @@ struct UsageIndicator: View {
     }
 
     var body: some View {
-        Button { showsTip = true } label: {
+        if style == .detail {
+            bar.accessibilityElement(children: .combine)
+        } else {
+            indicatorButton
+        }
+    }
+
+    private var indicatorButton: some View {
+        Button {
+            if let showOverview { showOverview() } else { showsTip = true }
+        } label: {
             Group {
                 switch style {
                 case .ring: ring
-                case .bar: bar
+                case .bar, .detail: bar
                 }
             }
-            .frame(minWidth: style == .bar ? 44 : nil, minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -98,22 +110,19 @@ struct UsageIndicator: View {
     }
 
     private var ring: some View {
-        HStack(spacing: 5) {
-            UsageRing(percent: used, color: fillColor, diameter: ringDiameter) {
+        HStack(spacing: 3) {
+            if isResetCredit {
+                Image(systemName: "ticket")
+                Text("重置卡 \(label)")
+            } else {
+                UsageRing(percent: used, color: fillColor, diameter: ringDiameter * 0.76) { EmptyView() }
                 Text(label)
-                    .font(.chat(.compact, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(fillColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-            }
-
-            if let caption {
-                Text(caption)
-                    .font(.sophia(.compact))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-                    .monospacedDigit()
+                if let caption { Text(caption).monospacedDigit() }
             }
         }
+        .font(.chat(.compact, weight: .medium))
+        .foregroundStyle(isResetCredit ? SophiaTheme.secondaryText : SophiaTheme.primaryText)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var bar: some View {
@@ -158,7 +167,7 @@ struct CodexUsageIndicators: View {
     let identifierPrefix: String
     var spendIdentifier: String? = nil
     var style: UsageIndicator.Style = .ring
-    var showsPercentages = false
+    var showOverview: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
 
@@ -167,7 +176,7 @@ struct CodexUsageIndicators: View {
             if let window = usage.primaryWindow { windowIndicator(window, key: "primary") }
             if let window = usage.secondaryWindow { windowIndicator(window, key: "secondary") }
             if style == .ring, usage.showsResetCredits { resetCreditIndicator }
-            if let spend = usage.spendLimit { spendIndicator(spend) }
+            if style != .ring, let spend = usage.spendLimit { spendIndicator(spend) }
         }
     }
 
@@ -180,12 +189,13 @@ struct CodexUsageIndicators: View {
                 AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate($0, includesDate: true))
             },
             isResetCredit: true,
-            identifier: "\(identifierPrefix)-reset-credits"
+            identifier: "\(identifierPrefix)-reset-credits",
+            showOverview: showOverview
         )
     }
 
     private func windowIndicator(_ window: AIProviderUsageWindow, key: String) -> some View {
-        let label = style == .bar ? AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale) : window.durationLabel
+        let label = style != .ring ? AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale) : window.durationLabel
         let title = label.isEmpty ? "额度窗口".localized(in: locale) : label
         let amount = AIProviderUsageFormat.percent(window.usedPercent, locale: locale)
         let used = AIProviderUsageFormat.usedLabel(amount, locale: locale)
@@ -198,31 +208,27 @@ struct CodexUsageIndicators: View {
             percent: window.usedPercent,
             title: title,
             value: used,
-            caption: showsPercentages && style == .ring ? amount : nil,
+            caption: style == .ring ? amount : reset,
             lines: [used, reset].compactMap { $0 },
             identifier: "\(identifierPrefix)-\(key)",
-            style: style
+            style: style, showOverview: showOverview
         )
     }
 
     private func spendIndicator(_ spend: CodexAIProviderSpendLimit) -> some View {
-        let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: style == .ring)
+        let display = CodexSpendDisplay(spend, locale: locale)
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
         let hasAmount = AIProviderUsageFormat.codexSpendUsed(spend) != nil
         let unavailable = used == nil && !hasAmount ? "暂未提供用量".localized(in: locale) : nil
-        let label = style == .bar
-            ? (spend.reached == true ? display.title : "个人支出".localized(in: locale))
-            : display.usedPercent.map { AIProviderUsageFormat.percent($0.rounded(), locale: locale) } ?? "—"
-        let caption = style == .bar && !hasAmount && spend.limit == nil ? unavailable : display.summary
-        let value = style == .bar
-            ? [used, caption].compactMap { $0 }.joined(separator: " · ")
-            : used ?? unavailable ?? display.summary
+        let label = spend.reached == true ? display.title : "个人支出".localized(in: locale)
+        let caption = !hasAmount && spend.limit == nil ? unavailable : display.summary
+        let value = [used, caption].compactMap { $0 }.joined(separator: " · ")
         return UsageIndicator(
             label: label,
             percent: display.usedPercent,
             title: display.title,
             value: value,
-            caption: caption,
+            caption: style == .detail && !display.lines.isEmpty ? display.lines.joined(separator: " · ") : caption,
             lines: [used, unavailable].compactMap { $0 } + display.lines,
             identifier: spendIdentifier ?? "\(identifierPrefix)-spend",
             style: style

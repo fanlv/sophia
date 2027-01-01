@@ -19,11 +19,7 @@ struct AgentDirectoryToolbarButton: View {
             sophiaDismissKeyboard()
             presentsDirectory = true
         } label: {
-            Image(systemName: "folder")
-                .font(.sophia(.regular, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accent)
-                .frame(width: width, height: 44)
-                .contentShape(Rectangle())
+            ToolbarActionLabel(icon: "folder", caption: "文件", width: width)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(directoryAccessibilityLabel ?? "查看当前Agent目录".localizedForApp)

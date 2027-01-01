@@ -58,11 +58,7 @@ struct TerminalToolbarButton: View {
                 sophiaDismissKeyboard()
                 presentsTerminal = true
             } label: {
-                Image(systemName: "terminal")
-                    .font(.sophia(.regular, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accent)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                ToolbarActionLabel(icon: "terminal", caption: "终端")
             }
             .buttonStyle(.plain)
             .accessibilityLabel("打开终端".localizedForApp)
