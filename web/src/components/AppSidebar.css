@@ -352,14 +352,11 @@
   block-size: 44px;
 }
 
-.app-sidebar-home-controls--mobile {
+.app-sidebar-icon-button.app-sidebar-mobile-settings {
   position: absolute;
   z-index: 1;
   inset-block-start: calc(env(safe-area-inset-top) + 4px);
   inset-inline-end: max(6px, env(safe-area-inset-right));
-}
-
-.app-sidebar-home-controls--mobile .app-sidebar-icon-button {
   inline-size: var(--touch-target-size);
   block-size: var(--touch-target-size);
   color: var(--accent-deep);

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { Circle, CircleCheck, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useIsMobile } from '../hooks/useIsMobile';
 
 export interface ChoicePickerProps {
@@ -53,6 +53,7 @@ export function ChoicePicker({
 }) {
   const [open, setOpen] = useState(false);
   const choices = groups?.flatMap(group => group.options) ?? options;
+  const sectionId = groups?.at(-1)?.id;
   const selected = choices.find(item => item.value === value);
   const defaults: ChoiceOption[] = emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : [];
   if (defaults.length && value && !selected) defaults.push({ value, label: valueLabel || value });
@@ -65,6 +66,7 @@ export function ChoicePicker({
   const pickerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
   const focusMenuOnOpen = useRef(false);
   const displayValue = valueLabel || selected?.label || value || emptyLabel || label;
 
@@ -86,21 +88,25 @@ export function ChoicePicker({
       if (!trigger || !menu || isMobile) return;
       // Fixed positioning lets the same menu open inside scrollable dialogs.
       const { left, top, bottom, width } = trigger.getBoundingClientRect();
-      const gap = Number.parseFloat(getComputedStyle(menu).getPropertyValue('--menu-gap')) || 4;
+      const menuStyle = getComputedStyle(menu);
+      const gap = Number.parseFloat(menuStyle.getPropertyValue('--menu-gap')) || 4;
+      const maxHeight = Number.parseFloat(menuStyle.getPropertyValue('--picker-menu-max-height')) || 320;
       const viewportMargin = 12;
       const dialogBounds = dialog?.getBoundingClientRect();
       const above = top - (dialogBounds?.top ?? 0) - gap - viewportMargin;
       const below = (dialogBounds?.bottom ?? window.innerHeight) - bottom - gap - viewportMargin;
       if (anchorBelow) {
-        const minWidth = Number.parseFloat(getComputedStyle(menu).getPropertyValue('--picker-menu-min-width')) || 0;
+        const minWidth = Number.parseFloat(menuStyle.getPropertyValue('--picker-menu-min-width')) || 0;
         menu.style.width = `${Math.min(Math.max(width, minWidth), window.innerWidth - viewportMargin * 2)}px`;
       }
-      const menuHeight = Math.min(320, menu.scrollHeight);
+      const optionsList = optionsRef.current;
+      const hiddenOptionsHeight = optionsList ? optionsList.scrollHeight - optionsList.clientHeight : 0;
+      const menuHeight = Math.min(maxHeight, menu.scrollHeight + hiddenOptionsHeight);
       const openAbove = anchorBelow ? below < menuHeight && above > below : above >= menuHeight || above >= below;
       menu.style.left = `${Math.max(viewportMargin, Math.min(left, window.innerWidth - menu.offsetWidth - viewportMargin))}px`;
       menu.style.top = openAbove ? 'auto' : `${bottom + gap}px`;
       menu.style.bottom = openAbove ? `${window.innerHeight - top + gap}px` : 'auto';
-      menu.style.maxHeight = `${Math.min(320, openAbove ? above : below)}px`;
+      menu.style.maxHeight = `${Math.max(0, Math.min(maxHeight, openAbove ? above : below))}px`;
     };
 
     const dismissOutside = (event: PointerEvent) => {
@@ -143,7 +149,7 @@ export function ChoicePicker({
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [isOpen, isMobile, preferBelow, choices.length, className]);
+  }, [isOpen, isMobile, preferBelow, choices.length, className, sectionId]);
 
   const moveOptionFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
@@ -172,9 +178,7 @@ export function ChoicePicker({
     const descriptionId = groupId && option.description ? `${menuId}-${groupId}-${index}` : undefined;
     const check = (
       <span className="choice-picker-check" aria-hidden="true">
-        {active && <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M20 6L9 17l-5-5" />
-        </svg>}
+        {active && <Check className="model-dropdown-check" size={14} />}
       </span>
     );
     const button = (
@@ -194,9 +198,7 @@ export function ChoicePicker({
           if (dismissOnSelection) closeAndFocus();
         }}
       >
-        {groupId && (active
-          ? <CircleCheck className="choice-picker-radio" size={16} aria-hidden="true" />
-          : <Circle className="choice-picker-radio" size={16} aria-hidden="true" />)}
+        {groupId && check}
         {option.leading}
         {!iconGrid && <span className="model-dropdown-info">
           <span className="model-dropdown-name">{option.label}</span>
@@ -215,7 +217,6 @@ export function ChoicePicker({
             {option.action.icon}
           </button>
         )}
-        {check}
       </div>
     ) : button;
   };
@@ -223,9 +224,7 @@ export function ChoicePicker({
   const items = isOpen && (groups ? groups.map(group => (
     <section key={group.id} className="choice-picker-group" aria-label={group.label}>
       {group.label && <h3 className="choice-picker-group-title">{group.label}</h3>}
-      <div className="choice-picker-group-options">
-        {group.options.map((option, index) => renderOption(option, group.id, index))}
-      </div>
+      {group.options.map((option, index) => renderOption(option, group.id, index))}
     </section>
   )) : [...defaults, ...options].map(option => renderOption(option)));
   const sheetTitle = isMobile ? mobileTitle : undefined;
@@ -233,14 +232,16 @@ export function ChoicePicker({
     {closeLabel ? (
       <div className="choice-picker-panel-heading">
         <h2 className="choice-picker-sheet-title">{sheetTitle ?? label}</h2>
-        <button type="button" className="choice-picker-close" aria-label={closeLabel} onClick={closeAndFocus}>
-          <X size={18} aria-hidden="true" />
+        <button type="button" className="choice-picker-close" aria-label={closeLabel} title={closeLabel} onClick={closeAndFocus}>
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
     ) : sheetTitle && <h2 className="choice-picker-sheet-title">{sheetTitle}</h2>}
     {menuHeader}
-    {menuStatus}
-    {iconGrid ? <div className="choice-picker-icon-options">{items}</div> : items}
+    <div className="choice-picker-options" key={sectionId} ref={groups ? optionsRef : undefined}>
+      {menuStatus}
+      {iconGrid ? <div className="choice-picker-icon-options">{items}</div> : items}
+    </div>
     {menuFooter}
   </>;
 

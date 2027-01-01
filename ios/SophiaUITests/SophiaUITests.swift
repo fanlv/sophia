@@ -45,8 +45,9 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(settings.isHittable)
         let compact = homeBar.buttons["home-compact-messages"]
         XCTAssertTrue(compact.isHittable)
+        XCTAssertLessThan(title.frame.midX, compact.frame.midX)
         XCTAssertEqual(compact.frame.midY, settings.frame.midY, accuracy: 1)
-        XCTAssertEqual(compact.frame.midX - settings.frame.midX, 44, accuracy: 2)
+        XCTAssertEqual(settings.frame.midX - compact.frame.midX, 44, accuracy: 2)
         XCTAssertFalse(homeBar.buttons["new-conversation-button"].exists)
         XCTAssertEqual(homeBar.buttons.count, 4)
 

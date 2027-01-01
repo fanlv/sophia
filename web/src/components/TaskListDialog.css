@@ -255,9 +255,9 @@
   min-height: 20px;
   font-size: 9px;
   font-weight: 500;
-  color: #5d6c62;
-  background: #edf3ee;
-  border: 1px solid transparent;
+  color: var(--muted-2);
+  background: var(--elevated);
+  border: 1px solid var(--border);
   padding: 1px 7px;
   border-radius: 999px;
   margin-left: 6px;

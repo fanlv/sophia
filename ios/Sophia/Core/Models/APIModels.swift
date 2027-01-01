@@ -1297,9 +1297,10 @@ struct AIProviderOption: Decodable, Identifiable, Hashable, Sendable {
 enum AIProviderConfigurationDisplay {
     static func modelLabel(_ value: String?) -> String? {
         guard let value = displayValue(value) else { return nil }
-        let prefix = "opencode/"
-        guard value.prefix(prefix.count).lowercased() == prefix else { return value }
-        return displayValue(String(value.dropFirst(prefix.count)))
+        guard let range = value.range(of: "^opencode\\s*/\\s*", options: [.regularExpression, .caseInsensitive]) else {
+            return value
+        }
+        return displayValue(String(value[range.upperBound...]))
     }
 
     static func modelName(

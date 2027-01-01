@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { AIProviderInfo } from '../types';
 
 export function modelDisplayName(value?: string | null): string {
-  return value?.trim().replace(/^opencode\/\s*/i, '') ?? '';
+  return value?.trim().replace(/^opencode\s*\/\s*/i, '') ?? '';
 }
 
 export function aiProviderConfigurationLabels(

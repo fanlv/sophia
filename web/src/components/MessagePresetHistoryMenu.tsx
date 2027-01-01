@@ -233,7 +233,6 @@ export function MessagePresetHistoryMenu({
         aria-label={label}
       >
         <ClockIcon className="chat-history-trigger-icon" />
-        <span>{label}</span>
       </button>
       {open && (isMobile ? createPortal(
         <div className="mobile-dropdown-overlay" onClick={(event) => {

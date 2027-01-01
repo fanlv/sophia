@@ -182,7 +182,7 @@ export function ChatModelConfigurationPicker({
     && !modelRows.some(option => option.value === providerDefaultOption) ? { value: providerDefaultOption } : undefined);
   const modelRow = (option: ChoiceOption, secondary?: string): ChoiceOption => ({
     ...option,
-    description: [providerName, secondary].filter(Boolean).join(' · '),
+    description: secondary,
     action: favoritesKey ? {
       label: t('chat.favoriteModel', { model: option.label }),
       pressed: favoriteIds.includes(option.value),
@@ -218,7 +218,7 @@ export function ChatModelConfigurationPicker({
       groups={groups}
       disabled={disabled || (!active && !error)}
       optionsLocked={updating}
-      className={active?.id === 'device' ? 'chat-model-configuration chat-model-configuration-device' : 'chat-model-configuration'}
+      className="chat-model-configuration"
       mobileTitle={title}
       closeLabel={t('common.close')}
       dismissOnSelection={false}
@@ -232,12 +232,15 @@ export function ChatModelConfigurationPicker({
         <div className="chat-model-configuration-fields" role="group" aria-label={title}>
           {sections.map(section => {
             const valueId = `${fieldsId}-${section.id}`;
+            const fullName = section.fullName ?? section.name;
             return (
               <button key={section.id} type="button" className="chat-model-configuration-field"
-                aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={section.name ? valueId : undefined}
+                aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={fullName ? valueId : undefined}
+                title={fullName}
                 disabled={!canBrowse(section)} onClick={() => setField(section.id)}>
                 <span>{section.label}</span>
-                {section.name && <span id={valueId} hidden>{section.fullName ?? section.name}</span>}
+                {section.name && <span className="chat-model-configuration-field-value" aria-hidden="true">{section.name}</span>}
+                {fullName && <span id={valueId} hidden>{fullName}</span>}
               </button>
             );
           })}

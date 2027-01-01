@@ -611,8 +611,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             if isVisible {
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 0) {
-                        toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", action: onOpenSettings)
                         if canRead || canSend { compactModeButton }
+                        toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", action: onOpenSettings)
                     }
                 }
                 .sharedBackgroundVisibility(.hidden)

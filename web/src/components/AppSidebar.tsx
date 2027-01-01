@@ -299,13 +299,7 @@ export function AppSidebar({
   const compactView = isGroupChat ? toolActions?.compactView : undefined;
   const compactViewLabel = t('groupChat.compact.toggle');
   const settingsLabel = t('chat.headerActions.settings');
-  const showsMobileHomeControls = isDrawer && isGroupChat;
-  const compactViewButton = compactView && (
-    <button type="button" className="app-sidebar-icon-button app-sidebar-compact-view"
-      aria-label={compactViewLabel} title={compactViewLabel} aria-pressed={compactView.pressed} onClick={compactView.onClick}>
-      <SidebarIcon name="compact" />
-    </button>
-  );
+  const showsMobileSettings = isDrawer && isGroupChat;
   const content = (
     <div className="app-sidebar-inner" data-collapsed={collapsed || undefined}>
       <div className="app-sidebar-header">
@@ -320,8 +314,20 @@ export function AppSidebar({
       </div>
       <div className="app-sidebar-scroll">
         <nav className="app-sidebar-pages" aria-label={navigationLabel}>
-          {onOpenGroupChat && <SidebarButton icon="chat" label={t('groupChat.title')} onClick={onOpenGroupChat}
-            aria-current={isGroupChat ? 'page' : undefined} />}
+          {(onOpenGroupChat || compactView) && <div className="app-sidebar-home-controls">
+            {onOpenGroupChat && <SidebarButton icon="chat" label={t('groupChat.title')} onClick={onOpenGroupChat}
+              aria-current={isGroupChat ? 'page' : undefined} />}
+            {compactView && (
+              <button type="button" className="app-sidebar-icon-button app-sidebar-compact-view"
+                aria-label={compactViewLabel} title={compactViewLabel} aria-pressed={compactView.pressed}
+                onClick={() => {
+                  compactView.onClick();
+                  closeDrawer();
+                }}>
+                <SidebarIcon name="compact" />
+              </button>
+            )}
+          </div>}
           {viewOrder.filter(view => availableViews.includes(view)).map(view => (
             <SidebarButton key={view} icon={view} label={t(viewLabels[view])}
               onClick={() => onOpenView(view)} aria-current={activeView === view ? 'page' : undefined} />
@@ -344,11 +350,10 @@ export function AppSidebar({
             onClick={() => restart.setConfirmOpen(true)} disabled={restart.restarting}
             aria-busy={restart.restarting} aria-haspopup="dialog" />
         )}
-        {!showsMobileHomeControls && <div className="app-sidebar-home-controls">
+        {!showsMobileSettings && (
           <SidebarButton icon="settings" label={settingsLabel} onClick={onOpenSettings}
             aria-haspopup="dialog" aria-expanded={settingsOpen} data-testid="settings-open-button" />
-          {compactViewButton}
-        </div>}
+        )}
       </div>
     </div>
   );
@@ -365,13 +370,12 @@ export function AppSidebar({
             {content}
           </aside>
         )}
-        {showsMobileHomeControls && <div className="app-sidebar-home-controls app-sidebar-home-controls--mobile">
-          <button type="button" className="app-sidebar-icon-button" aria-label={settingsLabel} title={settingsLabel}
+        {showsMobileSettings && (
+          <button type="button" className="app-sidebar-icon-button app-sidebar-mobile-settings" aria-label={settingsLabel} title={settingsLabel}
             aria-haspopup="dialog" aria-expanded={settingsOpen} data-testid="settings-open-button" onClick={onOpenSettings}>
             <SidebarIcon name="settings" />
           </button>
-          {compactViewButton}
-        </div>}
+        )}
         {children}
         {canManageSystem && restart.confirmOpen && (
           <ConfirmDialog

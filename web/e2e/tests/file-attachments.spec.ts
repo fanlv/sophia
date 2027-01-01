@@ -90,6 +90,10 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await expect(groupUsage.getByTestId('codebuddy-usage')).toBeVisible()
   await expect(groupUsage).not.toContainText('v1.0.0')
   await expect(groupComposer.locator(sendAfterActions)).toBeVisible()
+  const history = groupComposer.getByRole('button', { name: 'Presets and history', exact: true })
+  const [usageBox, historyBox] = await Promise.all([groupUsage.boundingBox(), history.boundingBox()])
+  expect(historyBox!.x - (usageBox!.x + usageBox!.width)).toBeCloseTo(10)
+  expect(historyBox!.y + historyBox!.height / 2).toBeCloseTo(usageBox!.y + usageBox!.height / 2)
   const groupInputStyle = await groupComposer.getByRole('textbox', { name: 'Message', exact: true }).evaluate(input => {
     const style = getComputedStyle(input)
     return { height: style.height, padding: style.padding }

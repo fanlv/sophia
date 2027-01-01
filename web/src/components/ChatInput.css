@@ -178,10 +178,6 @@
   max-width: 100%;
 }
 
-.chat-input-actions {
-  margin-inline-start: auto;
-}
-
 .chat-input-options > .execution-environment-picker-composer {
   flex: none;
   max-width: clamp(90px, 30%, 11rem);
@@ -234,12 +230,6 @@
 }
 
 /* Use the composer width so split panes and the sidebar behave like a narrow screen. */
-@container (width > 35rem) {
-  .chat-input-options:has(+ .chat-input-actions) {
-    flex: 1 1 21rem;
-  }
-}
-
 @container (max-width: 35rem) {
   .chat-input-options {
     flex-basis: 100%;
@@ -249,16 +239,7 @@
     margin-inline-start: auto;
   }
 
-  .chat-input-actions {
-    flex-grow: 1;
-  }
-
-  .chat-history-trigger {
-    margin-inline-end: auto;
-  }
-
   .chat-input-footer > .ai-provider-usage-inline {
-    flex: 1 1 16rem;
     padding-inline: 6px;
     border-radius: 14px;
     background: color-mix(in srgb, var(--fg) 4%, transparent);
@@ -595,29 +576,9 @@
   color: var(--accent-deep);
 }
 
-.chat-history-trigger {
-  min-width: 0;
-}
-
-.history-btn {
-  width: auto;
-  height: auto;
-  min-height: var(--inline-control-height);
-  max-width: 100%;
-  gap: 5px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.history-btn > span {
-  padding-inline-end: 9px;
-}
-
 .chat-history-trigger-icon {
-  flex: none;
   width: 16px;
   height: 16px;
-  margin-inline-start: 8px;
 }
 
 .chat-image-preview-row {
