@@ -52,7 +52,8 @@ func (a Entry) Summary() model.AgentSummary {
 		DefaultAIProvider: a.Config.DefaultAIProvider, DefaultModel: a.Config.DefaultModel,
 		Color: a.Config.Color, Favorite: a.Config.Favorite, SortOrder: a.Config.SortOrder,
 		CreatedAt: a.Config.CreatedAt.UnixMilli(), UpdatedAt: a.Config.UpdatedAt.UnixMilli(),
-		IsMain: a.IsMain, DefaultThoughtLevel: a.Config.DefaultThoughtLevel, AvatarURL: a.avatarURL(),
+		ManusProjectID: a.Config.ManusProjectID,
+		IsMain:         a.IsMain, DefaultThoughtLevel: a.Config.DefaultThoughtLevel, AvatarURL: a.avatarURL(),
 	}
 }
 
@@ -542,6 +543,10 @@ func (s *Service) apply(entry *Entry, req model.AgentSettingsRequest) error {
 		return fmt.Errorf("%w: name is required", ErrInvalid)
 	}
 	setString(&config.Description, req.Description)
+	setString(&config.ManusProjectID, req.ManusProjectID)
+	if len(config.ManusProjectID) > 256 || strings.ContainsAny(config.ManusProjectID, " \r\n\t/") {
+		return fmt.Errorf("%w: invalid Manus project ID", ErrInvalid)
+	}
 	previousProvider := config.DefaultAIProvider
 	previousModel := config.DefaultModel
 	setString(&config.DefaultAIProvider, req.DefaultAIProvider)

@@ -1,0 +1,34 @@
+.manus-panel {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: min(760px, calc(100% - 28px));
+  max-height: min(42dvh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 6px auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 14px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.manus-panel summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.manus-panel progress { width: 68px; margin: 0 12px; accent-color: var(--accent); vertical-align: middle; }
+.manus-panel summary span, .manus-panel ol { color: var(--muted); font-weight: 400; }
+.manus-panel ol { margin: 10px 0 0; padding: 0; }
+.manus-panel li, .manus-confirm strong, .manus-confirm label, .manus-actions { display: flex; align-items: center; gap: 8px; }
+.manus-panel li { padding: 4px 0; }
+.manus-panel svg { flex-shrink: 0; }
+.manus-panel [data-status="completed"] svg { color: var(--success); }
+.manus-panel [data-status="in_progress"], .manus-confirm strong, .manus-actions a { color: var(--accent); }
+.manus-panel details + .manus-confirm { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.manus-confirm p, .manus-panel pre { white-space: pre-wrap; margin: 8px 0; }
+.manus-panel pre { padding: 10px; border-radius: 8px; background: var(--canvas); user-select: text; }
+.manus-panel [role="alert"] { color: var(--danger); }
+.manus-confirm label { cursor: pointer; padding: 7px 0; }
+.manus-confirm input { accent-color: var(--accent); }
+.manus-confirm textarea { width: 100%; margin-top: 6px; }
+.manus-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+.manus-actions a { margin-right: auto; font-size: 13px; }

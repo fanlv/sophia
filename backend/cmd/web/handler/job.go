@@ -230,6 +230,7 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 	if h.agents != nil {
 		job.Agent = entry.Identity()
 		job.AgentInstructionsAsset = entry.Config.InstructionsAsset
+		job.ManusProjectID = entry.Config.ManusProjectID
 		if err := h.captureJobInstructions(job); err != nil {
 			return nil, err
 		}
@@ -249,6 +250,7 @@ func (h *Handler) captureJobInstructions(j *model.Job) error {
 		}
 		j.Agent = entry.Identity()
 		j.AgentInstructionsAsset = entry.Config.InstructionsAsset
+		j.ManusProjectID = entry.Config.ManusProjectID
 	}
 	if _, err := h.agents.Instructions(j.AgentID, j.AgentInstructionsAsset); err != nil {
 		return fmt.Errorf("load Agent %q AGENTS.md: %w", j.AgentID, err)

@@ -703,6 +703,7 @@ type PhaseReporter func(phase, detail string)
 
 // Handoff supplies the first prompt after a provider switch and optionally records it.
 type Handoff struct {
+	Manus             *pkgacp.ManusTurn
 	ProviderAccountID string
 	// PrepareAttachments builds a transient copy without modifying persisted messages.
 	PrepareAttachments func(context.Context, []*chatmessage.Message, *pkgacp.Conn) ([]*chatmessage.Message, []pkgacp.PromptFile, error)
@@ -1188,7 +1189,7 @@ func (a *ACPAIProvider) Run(
 		}
 	}
 	promptStartedAt = time.Now()
-	promptResult, err := slot.SendPrompt(runCtx, prompt, files...)
+	promptResult, err := slot.SendPromptWithOptions(runCtx, prompt, handoff.Manus, files...)
 	promptFinishedAt = time.Now()
 	output := conn.TakePromptOutput(acpSession, handlerGen)
 	cost = output.Cost
@@ -1287,6 +1288,21 @@ func (a *ACPAIProvider) Run(
 		return promptErr
 	}
 
+	if handoff.Manus != nil && len(handoff.Manus.Outputs) > 0 {
+		values, err := promptResult.ManusOutputs(handoff.Manus.Outputs)
+		if err != nil {
+			return err
+		}
+		sink, ok := handler.(interface{ SetManusOutputs(map[string]string) })
+		if !ok {
+			return errors.New("missing Graph output handler")
+		}
+		sink.SetManusOutputs(values)
+		// Some successful extractions have no conversational message.
+		if !a.builder.HasAccumulatedContent() {
+			a.builder.OnMessageChunk(string(promptResult.Meta[pkgacp.ManusTaskMeta]))
+		}
+	}
 	// An end_turn with no assistant/tool stream is also not a usable success.
 	// This commonly means the subprocess session is wedged after an upstream
 	// interruption. Do not silently mark the workflow node complete.

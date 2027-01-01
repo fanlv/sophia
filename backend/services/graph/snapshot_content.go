@@ -58,6 +58,7 @@ func (s *serviceImpl) buildSnapshotContent(
 			}
 			snapshot.AgentID = config.ID
 			snapshot.AgentInstructionsAsset = config.InstructionsAsset
+			snapshot.ManusProjectID = config.ManusProjectID
 			snapshot.AIProviderType = config.DefaultAIProvider
 			snapshot.ModelID = config.DefaultModel
 			snapshot.ACPThoughtLevel = config.DefaultThoughtLevel

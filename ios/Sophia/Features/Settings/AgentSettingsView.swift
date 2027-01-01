@@ -6,6 +6,7 @@ private enum AgentEditorPicker: String, Identifiable {
     case aiProvider
     case model
     case thoughtLevel
+    case manusProject
 
     var id: String { rawValue }
 }
@@ -491,6 +492,10 @@ private struct AgentEditorView: View {
     @State private var defaultAIProviderID: String
     @State private var defaultModelID: String
     @State private var defaultThoughtLevel: String
+    @State private var manusProjectID: String
+    @State private var manusProjects: [ManusProjects.Project] = []
+    @State private var manusRefresh = 0
+    @State private var manusError: String?
     @State private var instructions: String
     @State private var avatarSelection: PhotosPickerItem?
     @State private var avatarData: Data?
@@ -519,6 +524,7 @@ private struct AgentEditorView: View {
         _environmentID = State(initialValue: summary?.environmentId ?? "local")
         _defaultAIProviderID = State(initialValue: summary?.defaultAIProvider ?? "")
         _defaultModelID = State(initialValue: summary?.defaultModel ?? "")
+        _manusProjectID = State(initialValue: summary?.manusProjectId ?? "")
         _defaultThoughtLevel = State(initialValue: summary?.defaultThoughtLevel ?? "")
         _instructions = State(initialValue: agent?.instructions ?? "")
     }
@@ -639,6 +645,23 @@ private struct AgentEditorView: View {
             } catch is CancellationError { return }
             catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
         }
+        .task(id: [environmentID, environmentID == "local" ? "" : workdirInput, String(model.connectionRevision),
+                    defaultAIProviderID, String(manusRefresh)]) {
+            guard canWrite, defaultAIProviderID == "manus" || !manusProjectID.isEmpty || manusRefresh > 0 else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                let response = try await model.apiClient().manusProjects(
+                    environmentID: environmentID, workdir: environmentID == "local" ? "" : workdirInput
+                )
+                try Task.checkCancellation()
+                manusProjects = response.projects ?? []
+                manusError = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                manusProjects = []
+                manusError = aiProviderSettingsErrorDetail(error)
+            }
+        }
         .task(id: workdirLookup) {
             guard let lookup = workdirLookup else { return }
             do {
@@ -707,6 +730,10 @@ private struct AgentEditorView: View {
                 environments: environments,
                 selection: Binding(get: { environmentID }, set: { value in
                     environmentID = value
+                    manusProjectID = ""
+                    manusRefresh = 0
+                    manusProjects = []
+                    manusError = nil
                     if !dynamicWorkdir { workdir = value == "local" ? suggestedWorkdir : "" }
                     defaultAIProviderID = ""
                     defaultModelID = ""
@@ -870,6 +897,23 @@ private struct AgentEditorView: View {
                 if !thoughtLevelError.isEmpty { aiProviderSettingsHint(thoughtLevelError) }
             }
 
+            if defaultAIProviderID == "manus" || !manusProjectID.isEmpty ||
+                availableProviders.contains(where: { $0.aiProviderId == "manus" && $0.available }) {
+                AIProviderSettingsSelectionRow(
+                    title: "Manus 项目",
+                    value: manusProjects.first { $0.id == manusProjectID }?.name
+                        ?? (manusProjectID.isEmpty ? "使用适配器默认设置".localizedForApp : manusProjectID),
+                    placeholder: manusProjectID.isEmpty,
+                    identifier: "agent-editor-manus-project"
+                ) { picker = .manusProject }
+                .disabled(!canWrite)
+                if canWrite {
+                    Button("加载项目") { manusRefresh += 1 }
+                        .accessibilityIdentifier("agent-editor-manus-refresh")
+                }
+                aiProviderSettingsHint("新任务沿用所选项目的资料和指令，已有任务保持原绑定。")
+                if let manusError { aiProviderSettingsHint(manusError).textSelection(.enabled) }
+            }
             aiProviderSettingsHint("发送消息前可以改选 AI 提供商、模型和思考级别。")
 
             if !model.can("ai-provider.read") {
@@ -952,6 +996,16 @@ private struct AgentEditorView: View {
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
+        case .manusProject:
+            SophiaChoiceSheet(
+                title: "Manus 项目",
+                choices: [SophiaChoice(id: "", title: "使用适配器默认设置".localizedForApp)]
+                    + manusProjects.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.id) },
+                selection: $manusProjectID,
+                accessibilityPrefix: "agent-editor-manus-project-choice"
+            )
+            .presentationDetents([.medium, .large])
+            .sophiaSheetStyle()
         case .thoughtLevel:
             SophiaChoiceSheet(
                 title: "默认思考级别",
@@ -985,7 +1039,8 @@ private struct AgentEditorView: View {
                     defaultThoughtLevel: defaultThoughtLevel,
                     instructions: instructions,
                     avatarBase64: avatarData?.base64EncodedString(),
-                    environmentId: environmentID
+                    environmentId: environmentID,
+                    manusProjectId: manusProjectID
                 ))
                 onSaved(saved.summary)
                 dismiss()

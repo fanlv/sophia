@@ -197,6 +197,7 @@ final class ChatViewModel: ObservableObject {
     private(set) var sessionID: String?
     private var preferredSessionID: String?
     @Published private var modelID: String?
+    @Published private(set) var manusRevision: UInt64 = 0
     @Published private var aiProviderType: String?
     @Published private var aiProviderDisplayName: String?
     @Published private var aiProviderIconUrl: String?
@@ -1200,6 +1201,7 @@ final class ChatViewModel: ObservableObject {
                             onOpen: {
                                 guard self.streamGeneration == generation, !Task.isCancelled else { return }
                                 self.streamState = .live
+                                self.manusRevision &+= 1
                                 self.errorDetail = nil
                                 await self.refreshGraphJobTitle(client: client, jobID: jobID, generation: generation)
                             },
@@ -1218,6 +1220,7 @@ final class ChatViewModel: ObservableObject {
                             onOpen: {
                                 guard self.streamGeneration == generation, !Task.isCancelled else { return }
                                 self.streamState = .live
+                                self.manusRevision &+= 1
                                 self.errorDetail = nil
                                 self.scheduleOutboxProcessing()
                             },
@@ -1657,6 +1660,8 @@ final class ChatViewModel: ObservableObject {
         if !Self.deltaEventTypes.contains(event.type) { flushPendingDeltas() }
 
         switch event.type {
+        case "manusChanged":
+            if belongsToVisibleSession { manusRevision &+= 1 }
         case "aiProviderMessageStart":
             guard belongsToVisibleSession, let messageID = payload["messageId"], !messageID.isEmpty else { return }
             upsert(
@@ -2118,6 +2123,8 @@ final class ChatViewModel: ObservableObject {
 
     private func applyCustomEvent(_ event: ServerEvent) {
         switch event.name {
+        case "manus_changed":
+            manusRevision &+= 1
         case "handoff_prompt":
             if let reference = event.value?.handoffPrompt,
                let index = messages.lastIndex(where: { message in

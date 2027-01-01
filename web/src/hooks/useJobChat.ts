@@ -378,6 +378,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const [hasMoreEarlierMessages, setHasMoreEarlierMessages] = useState(false);
   // The timeline derives streaming phases from its messages. This hint covers
   // the preparation window before the provider starts sending output.
+  const [manusRevision, setManusRevision] = useState(0);
   const [backendPhase, setBackendPhase] = useState<ChatPreparationPhase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [titleGenerationError, setTitleGenerationError] = useState<string | null>(null);
@@ -1435,6 +1436,10 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         break;
 
       case EventTypeEnum.CUSTOM:
+        if (event.name === 'manus_changed') {
+          setManusRevision(n => n + 1);
+          break;
+        }
         if (event.name === 'handoff_prompt') {
           const reference = (event.value as { handoffPrompt?: HandoffPromptReference } | undefined)?.handoffPrompt;
           if (reference) {
@@ -2267,6 +2272,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           reportDisconnect();
         },
         onReconnect: () => {
+          setManusRevision(n => n + 1);
           const hasPendingRunStart = eventStreamReadyWaitersRef.current.size > 0;
           markEventStreamReady(true);
           reportReconnect();
@@ -2527,6 +2533,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     const client = new GraphSSEClient({
       url: () => apiUrl(`/job/${encodeURIComponent(jobId)}/graph-run/events`, viewerParams()),
       onReconcile: () => {
+        setManusRevision(n => n + 1);
         reportViewerVisibility(
           typeof document === 'undefined' || document.visibilityState === 'visible',
         );
@@ -2537,6 +2544,10 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       onEvent: (raw) => {
         const evt = raw as unknown as GraphEvent;
         const t = evt.type;
+        if (t === 'manusChanged') {
+          setManusRevision(n => n + 1);
+          return;
+        }
         if (t === 'jobTitleChanged') {
           void syncTitleMetadata();
           return;
@@ -3347,6 +3358,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     isLoadingHistory,
     hasMoreEarlierMessages,
     backendPhase,
+    manusRevision,
     error,
     titleGenerationError,
     clearTitleGenerationError: () => setTitleGenerationError(null),

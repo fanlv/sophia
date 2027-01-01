@@ -65,6 +65,7 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 	t.EnvironmentID = ws.EnvironmentID
 	target.AgentBindingVersion = ws.BindingVersion
 	target.AgentInstructionsAsset = entry.Config.InstructionsAsset
+	target.ManusProjectID = entry.Config.ManusProjectID
 	target.AgentRoot, err = h.agents.ResolveWorkdir(ctx, t.EnvironmentID, entry.Directory)
 	if err != nil {
 		return nil, err
@@ -225,6 +226,7 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 	j.EnvironmentID = model.ExecutionEnvironmentID(t.EnvironmentID)
 	j.AgentBindingVersion = entry.Target.AgentBindingVersion
 	j.AgentInstructionsAsset = entry.Target.AgentInstructionsAsset
+	j.ManusProjectID = entry.Target.ManusProjectID
 	if h.agents != nil {
 		if agent, err := h.agents.Get(t.AgentID); err == nil {
 			j.Agent = agent.Identity()
@@ -347,6 +349,7 @@ func (h *Handler) timerWorkflowProviders(ctx context.Context, cfg model.GraphCon
 			item.AgentID = agent.ID
 			if !pinned {
 				item.AgentInstructionsAsset = agent.InstructionsAsset
+				item.ManusProjectID = agent.ManusProjectID
 			}
 			item.AIProviderType, item.ModelID, item.ACPThoughtLevel = agent.DefaultAIProvider, agent.DefaultModel, agent.DefaultThoughtLevel
 		}

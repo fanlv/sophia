@@ -8,6 +8,7 @@ import { useTaskList } from '../hooks/useTaskList';
 import { MessageList, type MessageListHandle, type TimelineViewState } from './MessageList';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
+import { ManusPanel } from './ManusPanel';
 import { ChatInput } from './ChatInput';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { JobAgentControl } from './JobAgentControl';
@@ -151,6 +152,7 @@ export function JobChat(props: JobChatProps) {
     isLoadingHistory,
     hasMoreEarlierMessages,
     backendPhase,
+    manusRevision,
     error,
     titleGenerationError,
     clearTitleGenerationError,
@@ -1430,6 +1432,11 @@ export function JobChat(props: JobChatProps) {
               onClick={() => messageListControlsRef.current?.forceFollowAndScrollToBottom()} />
           )}
           </div>
+          {!isReadonly && !shareToken && jobId && timelineSessionId &&
+            (getSessionMeta(timelineSessionId)?.type ?? sessionType) === 'manus' && (
+              <ManusPanel key={`${jobId}/${timelineSessionId}`} jobId={jobId} sessionId={timelineSessionId}
+                revision={manusRevision} canRespond={canExecuteJobs} />
+            )}
           {acpConfigError && (
             <div className="acp-config-error" data-testid="acp-config-error" role="alert">
               <span>{acpConfigError}</span>

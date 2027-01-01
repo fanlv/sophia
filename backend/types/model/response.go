@@ -425,6 +425,7 @@ type AgentSummary struct {
 
 	IsMain              bool   `json:"isMain"`
 	DefaultThoughtLevel string `json:"defaultThoughtLevel,omitempty"`
+	ManusProjectID      string `json:"manusProjectId,omitempty"`
 	AvatarURL           string `json:"avatarUrl,omitempty"`
 }
 

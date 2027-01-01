@@ -36,6 +36,7 @@ type persistedJob struct {
 	OwnerID                 string                                `json:"ownerId,omitempty"`
 	HomeChatCompletion      model.HomeChatCompletion              `json:"homeChatCompletion,omitzero"`
 	AgentInstructionsAsset  string                                `json:"agentInstructionsAsset,omitempty"`
+	ManusProjectID          string                                `json:"manusProjectId,omitempty"`
 	ActiveClientMessageID   string                                `json:"activeClientMessageId,omitempty"`
 	TurnDurationPending     bool                                  `json:"turnDurationPending,omitempty"`
 	ClientMessageReceipts   map[string]model.ClientMessageReceipt `json:"clientMessageReceipts,omitempty"`
@@ -155,6 +156,7 @@ func marshalPersistedJob(job *model.Job) ([]byte, error) {
 		OwnerID:                 job.OwnerID,
 		HomeChatCompletion:      job.HomeChatCompletion,
 		AgentInstructionsAsset:  job.AgentInstructionsAsset,
+		ManusProjectID:          job.ManusProjectID,
 		ActiveClientMessageID:   job.ActiveClientMessageID,
 		TurnDurationPending:     job.TurnDurationPending,
 		ClientMessageReceipts:   job.ClientMessageReceipts,
@@ -181,6 +183,7 @@ func unmarshalPersistedJob(data []byte) (*model.Job, error) {
 	stored.Job.HomeChatCompletion = stored.HomeChatCompletion
 	stored.Job.OwnerID = stored.OwnerID
 	stored.Job.AgentInstructionsAsset = stored.AgentInstructionsAsset
+	stored.Job.ManusProjectID = stored.ManusProjectID
 	stored.Job.ActiveClientMessageID = stored.ActiveClientMessageID
 	stored.Job.TurnDurationPending = stored.TurnDurationPending
 	stored.Job.ClientMessageReceipts = stored.ClientMessageReceipts

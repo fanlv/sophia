@@ -772,6 +772,7 @@ struct AgentSummary: Codable, Identifiable, Hashable, Sendable {
     var bindingVersion: UInt64? = nil
     var workdirTemplate: String? = nil
     var workdirError: String? = nil
+    var manusProjectId: String? = nil
 
     var isMainAgent: Bool { isMain == true }
 
@@ -947,6 +948,40 @@ struct SaveAgentRequest: Encodable, Sendable {
     let instructions: String
     let avatarBase64: String?
     var environmentId: String? = nil
+    var manusProjectId: String? = nil
+}
+
+struct ManusProjects: Decodable, Sendable {
+    struct Project: Decodable, Identifiable, Sendable {
+        let id: String
+        let name: String
+    }
+    let projects: [Project]?
+}
+
+struct ManusSessionState: Decodable, Sendable {
+    struct Step: Decodable, Sendable {
+        let content: String
+        let status: String
+    }
+    struct Confirmation: Decodable, Identifiable, Sendable {
+        let id: String
+        let kind: String
+        let description: String?
+        let command: String?
+        let directory: String?
+        let options: [String]?
+        let multiple: Bool?
+        let url: String
+    }
+    let plan: [Step]?
+    let pending: Confirmation?
+}
+
+struct ManusDecision: Encodable, Sendable {
+    let id: String
+    let action: String
+    let text: String?
 }
 
 struct AgentFavoriteRequest: Encodable, Sendable {

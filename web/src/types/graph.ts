@@ -171,6 +171,7 @@ export type GraphEventType =
   | 'loopIteration'
   | 'progressUpdated'
   | 'jobTitleChanged'
+  | 'manusChanged'
   | 'aiProviderMessageStart'
   | 'aiProviderMessageDelta'
   | 'aiProviderMessageEnd'

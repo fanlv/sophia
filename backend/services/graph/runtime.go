@@ -436,20 +436,25 @@ func (s *serviceImpl) executeNode(ctx context.Context, run *model.GraphRun, node
 	case model.GraphNodeTypeShell:
 		return s.runShellWithRetries(ctx, run, node, vars, disabled, loopVars)
 	case model.GraphNodeTypePrompt:
-		prompt := node.Config.Prompt
-		prompt += buildOutputProtocolSuffix(node.Config.OutputVariables)
-		prompt = substituteVariables(prompt, mergeLoopVars(vars, loopVars), disabled)
 		// Hard-stop resume (§5 硬停续跑复用会话): reuse the interrupted node's own
 		// session and re-run it with a bare "继续" turn — the user's mid-run edits
 		// stay in the same thread and the node picks up where it stopped, rather
 		// than opening a fresh conversation from the original prompt.
 		carrySession := resumeCarrySession(run, key, node)
-		if carrySession != "" {
-			prompt = "继续"
-		}
 		sessionID, err := openNodeSession(ctx, runner, run.JobID, node, inflowSession, overrides, carrySession)
 		if err != nil {
 			return nodeOutcome{}, err
+		}
+		var nativeOutputs []string
+		prompt := node.Config.Prompt
+		if usagestats.SessionAIProviderID(runner, sessionID) == "manus" && len(node.Config.OutputVariables) > 0 {
+			nativeOutputs = node.Config.OutputVariables
+		} else {
+			prompt += buildOutputProtocolSuffix(node.Config.OutputVariables)
+		}
+		prompt = substituteVariables(prompt, mergeLoopVars(vars, loopVars), disabled)
+		if carrySession != "" {
+			prompt = "继续"
 		}
 		startedAt := time.Now().UnixMilli()
 		userMsg := &chatmessage.Message{
@@ -487,7 +492,7 @@ func (s *serviceImpl) executeNode(ctx context.Context, run *model.GraphRun, node
 		if notify != nil {
 			notify(sessionID)
 		}
-		result := s.runPromptWithRetries(ctx, run.ID, run.JobID, sessionID, node.ID, key, runner, []*chatmessage.Message{userMsg})
+		result := s.runPromptWithRetries(ctx, run.ID, run.JobID, sessionID, node.ID, key, runner, []*chatmessage.Message{userMsg}, nativeOutputs)
 		outcome := nodeOutcome{
 			output: result.handler.AccumulatedContent(), sessionID: sessionID, usage: result.usage,
 			modelID:      firstNonEmpty(runner.SessionModelID(sessionID), overrides.ModelID),
@@ -495,6 +500,13 @@ func (s *serviceImpl) executeNode(ctx context.Context, run *model.GraphRun, node
 		}
 		if result.err != nil {
 			return outcome, withGraphRetryCount(result.err, result.retryCount)
+		}
+		if len(nativeOutputs) > 0 {
+			if result.handler.manusValues == nil {
+				return outcome, fmt.Errorf("Manus did not return the requested Graph outputs")
+			}
+			outcome.produced = result.handler.manusValues
+			return outcome, nil
 		}
 		parsed, perr := ParseSophiaOutput(outcome.output, node.Config.OutputVariables)
 		if perr != nil {
@@ -553,7 +565,7 @@ func (s *serviceImpl) executeClarifyNode(ctx context.Context, run *model.GraphRu
 	if notify != nil {
 		notify(sessionID)
 	}
-	result := s.runPromptWithRetries(ctx, run.ID, run.JobID, sessionID, node.ID, key, runner, []*chatmessage.Message{userMsg})
+	result := s.runPromptWithRetries(ctx, run.ID, run.JobID, sessionID, node.ID, key, runner, []*chatmessage.Message{userMsg}, nil)
 	outcome := nodeOutcome{
 		output: result.handler.AccumulatedContent(), sessionID: sessionID, usage: result.usage,
 		modelID:      firstNonEmpty(runner.SessionModelID(sessionID), overrides.ModelID),
@@ -584,6 +596,7 @@ func nodeSessionOverrides(ctx context.Context, run *model.GraphRun, node model.G
 		}
 		overrides.NodeAgentID = snapshot.AgentID
 		overrides.NodeAgentInstructionsAsset = snapshot.AgentInstructionsAsset
+		overrides.NodeManusProjectID = snapshot.ManusProjectID
 		overrides.AIProviderType = snapshot.AIProviderType
 		overrides.ModelID = snapshot.ModelID
 		overrides.ACPMode = snapshot.ACPMode
@@ -1210,15 +1223,25 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+func (h *graphEventHandler) ManusOutputNames() []string               { return h.manusNames }
+func (h *graphEventHandler) SetManusOutputs(values map[string]string) { h.manusValues = values }
+func (h *graphEventHandler) ManusChanged() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.appendEventLocked("manusChanged", "", nil, time.Now().UnixMilli())
+}
+
 type graphEventHandler struct {
-	ctx       context.Context
-	svc       *serviceImpl
-	buf       *graphEventBuffer
-	runID     string
-	jobID     string
-	sessionID string
-	nodeID    string
-	key       model.GraphInstanceKey
+	manusNames  []string
+	manusValues map[string]string
+	ctx         context.Context
+	svc         *serviceImpl
+	buf         *graphEventBuffer
+	runID       string
+	jobID       string
+	sessionID   string
+	nodeID      string
+	key         model.GraphInstanceKey
 
 	mu        sync.Mutex
 	content   strings.Builder

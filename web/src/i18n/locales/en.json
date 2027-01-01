@@ -366,6 +366,24 @@
     "hour": "h",
     "minute": "m"
   },
+  "manus": {
+    "project": "Manus project",
+    "defaultProject": "Use adapter default",
+    "load": "Load projects",
+    "projectHint": "New tasks use the selected project’s files and instructions. Existing tasks keep their original project.",
+    "plan": "Plan",
+    "question": "Manus needs your input",
+    "terminalExecute": "Review command",
+    "apiHighCreditNotice": "Review high-credit operation",
+    "creditWarning": "This operation may use a large number of credits. Manus does not provide an estimate.",
+    "external": "Review in Manus",
+    "freeText": "Type your answer or add details",
+    "open": "Open in Manus",
+    "answer": "Submit answer",
+    "reject": "Decline",
+    "accept": "Allow once",
+    "sync": "Refresh after review"
+  },
   "chat": {
     "placeholder": "What can I help you?",
     "selectModel": "Select model",

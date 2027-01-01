@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../../auth';
 import { useACPThoughtLevels } from '../../hooks/useACPThoughtLevels';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from '../AIProviderModelPicker';
+import { ChoicePicker } from '../ChoicePicker';
+import { requestJSON } from '../../api/requestJSON';
 import { AgentAvatar } from '../AgentAvatar';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { DirPicker } from '../DirPicker';
@@ -328,6 +330,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
     defaultModel: initial?.defaultModel,
   }));
   const [thoughtLevel, setThoughtLevel] = useState(initial?.defaultThoughtLevel || '');
+  const [projectId, setProjectId] = useState(initial?.manusProjectId || '');
   const [instructions, setInstructions] = useState(initial?.instructions || '');
   const [avatarDataUrl, setAvatarDataUrl] = useState<string>();
   const [readingAvatar, setReadingAvatar] = useState(false);
@@ -403,6 +406,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
     (prefs.defaultAIProvider || '') !== (initial?.defaultAIProvider || '') ||
     (prefs.defaultModel || '') !== (initial?.defaultModel || '') ||
     thoughtLevel !== (initial?.defaultThoughtLevel || '') ||
+    projectId !== (initial?.manusProjectId || '') ||
     instructions !== (initial?.instructions || '') ||
     avatarDataUrl !== undefined;
 
@@ -459,6 +463,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
         defaultAIProvider: prefs.defaultAIProvider || '',
         defaultModel: prefs.defaultModel || '',
         defaultThoughtLevel: thoughtLevel,
+        manusProjectId: projectId,
         instructions,
         avatarBase64: avatarDataUrl?.split(',', 2).at(1) ?? avatarDataUrl,
         expectedVersion: initial?.version,
@@ -554,6 +559,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                 canSelect={item => item.id === 'local' || item.status === 'online'}
                 onChange={nextEnvironment => {
                   setEnvironmentId(nextEnvironment);
+                  setProjectId('');
                   if (!dynamicWorkdir) setWorkdir('');
                   setPrefs({});
                   setThoughtLevel('');
@@ -617,6 +623,11 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                   />
                 </div>
               )}
+              {(providerValue === 'manus' || projectId || aiProviders.some(p => p.ai_provider_id === 'manus' && p.available)) && (
+                <ManusProjectPicker key={environmentId} environmentId={environmentId} workdir={workdir}
+                  value={projectId} onChange={setProjectId} enabled={canEdit}
+                  autoLoad={providerValue === 'manus' || !!projectId} />
+              )}
               {prefs.defaultAIProvider && (
                 <div className="form-picker-field">
                   <label htmlFor="agent-thought-level">{t('settings.agent.thoughtLevel')}</label>
@@ -664,5 +675,48 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
         />
       )}
     </>
+  );
+}
+
+function ManusProjectPicker({ environmentId, workdir, value, onChange, enabled, autoLoad }: {
+  environmentId: string; workdir: string; value: string; onChange: (id: string) => void;
+  enabled: boolean; autoLoad: boolean;
+}) {
+  const { t } = useTranslation();
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<{ options: { value: string; label: string }[]; error?: string }>();
+  const remoteDir = environmentId === 'local' ? '' : workdir.trim();
+  useEffect(() => {
+    if (!enabled || (!autoLoad && !refresh)) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const query = new URLSearchParams({ environmentId, workdir: remoteDir });
+      void requestJSON<{ projects: { id: string; name: string }[] | null }>(`/api/v1/agent/manus-projects?${query}`, {
+        signal: controller.signal,
+      }).then(data => {
+        if (!controller.signal.aborted) setResult({
+          options: (data.projects || []).map(p => ({ value: p.id, label: p.name || p.id })),
+        });
+      }).catch(error => {
+        if (!controller.signal.aborted) setResult({ options: [], error: String(error) });
+      });
+    }, 250);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [autoLoad, enabled, environmentId, refresh, remoteDir]);
+
+  return (
+    <div className="form-picker-field">
+      <label htmlFor="agent-manus-project">{t('manus.project')}</label>
+      <div className="ws-form-workdir">
+        <ChoicePicker id="agent-manus-project" label={t('manus.project')} value={value}
+          options={result?.options || []} onChange={onChange} disabled={!enabled}
+          emptyLabel={t('manus.defaultProject')} />
+        <button type="button" className="timer-button" disabled={!enabled} onClick={() => setRefresh(n => n + 1)}>
+          {t('manus.load')}
+        </button>
+      </div>
+      <span className="ws-form-hint">{t('manus.projectHint')}</span>
+      {result?.error && <pre className="ws-form-error" role="alert">{result.error}</pre>}
+    </div>
   );
 }

@@ -12,6 +12,7 @@ import { claimJobCreateIntent, clearJobCreateIntent } from '../utils/jobCreateIn
 import { getJobIdFromUrl, getMessageTargetFromUrl } from '../utils/appRoute';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { MessageList } from './MessageList';
+import { ManusPanel } from './ManusPanel';
 import { SessionSearch } from './SessionSearch';
 import './ChatOnlyApp.css';
 
@@ -167,6 +168,10 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
       timelineSessionId={chat.timelineSessionId} activeRoundStartedAt={chat.roundStartedAt}
       scrollContextKey={jobID} hasMoreEarlier={chat.hasMoreEarlierMessages} onNeedEarlier={chat.loadEarlierMessages}
       messageTarget={messageTarget} />
+    {chat.timelineSessionId && chat.sessionType === 'manus' && (
+      <ManusPanel key={chat.timelineSessionId} jobId={jobID} sessionId={chat.timelineSessionId}
+        revision={chat.manusRevision} canRespond />
+    )}
     {chat.error && <pre role="alert">{chat.error}</pre>}
     {chat.queuedMessages.length !== 0 && <div className="chat-only-queue">
       <div className="chat-only-queue-row">

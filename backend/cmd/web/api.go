@@ -270,6 +270,8 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	jobResource.PUT("/sessions/:sessionId/favorite", permit(auth.PermissionJobRead), h.SetSessionFavorite)
 	jobResource.POST("/message", permit(auth.PermissionJobExecute, auth.PermissionChatUse), h.JobMessage)
 	jobResource.GET("/message/:messageId", permit(auth.PermissionJobRead, auth.PermissionChatUse), h.JobGetMessageReceipt)
+	jobResource.GET("/manus/:sessionId", permit(auth.PermissionJobRead, auth.PermissionChatUse), h.ManusState)
+	jobResource.POST("/manus/:sessionId", permit(auth.PermissionJobExecute, auth.PermissionChatUse), h.ManusConfirm)
 	jobResource.GET("/message-queue", permit(auth.PermissionJobRead, auth.PermissionChatUse), h.JobMessageQueue)
 	jobResource.DELETE("/message-queue/:messageId", permit(auth.PermissionJobExecute, auth.PermissionChatUse), h.JobMessageQueueDelete)
 	jobResource.POST("/message-queue/continue", permit(auth.PermissionJobExecute, auth.PermissionChatUse), h.JobMessageQueueContinue)
@@ -291,6 +293,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 
 	agents := api.Group("/agent")
 	agents.GET("/list", h.AgentList)
+	agents.GET("/manus-projects", permit(auth.PermissionConfigWrite), h.ManusProjects)
 	agents.GET("/default-workdir", permit(auth.PermissionConfigRead), h.AgentDefaultWorkdir)
 	agents.GET("/resolve-workdir", h.AgentResolveWorkdir)
 	agents.GET("/:id/avatar", h.AgentAvatar)

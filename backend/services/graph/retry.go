@@ -45,11 +45,12 @@ type graphRetryPolicy struct {
 // transient/rate-limit retry driver. The event handler is recreated on every
 // attempt so accumulated content reflects only the final (successful or last
 // failed) iteration.
-func (s *serviceImpl) runPromptWithRetries(ctx context.Context, runID, jobID, sessionID, nodeID string, key model.GraphInstanceKey, runner Runner, messages []*chatmessage.Message) graphRetryResult {
+func (s *serviceImpl) runPromptWithRetries(ctx context.Context, runID, jobID, sessionID, nodeID string, key model.GraphInstanceKey, runner Runner, messages []*chatmessage.Message, manusNames []string) graphRetryResult {
 	var handler *graphEventHandler
 	aggregate := usagestats.NewAccumulator()
 	attempt := func(ctx context.Context) error {
 		handler = s.newGraphEventHandler(ctx, runID, jobID, sessionID, nodeID, key, messages)
+		handler.manusNames = manusNames
 		err := runner.RunIteration(ctx, sessionID, messages, handler)
 		handler.finalizeUsageEstimate()
 		aggregate.Merge(handler.usage)

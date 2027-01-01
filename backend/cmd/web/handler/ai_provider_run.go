@@ -49,12 +49,14 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 	if err != nil {
 		return fmt.Errorf("get session service: %w", err)
 	}
-	var instructions string
+	var instructions, manusProjectID string
 	if h.agents != nil {
+		manusProjectID = s.NodeManusProjectID
 		agentID, instructionsAsset := s.NodeAgentID, s.NodeAgentInstructionsAsset
 		if job, ok := h.jobService.Get(s.JobID); ok {
 			if agentID == "" {
 				agentID, instructionsAsset = job.Agent.ID, job.AgentInstructionsAsset
+				manusProjectID = job.ManusProjectID
 			}
 		}
 		instructions, err = h.agents.Instructions(agentID, instructionsAsset)
@@ -99,6 +101,9 @@ func (h *Handler) runACPInternal(ctx context.Context, s *model.Session, userMess
 		return err
 	}
 	files.manus = binding.AIProviderID == "manus"
+	if files.manus {
+		conversationHandoff.Manus = h.manusTurn(ctx, s, ss, handler, manusProjectID)
+	}
 	if err := registerAIProviderRuntimeBinding(binding); err != nil {
 		return fmt.Errorf(
 			"register AIProviderID %q revision %q runtime failed: %w",

@@ -42,6 +42,7 @@ type TimerTarget struct {
 	AIProviderRevision     string                             `json:"aiProviderRevision,omitempty"`
 	AgentBindingVersion    uint64                             `json:"agentBindingVersion,omitempty"`
 	AgentInstructionsAsset string                             `json:"agentInstructionsAsset,omitempty"`
+	ManusProjectID         string                             `json:"manusProjectId,omitempty"`
 	AgentRoot              string                             `json:"agentRoot,omitempty"`
 	ApprovedBy             string                             `json:"approvedBy,omitempty"`
 }
@@ -118,13 +119,14 @@ func TimerFingerprint(target *TimerTarget) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if ExecutionEnvironmentID(t.EnvironmentID) != LocalEnvironmentID || target.AgentBindingVersion > 1 || target.AgentInstructionsAsset != "" || len(target.WorkflowAIProviders) > 0 {
+	if ExecutionEnvironmentID(t.EnvironmentID) != LocalEnvironmentID || target.AgentBindingVersion > 1 || target.AgentInstructionsAsset != "" || target.ManusProjectID != "" || len(target.WorkflowAIProviders) > 0 {
 		binding, err := MarshalProviderFingerprint(struct {
 			EnvironmentID       string
 			Version             uint64
 			Instructions        string
+			ManusProjectID      string `json:",omitempty"`
 			WorkflowAIProviders map[string]GraphAIProviderSnapshot
-		}{ExecutionEnvironmentID(t.EnvironmentID), target.AgentBindingVersion, target.AgentInstructionsAsset, target.WorkflowAIProviders})
+		}{ExecutionEnvironmentID(t.EnvironmentID), target.AgentBindingVersion, target.AgentInstructionsAsset, target.ManusProjectID, target.WorkflowAIProviders})
 		if err != nil {
 			return "", err
 		}

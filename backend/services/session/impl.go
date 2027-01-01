@@ -238,6 +238,7 @@ func (m *serviceImpl) SetInitFields(sid, jobID, agentID string, overrides *model
 			s.EnvironmentID = model.ExecutionEnvironmentID(overrides.EnvironmentID)
 			s.NodeAgentID = overrides.NodeAgentID
 			s.NodeAgentInstructionsAsset = overrides.NodeAgentInstructionsAsset
+			s.NodeManusProjectID = overrides.NodeManusProjectID
 			s.ACPMode = overrides.ACPMode
 			s.ACPThoughtLevel = overrides.ACPThoughtLevel
 			s.CarryConversationContext = overrides.CarryConversationContext
@@ -358,6 +359,28 @@ func (m *serviceImpl) UpdateAgentInstructionsSession(sid, acpSessionID string) e
 		return err
 	}
 	m.commit(sid, func(s *model.Session) { s.AgentInstructionsSessionID = acpSessionID })
+	return nil
+}
+
+// Plan snapshots are replaced as a whole. Readers never mutate the entries.
+func (m *serviceImpl) ManusPlan(sid string) []model.ManusPlanEntry {
+	s, _ := m.snapshot(sid)
+	return s.ManusPlan
+}
+
+func (m *serviceImpl) UpdateManusPlan(sid string, plan []model.ManusPlanEntry) error {
+	state := m.persistState(sid)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	cp, ok := m.snapshot(sid)
+	if !ok || state.deleted {
+		return nil
+	}
+	cp.ManusPlan = plan
+	if err := m.repo.Save(sid, &cp); err != nil {
+		return err
+	}
+	m.commit(sid, func(s *model.Session) { s.ManusPlan = plan })
 	return nil
 }
 

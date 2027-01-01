@@ -10,6 +10,7 @@ export interface AgentSummary {
   defaultAIProvider?: string;
   defaultModel?: string;
   defaultThoughtLevel?: string;
+  manusProjectId?: string;
   avatarUrl?: string;
   isMain?: boolean;
   color?: string;

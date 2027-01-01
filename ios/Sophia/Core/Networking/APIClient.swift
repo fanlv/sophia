@@ -395,6 +395,22 @@ struct APIClient: @unchecked Sendable {
         try await request(path: "api/v1/agent/\(id)")
     }
 
+    func manusProjects(environmentID: String, workdir: String) async throws -> ManusProjects {
+        try await request(path: "api/v1/agent/manus-projects", query: [
+            URLQueryItem(name: "environmentId", value: environmentID),
+            URLQueryItem(name: "workdir", value: workdir)
+        ])
+    }
+
+    func manusState(jobID: String, sessionID: String) async throws -> ManusSessionState {
+        try await request(path: "api/v1/job/\(jobID)/manus/\(sessionID)")
+    }
+
+    func answerManus(jobID: String, sessionID: String, decision: ManusDecision) async throws {
+        let _: [String: Bool] = try await request(path: "api/v1/job/\(jobID)/manus/\(sessionID)",
+                                                   method: "POST", body: decision)
+    }
+
     func saveAgent(id: String?, body: SaveAgentRequest) async throws -> AgentDetails {
         let path = "api/v1/agent/\(id ?? "create")"
         return try await request(path: path, method: id == nil ? "POST" : "PATCH", body: body)

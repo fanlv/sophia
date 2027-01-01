@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/types/aiproviderstream"
+	"github.com/fanlv/sophia/backend/types/model"
 )
 
 // registeredHandler wraps aiproviderstream.StreamHandler with a per-session
@@ -23,6 +24,7 @@ type registeredHandler struct {
 	h      aiproviderstream.StreamHandler
 	gen    uint64
 	output PromptOutput
+	manus  *ManusTurn
 }
 
 // sdkClient dispatches calls from the AI Provider and routes streaming updates
@@ -61,6 +63,8 @@ func (c *sdkClient) handle(ctx context.Context, method string, raw json.RawMessa
 	}
 
 	switch method {
+	case "_manus/confirm":
+		return c.confirmManus(ctx, raw)
 	case acpsdk.ClientMethodSessionRequestPermission:
 		var params struct {
 			Options []acpsdk.PermissionOption `json:"options"`
@@ -123,6 +127,7 @@ func (c *Conn) ClearStreamHandlerIfGen(sid SessionID, gen uint64) {
 	}
 	if existing.gen == gen {
 		existing.h = nil
+		existing.manus = nil
 		existing.output = PromptOutput{}
 	}
 }
@@ -170,9 +175,11 @@ func (c *sdkClient) sessionUpdate(ctx context.Context, sid SessionID, raw json.R
 
 	c.mu.Lock()
 	var handler aiproviderstream.StreamHandler
+	var manus *ManusTurn
 	registered := c.handlers[sid]
 	if registered != nil {
 		handler = registered.h
+		manus = registered.manus
 	}
 	c.mu.Unlock()
 	if handler == nil {
@@ -241,6 +248,18 @@ func (c *sdkClient) sessionUpdate(ctx context.Context, sid SessionID, raw json.R
 			logger.Debugf(ctx, "[ACP] tool_call_terminal: sid=%s toolID=%s status=%s contentLen=%d",
 				sid, update.ToolCallID, update.Status, len(content))
 			handler.OnToolCallUpdate(update.ToolCallID, content, status)
+		}
+	case "plan":
+		if manus != nil && manus.Plan != nil {
+			var plan struct {
+				Entries []model.ManusPlanEntry `json:"entries"`
+			}
+			if err := json.Unmarshal(raw, &plan); err != nil {
+				return acpsdk.NewInvalidParams(err.Error())
+			}
+			if err := manus.Plan(plan.Entries); err != nil {
+				logger.Errorf(ctx, "[ACP] save Manus plan: %v", err)
+			}
 		}
 	case "usage_update":
 		if cost := updateCost(raw); cost != nil {

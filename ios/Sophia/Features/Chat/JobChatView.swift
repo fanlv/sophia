@@ -369,6 +369,11 @@ struct JobChatView<HomeActions: View>: View {
                 )
             }
             messageList
+            if let sessionID = chat.sessionID, chat.aiProviderRuntimeType == "manus",
+               scenePhase == .active, appModel.phase == .connected {
+                ManusChatPanel(jobID: route.summary.id, sessionID: sessionID, revision: chat.manusRevision)
+                    .id("\(route.summary.id)/\(sessionID)/\(appModel.connectionRevision)")
+            }
             if appModel.isChatOnly {
                 chatOnlyComposer
             } else {
@@ -1851,6 +1856,206 @@ struct JobChatView<HomeActions: View>: View {
         } catch {
             appModel.present(error)
             return false
+        }
+    }
+}
+
+private struct ManusChatPanel: View {
+    @EnvironmentObject private var appModel: AppModel
+    let jobID: String
+    let sessionID: String
+    let revision: UInt64
+    @State private var snapshot: ManusSessionState?
+    @State private var refresh: UInt64 = 0
+    @State private var contentHeight: CGFloat = 60
+    @State private var expanded = false
+    @State private var failed = false
+
+    var body: some View {
+        let steps = snapshot?.plan ?? []
+        VStack(spacing: 0) {
+            if !steps.isEmpty || snapshot?.pending != nil || failed {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if failed {
+                            Button("重试") { refresh &+= 1 }
+                                .accessibilityIdentifier("manus-retry")
+                        }
+                        if !steps.isEmpty { plan(steps) }
+                        if let card = snapshot?.pending {
+                            ManusConfirmationCard(card: card) { decision in
+                                defer { refresh &+= 1 }
+                                try await appModel.apiClient().answerManus(
+                                    jobID: jobID, sessionID: sessionID, decision: decision
+                                )
+                            }
+                            .id(card.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(contentHeight, 280))
+                .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 12)
+                .font(.chat(.control))
+            }
+        }
+        .task(id: [revision, refresh]) {
+            do {
+                let result = try await appModel.apiClient().manusState(jobID: jobID, sessionID: sessionID)
+                guard !Task.isCancelled else { return }
+                failed = false
+                snapshot = result
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+                appModel.present(error)
+            }
+        }
+    }
+
+    private func plan(_ steps: [ManusSessionState.Step]) -> some View {
+        let done = steps.filter { $0.status == "completed" }.count
+        return DisclosureGroup(isExpanded: $expanded) {
+            ForEach(steps.indices, id: \.self) { index in
+                let step = steps[index]
+                let current = step.status == "in_progress"
+                Label {
+                    Text(verbatim: step.content)
+                } icon: {
+                    Image(systemName: step.status == "completed" ? "checkmark.circle.fill" :
+                            current ? "circle.inset.filled" : "circle")
+                }
+                .foregroundStyle(current ? SophiaTheme.accent : SophiaTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("执行计划").font(.chat(.control, weight: .semibold))
+                    Text(verbatim: "\(done)/\(steps.count)").monospacedDigit()
+                    ProgressView(value: Double(done), total: Double(steps.count))
+                }
+                if !expanded, let current = steps.first(where: { $0.status == "in_progress" }) {
+                    Text(verbatim: current.content).lineLimit(2).foregroundStyle(SophiaTheme.secondaryText)
+                }
+            }
+        }
+        .accessibilityIdentifier("manus-plan")
+    }
+}
+
+private struct ManusConfirmationCard: View {
+    @EnvironmentObject private var appModel: AppModel
+    let card: ManusSessionState.Confirmation
+    let respond: (ManusDecision) async throws -> Void
+    @State private var selected = Set<Int>()
+    @State private var freeText = ""
+    @State private var busy = false
+
+    private var title: LocalizedStringKey {
+        switch card.kind {
+        case "question": "Manus 需要你的回答"
+        case "terminalExecute": "确认执行命令"
+        case "apiHighCreditNotice": "确认高积分操作"
+        default: "请在 Manus 中处理"
+        }
+    }
+
+    private var answer: String {
+        let choices = selected.sorted().compactMap { card.options?[$0] }
+        return (choices + [freeText.trimmingCharacters(in: .whitespacesAndNewlines)])
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: "checkmark.shield").font(.chat(.control, weight: .semibold))
+            if let detail = card.description { Text(verbatim: detail).textSelection(.enabled) }
+            if let command = card.command {
+                Text(verbatim: [card.directory, command].compactMap { $0 }.joined(separator: "\n"))
+                    .font(.chat(.control).monospaced())
+                    .environment(\.layoutDirection, .leftToRight)
+                    .textSelection(.enabled)
+            }
+            if card.kind == "apiHighCreditNotice" {
+                Text("本次操作可能消耗较多积分。Manus 未提供预计积分数。").foregroundStyle(SophiaTheme.failed)
+            }
+            if appModel.isChatOnly || appModel.can("job.execute") {
+                controls.disabled(busy)
+            }
+            if card.url.hasPrefix("https://manus.im/app/"), let url = URL(string: card.url) {
+                Link("在 Manus 中打开", destination: url).accessibilityIdentifier("manus-open")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        switch card.kind {
+        case "question":
+            let options = card.options ?? []
+            let multiple = card.multiple == true
+            ForEach(options.indices, id: \.self) { index in
+                let checked = selected.contains(index)
+                Button {
+                    if !multiple { selected = [index] }
+                    else if checked { selected.remove(index) }
+                    else { selected.insert(index) }
+                } label: {
+                    Label {
+                        Text(verbatim: options[index]).multilineTextAlignment(.leading)
+                    } icon: {
+                        Image(systemName: multiple ? (checked ? "checkmark.square.fill" : "square")
+                                : (checked ? "circle.inset.filled" : "circle"))
+                    }
+                }
+                .accessibilityIdentifier("manus-choice-\(index)")
+                .accessibilityAddTraits(checked ? .isSelected : [])
+            }
+            TextField("输入或补充回答", text: $freeText, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...5)
+                .accessibilityIdentifier("manus-answer-text")
+            Button("提交回答") { submit("answer") }
+                .buttonStyle(.borderedProminent)
+                .disabled(answer.isEmpty)
+                .accessibilityIdentifier("manus-answer")
+        case "terminalExecute", "apiHighCreditNotice":
+            if let command = card.command, !command.isEmpty {
+                HStack {
+                    Button("拒绝") { submit("reject") }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("manus-reject")
+                    Button("仅允许本次") { submit("accept") }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("manus-accept")
+                }
+            }
+        default:
+            Button("已处理，刷新") { submit("sync") }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("manus-sync")
+        }
+    }
+
+    private func submit(_ action: String) {
+        guard !busy else { return }
+        busy = true
+        let revision = appModel.connectionRevision
+        let decision = ManusDecision(id: card.id, action: action, text: action == "answer" ? answer : nil)
+        Task {
+            guard revision == appModel.connectionRevision else { return }
+            do {
+                try await respond(decision)
+            } catch {
+                guard revision == appModel.connectionRevision else { return }
+                busy = false
+                appModel.present(error)
+            }
         }
     }
 }

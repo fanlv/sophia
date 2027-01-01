@@ -122,9 +122,10 @@ type PromptUsage struct {
 
 // PromptResult is the terminal response for a prompt turn.
 type PromptResult struct {
-	StopReason    PromptStopReason `json:"stopReason"`
-	Usage         *PromptUsage     `json:"usage,omitempty"`
-	UserMessageID string           `json:"userMessageId,omitempty"`
+	Meta          map[string]stdjson.RawMessage `json:"_meta,omitempty"`
+	StopReason    PromptStopReason              `json:"stopReason"`
+	Usage         *PromptUsage                  `json:"usage,omitempty"`
+	UserMessageID string                        `json:"userMessageId,omitempty"`
 }
 
 // SessionConfigSelect is a stable view of a select option in ConfigOptions,
@@ -352,6 +353,30 @@ func (s *PromptSlot) Release() {
 // (cancelled, max_tokens, refusal, and so on). Must be called after
 // AcquirePromptSlot and before Release.
 func (s *PromptSlot) SendPrompt(ctx context.Context, text string, files ...PromptFile) (PromptResult, error) {
+	return s.SendPromptWithOptions(ctx, text, nil, files...)
+}
+
+// SendPromptWithOptions attaches the callbacks for this turn to its session
+// before sending the prompt. Other providers keep the standard ACP payload.
+func (s *PromptSlot) SendPromptWithOptions(ctx context.Context, text string, manus *ManusTurn, files ...PromptFile) (PromptResult, error) {
+	var meta map[string]stdjson.RawMessage
+	if manus != nil {
+		if s.conn.SupportsPromptExtension(ManusTaskMeta) {
+			raw, err := stdjson.Marshal(manus)
+			if err != nil {
+				return PromptResult{}, err
+			}
+			meta = map[string]stdjson.RawMessage{ManusTaskMeta: raw}
+		} else if manus.ProjectID != "" || len(manus.Outputs) > 0 {
+			return PromptResult{}, errors.New("upgrade manus-acp on this execution environment to use projects or structured output")
+		}
+		c := s.conn.client
+		c.mu.Lock()
+		if h := c.handlers[s.sid]; h != nil {
+			h.manus = manus
+		}
+		c.mu.Unlock()
+	}
 	blocks, err := s.conn.promptBlocks(text, files)
 	if err != nil {
 		return PromptResult{}, err
@@ -359,6 +384,7 @@ func (s *PromptSlot) SendPrompt(ctx context.Context, text string, files ...Promp
 	return acpsdk.SendRequest[PromptResult](s.conn.conn, ctx, acpsdk.AgentMethodSessionPrompt, acpsdk.PromptRequest{
 		SessionId: s.sid,
 		Prompt:    blocks,
+		Meta:      meta,
 	})
 }
 

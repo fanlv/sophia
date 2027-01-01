@@ -121,6 +121,7 @@ type Handler struct {
 	graphStartLocks          map[string]*graphStartLock
 	jobDeleteLocks           [64]sync.Mutex
 	acpAIProviderService     acp.ACPService
+	manusConfirmations       acp.ManusConfirmations
 	aiProviderCatalog        *catalog.Service
 	aiProviderExecutions     *aiProviderExecutionGate
 	codexQueueQuotas         codexQueueQuotas
