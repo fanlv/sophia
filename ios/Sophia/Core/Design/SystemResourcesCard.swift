@@ -11,7 +11,8 @@ struct SystemResourcesCard: View {
         let title: String
         let icon: String
         let usage: Double?
-        let value: String
+        let caption: String?
+        var accessibilityValue: String? = nil
     }
 
     @EnvironmentObject private var model: AppModel
@@ -22,7 +23,6 @@ struct SystemResourcesCard: View {
     let environmentID: String?
     var parentRefreshRevision = 0
     var placement: Placement = .card
-    var showsPercentages = false
 
     @State private var sampledReport: SystemStatsReport?
     @State private var isLoading = false
@@ -164,7 +164,7 @@ struct SystemResourcesCard: View {
             HStack(spacing: 4) {
                 ForEach(metrics, id: \.icon) { metric in
                     let usage = metric.usage ?? 0
-                    HStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         UsageRing(percent: usage, color: usageColor(usage), diameter: placement == .composer ? 18 : 20) {
                             Image(systemName: metric.icon)
                                 .resizable()
@@ -172,9 +172,9 @@ struct SystemResourcesCard: View {
                                 .frame(width: 10, height: 10)
                                 .foregroundStyle(SophiaTheme.secondaryText)
                         }
-                        if showsPercentages {
-                            Text(metric.usage.map { percent($0) } ?? "—")
-                                .font(.chat(.compact))
+                        if placement == .composer {
+                            Text(verbatim: metric.caption ?? "—")
+                                .font(.chat(.compact, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(SophiaTheme.secondaryText)
                         }
@@ -197,7 +197,7 @@ struct SystemResourcesCard: View {
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel(collectionError == nil ? Text("机器资源") : Text("机器资源采集失败"))
-        .accessibilityValue(metrics.map { "\($0.title) \($0.value)" }.joined(separator: " · "))
+        .accessibilityValue(metrics.map { "\($0.title) \($0.accessibilityValue ?? $0.caption ?? unavailableText)" }.joined(separator: " · "))
         .accessibilityHint("查看用量详情")
         .accessibilityIdentifier("stats-system-summary")
         .sheet(isPresented: $isDetailsExpanded) { resourcePanel }
@@ -372,21 +372,25 @@ struct SystemResourcesCard: View {
     }
 
     private var summaryMetrics: [SummaryMetric] {
-        [
+        let disk = report?.disk.flatMap { $0.usageUnavailable == true ? nil : $0 }
+        let diskAvailable = disk.map {
+            let value = (Double($0.availableBytes) / 1_000_000_000)
+                .formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+            return "\(value) GB"
+        }
+        return [
             SummaryMetric(
                 title: "CPU".localized(in: locale), icon: "cpu", usage: report?.cpu?.usagePercent,
-                value: report?.cpu.map { percent($0.usagePercent) } ?? unavailableText
+                caption: report?.cpu.map { percent($0.usagePercent.rounded()) }
             ),
             SummaryMetric(
                 title: "内存".localized(in: locale), icon: "memorychip", usage: report?.memory?.usagePercent,
-                value: report?.memory.map { compactCapacity(used: $0.usedBytes, total: $0.totalBytes) } ?? unavailableText
+                caption: report?.memory.map { percent($0.usagePercent.rounded()) }
             ),
             SummaryMetric(
-                title: "磁盘".localized(in: locale), icon: "internaldrive",
-                usage: report?.disk.flatMap { $0.usageUnavailable == true ? nil : $0.usagePercent },
-                value: report?.disk.map {
-                    $0.usageUnavailable == true ? unavailableText : compactCapacity(used: $0.usedBytes, total: $0.totalBytes)
-                } ?? unavailableText
+                title: "磁盘".localized(in: locale), icon: "internaldrive", usage: disk?.usagePercent,
+                caption: diskAvailable,
+                accessibilityValue: diskAvailable.map { String(format: "可用 %@".localized(in: locale), $0) }
             ),
         ]
     }

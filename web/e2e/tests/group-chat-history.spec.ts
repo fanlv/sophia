@@ -317,8 +317,10 @@ for (const outsideHead of [false, true]) {
     const list = await openGroupChat(page)
     const homeUrl = page.url()
     const running = page.getByTestId('running-chat-sessions')
+    const viewAll = running.getByRole('button', { name: /^View all/ })
     const confirmName = `Mark “${session.title}” as seen`
     await running.getByRole('button', { name: session.title }).click()
+    await expect(viewAll).toHaveCount(0)
     await expect(running.getByRole('checkbox', { name: confirmName })).toHaveCount(0)
     const card = list.getByRole('article').filter({ hasText: reply.content })
     const process = card.getByTestId('reply-process-header')
@@ -348,15 +350,9 @@ for (const outsideHead of [false, true]) {
 
     await page.reload()
     await expect(running.getByText('Ended', { exact: true })).toBeVisible()
-    const allSessions = running.getByRole('button', { name: 'View all' })
-    const dialog = page.getByRole('dialog', { name: 'Conversation activity' })
-    if (outsideHead) {
-      await expect(card).toHaveCount(0)
-      await allSessions.click()
-    }
-    const sessionCards = outsideHead ? dialog : running
-    await sessionCards.getByRole('button', { name: new RegExp(session.title) }).click()
-    await expect(dialog).toHaveCount(0)
+    await expect(viewAll).toHaveCount(0)
+    if (outsideHead) await expect(card).toHaveCount(0)
+    await running.getByRole('button', { name: new RegExp(session.title) }).click()
     await expect(page).toHaveURL(homeUrl)
     await expect(card).toBeInViewport()
     await expect(card).toBeFocused()
@@ -364,16 +360,10 @@ for (const outsideHead of [false, true]) {
     await expect(card).toHaveCSS('background-color', restingBackground)
     await expect(process).toHaveAttribute('data-active', 'false')
 
-    if (outsideHead) {
-      await allSessions.click()
-      const checkbox = dialog.getByRole('checkbox', { name: confirmName })
-      await checkbox.check()
-      await expect(checkbox).toBeChecked()
-      await expect(dialog.locator('.running-chat-hidden-icon')).toBeVisible()
-      await expect(dialog.getByText(session.title, { exact: true })).toHaveCount(0)
-    } else {
-      await running.getByRole('checkbox', { name: confirmName }).check()
-    }
+    const checkbox = running.getByRole('checkbox', { name: confirmName })
+    await checkbox.check()
+    await expect(checkbox).toBeChecked()
+    await expect(running.locator('.running-chat-hidden-icon')).toBeVisible()
     await expect(running).toHaveCount(0)
     const refreshed = page.waitForResponse(response => isGroupChat(new URL(response.url())))
     await page.reload()

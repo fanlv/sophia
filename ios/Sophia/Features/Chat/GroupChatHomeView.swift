@@ -1743,10 +1743,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             layout {
                 if cards.count > 1 {
                     runningSessionsPreview(cards)
+                    viewAll.fixedSize()
                 } else if let card = cards.first {
                     runningSessionCard(card, preview: true)
                 }
-                viewAll.fixedSize()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 3)

@@ -1333,6 +1333,7 @@ struct WrappingHStack: Layout {
     var rowSpacing: CGFloat? = nil
     var rowAlignment: RowAlignment = .top
     var distributeEvenly = false
+    var alignLastItemToTrailing = false
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -1384,6 +1385,9 @@ struct WrappingHStack: Layout {
             x += size.width + spacing
         }
         alignRowItems(&items, from: rowStartIndex, rowHeight: rowHeight, maxWidth: maxWidth)
+        if alignLastItemToTrailing && items.count - rowStartIndex == 1 {
+            items[rowStartIndex].origin.x = maxWidth - items[rowStartIndex].size.width
+        }
         return (items, usedWidth, items.isEmpty ? 0 : y + rowHeight)
     }
 
@@ -1586,7 +1590,7 @@ struct SophiaChoiceSheet: View {
     let dismissOnSelection: Bool
     let header: AnyView?
     let choicesDisabled: Bool
-    let closeIdentifier: String?
+    let doneIdentifier: String?
     let footer: String?
     let showsTrailingSelection: Bool
     let rowAction: ((SophiaChoice, String) -> RowAction?)?
@@ -1605,7 +1609,7 @@ struct SophiaChoiceSheet: View {
         dismissOnSelection: Bool = true,
         header: AnyView? = nil,
         choicesDisabled: Bool = false,
-        closeIdentifier: String? = nil,
+        doneIdentifier: String? = nil,
         footer: String? = nil,
         showsTrailingSelection: Bool = false,
         rowAction: ((SophiaChoice, String) -> RowAction?)? = nil
@@ -1619,7 +1623,7 @@ struct SophiaChoiceSheet: View {
         self.dismissOnSelection = dismissOnSelection
         self.header = header
         self.choicesDisabled = choicesDisabled
-        self.closeIdentifier = closeIdentifier
+        self.doneIdentifier = doneIdentifier
         self.footer = footer
         self.showsTrailingSelection = showsTrailingSelection
         self.rowAction = rowAction
@@ -1667,9 +1671,9 @@ struct SophiaChoiceSheet: View {
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(title)
             .toolbar {
-                if let closeIdentifier {
+                if let doneIdentifier {
                     ToolbarItem(placement: .topBarTrailing) {
-                        toolbarButton("关闭", icon: "xmark", identifier: closeIdentifier) { dismiss() }
+                        toolbarButton("完成", icon: "checkmark", identifier: doneIdentifier) { dismiss() }
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }

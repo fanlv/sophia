@@ -25,12 +25,13 @@ function usageTone(usage = 0) {
   return usage >= 90 ? 'pct-hi' : usage >= 75 ? 'pct-mid' : 'pct-lo';
 }
 
-export function SystemStatsRings({ environmentId, showPercentages = false }: { environmentId: string | null; showPercentages?: boolean }) {
+export function SystemStatsRings({ environmentId }: { environmentId: string | null }) {
   const { t, i18n } = useTranslation();
   const { data, errors, loading, refresh } = useSystemStats(environmentId);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const locale = i18n.resolvedLanguage || i18n.language;
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
+  const wholePercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   const unavailable = t(loading && !data ? 'stats.system.loading' : 'stats.system.unavailable');
   const usageLabel = (usage?: number) => usage == null ? undefined : percent.format(usage / 100);
   const bytes = (value: number) => formatBytes(value, locale);
@@ -55,7 +56,14 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
   };
   const memory = capacityMetric(t('stats.system.memory'), MemoryStick, data?.memory);
   const disk = capacityMetric(diskLabel, HardDrive, data?.disk, data?.disk?.usageUnavailable);
-  const summary = [cpu, memory, disk];
+  const diskAvailable = data?.disk && !data.disk.usageUnavailable
+    ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(data.disk.availableBytes / 1_000_000_000)} GB`
+    : undefined;
+  const summary = [cpu, memory].map(metric => ({
+    ...metric,
+    caption: metric.usage == null ? undefined : wholePercent.format(metric.usage / 100),
+  }));
+  summary.push({ ...disk, caption: diskAvailable });
   const accessibilityDescription = summary.map(metric =>
     [metric.label, usageLabel(metric.usage) ?? unavailable, metric.detail, metric.trailingDetail].filter(Boolean).join(' '));
   if (errorDetail) accessibilityDescription.push(t('stats.system.fetchError'));
@@ -83,7 +91,7 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
     <>
       <button
         type="button"
-        className={`system-stats-rings${showPercentages ? ' show-percentages' : ''}`}
+        className="system-stats-rings"
         aria-label={title}
         aria-description={accessibilityDescription.join(' · ')}
         aria-haspopup="dialog"
@@ -93,9 +101,9 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
           setDetailsOpen(true);
         }}
       >
-        {summary.map(({ label, icon: Icon, usage }) => (
+        {summary.map(({ label, icon: Icon, usage, caption }) => (
           <UsageRingGraphic key={label} icon={<Icon />} percent={usage} tone={usageTone(usage)}
-            caption={showPercentages ? usageLabel(usage) ?? '—' : undefined} />
+            caption={caption ?? '—'} />
         ))}
         {errorDetail && <span className="usage-inline-error" aria-hidden="true">!</span>}
       </button>

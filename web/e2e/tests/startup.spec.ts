@@ -701,8 +701,10 @@ test('Codex queue status replaces the running card and opens the conversation', 
   await openAppWithAuth(page)
   const bar = page.getByTestId('running-chat-sessions')
   const card = bar.getByRole('button', { name: /Codex conversation/ })
+  const viewAll = bar.getByRole('button', { name: /^View all/ })
   await expect(card).toBeVisible()
   await expect(bar.getByText(scheduled.title, { exact: true })).toBeVisible()
+  await expect(viewAll).toBeVisible()
 
   waitReason = 'quota_waiting'
   await expect(card.getByText('Queued for Codex quota', { exact: true })).toBeVisible()
@@ -710,16 +712,14 @@ test('Codex queue status replaces the running card and opens the conversation', 
   await expect(bar.getByRole('checkbox')).toHaveCount(0)
   await expect(bar.getByText('Ended', { exact: true })).toHaveCount(0)
   await expect(bar.getByText(scheduled.title, { exact: true })).toHaveCount(0)
+  await expect(viewAll).toHaveCount(0)
 
   waitReason = 'quota_account_waiting'
   await expect(card.getByText('Queued for original Codex account', { exact: true })).toBeVisible({ timeout: 8000 })
   waitReason = 'quota_dispatch_waiting'
   await expect(card.getByText('Queued for dispatch', { exact: true })).toBeVisible({ timeout: 8000 })
 
-  await bar.getByRole('button', { name: 'View all' }).click()
-  const row = page.getByRole('dialog', { name: 'Running conversations' }).getByRole('button', { name: /Codex conversation/ })
-  await expect(row.getByText('Queued for dispatch', { exact: true })).toBeVisible()
-  await row.click()
+  await card.click()
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-id', session.jobId)
   const queuedMessage = page.getByTestId('chat-queued-item').filter({ hasText: 'Queued conversation message' })
   await expect(queuedMessage).toBeFocused()

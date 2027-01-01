@@ -118,6 +118,10 @@ final class SophiaUITests: XCTestCase {
         let summary = app.buttons["stats-system-summary"]
         let sheet = app.navigationBars["机器资源"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        let readings = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "CPU 24% · 内存 42% · 磁盘 可用 373 GB"), object: summary
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [readings], timeout: 3), .completed)
         for position in [0.15, 0.5, 0.85] {
             summary.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.5)).tap()
             XCTAssertTrue(sheet.waitForExistence(timeout: 5))
@@ -418,6 +422,8 @@ final class SophiaUITests: XCTestCase {
         let composer = app.textViews["group-chat-composer"]
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["running-chat-session-session-30"].exists)
+        XCTAssertFalse(app.buttons["running-chat-sessions-view-all"].exists)
         XCTAssertTrue(latest.isHittable)
         let originalBottom = timeline.frame.maxY
         let originalGap = originalBottom - latest.frame.maxY
@@ -816,11 +822,11 @@ final class SophiaUITests: XCTestCase {
         high.tap()
         XCTAssertTrue(panel.exists)
         let close = panel.buttons["chat-model-configuration-close"]
-        XCTAssertTrue(close.exists)
+        XCTAssertEqual(close.label, "完成")
         close.tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
         let selected = configuration.value as? String ?? ""
-        XCTAssertTrue(selected.contains("gpt-5.4"))
+        XCTAssertTrue(selected.contains("GPT-5.4"))
         XCTAssertTrue(selected.contains("深入"))
 
         configuration.tap()
@@ -833,7 +839,7 @@ final class SophiaUITests: XCTestCase {
         let preset = app.buttons["message-preset-ios-ui-test-review"]
         XCTAssertTrue(preset.waitForExistence(timeout: 2))
         preset.tap()
-        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "gpt-5.6"), object: configuration)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "GPT-5.6"), object: configuration)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 3), .completed)
         XCTAssertTrue((configuration.value as? String ?? "").contains("深入"))
     }
@@ -1074,7 +1080,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(configuration.waitForExistence(timeout: 3))
         let selected = configuration.value as? String ?? ""
         XCTAssertTrue(selected.contains("TraeCode"))
-        XCTAssertTrue(selected.contains("gpt-5.6"))
+        XCTAssertTrue(selected.contains("GPT-5.6"))
         let agentFooter = app.buttons["agent-footer"]
         XCTAssertTrue(agentFooter.exists)
         XCTAssertLessThanOrEqual(agentFooter.frame.maxY, message.frame.minY)
@@ -1099,7 +1105,7 @@ final class SophiaUITests: XCTestCase {
         model.tap()
         XCTAssertTrue(panel.exists)
         app.dismissSheet(using: panel)
-        XCTAssertTrue((configuration.value as? String ?? "").contains("gpt-5.4"))
+        XCTAssertTrue((configuration.value as? String ?? "").contains("GPT-5.4"))
         XCTAssertFalse(app.scrollViews["chat-timeline"].exists)
 
         let prompt = "验证新建对话主路径"
@@ -1632,9 +1638,17 @@ final class SophiaUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(control.frame.minX, app.frame.minX, identifier)
             XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX, identifier)
         }
-        for (previous, next) in zip(controls, controls.dropFirst()) {
-            XCTAssertLessThanOrEqual(previous.frame.maxX, next.frame.minX + 1)
+        let frames = controls.map(\.frame)
+        let gaps = zip(frames, frames.dropFirst()).map { previous, next in next.minX - previous.maxX }
+        if let gap = gaps.first {
+            for actual in gaps {
+                XCTAssertGreaterThanOrEqual(actual, -1)
+                XCTAssertEqual(actual, gap, accuracy: 2)
+            }
         }
+        let trailingInset = editor.frame.maxX - app.buttons[sendID].frame.maxX
+        XCTAssertGreaterThanOrEqual(trailingInset, -1)
+        XCTAssertLessThanOrEqual(trailingInset, 8)
         XCTAssertLessThanOrEqual(editor.frame.maxY, row.minY + 1)
         if let configurationID {
             let configuration = app.buttons[configurationID]

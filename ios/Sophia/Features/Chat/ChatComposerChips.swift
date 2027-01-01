@@ -1,6 +1,8 @@
 import SwiftUI
 import UIKit
 
+private let chatComposerCornerRadius: CGFloat = 5
+
 extension View {
     @MainActor
     func resolvingAgentWorkdirs(
@@ -129,11 +131,11 @@ struct ChatComposerCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: chatComposerCornerRadius)
         VStack(spacing: 0) { content }
-            .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(SophiaTheme.surface, in: shape)
             .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(SophiaTheme.divider, lineWidth: 1)
+                shape.strokeBorder(SophiaTheme.divider, lineWidth: 1)
                     .allowsHitTesting(false)
             }
             .shadow(color: Color.black.opacity(0.05), radius: 16, y: 7)
@@ -187,7 +189,9 @@ struct ChatReplyPreview: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
-        .background(SophiaTheme.elevated, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+        .background(SophiaTheme.elevated, in: .rect(
+            topLeadingRadius: chatComposerCornerRadius, topTrailingRadius: chatComposerCornerRadius
+        ))
     }
 }
 
@@ -695,22 +699,55 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
     var body: some View {
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
-            HStack(spacing: 0) {
-                HStack(spacing: 4) { machine }
-                    .layoutPriority(1)
-                HStack(spacing: 0) { actions }
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 0)
-                HStack(spacing: 0) { send }
-                    .fixedSize(horizontal: true, vertical: false)
+            ChatComposerToolbarLayout {
+                machine
+                actions
+                send
             }
-            .padding(.horizontal, 6)
             details
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 .background(SophiaTheme.elevated.opacity(0.48))
         }
-        .clipShape(.rect(bottomLeadingRadius: 20, bottomTrailingRadius: 20))
+        .clipShape(.rect(bottomLeadingRadius: chatComposerCornerRadius, bottomTrailingRadius: chatComposerCornerRadius))
+    }
+}
+
+private struct ChatComposerToolbarLayout: Layout {
+    private let maximumInset: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (layout, inset) = row(for: proposal.width, subviews: subviews)
+        var layoutCache = layout.makeCache(subviews: subviews)
+        let contentWidth = proposal.width.flatMap { $0.isFinite ? $0 - 2 * inset : nil }
+        let size = layout.sizeThatFits(
+            proposal: ProposedViewSize(width: contentWidth, height: proposal.height), subviews: subviews, cache: &layoutCache
+        )
+        return CGSize(width: (contentWidth ?? size.width) + 2 * inset, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (layout, inset) = row(for: bounds.width, subviews: subviews)
+        let content = bounds.insetBy(dx: inset, dy: 0)
+        var layoutCache = layout.makeCache(subviews: subviews)
+        layout.placeSubviews(in: content, proposal: ProposedViewSize(content.size), subviews: subviews, cache: &layoutCache)
+    }
+
+    private func row(for width: CGFloat?, subviews: Subviews) -> (AnyLayout, CGFloat) {
+        guard let width, width.isFinite else { return (AnyLayout(HStackLayout(spacing: 0)), maximumInset) }
+        let idealWidth = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
+        let minimum = ProposedViewSize(width: 0, height: nil)
+        let fittingWidth = idealWidth <= width ? idealWidth : subviews.reduce(CGFloat.zero) {
+            $0 + $1.sizeThatFits(minimum).width
+        }
+        if fittingWidth > width {
+            let layout = WrappingHStack(spacing: 0, rowAlignment: .center, distributeEvenly: true, alignLastItemToTrailing: true)
+            return (AnyLayout(layout), min(maximumInset, width / 2))
+        }
+        let inset = min(maximumInset, (width - fittingWidth) / 2)
+        let gapCount = CGFloat(max(1, subviews.count - 1))
+        let gap = max(0, width - 2 * inset - idealWidth) / gapCount
+        return (AnyLayout(HStackLayout(spacing: gap)), inset)
     }
 }
 
@@ -725,7 +762,7 @@ struct ChatComposerActionIcon: View {
             .font(.chat(.regular, weight: weight))
             .foregroundStyle(foreground)
             .frame(width: 32, height: 32)
-            .background(background, in: Circle())
+            .background(background, in: .rect(cornerRadius: chatComposerCornerRadius))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
@@ -870,7 +907,7 @@ struct ChatModelConfigurationPicker: View {
 
     private var configurationDetails: [String] {
         [
-            AIProviderUsageFormat.trimmed(model.selection) ?? model.name,
+            model.name,
             thoughtLevel.isLoading ? nil : thoughtLevel.name ?? thoughtLevel.selection,
             device?.name ?? device?.selection ?? manusEnvironment
         ].compactMap(AIProviderUsageFormat.trimmed)
@@ -949,7 +986,7 @@ struct ChatModelConfigurationPicker: View {
             dismissOnSelection: false,
             header: AnyView(fields),
             choicesDisabled: isUpdating,
-            closeIdentifier: "\(identifier)-close",
+            doneIdentifier: "\(identifier)-close",
             footer: browsingModels ? "切换模型后，重新载入该模型支持的思考等级。" : nil,
             showsTrailingSelection: true,
             rowAction: browsingModels ? { choice, prefix in
@@ -1160,7 +1197,7 @@ struct ChatComposerAgentFooter: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
                     .frame(minHeight: 22)
-                    .background(SophiaTheme.accent.opacity(0.1), in: Capsule())
+                    .background(SophiaTheme.accent.opacity(0.1), in: .rect(cornerRadius: chatComposerCornerRadius))
             }
             if agentPickerRequest != nil {
                 Image(systemName: "chevron.down")
@@ -1192,7 +1229,7 @@ struct ComposerMetadataChip: View {
         .foregroundStyle(isPicker ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
         .padding(.horizontal, isPicker ? 4 : 0)
         .frame(minHeight: 28)
-        .background(isPicker ? SophiaTheme.elevated : Color.clear, in: Capsule())
+        .background(isPicker ? SophiaTheme.elevated : Color.clear, in: .rect(cornerRadius: chatComposerCornerRadius))
         .frame(minWidth: isPicker ? 44 : nil, minHeight: isPicker ? 44 : nil)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -2415,7 +2452,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         .foregroundStyle(tinted ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
-        .background(tinted ? SophiaTheme.planBadgeBackground : SophiaTheme.elevated, in: Capsule())
+        .background(tinted ? SophiaTheme.planBadgeBackground : SophiaTheme.elevated, in: .rect(cornerRadius: chatComposerCornerRadius))
         .accessibilityLabel("\("套餐".localizedForApp) \(value)")
     }
 

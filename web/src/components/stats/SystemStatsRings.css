@@ -23,9 +23,8 @@
   outline-offset: 2px;
 }
 
-.system-stats-rings.show-percentages .usage-ring {
-  flex-direction: row;
-  gap: 4px;
+.system-stats-rings .usage-ring-caption {
+  white-space: nowrap;
 }
 
 .panel-dialog-overlay:has(> .system-stats-panel) {

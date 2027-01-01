@@ -6,12 +6,12 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   const gib = 1024 ** 3
   const disk = { path: '/', usagePercent: 81, usedBytes: 415 * gib, totalBytes: 512 * gib, availableBytes: 97 * gib }
   const externalPath = '/Volumes/SSK/Archives/DevelopmentWorkspaces/ProjectBackups'
-  let cpuUsage = 18
+  let cpuUsage = 18.4
   await page.route('**/api/v1/stats/system', route => route.fulfill({
     json: {
       hostname: 'Development Mac',
       cpu: { model: 'Apple Silicon', logicalCores: 10, usagePercent: cpuUsage },
-      memory: { usagePercent: 54, usedBytes: 17 * gib, totalBytes: 32 * gib, availableBytes: 15 * gib },
+      memory: { usagePercent: 54.6, usedBytes: 17 * gib, totalBytes: 32 * gib, availableBytes: 15 * gib },
       disk,
       disks: [disk, { path: externalPath, name: 'SSK', usageUnavailable: true, totalBytes: 1024 * gib }],
       errors: [],
@@ -26,12 +26,13 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   const diskPath = panel.getByText(externalPath, { exact: true })
   const rings = trigger.locator('.usage-ring')
   await expect(rings).toHaveCount(3)
+  await expect(trigger.locator('.usage-ring-caption')).toHaveText(['18%', '55%', '104.2 GB'])
   for (let index = 0; index < 3; index += 1) {
     await rings.nth(index).tap()
     await expect(panel).toBeVisible()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
-    await expect(cpu).toHaveAttribute('value', '18')
-    await expect(panel.getByRole('meter', { name: 'Memory' })).toHaveAttribute('value', '54')
+    await expect(cpu).toHaveAttribute('value', '18.4')
+    await expect(panel.getByRole('meter', { name: 'Memory' })).toHaveAttribute('value', '54.6')
     await expect(panel.getByRole('meter', { name: 'Disk · /', exact: true })).toHaveAttribute('value', '81')
     await expect(panel.getByRole('heading', { name: 'SSK', exact: true })).toBeVisible()
     await expect(diskPath).toBeVisible()
@@ -43,7 +44,7 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   await trigger.tap()
   await expect(panel).toContainText('Development Mac · Updates every 5 seconds')
   await expect(panel.getByRole('heading', { name: 'CPU', exact: true })).toHaveCSS('font-size', '13px')
-  await expect(panel.getByText('18%', { exact: true })).toHaveCSS('font-size', '15px')
+  await expect(panel.getByText('18.4%', { exact: true })).toHaveCSS('font-size', '15px')
   await expect(diskPath).toHaveCSS('font-size', '12px')
   await expect.poll(async () => {
     const bounds = await panel.boundingBox()
@@ -65,4 +66,5 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   )).toBe(true)
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
+  await expect(trigger.locator('.usage-ring-caption').first()).toHaveText('31%')
 })

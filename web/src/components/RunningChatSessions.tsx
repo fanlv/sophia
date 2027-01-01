@@ -177,23 +177,25 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
           <div className="running-chat-preview" ref={previewRef} tabIndex={hasOverflow ? 0 : undefined}>
             {visibleCards.map((card, index) => sessionCard(card, index, true))}
           </div>
-          <div className="running-chat-actions">
-            {hasOverflow && ([-1, 1] as const).map(direction => {
-              const enabled = direction === -1 ? canScrollBack : canScrollForward;
-              const label = t(direction === -1 ? 'groupChat.runningSessions.previous' : 'groupChat.runningSessions.next');
-              return (
-                <button type="button" className="group-chat-button running-chat-scroll" key={direction}
-                  data-direction={direction} aria-label={label} title={label} aria-disabled={!enabled}
-                  onClick={() => { if (enabled) scrollPreview(previewRef.current, direction); }}>
-                  <span className="dropdown-chevron" aria-hidden="true" />
-                </button>
-              );
-            })}
-            <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
-              onClick={() => setShowAll(true)}>
-              {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: cardCount }) : t('groupChat.runningSessions.viewAll')}
-            </button>
-          </div>
+          {cardCount > 1 && (
+            <div className="running-chat-actions">
+              {hasOverflow && ([-1, 1] as const).map(direction => {
+                const enabled = direction === -1 ? canScrollBack : canScrollForward;
+                const label = t(direction === -1 ? 'groupChat.runningSessions.previous' : 'groupChat.runningSessions.next');
+                return (
+                  <button type="button" className="group-chat-button running-chat-scroll" key={direction}
+                    data-direction={direction} aria-label={label} title={label} aria-disabled={!enabled}
+                    onClick={() => { if (enabled) scrollPreview(previewRef.current, direction); }}>
+                    <span className="dropdown-chevron" aria-hidden="true" />
+                  </button>
+                );
+              })}
+              <button type="button" className="group-chat-button running-chat-all" aria-haspopup="dialog"
+                onClick={() => setShowAll(true)}>
+                {hasOverflow ? t('groupChat.runningSessions.viewAllCount', { count: cardCount }) : t('groupChat.runningSessions.viewAll')}
+              </button>
+            </div>
+          )}
         </section>
       )}
       {!showAll && errorAlert}
