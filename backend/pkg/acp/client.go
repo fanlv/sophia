@@ -226,6 +226,9 @@ func (c *sdkClient) sessionUpdate(ctx context.Context, sid SessionID, raw json.R
 	case "tool_call", "tool_call_update":
 		isNewCall := update.Kind == "tool_call"
 		if isNewCall {
+			if manus != nil && strings.TrimSpace(update.Title) == "" {
+				update.Title = manusToolName(raw)
+			}
 			handler.OnToolCall(update.ToolCallID, update.Title)
 		}
 		terminal := update.Status == acpsdk.ToolCallStatusCompleted || update.Status == acpsdk.ToolCallStatusFailed

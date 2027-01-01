@@ -381,11 +381,15 @@ func (s *PromptSlot) SendPromptWithOptions(ctx context.Context, text string, man
 	if err != nil {
 		return PromptResult{}, err
 	}
-	return acpsdk.SendRequest[PromptResult](s.conn.conn, ctx, acpsdk.AgentMethodSessionPrompt, acpsdk.PromptRequest{
+	result, err := acpsdk.SendRequest[PromptResult](s.conn.conn, ctx, acpsdk.AgentMethodSessionPrompt, acpsdk.PromptRequest{
 		SessionId: s.sid,
 		Prompt:    blocks,
 		Meta:      meta,
 	})
+	if manus != nil && err != nil {
+		err = manusRPCError(err)
+	}
+	return result, err
 }
 
 // CancelSession sends a Cancel notification for the specified session.

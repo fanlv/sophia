@@ -37,7 +37,9 @@ Web 和 iOS 先将附件上传到 Sophia，再随消息发送附件元数据。�
 
 ## Manus 设备、产物与积分
 
-在运行 Manus 的执行环境中，将 [`manus-acp` 升级到 0.2.0](https://github.com/fanlv/manus-acp/releases/tag/v0.2.0) 或更高版本。若任务中断，在原会话单独发送 `/manus sync` 即可接着获取进度，无需重发提示词或附件。已收到全部回复时，Sophia 会提示同步完成。
+在运行 Manus 的执行环境中，将 [`manus-acp` 升级到 0.2.1](https://github.com/fanlv/manus-acp/releases/tag/v0.2.1) 或更高版本。该版本兼容数字和字符串形式的时间戳，升级后可继续使用已有会话。
+
+若任务中断，Sophia 会显示适配器返回的具体原因和恢复提示。在原会话单独发送 `/manus sync` 即可接着获取进度，无需重发提示词或附件。已收到全部回复时，Sophia 会提示同步完成。
 
 新建对话时，模型配置中的设备选项对应 ACP 的 `execution_device`。Sophia 将设备标识存入会话的 `acpMode`，首次发送前由适配器核验目标。任务创建后更换设备需另建会话。
 

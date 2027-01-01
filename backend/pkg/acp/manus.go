@@ -14,6 +14,48 @@ import (
 // ManusTaskMeta identifies the negotiated Manus prompt and result extension.
 const ManusTaskMeta = "io.github.fanlv.manus-acp/task"
 
+// Keep the original RPC error available to callers while surfacing the
+// adapter's recovery instructions without the JSON-RPC envelope.
+type manusError struct {
+	cause  error
+	detail string
+}
+
+func (e *manusError) Error() string { return e.detail }
+func (e *manusError) Unwrap() error { return e.cause }
+
+func manusRPCError(err error) error {
+	var rpc *acpsdk.RequestError
+	if !errors.As(err, &rpc) || rpc.Code != -32603 {
+		return err
+	}
+	data, _ := rpc.Data.(map[string]any)
+	// eino-contrib/acp uses originError. Older adapters used error.
+	for _, key := range []string{"originError", "error"} {
+		detail, _ := data[key].(string)
+		if detail = strings.TrimSpace(detail); detail != "" && !strings.EqualFold(detail, "internal error") {
+			return &manusError{cause: err, detail: fmt.Sprintf("%s (ACP %d)", detail, rpc.Code)}
+		}
+	}
+	return err
+}
+
+func manusToolName(raw json.RawMessage) string {
+	var tool struct {
+		Name string `json:"name"`
+		Meta struct {
+			Name string `json:"io.github.fanlv.manus-acp/toolName"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(raw, &tool) != nil {
+		return ""
+	}
+	if tool.Meta.Name != "" {
+		return tool.Meta.Name
+	}
+	return tool.Name
+}
+
 type ManusConfirmationHandler func(context.Context, model.ManusConfirmation) (model.ManusDecision, error)
 
 type ManusTurn struct {
@@ -40,7 +82,7 @@ func (c *Conn) ManusProjects(ctx context.Context) ([]model.ManusProject, error) 
 	resp, err := acpsdk.SendRequest[struct {
 		Projects []model.ManusProject `json:"projects"`
 	}](c.conn, ctx, "_manus/projects", struct{}{})
-	return resp.Projects, err
+	return resp.Projects, manusRPCError(err)
 }
 
 func (c *sdkClient) confirmManus(ctx context.Context, raw json.RawMessage) (any, *acpsdk.RequestError) {
