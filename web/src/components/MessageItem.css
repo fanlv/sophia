@@ -165,22 +165,78 @@
   white-space: nowrap;
 }
 
+.message-footer button.message-session-id {
+  border: none;
+  border-radius: 4px;
+  padding: 0 3px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.message-footer button.message-session-id:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .message-footer button.message-session-id { min-height: var(--touch-target-size); }
+}
+
 .message-reply-preview {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 8px;
-  color: var(--muted);
-  font-size: var(--text-caption);
-}
-
-.message-reply-preview > svg {
-  flex: none;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+  background: color-mix(in srgb, var(--surface) 55%, var(--elevated));
 }
 
 .message-reply-preview-content {
   flex: 1;
   min-width: 0;
+  font-size: var(--text-control);
+}
+
+.message-reply-preview-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.message-reply-preview-line > *,
+.message-reply-preview-quote {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-reply-preview-workdir,
+.message-reply-preview-quote {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.message-reply-preview-workdir {
+  flex: 1 1 14em;
+  font-family: var(--font-mono);
+}
+
+.message-reply-preview-quote {
+  border-inline-start: 2px solid var(--accent-border);
+  padding-inline-start: 6px;
+}
+
+.message-reply-preview-dismiss {
+  flex: none;
+  font-size: var(--text-heading);
 }
 
 .message-reply-excerpt {
@@ -477,11 +533,6 @@
 
 @media (max-width: 768px), (pointer: coarse) {
   .message-footer .message-action-btn {
-    min-width: var(--touch-target-size);
-    min-height: var(--touch-target-size);
-  }
-
-  .message-reply-preview .message-action-btn {
     min-width: var(--touch-target-size);
     min-height: var(--touch-target-size);
   }

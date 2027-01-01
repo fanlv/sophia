@@ -12,6 +12,8 @@ import { claimJobCreateIntent, clearJobCreateIntent } from '../utils/jobCreateIn
 import { getJobIdFromUrl, getMessageTargetFromUrl } from '../utils/appRoute';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { MessageList } from './MessageList';
+import { JobSessionBar, SessionDestination } from './JobSessionBar';
+import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { MessageReplyPreview } from './MessageItem';
 import { ManusPanel } from './ManusPanel';
 import { SessionSearch } from './SessionSearch';
@@ -134,28 +136,35 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const chat = useJobChat({ existingJobId: jobID });
-  const draftKey = `quartet:composer_draft:user:${encodeURIComponent(userID)}:job:${encodeURIComponent(jobID)}`;
+  const chat = useJobChat({ existingJobId: jobID, messageTarget });
+  const { sessionView } = chat;
+  const { pending: sessionPending, reply, setReply, resumeSessionId } = sessionView;
+  const draftKey = `quartet:composer_draft:user:${encodeURIComponent(userID)}:job:${encodeURIComponent(jobID)}`
+    + (sessionView.id ? `:session:${encodeURIComponent(sessionView.id)}` : '');
   const [draft, setDraft, clearDraft] = useLocalComposerDraft(chat.jobNotFound ? null : draftKey);
-  const pending = useRef<{ text: string; id: string; reply?: MessageReplyTarget } | undefined>(undefined);
-  const [reply, setReply] = useState<MessageReplyTarget>();
+  const pending = useRef<{ text: string; id: string; reply?: MessageReplyTarget; resumeSessionId?: string } | undefined>(undefined);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
   const pauseReason = chat.messageQueuePauseReason;
   const queueWaiting = pauseReason === 'environment_waiting';
   const queueBlocked = pauseReason === 'blocked';
 
+  function switchSession(id?: string) {
+    if (sending || id === sessionView.id) return;
+    sessionView.select(id);
+  }
+
   async function send() {
     const text = draft.text.trim();
-    if (!text || sending || chat.isLoading || chat.isLoadingHistory || chat.jobNotFound) return;
-    if (pending.current?.text !== text || pending.current.reply !== reply) {
-      pending.current = { text, reply, id: crypto.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    if (!text || sending || sessionPending || chat.timelineRunning || chat.isLoadingHistory || chat.jobNotFound) return;
+    if (pending.current?.text !== text || pending.current.reply !== reply || pending.current.resumeSessionId !== resumeSessionId) {
+      pending.current = { text, reply, resumeSessionId, id: crypto.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     }
     setSending(true);
     try {
       await chat.sendMessage(text, undefined, undefined, undefined, undefined, undefined, undefined, {
         bypassCommand: true, optimisticMessageId: pending.current.id,
-        reply,
+        reply, resumeSessionId,
         onAccepted: () => { pending.current = undefined; setReply(undefined); clearDraft(); },
       });
     } finally {
@@ -168,13 +177,22 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
       <button type="button" onClick={onBack}>{t('chatOnly.history')}</button>
       <strong>{chat.jobTitle || t('chatOnly.newChat')}</strong>
     </header>
-    <MessageList messages={chat.messages} isLoading={chat.isLoading} agent={chat.jobAgent}
+    <JobSessionBar ids={sessionView.ids} selected={sessionView.id} onSelect={switchSession} disabled={sending}
+      runningId={chat.isLoading ? chat.latestSessionId : undefined}
+      resolveProvider={id => ({ displayName: chat.getSessionMeta(id)?.type ?? undefined })} loadLabel={chat.loadSessionLabel} />
+    {sessionView.error ? <div role="alert" className="chat-only-empty">
+      <pre>{sessionView.error}</pre>
+      <button type="button" onClick={() => sessionView.select(sessionView.id)}>{t('common.retry')}</button>
+    </div> : sessionView.loading ? <ChatLoadingSkeleton label={t('chat.loadingSessionMessages')} /> :
+    <MessageList messages={chat.messages} isLoading={chat.timelineRunning} agent={chat.jobAgent}
+      focusedSession={!!sessionView.id}
+      onSelectSession={!sending && !sessionView.id && sessionView.ids.length > 1 ? switchSession : undefined}
       onReply={sending ? undefined : (target) => { setReply(target); inputRef.current?.focus({ preventScroll: true }); }}
       timelineSessionId={chat.timelineSessionId} activeRoundStartedAt={chat.roundStartedAt}
       resolveSessionLocation={sessionId => ({ manusEnvironment: chat.getSessionMeta(sessionId)?.manusEnvironment })}
-      scrollContextKey={jobID} hasMoreEarlier={chat.hasMoreEarlierMessages} onNeedEarlier={chat.loadEarlierMessages}
-      messageTarget={messageTarget} />
-    {chat.timelineSessionId && chat.sessionType === 'manus' && (
+      scrollContextKey={`${jobID}:${sessionView.id ?? 'all'}`} hasMoreEarlier={chat.hasMoreEarlierMessages} onNeedEarlier={chat.loadEarlierMessages}
+      messageTarget={sessionView.id ? undefined : messageTarget} />}
+    {chat.timelineSessionId && chat.getSessionMeta(chat.timelineSessionId)?.type === 'manus' && (
       <ManusPanel key={chat.timelineSessionId} jobId={jobID} sessionId={chat.timelineSessionId}
         revision={chat.manusRevision} canRespond />
     )}
@@ -188,27 +206,32 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
       </div>
       <ul aria-label={t('chat.waitingToSend')}>
         {chat.queuedMessages.map((message) => <li className="chat-only-queue-row" key={message.id} title={message.error}>
-          <span>{message.content || t('chat.waitingToSend')}</span>
+          <span>{message.resumeSessionId && `sid: ${message.resumeSessionId.slice(-6)} · `}{message.content || t('chat.waitingToSend')}</span>
           <button type="button" onClick={() => void chat.cancelQueuedMessage(message.id).catch(() => {})}>{t('chat.cancelQueue')}</button>
         </li>)}
       </ul>
     </div>}
-    {reply && <MessageReplyPreview reply={reply} onCancel={sending ? undefined : () => setReply(undefined)} />}
-    <form className="chat-only-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <textarea ref={inputRef} aria-label={t('chatOnly.message')} placeholder={t('chatOnly.message')} rows={2} value={draft.text}
-        disabled={sending || chat.jobNotFound} onChange={(event) => {
-          const text = event.target.value;
-          setDraft((previous) => ({ ...previous, text }));
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            void send();
-          }
-        }} />
-      {chat.isLoading && !sending
-        ? <button type="button" onClick={() => void chat.stopGeneration()}>{t('chatOnly.stop')}</button>
-        : <button type="submit" className="chat-only-primary" disabled={!draft.text.trim() || sending || chat.isLoadingHistory || chat.jobNotFound}>{t('chatOnly.send')}</button>}
+    <form className={`chat-only-composer${reply ? ' chat-input-wrapper' : ''}`} onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      {resumeSessionId && sessionView.ids.length > 1 &&
+        <SessionDestination id={resumeSessionId} name={chat.getSessionMeta(resumeSessionId)?.type ?? undefined} />}
+      {reply && <MessageReplyPreview agent={chat.jobAgent} title={chat.jobTitle} quote={reply.quote}
+        disabled={sending} onCancel={() => setReply(undefined)} />}
+      <div className="chat-only-composer-row">
+        <textarea ref={inputRef} aria-label={t('chatOnly.message')} placeholder={t('chatOnly.message')} rows={2} value={draft.text}
+          disabled={sending || chat.jobNotFound || sessionPending} onChange={(event) => {
+            const text = event.target.value;
+            setDraft((previous) => ({ ...previous, text }));
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send();
+            }
+          }} />
+        {chat.timelineRunning && !sending
+          ? <button type="button" onClick={() => void chat.stopGeneration()}>{t('chatOnly.stop')}</button>
+          : <button type="submit" className="chat-only-primary" disabled={!draft.text.trim() || sending || sessionPending || chat.isLoadingHistory || chat.jobNotFound}>{t('chatOnly.send')}</button>}
+      </div>
     </form>
   </ServerClockProvider>;
 }

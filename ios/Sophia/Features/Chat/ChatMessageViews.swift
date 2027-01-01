@@ -345,35 +345,39 @@ struct ChatBubble: View, Equatable {
     /// 宽度只在旋转、分屏这类容器变化时才动，动了就该重排，稳定时不影响流式输出的短路。
     let contentWidth: CGFloat
     let showSessionID: Bool
+    let selectSession: (@MainActor @Sendable (String?) -> Void)?
     let onReply: (@MainActor @Sendable (ChatMessage) -> Void)?
 
     init(message: ChatMessage, showThinking: Bool, showReplyFooter: Bool, contentWidth: CGFloat,
-         showSessionID: Bool = false, onReply: (@MainActor @Sendable (ChatMessage) -> Void)? = nil) {
+         showSessionID: Bool = false, selectSession: (@MainActor @Sendable (String?) -> Void)? = nil,
+         onReply: (@MainActor @Sendable (ChatMessage) -> Void)? = nil) {
         self.message = message
         self.showThinking = showThinking
         self.showReplyFooter = showReplyFooter
         self.contentWidth = contentWidth
         self.showSessionID = showSessionID
+        self.selectSession = selectSession
         self.onReply = onReply
     }
 
     nonisolated static func == (lhs: ChatBubble, rhs: ChatBubble) -> Bool {
         lhs.message == rhs.message && lhs.showThinking == rhs.showThinking
             && lhs.showReplyFooter == rhs.showReplyFooter && lhs.contentWidth == rhs.contentWidth
-            && lhs.showSessionID == rhs.showSessionID && (lhs.onReply == nil) == (rhs.onReply == nil)
+            && lhs.showSessionID == rhs.showSessionID && (lhs.selectSession == nil) == (rhs.selectSession == nil)
+            && (lhs.onReply == nil) == (rhs.onReply == nil)
     }
 
     var body: some View {
         Group {
             switch message.kind {
             case .user:
-                UserMessageBubble(message: message, contentWidth: contentWidth, showSessionID: showSessionID) { replyButton }
+                UserMessageBubble(message: message, contentWidth: contentWidth, showSessionID: showSessionID, selectSession: selectSession) { replyButton }
             case .assistant:
                 AssistantMessageCard(
                     message: message,
                     showThinking: showThinking,
                     showReplyFooter: showReplyFooter,
-                    showSessionID: showSessionID
+                    showSessionID: showSessionID, selectSession: selectSession
                 ) { replyButton }
             case .thought:
                 ThoughtMessageCard(message: message)
@@ -387,15 +391,10 @@ struct ChatBubble: View, Equatable {
 
     @ViewBuilder
     private var replyButton: some View {
-        if let onReply, message.sourceSessionID != nil, message.sessionOrder != nil,
+        if let onReply, message.sourceSessionID != nil,
            message.isFinished, !message.isOptimistic, !message.isFailed,
            message.kind == .user || !message.content.isEmpty || !message.imagePaths.isEmpty {
-            Button { onReply(message) } label: {
-                ChatFooterIcon(systemName: "arrowshape.turn.up.left")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("回复".localizedForApp)
-            .accessibilityIdentifier("chat-message-reply")
+            ChatMessageReplyButton(identifier: "chat-message-reply") { onReply(message) }
         }
     }
 
@@ -417,6 +416,7 @@ struct ChatBubble: View, Equatable {
 struct ChatSessionIDLabel: View {
     let sessionID: String
     @State private var showsSessionID = false
+    var selectSession: (@MainActor @Sendable (String?) -> Void)? = nil
 
     var body: some View {
         Button { showsSessionID = true } label: {
@@ -432,11 +432,21 @@ struct ChatSessionIDLabel: View {
         .accessibilityLabel(AppLanguage.localizedFormat("Session ID: %@", sessionID))
         .accessibilityIdentifier("chat-message-session-id")
         .popover(isPresented: $showsSessionID) {
-            Text(AppLanguage.localizedFormat("Session ID: %@", sessionID))
-                .font(.chat(.detail))
-                .textSelection(.enabled)
-                .padding(16)
-                .presentationCompactAdaptation(.popover)
+            VStack(spacing: 8) {
+                Text(AppLanguage.localizedFormat("Session ID: %@", sessionID))
+                    .font(.chat(.detail))
+                    .textSelection(.enabled)
+                if let selectSession {
+                    Button("查看此 Session") {
+                        showsSessionID = false
+                        selectSession(sessionID)
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("chat-view-message-session")
+                }
+            }
+            .padding(16)
+            .presentationCompactAdaptation(.popover)
         }
     }
 }
@@ -445,6 +455,7 @@ struct UserMessageBubble<FooterActions: View>: View {
     let message: ChatMessage
     let contentWidth: CGFloat
     var showSessionID = false
+    var selectSession: (@MainActor @Sendable (String?) -> Void)? = nil
     @ViewBuilder let footerActions: () -> FooterActions
     @State private var showsHandoffPrompt = false
 
@@ -496,7 +507,7 @@ struct UserMessageBubble<FooterActions: View>: View {
                         .monospacedDigit()
                 }
                 if showSessionID, let sessionID = message.sourceSessionID {
-                    ChatSessionIDLabel(sessionID: sessionID)
+                    ChatSessionIDLabel(sessionID: sessionID, selectSession: selectSession)
                 }
                 WrappingHStack(spacing: 1, rowAlignment: .center) {
                     if !displayContent.isEmpty {
@@ -674,6 +685,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
     var showReplyFooter = true
     var showsFooterWithoutBody = false
     var showSessionID = false
+    var selectSession: (@MainActor @Sendable (String?) -> Void)? = nil
     @ViewBuilder let footerActions: () -> FooterActions
 
     @Environment(\.locale) private var locale
@@ -725,12 +737,6 @@ struct AssistantMessageCard<FooterActions: View>: View {
             }
             if showReplyFooter, hasBody || message.roundUsage != nil || showsFooterWithoutBody {
                 replyFooter
-            } else if showSessionID, hasBody, let sessionID = message.sourceSessionID {
-                HStack(spacing: 4) {
-                    ChatSessionIDLabel(sessionID: sessionID)
-                    footerActions()
-                }
-                .foregroundStyle(SophiaTheme.secondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -791,7 +797,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
                     .accessibilityIdentifier("chat-message-tokens-per-second")
             }
             if showSessionID, let sessionID = message.sourceSessionID {
-                ChatSessionIDLabel(sessionID: sessionID)
+                ChatSessionIDLabel(sessionID: sessionID, selectSession: selectSession)
             }
             HStack(spacing: 0) {
                 if message.isFinished, !message.content.isEmpty {
@@ -864,6 +870,20 @@ struct ChatFooterIcon: View {
             )
             .frame(height: SophiaChatMetrics.footerActionSize)
             .contentShape(Rectangle())
+    }
+}
+
+struct ChatMessageReplyButton: View {
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ChatFooterIcon(systemName: "arrowshape.turn.up.left")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("回复")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1187,6 +1207,7 @@ struct ChatReplyProcess {
 
 enum ChatTimelineRow: Identifiable {
     case message(ChatMessage, showThinking: Bool, showReplyFooter: Bool = true)
+    case handoff(messageID: String, sessions: (from: String, to: String)?, providers: AIProviderHandoff?)
     case provider(messageID: String, identity: ChatReplyIdentity?)
     case tools([ChatMessage])
     case process(ChatReplyProcess, expanded: Bool)
@@ -1194,6 +1215,7 @@ enum ChatTimelineRow: Identifiable {
     var id: String {
         switch self {
         case .message(let message, _, _): message.id
+        case .handoff(let messageID, _, _): "handoff:\(messageID)"
         case .provider(let messageID, _): "provider:\(messageID)"
         case .tools(let tools): tools[0].id
         case .process(let process, _): "process:\(process.messageIDs[0])"
@@ -1207,7 +1229,7 @@ enum ChatTimelineRow: Identifiable {
         case .message(let message, let showThinking, _):
             message.kind == .thought || (message.kind == .assistant && showThinking
                 && message.thinkingContent?.isEmpty == false && message.content.isEmpty && message.imagePaths.isEmpty)
-        case .provider:
+        case .provider, .handoff:
             false
         }
     }
@@ -1215,7 +1237,7 @@ enum ChatTimelineRow: Identifiable {
     func contains(messageID: String) -> Bool {
         switch self {
         case .message(let message, _, _): message.id == messageID
-        case .provider: false
+        case .provider, .handoff: false
         case .tools(let tools): tools.contains { $0.id == messageID }
         case .process(let process, let expanded): !expanded && process.messageIDs.contains(messageID)
         }
@@ -1238,18 +1260,35 @@ enum ChatTimelineRow: Identifiable {
         openProcesses: Set<String>,
         hasUnloadedEarlier: Bool,
         isRunning: Bool,
-        activeRoundStartedAt: Int64?
-    ) -> (rows: [Self], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool) {
+        activeRoundStartedAt: Int64?,
+        previousSessionID: String? = nil
+    ) -> (rows: [Self], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool, lastSessionID: String?) {
         var rows: [Self] = []
         var turn: [ChatMessage] = []
         var turnSessionID: String?
+        var lastSessionID = previousSessionID
         var mayStartMidTurn = hasUnloadedEarlier
         for message in messages {
             let changesSession = message.kind != .system && turnSessionID != message.sourceSessionID
-            if message.kind == .user || changesSession {
+            let isConfirmed = !message.isOptimistic || message.sessionOrder != nil
+            let confirmedSessionID = message.kind != .system && !message.isRoundHeadPinned && isConfirmed
+                ? message.sourceSessionID : nil
+            let sessions: (from: String, to: String)? = if let from = lastSessionID, let to = confirmedSessionID,
+                                                          !to.isEmpty, from != to {
+                (from, to)
+            } else {
+                nil
+            }
+            if message.kind == .user || changesSession || sessions != nil {
                 _ = appendTurn(turn, to: &rows, openProcesses: openProcesses, mayStartMidTurn: mayStartMidTurn)
                 if !message.isRoundHeadPinned, message.kind == .user || !turn.isEmpty { mayStartMidTurn = false }
                 turn = []
+            }
+            if sessions != nil || message.providerHandoff != nil {
+                rows.append(.handoff(messageID: message.id, sessions: sessions, providers: message.providerHandoff))
+            }
+            if let to = confirmedSessionID, !to.isEmpty {
+                lastSessionID = to
             }
             if message.kind == .user {
                 rows.append(.message(message, showThinking: false))
@@ -1264,7 +1303,7 @@ enum ChatTimelineRow: Identifiable {
             turn, to: &rows, openProcesses: openProcesses,
             mayStartMidTurn: mayStartMidTurn, isRunning: isRunning, activeRoundStartedAt: activeRoundStartedAt
         )
-        return (rows, process.phase, process.phase != nil && !process.messageIDs.isEmpty)
+        return (rows, process.phase, process.phase != nil && !process.messageIDs.isEmpty, lastSessionID)
     }
 
     private static func appendTurn(

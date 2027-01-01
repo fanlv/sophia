@@ -421,6 +421,10 @@
     "roundTokensReportedHint": "AI 提供商上报的本轮用量（{{amount}} Token）",
     "roundTokensEstimatedHint": "Sophia 估算的本轮用量（{{amount}} Token）",
     "generationSpeed": "模型生成速度",
+    "sessionView": "消息范围",
+    "allSessions": "全部",
+    "replyInSession": "回复 {{name}}",
+    "viewSession": "查看 Session {{id}}",
     "sessionIdTooltip": "Session ID: {{id}}",
     "cancelReply": "取消回复",
     "generationSpeedEstimated": "按流式输出估算的模型生成速度",
@@ -465,6 +469,7 @@
     "selectResponseText": "选择回复文本",
     "handoffPrompt": "交接提示词",
     "providerHandoff": "从 {{from}} 切换到 {{to}}",
+    "sessionSwitchDescription": "Session 从 {{from}} 切换到 {{to}}",
     "selectText": "选择文本",
     "replyProcess": {
       "ended": "执行已结束",

@@ -6,6 +6,7 @@ import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
 import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
 import { createChatTimelineProjector, timelineTurnStart } from '../utils/chatTimeline';
 import { focusTimelineRow } from '../utils/chatTimelineScroll';
+import type { IconShareInfo } from '../utils/url';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { ExecutionEnvironmentIcon, ReplyExecutionEnvironment } from './ExecutionEnvironmentPicker';
@@ -22,6 +23,8 @@ interface MessageListProps {
   loadingLabel?: string;
   onSendMessage?: (message: string, imageUrls?: string[]) => void;
   onReply?: (reply: MessageReplyTarget) => void;
+  onSelectSession?: (id: string) => void;
+  focusedSession?: boolean;
   aiProviderIconUrl?: string;
   aiProviderDisplayName?: string;
   resolveAIProviderForSession?: (sessionId?: string) => { iconUrl?: string; displayName?: string; modelName?: string; thoughtLevelName?: string };
@@ -125,12 +128,37 @@ function findJumpTarget(container: HTMLElement, { messageId, thinking }: Message
   return container.querySelector<HTMLElement>(thinking ? `${message} .thinking-header` : message);
 }
 
+function providerHandoffEndpoint(
+  provider: { iconUrl?: string; displayName?: string } | undefined,
+  sessionId: string | undefined,
+  shareInfo: IconShareInfo | null,
+) {
+  const name = provider?.displayName;
+  const shortId = sessionId?.slice(-6);
+  const label = (id?: string) => name && id ? `${name} (${id})` : name || id || '';
+  return {
+    label: label(shortId),
+    fullLabel: label(sessionId),
+    content: (
+      <span className="chat-handoff-endpoint" aria-hidden="true">
+        {name && <>
+          <AIProviderIdentityIcon {...provider} shareInfo={shareInfo} className="chat-handoff-icon" />
+          <span className="chat-handoff-name">{name}</span>
+        </>}
+        {shortId && <span className="chat-handoff-session-id">{name ? `(${shortId})` : shortId}</span>}
+      </span>
+    ),
+  };
+}
+
 export function MessageList({
   messages,
   isLoading,
   loadingLabel,
   onSendMessage,
   onReply,
+  onSelectSession,
+  focusedSession,
   aiProviderIconUrl,
   aiProviderDisplayName,
   resolveAIProviderForSession,
@@ -248,6 +276,11 @@ export function MessageList({
   }), [activeRoundStartedAt, firstVisibleMessageIndex, hasMoreEarlier, isLoading, messages, openProcesses, pinnedHeadCount, projectTimeline, timelineSessionId]);
   const userMessages = useMemo(() => messages.filter((message) => message.role === MessageRoleEnum.USER), [messages]);
   const shareInfo = useMemo(() => shareToken && jobId ? { shareToken, jobId } : null, [jobId, shareToken]);
+
+  function resolveHandoffEndpoint(sessionId?: string, providerId?: string) {
+    const provider = sessionId ? resolveAIProviderForSession?.(sessionId) : undefined;
+    return provider?.displayName ? provider : providerId ? resolveHandoffProvider?.(providerId) : undefined;
+  }
 
   const scrollToBottom = useCallback(() => {
     const el = containerRef.current;
@@ -614,6 +647,27 @@ export function MessageList({
       ) : (
         <div className="message-list-content" ref={contentRef}>
           {timelineRows.map((row) => {
+            if ('handoff' in row) {
+              const { id, sessions, providers } = row.handoff;
+              const from = providerHandoffEndpoint(
+                resolveHandoffEndpoint(sessions?.from, providers?.fromAIProviderId), sessions?.from, shareInfo,
+              );
+              const to = providerHandoffEndpoint(
+                resolveHandoffEndpoint(sessions?.to, providers?.toAIProviderId), sessions?.to, shareInfo,
+              );
+              if (!from.label || !to.label) return null;
+              const description = sessions ? 'chat.sessionSwitchDescription' : 'chat.providerHandoff';
+              return (
+                <div className="chat-handoff" key={`handoff:${id}`} role="img"
+                  data-testid={sessions ? 'session-switch' : 'provider-handoff'}
+                  aria-label={t(description, { from: from.label, to: to.label })}
+                  title={t(description, { from: from.fullLabel, to: to.fullLabel })}>
+                  {from.content}
+                  <span aria-hidden="true">→</span>
+                  {to.content}
+                </div>
+              );
+            }
             if ('replyProvider' in row) {
               const { id, sessionId, environmentId: messageEnvironmentId } = row.replyProvider;
               const resolved = resolveAIProviderForSession?.(sessionId);
@@ -681,7 +735,6 @@ export function MessageList({
             }
             const { message } = row;
             const session = message.sessionId && resolveSessionLocation?.(message.sessionId);
-            const handoff = message.role === MessageRoleEnum.USER ? message.providerHandoff : undefined;
             const environmentHandoff = message.role === MessageRoleEnum.USER && executionEnvironments ? message.environmentHandoff : undefined;
             const fromEnvironment = environmentHandoff && executionEnvironments?.find(item => item.id === environmentHandoff.fromEnvironmentId);
             const toEnvironment = environmentHandoff && executionEnvironments?.find(item => item.id === environmentHandoff.toEnvironmentId);
@@ -689,40 +742,25 @@ export function MessageList({
               : fromEnvironment?.name || environmentHandoff?.fromEnvironmentId;
             const toName = environmentHandoff?.toEnvironmentId === 'local' ? t('executionEnvironments.local')
               : toEnvironment?.name || environmentHandoff?.toEnvironmentId;
-            const from = handoff && resolveHandoffProvider?.(handoff.fromAIProviderId);
-            const to = handoff && resolveHandoffProvider?.(handoff.toAIProviderId);
             return (
               <Fragment key={message.id}>
                 {environmentHandoff && (
-                  <div className="provider-handoff" role="img" data-testid="environment-handoff"
+                  <div className="chat-handoff" role="img" data-testid="environment-handoff"
                     aria-label={t('executionEnvironments.chatHandoff', { from: fromName, to: toName })}>
-                    <span className="provider-handoff-endpoint" aria-hidden="true">
+                    <span className="chat-handoff-endpoint" aria-hidden="true">
                       <ExecutionEnvironmentIcon id={environmentHandoff.fromEnvironmentId} environment={fromEnvironment} />
-                      <span>{fromName}</span>
+                      <span className="chat-handoff-name">{fromName}</span>
                     </span>
                     <span aria-hidden="true">→</span>
-                    <span className="provider-handoff-endpoint" aria-hidden="true">
+                    <span className="chat-handoff-endpoint" aria-hidden="true">
                       <ExecutionEnvironmentIcon id={environmentHandoff.toEnvironmentId} environment={toEnvironment} />
-                      <span>{toName}</span>
-                    </span>
-                  </div>
-                )}
-                {from && to && (
-                  <div className="provider-handoff" role="img" data-testid="provider-handoff"
-                    aria-label={t('chat.providerHandoff', { from: from.displayName, to: to.displayName })}>
-                    <span className="provider-handoff-endpoint" aria-hidden="true">
-                      <AIProviderIdentityIcon {...from} shareInfo={shareInfo} className="provider-handoff-icon" />
-                      <span>{from.displayName}</span>
-                    </span>
-                    <span aria-hidden="true">→</span>
-                    <span className="provider-handoff-endpoint" aria-hidden="true">
-                      <AIProviderIdentityIcon {...to} shareInfo={shareInfo} className="provider-handoff-icon" />
-                      <span>{to.displayName}</span>
+                      <span className="chat-handoff-name">{toName}</span>
                     </span>
                   </div>
                 )}
                 <MessageItem message={message} showThinking={row.showThinking} jobId={jobId}
-                  showSessionId onReply={onReply}
+                  showSessionId={!focusedSession} onSelectSession={onSelectSession}
+                  onReply={message.sessionOrder || focusedSession ? onReply : undefined}
                   workdir={message.workdir || (session && session.workdir) || workdir}
                   environmentId={message.environmentId || (session && session.environmentId) || environmentId} shareToken={shareToken}
                   showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt}

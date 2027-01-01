@@ -146,7 +146,15 @@ async function verifyChatAccounts(
       return status
     }, { timeout: 12_000 }).toBe('completed')
     await expect(page.getByText(marker, { exact: true })).toBeVisible()
-    await expect(page.getByText(`Timer received: ${marker}`, { exact: true })).toBeVisible()
+    const answer = `Timer received: ${marker}`
+    const response = page.locator('[data-message-role="assistant"]').filter({ hasText: answer })
+    await expect(response.getByText(answer, { exact: true })).toBeVisible()
+    await response.getByRole('button', { name: 'Reply', exact: true }).click()
+    const preview = page.locator('.chat-only-composer').getByTestId('message-reply-preview')
+    await expect(preview.getByText(answer, { exact: true })).toBeVisible()
+    await expect(message).toBeFocused()
+    await preview.getByRole('button', { name: 'Cancel reply' }).click()
+    await expect(preview).toHaveCount(0)
 
     const own = await first.context.request.get(`/api/v1/job/${aID}`)
     const [sessionId] = (await own.json()).sessionIds as string[]

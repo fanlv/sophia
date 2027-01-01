@@ -1824,6 +1824,21 @@
         }
       }
     },
+    "Session 消息加载失败" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Failed to load session messages" } }
+      }
+    },
+    "查看此 Session" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View this session" } }
+      }
+    },
+    "回复 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Reply in %@" } }
+      }
+    },
     "Session ID: %@": {
       "localizations": {
         "en": {
@@ -1840,6 +1855,22 @@
         }
       }
     },
+    "Session 从 %@ 切换到 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session switched from %@ to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session 从 %@ 切换到 %@"
+          }
+        }
+      }
+    },
     "回复": {
       "localizations": {
         "en": {
@@ -1852,6 +1883,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "回复"
+          }
+        }
+      }
+    },
+    "回复 %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reply to %@ · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回复 %@ · %@"
           }
         }
       }

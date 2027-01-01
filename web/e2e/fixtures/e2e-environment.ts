@@ -40,7 +40,7 @@ export const e2ePagedHistoryFirstAnswer = 'E2E-PAGED-FIRST-ANSWER'
 export const e2ePagedHistoryLastAnswer = 'E2E-PAGED-LAST-ANSWER'
 export const e2ePagedHistoryRecordCount = 200
 export const e2eHandoffJobID = 'job-e2e-interactive-handoff'
-export const e2eHandoffSessions = ['codex', 'codebuddy', 'codex'].map((provider, index) => ({
+export const e2eHandoffSessions = ['codex', 'codebuddy', 'codex', 'codex'].map((provider, index) => ({
   id: `session-e2e-handoff-${index + 1}`,
   provider,
   question: `Handoff question ${index + 1}`,

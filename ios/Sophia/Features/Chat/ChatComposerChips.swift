@@ -72,6 +72,50 @@ struct ChatComposerCard<Content: View>: View {
     }
 }
 
+struct ChatReplyPreview: View {
+    let avatar: AgentAvatarView
+    let title: String
+    let workdir: String?
+    let quote: String
+    let cancelIdentifier: String
+    let onCancel: () -> Void
+
+    var body: some View {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let conversationTitle = trimmedTitle.isEmpty ? "未命名会话".localizedForApp : trimmedTitle
+        HStack(spacing: 8) {
+            avatar
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AppLanguage.localizedFormat("回复 %@ · %@", avatar.name, conversationTitle))
+                    .font(.chat(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .lineLimit(1)
+                Text(quote.isEmpty ? "引用的消息".localizedForApp : quote)
+                    .lineLimit(1)
+                if let workdir, !workdir.isEmpty {
+                    Text(workdir).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .font(.chat(.detail))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onCancel) {
+                Image(systemName: "xmark")
+                    .font(.chat(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("取消回复")
+            .accessibilityIdentifier(cancelIdentifier)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .background(SophiaTheme.elevated, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+    }
+}
+
 extension View {
     func chatComposerDock() -> some View {
         padding(.horizontal, 12)

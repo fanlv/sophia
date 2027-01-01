@@ -6,6 +6,8 @@ import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironme
 import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
 import { useTaskList } from '../hooks/useTaskList';
 import { MessageList, type MessageListHandle, type TimelineViewState } from './MessageList';
+import { JobSessionBar, SessionDestination } from './JobSessionBar';
+import { MessageReplyPreview } from './MessageItem';
 import { TimelineBackToBottom } from './TimelineBackToBottom';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { ManusPanel } from './ManusPanel';
@@ -33,7 +35,7 @@ import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMess
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
 import type { TerminalTarget } from '../types/terminal';
-import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
+import type { SessionMessageTarget } from '../types/message';
 import './JobChat.css';
 
 const GraphRunProgress = lazy(() =>
@@ -148,6 +150,11 @@ export function JobChat(props: JobChatProps) {
     jobShareShowAgentName: initialShareShowAgentName,
     publicAgentName,
     messages,
+    allMessages,
+    sessionView,
+    loadSessionLabel,
+    timelineRunning,
+    latestSessionId,
     isLoading,
     isLoadingHistory,
     hasMoreEarlierMessages,
@@ -193,7 +200,7 @@ export function JobChat(props: JobChatProps) {
     getSessionMeta,
     getServerNow,
   } = useJobChat({
-    existingJobId, initialSessionId,
+    existingJobId, initialSessionId, messageTarget,
     shareToken, initialUserMessage, onJobLoaded, onJobNotFound,
   });
 
@@ -371,7 +378,7 @@ export function JobChat(props: JobChatProps) {
       const short = jobTitle.length > 50 ? jobTitle.slice(0, 50) + '...' : jobTitle;
       document.title = `${short} - Sophia`;
     } else {
-      const firstUserMsg = messages.find((m) => m.role === 'user');
+      const firstUserMsg = allMessages.find((m) => m.role === 'user');
       if (firstUserMsg?.content) {
         const text = firstUserMsg.content.trim();
         const short = text.length > 50 ? text.slice(0, 50) + '...' : text;
@@ -380,7 +387,7 @@ export function JobChat(props: JobChatProps) {
         document.title = 'Chat - Sophia';
       }
     }
-  }, [messages, jobTitle]);
+  }, [allMessages, jobTitle]);
 
   useEffect(() => {
     if (!canReadConfig) return;
@@ -505,7 +512,7 @@ export function JobChat(props: JobChatProps) {
     }));
   }, [sessionModelId, sessionACPThoughtLevel, activeAIProviderReference, aiProviderSendDisabled, selectedAIProviderIndex, hasUserSelected, hasUserSelectedThoughtLevel, usesSessionConfiguration]);
 
-  const headerTitle = jobTitle || messages.find((message) => message.role === 'user')?.content?.trim() || 'Sophia';
+  const headerTitle = jobTitle || allMessages.find((message) => message.role === 'user')?.content?.trim() || 'Sophia';
 
   // Existing jobs learn their real AI Provider/model from session history after the
   // AI Provider list has already loaded. Refresh that concrete pair once as soon as
@@ -576,7 +583,8 @@ export function JobChat(props: JobChatProps) {
     thoughtLevelName?: string;
   } => {
     const meta = sessionId ? getSessionMeta(sessionId) : null;
-    const isCurrentSession = !timelineSessionId || sessionId === timelineSessionId;
+    const currentId = isGraph ? timelineSessionId : latestSessionId;
+    const isCurrentSession = !currentId || sessionId === currentId;
     const useInitialConfiguration = !meta && isCurrentSession && !isGraph && !isReadonly && usesSessionConfiguration;
     const modelId = (useInitialConfiguration ? effectiveModelId || initialModelId : meta?.modelId)?.trim() || undefined;
     const thoughtLevelId = (useInitialConfiguration
@@ -609,7 +617,7 @@ export function JobChat(props: JobChatProps) {
     }
     return configuration;
   }, [
-    timelineSessionId, getSessionMeta, isGraph, isReadonly, effectiveModelId, initialModelId, hasUserSelectedThoughtLevel,
+    timelineSessionId, latestSessionId, getSessionMeta, isGraph, isReadonly, effectiveModelId, initialModelId, hasUserSelectedThoughtLevel,
     selectedThoughtLevelId, sessionACPThoughtLevel, initialAcpThoughtLevel, activeAIProviderReference, aiProviders, selectedAIProvider, t, usesSessionConfiguration,
   ]);
   const publicAIProviderIdentity = isReadonly ? resolveAIProviderForSession(activeSessionId || undefined) : null;
@@ -736,7 +744,7 @@ export function JobChat(props: JobChatProps) {
     }
   };
 
-  const configurationSessionId = usesSessionConfiguration && !isLoading ? timelineSessionId : undefined;
+  const configurationSessionId = usesSessionConfiguration && !isLoading ? (isGraph ? timelineSessionId : latestSessionId) : undefined;
 
   // applyACPConfig pushes a live-config switch to the backend and merges the
   // refreshed selector lists back into the selected AI Provider. When a session is
@@ -798,7 +806,7 @@ export function JobChat(props: JobChatProps) {
   const shouldFollowMessageListBottom = !isGraph || !activeSessionId || activeSessionId === latestGraphSessionId;
   const messageListScrollContextKey = isGraph
     ? `graph:${existingJobId}:${activeSessionId ?? 'none'}`
-    : `chat:${existingJobId}`;
+    : `chat:${existingJobId}:${sessionView.id ?? 'all'}`;
 
   useEffect(() => {
     if (isGraph && !isLoadingHistory && messageTarget) {
@@ -830,8 +838,15 @@ export function JobChat(props: JobChatProps) {
   // button is driven by real state on both edges: appearing when the user
   // scrolls away from the bottom, disappearing when the list returns to it.
   const [timelineView, setTimelineView] = useState<TimelineViewState>({ browsing: false, hasPending: false });
-  const [reply, setReply] = useState<MessageReplyTarget>();
-  const replySession = reply ? getSessionMeta(reply.sessionId) : null;
+  const { id: focusedSessionId, select: selectSession, reply, setReply, resumeSessionId, pending: sessionPending } = sessionView;
+  const [uploading, setUploading] = useState(false);
+  const sessionSwitchDisabled = initialDispatchPending || uploading || changingACPConfiguration;
+  const switchSession = useCallback((id?: string) => {
+    if (id === focusedSessionId) return;
+    setTimelineView({ browsing: false, hasPending: false });
+    selectSession(id);
+  }, [focusedSessionId, selectSession]);
+  const replySession = resumeSessionId ? getSessionMeta(resumeSessionId) : null;
   const handleTimelineViewChange = useCallback((next: TimelineViewState) => {
     setTimelineView((prev) => (
       prev.browsing === next.browsing && prev.hasPending === next.hasPending ? prev : next
@@ -840,11 +855,11 @@ export function JobChat(props: JobChatProps) {
 
   const handleSendMessage = useCallback(
     (content: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => {
-      if (!canExecuteJobs) return;
-      if (reply) {
+      if (!canExecuteJobs || sessionPending) return;
+      if (resumeSessionId) {
         messageListControlsRef.current?.forceFollowAndScrollToBottom();
-        if (isLoading) queueMessage({ content, imageUrls, fileAttachments, reply });
-        else void sendMessage(content, undefined, undefined, imageUrls, fileAttachments, undefined, undefined, { reply });
+        if (isLoading) queueMessage({ content, imageUrls, fileAttachments, reply, resumeSessionId });
+        else void sendMessage(content, undefined, undefined, imageUrls, fileAttachments, undefined, undefined, { reply, resumeSessionId });
         setReply(undefined);
         return;
       }
@@ -871,7 +886,9 @@ export function JobChat(props: JobChatProps) {
       }
       sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId, { executionTarget });
     },
-    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage, isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId, composerWorkdir, reply]
+    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage,
+      isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId,
+      composerWorkdir, reply, setReply, resumeSessionId, sessionPending]
   );
 
   // Send initial message — only after SSE connection is ready
@@ -1397,26 +1414,32 @@ export function JobChat(props: JobChatProps) {
           </>
         )}
         <div className="chatbot-main">
+          <JobSessionBar ids={sessionView.ids} selected={focusedSessionId} onSelect={switchSession}
+            runningId={isLoading ? latestSessionId : undefined}
+            resolveProvider={resolveAIProviderForSession} loadLabel={loadSessionLabel}
+            shareInfo={shareToken ? { shareToken } : undefined} disabled={sessionSwitchDisabled} />
           {/*
             The timeline viewport is the button's positioning context: anchored
             to the message list itself, the floating button always sits right
             above the composer, whatever height the composer currently has.
           */}
           <div className="timeline-viewport">
-          {isGraph && activeSessionId && graphSessionLoadError ? (
+          {sessionView.error || (isGraph && activeSessionId && graphSessionLoadError) ? (
             <div className="graph-session-load-error" role="alert">
               <strong>{t('chat.sessionLoadFailed')}</strong>
-              <pre>{graphSessionLoadError}</pre>
-              <button type="button" onClick={retryGraphSessionLoad}>{t('common.retry')}</button>
+              <pre>{sessionView.error ?? graphSessionLoadError}</pre>
+              <button type="button" onClick={isGraph ? retryGraphSessionLoad : () => selectSession(focusedSessionId)}>{t('common.retry')}</button>
             </div>
-          ) : isGraph && activeSessionId && !loadedSessionIds.has(activeSessionId) ? (
+          ) : sessionView.loading || (isGraph && activeSessionId && !loadedSessionIds.has(activeSessionId)) ? (
             <ChatLoadingSkeleton label={t('chat.loadingSessionMessages')} />
           ) : (
           <MessageList
             messages={messages}
-            isLoading={isLoading || initialDispatchPending}
+            isLoading={timelineRunning || initialDispatchPending}
             loadingLabel={backendPhase ? t(`chat.preparationPhase.${backendPhase}`) : undefined}
-            onSendMessage={canExecuteJobs && !aiProviderSendDisabled ? handleSendMessage : undefined}
+            onSendMessage={canExecuteJobs && (resumeSessionId || !aiProviderSendDisabled) ? handleSendMessage : undefined}
+            onSelectSession={!sessionSwitchDisabled && !focusedSessionId && sessionView.ids.length > 1 ? switchSession : undefined}
+            focusedSession={!!focusedSessionId}
             onReply={canExecuteJobs && !isGraph && !initialDispatchPending ? setReply : undefined}
             resolveAIProviderForSession={resolveAIProviderForSession}
             resolveHandoffProvider={resolveHandoffProvider}
@@ -1424,8 +1447,8 @@ export function JobChat(props: JobChatProps) {
             resolveSessionLocation={getSessionMeta}
             agent={jobAgent}
             jobId={jobId || undefined}
-            environmentId={jobEnvironmentId}
-            workdir={workdir || undefined}
+            environmentId={focusedSessionId ? replySession?.environmentId : jobEnvironmentId}
+            workdir={focusedSessionId ? replySession?.workdir : workdir || undefined}
             shareToken={shareToken}
             followBottom={shouldFollowMessageListBottom}
             timelineSessionId={timelineSessionId}
@@ -1433,7 +1456,7 @@ export function JobChat(props: JobChatProps) {
             scrollContextKey={messageListScrollContextKey}
             hasMoreEarlier={hasMoreEarlierMessages}
             onNeedEarlier={loadEarlierMessages}
-            messageTarget={!isGraph || activeSessionId === messageTarget?.sessionId ? messageTarget : undefined}
+            messageTarget={!focusedSessionId && (!isGraph || activeSessionId === messageTarget?.sessionId) ? messageTarget : undefined}
             controlsRef={messageListControlsRef}
             onTimelineViewChange={handleTimelineViewChange}
           />
@@ -1444,7 +1467,7 @@ export function JobChat(props: JobChatProps) {
           )}
           </div>
           {!isReadonly && !shareToken && jobId && timelineSessionId &&
-            (getSessionMeta(timelineSessionId)?.type ?? sessionType) === 'manus' && (
+            (getSessionMeta(timelineSessionId)?.type ?? (focusedSessionId ? undefined : sessionType)) === 'manus' && (
               <ManusPanel key={`${jobId}/${timelineSessionId}`} jobId={jobId} sessionId={timelineSessionId}
                 revision={manusRevision} canRespond={canExecuteJobs} />
             )}
@@ -1460,7 +1483,7 @@ export function JobChat(props: JobChatProps) {
               <button type="button" onClick={() => setAIProviderListError(null)} aria-label="dismiss">×</button>
             </div>
           )}
-          {aiProviderUnavailable && selectedAIProvider?.error && (
+          {!resumeSessionId && aiProviderUnavailable && selectedAIProvider?.error && (
             <details className="acp-config-error">
               <summary>{t('settings.aiProviders.viewDiagnostics')}</summary>
               <div style={{ whiteSpace: 'pre-wrap' }}>{selectedAIProvider.error}</div>
@@ -1493,11 +1516,17 @@ export function JobChat(props: JobChatProps) {
               </span>
             </div>
           ) : <ChatInput
+            key={focusedSessionId ?? ''}
             onSend={handleSendMessage}
+            onUploadingChange={setUploading}
             reply={reply}
-            replyProvider={reply ? resolveAIProviderForSession(reply.sessionId).displayName : undefined}
-            onCancelReply={() => setReply(undefined)}
-            onStop={canExecuteJobs ? stopGeneration : undefined}
+            sessionDestination={resumeSessionId && sessionView.ids.length > 1
+              ? <SessionDestination id={resumeSessionId} name={resolveAIProviderForSession(resumeSessionId).displayName} />
+              : undefined}
+            replyPreview={reply && <MessageReplyPreview
+              agent={jobAgent ?? { name: agent?.title || agentTitle || '', avatarUrl: agent?.avatarUrl, color: agent?.color }}
+              title={jobTitle} workdir={replySession?.workdir} quote={reply.quote} onCancel={() => setReply(undefined)} />}
+            onStop={canExecuteJobs && timelineRunning ? stopGeneration : undefined}
             isLoading={isLoading}
             // NOTE: deliberately NOT disabled on transient SSE disconnect
             // (!connected). A DOM-disabled textarea blurs itself (killing any
@@ -1506,31 +1535,31 @@ export function JobChat(props: JobChatProps) {
             // "click does nothing". The send path already waits for the event
             // stream (ensureEventStreamReady, 15s timeout) and surfaces errors,
             // so the composer stays editable and only the run is gated.
-            disabled={initialDispatchPending || (!reply && !!activeAIProviderBlockHint) || (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)))}
-            sendDisabled={!reply && (aiProviderSendDisabled || configurationPending || missingDynamicWorkdir)}
-            configurationPending={!reply && configurationPending}
+            disabled={initialDispatchPending || sessionPending || (!resumeSessionId && !!activeAIProviderBlockHint) || (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)))}
+            sendDisabled={!resumeSessionId && (aiProviderSendDisabled || configurationPending || missingDynamicWorkdir)}
+            configurationPending={!resumeSessionId && configurationPending}
             configurationUpdating={changingACPConfiguration}
             configurationError={acpConfigError}
             loadingThoughtLevels={loadingThoughtLevels}
             readOnly={!canExecuteJobs}
-            placeholder={reply ? undefined : activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
-            localDraftKey={principal ? `user:${encodeURIComponent(principal.user.id)}:job:${encodeURIComponent(jobId || existingJobId)}` : undefined}
-            usageAIProviderType={reply ? undefined : usageAIProviderType}
+            placeholder={resumeSessionId ? undefined : activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
+            localDraftKey={principal ? `user:${encodeURIComponent(principal.user.id)}:job:${encodeURIComponent(jobId || existingJobId)}${focusedSessionId ? `:session:${encodeURIComponent(focusedSessionId)}` : ''}` : undefined}
+            usageAIProviderType={resumeSessionId ? undefined : usageAIProviderType}
             usageRefreshKey={lastJobFinishedAt}
             canSwitchCodexAccount={canChooseAIProvider && principal?.permissions.includes('ai-provider.manage')}
             canReadStats={canReadStats}
             totalDurationBaseMs={graphAggregateDuration?.baseMs}
             totalDurationRunningStartedAts={graphAggregateDuration?.runningStartedAts}
-            aiProviders={reply ? undefined : aiProviders}
+            aiProviders={resumeSessionId ? undefined : aiProviders}
             selectedAIProviderIndex={selectedAIProviderIndex}
             aiProviderLabel={aiProviderLabel}
             onSelectAIProvider={canSwitchAIProvider ? handleSelectAIProvider : undefined}
-            workdir={reply ? replySession?.workdir : composerWorkdir}
-            environmentId={reply ? replySession?.environmentId : composerEnvironmentId}
-            jobId={changingEnvironment && !reply ? undefined : jobId || existingJobId}
-            environmentPicker={canChooseAIProvider && !reply ? <>
+            workdir={resumeSessionId ? replySession?.workdir : composerWorkdir}
+            environmentId={resumeSessionId ? replySession?.environmentId : composerEnvironmentId}
+            jobId={changingEnvironment && !resumeSessionId ? undefined : jobId || existingJobId}
+            environmentPicker={canChooseAIProvider && !resumeSessionId ? <>
               <ChatExecutionEnvironmentPicker environments={environments} value={providerEnvironment}
-                disabled={initialDispatchPending || changingACPConfiguration}
+                disabled={initialDispatchPending || sessionPending || changingACPConfiguration}
                 onChange={id => {
                   setDraftEnvironment(id);
                   setDraftAIProviderId(null);
@@ -1543,7 +1572,7 @@ export function JobChat(props: JobChatProps) {
             </> : undefined}
             canReadFiles={canReadFiles}
             agentId={changingEnvironment ? undefined : agentId}
-            jobEnable={!!reply || jobEnable}
+            jobEnable={!!resumeSessionId || jobEnable}
             queuedMessages={canExecuteJobs ? queuedMessages : undefined}
             onCancelQueuedMessage={canExecuteJobs ? (id) => cancelQueuedMessage(id).catch((err) => {
                 console.error('[messageQueue] delete failed:', err);
@@ -1558,7 +1587,7 @@ export function JobChat(props: JobChatProps) {
             canQueueWhileRunning={!isGraph && canExecuteJobs}
             onSelectModel={!isLoadingHistory && !aiProviderSendDisabled && selectedAIProvider?.models ? handleSelectModel : undefined}
             onSelectThoughtLevel={!aiProviderSendDisabled && selectedAIProvider?.thoughtLevels ? handleSelectThoughtLevel : undefined}
-            onApplyPreset={canChooseAIProvider && !reply ? handleApplyPreset : undefined}
+            onApplyPreset={canChooseAIProvider && !resumeSessionId ? handleApplyPreset : undefined}
             overrideModelId={effectiveModelId}
             overrideThoughtLevelId={effectiveThoughtLevelId}
           />}

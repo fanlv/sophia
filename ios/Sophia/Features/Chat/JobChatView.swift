@@ -36,21 +36,49 @@ private enum ChatTimelineWindow {
     static let earlierSentinelHeight: CGFloat = 1
 }
 
+private struct ChatHandoffEndpoint: View {
+    let provider: (name: String, icon: String?)?
+    let sessionID: String?
+
+    private var shortSessionID: String? { sessionID.map { String($0.suffix(6)) } }
+
+    var label: String {
+        if let provider, let shortSessionID { return "\(provider.name) (\(shortSessionID))" }
+        return provider?.name ?? shortSessionID ?? ""
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let provider {
+                AIProviderIdentityIcon(iconUrl: provider.icon)
+                Text(verbatim: provider.name).lineLimit(1)
+            }
+            if let shortSessionID {
+                Text(verbatim: provider == nil ? shortSessionID : "(\(shortSessionID))")
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+        }
+    }
+}
+
 @MainActor
 private final class ChatTimelineProjection {
     private var prefix: ArraySlice<ChatMessage> = []
     private var prefixRows: [ChatTimelineRow] = []
+    private var prefixSessionID: String?
     private var openProcesses: Set<String> = []
     private var hasUnloadedEarlier = false
 
     func project(
         _ messages: [ChatMessage], openProcesses: Set<String>, hasUnloadedEarlier: Bool,
         isRunning: Bool, activeRoundStartedAt: Int64?
-    ) -> (rows: [ChatTimelineRow], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool) {
+    ) -> (rows: [ChatTimelineRow], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool, lastSessionID: String?) {
         guard let boundary = messages.lastIndex(where: { $0.kind == .user }),
               boundary > 0, !messages[boundary].isRoundHeadPinned else {
             prefix = []
             prefixRows = []
+            prefixSessionID = nil
             return ChatTimelineRow.project(messages, openProcesses: openProcesses, hasUnloadedEarlier: hasUnloadedEarlier,
                                            isRunning: isRunning, activeRoundStartedAt: activeRoundStartedAt)
         }
@@ -59,13 +87,16 @@ private final class ChatTimelineProjection {
             prefix = completed
             self.openProcesses = openProcesses
             self.hasUnloadedEarlier = hasUnloadedEarlier
-            prefixRows = ChatTimelineRow.project(Array(completed), openProcesses: openProcesses,
-                                                 hasUnloadedEarlier: hasUnloadedEarlier, isRunning: false,
-                                                 activeRoundStartedAt: nil).rows
+            let projection = ChatTimelineRow.project(Array(completed), openProcesses: openProcesses,
+                                                     hasUnloadedEarlier: hasUnloadedEarlier, isRunning: false,
+                                                     activeRoundStartedAt: nil)
+            prefixRows = projection.rows
+            prefixSessionID = projection.lastSessionID
         }
         let tail = ChatTimelineRow.project(Array(messages[boundary...]), openProcesses: openProcesses, hasUnloadedEarlier: false,
-                                           isRunning: isRunning, activeRoundStartedAt: activeRoundStartedAt)
-        return (prefixRows + tail.rows, tail.phase, tail.hasLiveProcess)
+                                           isRunning: isRunning, activeRoundStartedAt: activeRoundStartedAt,
+                                           previousSessionID: prefixSessionID)
+        return (prefixRows + tail.rows, tail.phase, tail.hasLiveProcess, tail.lastSessionID)
     }
 }
 
@@ -94,6 +125,7 @@ struct JobChatView<HomeActions: View>: View {
     @State private var reply: ChatMessageReply?
     @FocusState private var chatOnlyComposerFocused: Bool
     @State private var restoredPersistentDraftJobID: String?
+    @State private var attachmentsByScope: [String: [PendingUpload]] = [:]
     @State private var pendingAttachments: [PendingUpload] = []
     @State private var attachmentImportCount = 0
     @State private var confirmsStop = false
@@ -193,7 +225,7 @@ struct JobChatView<HomeActions: View>: View {
         }
         .onChange(of: draft) { _, content in
             guard restoredPersistentDraftJobID == route.summary.id else { return }
-            appModel.saveJobConversationDraft(content, jobID: route.summary.id)
+            appModel.saveJobConversationDraft(content, jobID: draftScope)
         }
         .task(id: streamRequest) {
             guard let streamRequest, !Task.isCancelled else { return }
@@ -280,6 +312,12 @@ struct JobChatView<HomeActions: View>: View {
         }
         .onChange(of: chat.restoreDraftVersion) { _, _ in
             guard let restored = chat.restoreDraft else { return }
+            if restored.focusedSessionID != chat.sessionView?.id {
+                let key = draftKey(restored.focusedSessionID)
+                appModel.saveJobConversationDraft(restored.text, jobID: key)
+                attachmentsByScope[key] = restored.attachments
+                return
+            }
             draft = restored.text
             pendingAttachments = restored.attachments
             reply = restored.reply
@@ -371,8 +409,10 @@ struct JobChatView<HomeActions: View>: View {
                     dismissKeyboard: { composerFocused = false }
                 )
             }
-            messageList
-            if let sessionID = chat.sessionID, chat.aiProviderRuntimeType == "manus",
+            sessionBar
+            sessionTimeline
+                .task(id: chat.sessionView?.requestID) { await chat.loadSelectedSession() }
+            if let sessionID = chat.sessionView?.id ?? chat.sessionID, visibleProvider == "manus",
                scenePhase == .active, appModel.phase == .connected {
                 ManusChatPanel(jobID: route.summary.id, sessionID: sessionID, revision: chat.manusRevision)
                     .id("\(route.summary.id)/\(sessionID)/\(appModel.connectionRevision)")
@@ -385,21 +425,164 @@ struct JobChatView<HomeActions: View>: View {
         }
         .overlay {
             let entries = chat.userMessageLinks
-            if !entries.isEmpty || chat.hasMoreEarlierMessages {
+            if !entries.isEmpty || chat.visibleHasMore {
                 ChatUserMessageNavigator(
                     entries: entries,
                     currentID: navigatorTargetID ?? (timelineBottomIsVisible ? nil : visibleUserMessageID),
                     accessibilityPrefix: "chat",
                     loadingEarlier: earlierPageLoadInFlight,
                     onOpen: { composerFocused = false },
-                    onLoadEarlier: chat.hasMoreEarlierMessages ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
+                    onLoadEarlier: chat.visibleHasMore ? { loadEarlierTimelineMessages(fromNavigator: true) } : nil,
                     onSelect: revealUserMessage
                 )
-                .id(route.summary.mode == "graph" ? chat.sessionID : route.summary.id)
+                .id(route.summary.mode == "graph" ? chat.sessionID : draftScope)
             }
         }
         .background(SophiaTheme.canvas)
         .font(.chat(.regular))
+    }
+
+    private var visibleProvider: String? {
+        guard let view = chat.sessionView else { return chat.aiProviderRuntimeType }
+        return chat.sessionAIProviderReferences[view.id]
+    }
+
+    @ViewBuilder
+    private var sessionTimeline: some View {
+        if let view = chat.sessionView, let error = view.error {
+            VStack(spacing: 12) {
+                chatErrorButton(error, summary: "Session 消息加载失败".localizedForApp)
+                Button("重试") { chat.selectSession(view.id) }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("chat-session-retry")
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if sessionPending {
+            SophiaChatSkeleton(title: "正在同步对话…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            messageList
+                .id(chat.sessionView?.id)
+        }
+    }
+
+    @ViewBuilder
+    private var sessionBar: some View {
+        let ids = chat.interactiveSessionIDs
+        if ids.count > 1 {
+            HStack(spacing: 6) {
+                sessionButton(nil)
+                Divider().frame(height: 22)
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 4) {
+                            ForEach(ids, id: \.self) { id in
+                                sessionButton(id)
+                                    .id(id)
+                                    .task(id: id) { await chat.loadSessionLabel(id) }
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: chat.sessionView?.id, initial: true) { _, id in
+                        if let id { reader.scrollTo(id, anchor: .center) }
+                    }
+                }
+            }
+            .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+            .disabled(isImportingAttachments || changingACPConfiguration)
+            .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+
+    private func sessionButton(_ id: String?) -> some View {
+        let active = id == chat.sessionView?.id
+        let running = chat.isRunning && id != nil && id == chat.sessionID
+        return Button { switchSession(id) } label: {
+            HStack(spacing: 5) {
+                if let id {
+                    let provider = handoffEndpoint(sessionID: id, fallbackProviderID: nil).provider
+                    if running {
+                        RunningBreathDot(color: SophiaTheme.accentDeep)
+                    } else if let provider { AIProviderIdentityIcon(iconUrl: provider.icon) }
+                    Text(verbatim: provider?.name ?? "Session").lineLimit(1)
+                    Text(verbatim: String(id.suffix(6))).font(.chat(.detail)).monospacedDigit()
+                } else {
+                    Image(systemName: "square.stack.3d.up")
+                    Text("全部")
+                }
+            }
+            .font(.chat(.control, weight: active ? .semibold : .regular))
+            .foregroundStyle(active ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(active ? SophiaTheme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                if active { RoundedRectangle(cornerRadius: 8).strokeBorder(SophiaTheme.accentDeep, lineWidth: 1) }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityValue(running ? "运行中".localizedForApp : "")
+        .accessibilityIdentifier("chat-session-\(id ?? "all")")
+    }
+
+    private func draftKey(_ id: String?) -> String {
+        guard let id else { return route.summary.id }
+        return "\(route.summary.id):session:\(id)"
+    }
+
+    private var draftScope: String { draftKey(chat.sessionView?.id) }
+    private var sessionPending: Bool { chat.sessionView != nil && chat.sessionView?.history == nil }
+    private var resumeSessionID: String? { reply?.sessionID ?? chat.sessionView?.id }
+    private var targetEnvironmentID: String { reply?.environmentID ?? chat.sessionView?.environmentID ?? composerEnvironmentID }
+
+    private func switchSession(_ id: String?) {
+        guard id != chat.sessionView?.id, !isImportingAttachments, !changingACPConfiguration else { return }
+        composerFocused = false
+        chatOnlyComposerFocused = false
+        appModel.saveJobConversationDraft(draft, jobID: draftScope)
+        attachmentsByScope[draftScope] = draftAttachments.all
+        appModel.consumeImportedChatAttachments(appModel.importedChatAttachments)
+        reply = nil
+        cancelEarlierPageLoad()
+        hiddenEarlierMessageCount = nil
+        navigatorTargetID = nil
+        visibleUserMessageID = nil
+        timelineScrollable = nil
+        timelineTopIsVisible = false
+        timelineBottomIsVisible = true
+        userIsScrollingTimeline = false
+        automaticHistoryPages = 0
+        timelineMode = .following
+        openReplyProcesses.removeAll()
+        openToolGroups.removeAll()
+        openToolCalls.removeAll()
+        chat.selectSession(id)
+        draft = appModel.jobConversationDraft(jobID: draftScope)
+        pendingAttachments = attachmentsByScope.removeValue(forKey: draftScope) ?? []
+    }
+
+    @ViewBuilder
+    private var sessionDestination: some View {
+        if let id = resumeSessionID, chat.interactiveSessionIDs.count > 1 {
+            let provider = handoffEndpoint(sessionID: id, fallbackProviderID: nil).provider
+            HStack(spacing: 5) {
+                Image(systemName: "arrowshape.turn.up.left")
+                Text(AppLanguage.localizedFormat("回复 %@", provider?.name ?? "Session")).lineLimit(1)
+                Text(verbatim: String(id.suffix(6))).font(.chat(.detail)).monospacedDigit().fixedSize()
+            }
+            .font(.chat(.control))
+            .foregroundStyle(SophiaTheme.accentDeep)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 28)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat-session-destination")
+        }
     }
 
     @ViewBuilder
@@ -438,28 +621,28 @@ struct JobChatView<HomeActions: View>: View {
     /// 而窗口的跳过量是相对它之后那段算的，所以它总是被单独放回列表最前面。
     private var timelineMessages: [ChatMessage] {
         let pinnedCount = pinnedRoundHeadCount
-        let body = chat.messages.dropFirst(pinnedCount + hiddenTimelineMessageCount)
+        let body = chat.visibleMessages.dropFirst(pinnedCount + hiddenTimelineMessageCount)
         guard pinnedCount > 0 else { return Array(body) }
-        return Array(chat.messages.prefix(pinnedCount)) + Array(body)
+        return Array(chat.visibleMessages.prefix(pinnedCount)) + Array(body)
     }
 
-    private var timeline: (rows: [ChatTimelineRow], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool) {
+    private var timeline: (rows: [ChatTimelineRow], phase: ChatReplyProcess.Phase?, hasLiveProcess: Bool, lastSessionID: String?) {
         timelineProjection.project(
             timelineMessages,
             openProcesses: openReplyProcesses,
-            hasUnloadedEarlier: chat.hasMoreEarlierMessages && hiddenTimelineMessageCount == 0,
-            isRunning: chat.isReplyRunning,
+            hasUnloadedEarlier: chat.visibleHasMore && hiddenTimelineMessageCount == 0,
+            isRunning: chat.visibleReplyRunning,
             activeRoundStartedAt: chat.activeRoundStartedAt
         )
     }
 
     private var pinnedRoundHeadCount: Int {
-        chat.messages.prefix(while: { $0.isRoundHeadPinned }).count
+        chat.visibleMessages.prefix(while: { $0.isRoundHeadPinned }).count
     }
 
     /// 轮首占位始终渲染，不参与窗口配额，所以窗口只在它之后的这段里挪动。
     private var timelineBodyCount: Int {
-        max(0, chat.messages.count - pinnedRoundHeadCount)
+        max(0, chat.visibleMessages.count - pinnedRoundHeadCount)
     }
 
     private var initialTimelineSkip: Int {
@@ -468,7 +651,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private func skipToTurnStart(_ skip: Int) -> Int {
         let pinnedCount = pinnedRoundHeadCount
-        return ChatTimelineRow.startOfTurn(chat.messages, at: pinnedCount + skip, lowerBound: pinnedCount) - pinnedCount
+        return ChatTimelineRow.startOfTurn(chat.visibleMessages, at: pinnedCount + skip, lowerBound: pinnedCount) - pinnedCount
     }
 
     /// 窗口之上、还没渲染出来的更早历史条数。
@@ -486,7 +669,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var hasEarlierTimelineHistory: Bool {
-        hiddenTimelineMessageCount > 0 || chat.hasMoreEarlierMessages
+        hiddenTimelineMessageCount > 0 || chat.visibleHasMore
     }
 
     private var showEarlierHistoryControl: Bool {
@@ -545,7 +728,7 @@ struct JobChatView<HomeActions: View>: View {
     /// 列表填满前逐页补齐。在顶部翻页时，合并够一批对话轮后再恢复阅读位置。
     private func loadEarlierTimelineMessages(automatically: Bool = false, fromNavigator: Bool = false) {
         guard !earlierPageLoadInFlight, pendingTimelineAnchorID == nil else { return }
-        guard fromNavigator ? chat.hasMoreEarlierMessages : hasEarlierTimelineHistory else { return }
+        guard fromNavigator ? chat.visibleHasMore : hasEarlierTimelineHistory else { return }
         let anchorID = automatically ? nil : timelineMessages.first(where: { !$0.isRoundHeadPinned })?.id
         let hidden = hiddenTimelineMessageCount
         let pinnedCount = pinnedRoundHeadCount
@@ -553,12 +736,12 @@ struct JobChatView<HomeActions: View>: View {
         var remainingTurns = automatically ? 1 : ChatTimelineWindow.earlierTurnCount
         while nextIndex > pinnedCount, remainingTurns > 0 {
             nextIndex -= 1
-            if chat.messages[nextIndex].kind == .user { remainingTurns -= 1 }
+            if chat.visibleMessages[nextIndex].kind == .user { remainingTurns -= 1 }
         }
         let nextSkip = nextIndex - pinnedCount
         if automatically { automaticHistoryPages += 1 }
 
-        if remainingTurns == 0 || !chat.hasMoreEarlierMessages {
+        if remainingTurns == 0 || !chat.visibleHasMore {
             if nextSkip < hidden { revealEarlierHistory(skipping: nextSkip, anchorID: anchorID) }
             return
         }
@@ -574,7 +757,7 @@ struct JobChatView<HomeActions: View>: View {
             guard !Task.isCancelled else { return }
             earlierPageTask = nil
             if fromNavigator {
-                if loadedCount > 0, let anchorID, let index = chat.messages.firstIndex(where: { $0.id == anchorID }) {
+                if loadedCount > 0, let anchorID, let index = chat.visibleMessages.firstIndex(where: { $0.id == anchorID }) {
                     hiddenEarlierMessageCount = max(0, index - pinnedRoundHeadCount)
                 }
                 earlierPageLoadInFlight = false
@@ -620,7 +803,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private func revealUserMessage(_ id: String) {
-        guard let index = chat.messages.firstIndex(where: { $0.id == id && $0.kind == .user }) else { return }
+        guard let index = chat.visibleMessages.firstIndex(where: { $0.id == id && $0.kind == .user }) else { return }
         cancelEarlierPageLoad()
         composerFocused = false
         let skip = index - pinnedRoundHeadCount
@@ -644,7 +827,7 @@ struct JobChatView<HomeActions: View>: View {
         // 定位内容并无契约保证，正是「滚动条偶发瞬间跳到顶部」这类问题的来源。
         ScrollViewReader { proxy in
             let timeline = self.timeline
-            let showsSyncSkeleton = chat.loading && chat.messages.isEmpty && chat.outbox.isEmpty
+            let showsSyncSkeleton = chat.loading && chat.visibleMessages.isEmpty && chat.outbox.isEmpty
             let rowSpacing: CGFloat = 10
             ScrollView {
                 VStack(spacing: 0) {
@@ -686,21 +869,22 @@ struct JobChatView<HomeActions: View>: View {
                                         && !(row.isExecutionActivity && timeline.rows[nextIndex].isExecutionActivity)
                                     Group {
                                         switch row {
+                                        case .handoff(_, let sessions, let providers):
+                                            providerHandoffDivider(sessions: sessions, providers: providers)
                                         case .message(let message, let showThinking, let showReplyFooter):
                                             VStack(spacing: rowSpacing) {
                                                 if let handoff = message.environmentHandoff {
                                                     environmentHandoffDivider(handoff)
-                                                }
-                                                if let handoff = message.providerHandoff {
-                                                    providerHandoffDivider(handoff)
                                                 }
                                                 ChatBubble(
                                                     message: message,
                                                     showThinking: showThinking,
                                                     showReplyFooter: showReplyFooter,
                                                     contentWidth: timelineContentWidth,
-                                                    showSessionID: true,
-                                                    onReply: canReplyToMessage ? selectReply : nil
+                                                    showSessionID: chat.sessionView == nil,
+                                                    selectSession: chat.interactiveSessionIDs.count > 1 ? switchSession : nil,
+                                                    onReply: canReplyToMessage && (message.sessionOrder != nil || chat.sessionView != nil)
+                                                        ? selectReply : nil
                                                 )
                                                 .equatable()
                                                 .environment(\.chatMarkdownWorkdir, message.workdir ?? agentWorkdir)
@@ -738,7 +922,7 @@ struct JobChatView<HomeActions: View>: View {
                             OutboxBubble(item: item, contentWidth: timelineContentWidth)
                                 .id(item.id)
                         }
-                        if !showsSyncSkeleton && chat.isReplyRunning && !timeline.hasLiveProcess {
+                        if !showsSyncSkeleton && chat.visibleReplyRunning && !timeline.hasLiveProcess {
                             HStack(spacing: 9) {
                                 Spacer(minLength: 0)
                                 ProgressView()
@@ -825,6 +1009,7 @@ struct JobChatView<HomeActions: View>: View {
             }
             .onChange(of: agentContextKey) { _, _ in configureLinkOpener() }
             .onChange(of: chat.sessionID) { _, _ in
+                guard chat.sessionView == nil else { return }
                 openReplyProcesses.removeAll()
                 openToolGroups.removeAll()
                 openToolCalls.removeAll()
@@ -970,7 +1155,8 @@ struct JobChatView<HomeActions: View>: View {
                         ForEach(Array(chat.serverQueue.items.enumerated()), id: \.element.id) { index, item in
                             ServerQueueRow(
                                 index: index + 1, item: item,
-                                providerName: appModel.isChatOnly ? nil : queueProviderName(item.aiProviderId ?? item.aiProviderType),
+                                providerName: item.sessionId.map { "sid: " + String($0.suffix(6)) }
+                                    ?? (appModel.isChatOnly ? nil : queueProviderName(item.aiProviderId ?? item.aiProviderType)),
                                 showsDivider: index < chat.serverQueue.items.count - 1,
                                 deleting: chat.deletingQueueIDs.contains(item.id),
                                 onShowError: { chat.showQueueError(item) },
@@ -995,42 +1181,46 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private var chatOnlyComposer: some View {
-        let disabled = chat.loading || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let disabled = chat.loading || sessionPending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 10) {
             if let error = chat.errorDetail {
                 chatErrorButton(error, summary: "对话错误")
             }
             serverQueuePanel
-            replyPreview
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField("输入消息", text: $draft, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($chatOnlyComposerFocused)
-                    .lineLimit(1...5)
-                    .accessibilityIdentifier("chat-only-composer")
-                if chat.isRunning {
-                    Button { confirmsStop = true } label: {
-                        ChatComposerActionIcon(icon: "stop.fill", foreground: SophiaTheme.onAccent,
-                                               background: SophiaTheme.chatStop, weight: .bold)
+            ChatComposerCard {
+                replyPreview
+                sessionDestination
+                HStack(alignment: .bottom, spacing: 10) {
+                    TextField("输入消息", text: $draft, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($chatOnlyComposerFocused)
+                        .lineLimit(1...5)
+                        .accessibilityIdentifier("chat-only-composer")
+                    if chat.visibleRunning {
+                        Button { confirmsStop = true } label: {
+                            ChatComposerActionIcon(icon: "stop.fill", foreground: SophiaTheme.onAccent,
+                                                   background: SophiaTheme.chatStop, weight: .bold)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("停止生成")
+                        .accessibilityIdentifier("chat-stop")
+                    } else {
+                        Button {
+                            guard chat.enqueueDraft(text: draft, attachments: [], reply: reply) != nil else { return }
+                            followBottomRequests &+= 1
+                            draft = ""
+                            reply = nil
+                        } label: {
+                            ChatComposerActionIcon(icon: "arrow.up", foreground: SophiaTheme.onAccent,
+                                                   background: disabled ? SophiaTheme.elevated : SophiaTheme.accent, weight: .bold)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(disabled)
+                        .accessibilityLabel("发送消息")
+                        .accessibilityIdentifier("chat-send")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("停止生成")
-                    .accessibilityIdentifier("chat-stop")
-                } else {
-                    Button {
-                        guard chat.enqueueDraft(text: draft, attachments: [], reply: reply) != nil else { return }
-                        followBottomRequests &+= 1
-                        draft = ""
-                        reply = nil
-                    } label: {
-                        ChatComposerActionIcon(icon: "arrow.up", foreground: SophiaTheme.onAccent,
-                                               background: disabled ? SophiaTheme.elevated : SophiaTheme.accent, weight: .bold)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(disabled)
-                    .accessibilityLabel("发送消息")
-                    .accessibilityIdentifier("chat-send")
                 }
+                .padding(8)
             }
         }
         .chatComposerDock()
@@ -1059,24 +1249,16 @@ struct JobChatView<HomeActions: View>: View {
     @ViewBuilder
     private var replyPreview: some View {
         if let reply {
-            HStack(spacing: 8) {
-                Image(systemName: "arrowshape.turn.up.left")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("回复".localizedForApp)
-                    Text(reply.quote.isEmpty ? "引用的消息".localizedForApp : reply.quote)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                ChatSessionIDLabel(sessionID: reply.sessionID)
-                Button { self.reply = nil } label: {
-                    ChatFooterIcon(systemName: "xmark")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("取消回复".localizedForApp)
-                .accessibilityIdentifier("chat-cancel-reply")
-            }
-            .font(.chat(.compact))
-            .foregroundStyle(SophiaTheme.secondaryText)
+            ChatReplyPreview(
+                avatar: AgentAvatarView(
+                    name: agentName ?? "Agent".localizedForApp, url: jobAgent?.avatarUrl ?? agent?.avatarUrl,
+                    tint: SophiaTheme.agentTint(jobAgent?.id ?? route.summary.agentId ?? "", color: jobAgent?.color ?? agent?.color),
+                    size: 24
+                ),
+                title: chatTitle, workdir: appModel.isChatOnly ? nil : reply.workdir, quote: reply.quote,
+                cancelIdentifier: "chat-cancel-reply",
+                onCancel: { self.reply = nil }
+            )
             .accessibilityIdentifier("chat-reply-preview")
         }
     }
@@ -1089,7 +1271,7 @@ struct JobChatView<HomeActions: View>: View {
                 chatErrorButton(error, summary: "标题生成".localizedForApp)
                     .accessibilityIdentifier("chat-title-generation-error")
             }
-            if let error = chat.errorDetail ?? aiProviderAvailabilityError ?? workdirLookup.flatMap({ resolvedWorkdirs[$0]?.error }) {
+            if let error = chat.errorDetail ?? composerConfigurationError {
                 chatErrorButton(error, summary: "对话错误")
             }
 
@@ -1127,13 +1309,13 @@ struct JobChatView<HomeActions: View>: View {
 
                 ChatComposerInput(
                     placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused,
-                    workdir: reply == nil ? composerWorkdir : reply?.workdir,
-                    environmentID: reply?.environmentID ?? composerEnvironmentID,
-                    jobID: changesEnvironment && reply == nil ? nil : route.summary.id
+                    workdir: resumeSessionID == nil ? composerWorkdir : reply?.workdir ?? chat.sessionView?.workdir,
+                    environmentID: targetEnvironmentID,
+                    jobID: changesEnvironment && resumeSessionID == nil ? nil : route.summary.id
                 )
 
                 ChatComposerToolbar {
-                    if reply == nil, route.summary.mode != "graph", appModel.can("job.execute") {
+                    if resumeSessionID == nil, route.summary.mode != "graph", appModel.can("job.execute") {
                         ChatExecutionEnvironmentControls(
                             environments: environments,
                             selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
@@ -1141,13 +1323,13 @@ struct JobChatView<HomeActions: View>: View {
                         )
                         .disabled(chat.loading || changingACPConfiguration)
                     }
-                    if reply == nil { composerContext }
+                    if resumeSessionID == nil { composerContext } else { sessionDestination }
 
                     if appModel.can("stats.read") {
-                        SystemResourcesCard(environmentID: reply?.environmentID ?? composerEnvironmentID, placement: .composer)
+                        SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
                     }
 
-                    if reply == nil { composerAIProviderUsage }
+                    if resumeSessionID == nil { composerAIProviderUsage }
 
                     ChatComposerHistoryButton {
                         composerFocused = false
@@ -1156,7 +1338,7 @@ struct JobChatView<HomeActions: View>: View {
                     }
                     .disabled(chat.loading || changingACPConfiguration)
 
-                    if chat.isRunning {
+                    if chat.visibleRunning {
                         Button(role: .destructive) {
                             composerFocused = false
                             confirmsStop = true
@@ -1272,9 +1454,14 @@ struct JobChatView<HomeActions: View>: View {
         }
     }
 
+    private var composerConfigurationError: String? {
+        guard resumeSessionID == nil else { return nil }
+        return aiProviderAvailabilityError ?? workdirLookup.flatMap { resolvedWorkdirs[$0]?.error }
+    }
+
     private var sendDisabled: Bool {
-        chat.loading
-            || (reply == nil && (aiProviderSendDisabled || changingACPConfiguration || (workdirLookup != nil && composerWorkdir == nil)))
+        chat.loading || sessionPending
+            || (resumeSessionID == nil && (aiProviderSendDisabled || changingACPConfiguration || (workdirLookup != nil && composerWorkdir == nil)))
             || isImportingAttachments
             || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
@@ -1294,28 +1481,30 @@ struct JobChatView<HomeActions: View>: View {
         )
     }
 
-    private func providerHandoffDivider(_ handoff: AIProviderHandoff) -> some View {
-        let from = handoffProvider(handoff.fromAIProviderId)
-        let to = handoffProvider(handoff.toAIProviderId)
-        return HStack(spacing: 8) {
+    private func providerHandoffDivider(
+        sessions: (from: String, to: String)?, providers: AIProviderHandoff?
+    ) -> some View {
+        let from = handoffEndpoint(sessionID: sessions?.from, fallbackProviderID: providers?.fromAIProviderId)
+        let to = handoffEndpoint(sessionID: sessions?.to, fallbackProviderID: providers?.toAIProviderId)
+        let description = sessions == nil ? "从 %@ 切换到 %@" : "Session 从 %@ 切换到 %@"
+        return handoffDivider {
+            from
+            Image(systemName: "arrow.right").fixedSize()
+            to.foregroundStyle(SophiaTheme.primaryText)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLanguage.localizedFormat(description, from.label, to.label))
+        .accessibilityIdentifier(sessions == nil ? "chat-provider-handoff" : "chat-session-switch")
+    }
+
+    private func handoffDivider<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 8) {
             Rectangle().fill(SophiaTheme.divider).frame(height: 1)
-            HStack(spacing: 4) {
-                AIProviderIdentityIcon(iconUrl: from.icon)
-                Text(from.name).lineLimit(1)
-            }
-            Image(systemName: "arrow.right")
-            HStack(spacing: 4) {
-                AIProviderIdentityIcon(iconUrl: to.icon)
-                Text(to.name).lineLimit(1)
-            }
-            .foregroundStyle(SophiaTheme.primaryText)
+            content()
             Rectangle().fill(SophiaTheme.divider).frame(height: 1)
         }
         .font(.chat(.detail))
         .foregroundStyle(SophiaTheme.secondaryText)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(AppLanguage.localizedFormat("从 %@ 切换到 %@", from.name, to.name))
-        .accessibilityIdentifier("chat-provider-handoff")
     }
 
     private func environmentHandoffDivider(_ handoff: ExecutionEnvironmentHandoff) -> some View {
@@ -1338,11 +1527,14 @@ struct JobChatView<HomeActions: View>: View {
         .accessibilityIdentifier("chat-environment-handoff")
     }
 
-    private func handoffProvider(_ reference: String) -> (name: String, icon: String?) {
+    private func handoffEndpoint(sessionID: String?, fallbackProviderID: String?) -> ChatHandoffEndpoint {
+        let reference = sessionID.flatMap { chat.sessionAIProviderReferences[$0] } ?? fallbackProviderID
+        guard let reference else { return ChatHandoffEndpoint(provider: nil, sessionID: sessionID) }
         let provider = catalogProvider(reference)
         let info = chat.aiProviderDisplayInfo(for: reference)
-        return (provider?.displayName ?? info?.displayName ?? "未指定 AI 提供商".localizedForApp,
-                provider?.iconUrl ?? info?.iconUrl)
+        let identity = (name: provider?.displayName ?? info?.displayName ?? reference,
+                        icon: provider?.iconUrl ?? info?.iconUrl)
+        return ChatHandoffEndpoint(provider: identity, sessionID: sessionID)
     }
 
     private var modelDisplayLabel: String {
@@ -1618,7 +1810,7 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     private func applyPresetConfiguration(_ preset: MessagePreset) async {
-        guard preset.hasConfiguration, chat.canSwitchAIProvider,
+        guard resumeSessionID == nil, preset.hasConfiguration, chat.canSwitchAIProvider,
               appModel.can("job.execute"), !changingACPConfiguration else { return }
         let provider = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: providerCatalog, matching: $0) }
             ?? (preset.aiProviderId == nil ? selectedAIProvider : nil)
@@ -1857,7 +2049,7 @@ struct JobChatView<HomeActions: View>: View {
         let submittedImports = appModel.importedChatAttachments
         let attachments = pendingAttachments + submittedImports
         guard !sendDisabled else { return }
-        let targetEnvironment = reply?.environmentID ?? composerEnvironmentID
+        let targetEnvironment = targetEnvironmentID
         guard !ChatComposerReferences(text).files.contains(where: { $0.environmentID != targetEnvironment }) else {
             appModel.present(APIError(summary: "请重新引用文件", detail: "文件来自其他执行环境，请重新引用或作为附件发送。".localizedForApp))
             return
@@ -1879,7 +2071,7 @@ struct JobChatView<HomeActions: View>: View {
                                 providerConfiguration: configuration, reply: reply) != nil else { return }
         appModel.consumeImportedChatAttachments(submittedImports)
         appModel.beginOptimisticJobExecution(id: route.summary.id, fallback: route.summary)
-        appModel.clearJobConversationDraft(jobID: route.summary.id)
+        appModel.clearJobConversationDraft(jobID: draftScope)
         // 发送就是“我不看历史了”，恢复跟随并回到底部。
         followBottomRequests &+= 1
         draft = ""
@@ -1893,7 +2085,8 @@ struct JobChatView<HomeActions: View>: View {
         draftEnvironment = nil
         reply = nil
         pendingAttachments = []
-        draft = appModel.jobConversationDraft(jobID: jobID)
+        attachmentsByScope = [:]
+        draft = appModel.jobConversationDraft(jobID: draftScope)
         restoredPersistentDraftJobID = jobID
     }
 

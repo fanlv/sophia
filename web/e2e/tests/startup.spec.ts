@@ -357,13 +357,17 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await expect(composer).toHaveValue('Draft @Dispatch Beta ')
   const reply = groupChat.locator('.group-chat-message').filter({ hasText: quote.content })
   await reply.getByRole('button', { name: 'Reply', exact: true }).click()
+  const replyPreview = groupChat.getByTestId('message-reply-preview')
+  await expect(replyPreview.getByText('Reply to Dispatch Alpha · Quoted conversation', { exact: true })).toBeVisible()
+  await expect(replyPreview.getByText(alphaDir, { exact: true })).toBeVisible()
+  await expect(replyPreview.getByText(quote.content, { exact: true })).toBeVisible()
   await expect(composer).toHaveValue('Draft ')
   await composer.fill('Quoted @Alpha')
   await expect(mentionList).toHaveCount(0)
   await expect(groupChat.getByRole('button', { name: 'Mention an agent' })).toHaveCount(0)
   await expect(composer).toHaveValue('Quoted @Alpha')
 
-  await groupChat.locator('.group-chat-target').getByRole('button', { name: 'Close' }).click()
+  await replyPreview.getByRole('button', { name: 'Cancel reply' }).click()
   await composer.fill('Send to the main Agent')
   await composer.press('Enter')
   await expect.poll(() => outgoing.length).toBe(4)
@@ -435,7 +439,7 @@ for (const switchProvider of [false, true]) {
     await presets.getByRole('option', { name: textOnly.name }).click()
     const content = [draft, preset.content, textOnly.content].join('\n\n')
     await expect(composer).toHaveValue(content)
-    await expect(groupChat.locator('.group-chat-quote-preview')).toHaveText(quote.content)
+    await expect(groupChat.getByTestId('message-reply-preview').getByText(quote.content, { exact: true })).toBeVisible()
     await expect(modelPicker).toHaveText(`${switchProvider ? 'Preset Provider' : 'Original Provider'} · Preset Model · High`)
 
     const [sent] = await Promise.all([

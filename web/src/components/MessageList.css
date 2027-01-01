@@ -53,7 +53,7 @@
   background: rgba(0, 0, 0, 0.3);
 }
 
-.provider-handoff {
+.chat-handoff {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -63,31 +63,37 @@
   margin-block: 8px;
 }
 
-.provider-handoff::before,
-.provider-handoff::after {
+.chat-handoff::before,
+.chat-handoff::after {
   content: '';
   flex: 1 0 8px;
   border-top: 1px solid var(--border);
 }
 
-.provider-handoff-endpoint {
+.chat-handoff-endpoint {
   display: inline-flex;
   align-items: center;
   min-width: 0;
   gap: 4px;
 }
 
-.provider-handoff-endpoint > span:last-child {
+.chat-handoff-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.provider-handoff-endpoint:last-child {
+.chat-handoff-session-id {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-handoff-endpoint:last-child {
   color: var(--fg);
 }
 
-.provider-handoff-icon {
+.chat-handoff-icon {
   width: 15px;
   height: 15px;
   flex: none;

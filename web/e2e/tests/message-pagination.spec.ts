@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../fixtures/test'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { graphFixtureProvider } from '../fixtures/graph'
 import {
@@ -68,8 +69,21 @@ test('opens all provider sessions in order and sends a provider switch on the sa
     if (await earlier.isVisible()) await earlier.evaluate((button: HTMLButtonElement) => button.click())
     return await renderedMessageIDs(page)
   }).toEqual(e2eHandoffSessions.flatMap(session => [`${session.id}-0`, `${session.id}-1`]))
-  await expect(list.getByRole('img', { name: 'Switched from Codex to CodeBuddy' })).toBeVisible()
-  await expect(list.getByRole('img', { name: 'Switched from CodeBuddy to Codex' })).toBeVisible()
+  const switches = list.getByTestId('session-switch')
+  await expect(switches).toHaveCount(e2eHandoffSessions.length - 1)
+  const providerName = (id: string) => providers.find(provider => provider.id === id)?.name ?? id
+  for (const [index, to] of e2eHandoffSessions.slice(1).entries()) {
+    const from = e2eHandoffSessions[index]
+    const fromId = from.id.slice(-6)
+    const toId = to.id.slice(-6)
+    const divider = switches.nth(index)
+    await expect(divider).toHaveAccessibleName(
+      `Session switched from ${providerName(from.provider)} (${fromId}) to ${providerName(to.provider)} (${toId})`,
+    )
+    await expect(divider.getByText(`(${fromId})`, { exact: true })).toBeVisible()
+    await expect(divider.getByText(`(${toId})`, { exact: true })).toBeVisible()
+  }
+  await expect(list.getByTestId('provider-handoff')).toHaveCount(0)
 
   const picker = page.getByTestId('chat-input-footer').getByRole('button', { name: 'Model configuration', exact: true })
   await expect(picker).toContainText('Codex')
@@ -124,7 +138,8 @@ test('replies to a historical message in its original session and keeps the Job 
     return { id, sessionId: await completedSession(id) }
   }
 
-  const first = await sendTurn(firstProvider, 'First session question')
+  const firstQuestion = 'First session question'
+  const first = await sendTurn(firstProvider, firstQuestion)
   const second = await sendTurn(secondProvider, 'Second session question')
   expect(second.sessionId).not.toBe(first.sessionId)
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
@@ -132,8 +147,11 @@ test('replies to a historical message in its original session and keeps the Job 
   const secondResponse = page.locator('[data-message-role="assistant"]').filter({ hasText: 'Timer received:' }).last()
   await expect(secondResponse.getByText(`sid: ${second.sessionId.slice(-6)}`)).toHaveAttribute('title', `Session ID: ${second.sessionId}`)
   await secondResponse.getByRole('button', { name: 'Reply', exact: true }).click()
-  const preview = page.getByTestId('message-reply-preview')
-  await expect(preview).toContainText(`sid: ${second.sessionId.slice(-6)}`)
+  const composer = page.getByTestId('chat-input-container')
+  const preview = composer.getByTestId('message-reply-preview')
+  await expect(preview.getByText(`Reply to Main Agent · ${firstQuestion}`, { exact: true })).toBeVisible()
+  await expect(preview.getByTitle(homedir(), { exact: true })).toBeVisible()
+  await expect(preview).toContainText('Timer received:')
   await preview.getByRole('button', { name: 'Cancel reply' }).click()
   await expect(preview).toHaveCount(0)
   const firstMessage = page.locator(`[data-message-id="${first.id}"]`)
@@ -144,14 +162,20 @@ test('replies to a historical message in its original session and keeps the Job 
   }).toBe(1)
   await expect(firstMessage.getByText(`sid: ${first.sessionId.slice(-6)}`)).toHaveAttribute('title', `Session ID: ${first.sessionId}`)
   await firstMessage.getByRole('button', { name: 'Reply', exact: true }).click()
-  await expect(preview).toContainText('First session question')
-  await expect(preview).toContainText(`sid: ${first.sessionId.slice(-6)}`)
-  await page.getByTestId('chat-input-container').getByRole('textbox', { name: 'Message', exact: true }).fill('Follow up in the first session')
+  await expect(preview.getByText(firstQuestion, { exact: true })).toBeVisible()
+  await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Follow up in the first session')
   const posted = page.waitForRequest(req => new URL(req.url()).pathname === `${jobPath}/message`)
   await page.getByTestId('chat-send-button').click()
   const body = (await posted).postDataJSON()
-  expect(body).toMatchObject({ sessionId: first.sessionId, resumeSession: true, messages: [{ replyTo: first.id }] })
+  expect(body).toMatchObject({
+    sessionId: first.sessionId, resumeSession: true, messages: [{ replyTo: first.id, quote: firstQuestion }],
+  })
   expect(await completedSession(body.clientMessageId)).toBe(first.sessionId)
+  const resumedSessionDivider = page.getByTestId('session-switch').and(page.getByRole('img', {
+    name: new RegExp(String.raw`\(${second.sessionId.slice(-6)}\) to Session reply test ACP \(${first.sessionId.slice(-6)}\)`),
+  }))
+  await expect(resumedSessionDivider.locator('xpath=following-sibling::*[@data-message-id][1]'))
+    .toHaveAttribute('data-message-id', body.clientMessageId)
   const duplicate = await request.post(`${jobPath}/message`, { data: body })
   expect(await duplicate.json()).toMatchObject({ status: 'duplicate' })
 
@@ -172,6 +196,46 @@ test('replies to a historical message in its original session and keeps the Job 
     cursor = history.page.beforeCursor || ''
   } while (cursor)
   expect(users).toEqual([body.clientMessageId, second.id, first.id])
+
+  const sessions = page.getByTestId('job-session-bar')
+  const all = sessions.getByRole('button', { name: 'All', exact: true })
+  const input = composer.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(sessions.getByRole('button')).toHaveCount(3)
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await input.fill('Job draft')
+  await replyMessage.getByRole('button', { name: `View session ${first.sessionId.slice(-6)}` }).click()
+  await expect(firstMessage).toBeVisible()
+  await expect(replyMessage).toBeVisible()
+  await expect(page.getByTestId('session-switch')).toHaveCount(0)
+  await expect(input).toHaveValue('')
+  await input.fill('Draft for the first session')
+  await firstMessage.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(preview).toBeVisible()
+  await sessions.locator(`[data-session-id="${second.sessionId}"]`).click()
+  await expect(preview).toHaveCount(0)
+  await expect(page.locator(`[data-message-id="${second.id}"]`)).toBeVisible()
+  await expect(firstMessage).toHaveCount(0)
+  await expect(replyMessage).toHaveCount(0)
+  await expect(composer).toContainText(second.sessionId.slice(-6))
+  await expect(input).toHaveValue('')
+  await input.fill('Continue the second session without a quote')
+  const continued = page.waitForRequest(req => new URL(req.url()).pathname === `${jobPath}/message`)
+  await page.getByTestId('chat-send-button').click()
+  const followUp = (await continued).postDataJSON()
+  expect(followUp).toMatchObject({ sessionId: second.sessionId, resumeSession: true })
+  expect(followUp.messages[0].replyTo).toBeUndefined()
+  for (const key of ['modelId', 'aiProviderType', 'environmentId', 'workdir', 'acpThoughtLevel']) {
+    expect(followUp[key]).toBeUndefined()
+  }
+  expect(await completedSession(followUp.clientMessageId)).toBe(second.sessionId)
+  await expect(page.locator(`[data-message-id="${followUp.clientMessageId}"]`)).toBeVisible()
+  await expect(sessions.locator(`[data-session-id="${second.sessionId}"]`)).toHaveAttribute('aria-pressed', 'true')
+  await sessions.locator(`[data-session-id="${first.sessionId}"]`).click()
+  await expect(input).toHaveValue('Draft for the first session')
+  await all.click()
+  await expect(input).toHaveValue('Job draft')
+  await expect(replyMessage).toBeVisible()
+  await expect(page.locator(`[data-message-id="${followUp.clientMessageId}"]`)).toBeVisible()
 })
 
 /**
@@ -428,15 +492,34 @@ test('automatically fills a short collapsed transcript and hides the history con
       ? [{ id: 'question', role: 'user', content: 'Opening question in the compact transcript' }]
       : before === 'process'
         ? foldedThoughts
-        : [{ id: 'latest', role: 'assistant', content: e2ePagedHistoryLastAnswer }]
+        : [
+          { id: 'progress', role: 'assistant', content: 'Preparing the answer' },
+          { id: 'latest', role: 'assistant', content: e2ePagedHistoryLastAnswer },
+          {
+            id: 'round-usage', role: 'assistant', content: '',
+            roundUsage: { id: 'round-usage', totalTokens: 100, estimated: false, startedAt: 1_000, finishedAt: 6_000, tokensPerSecond: 20 },
+          },
+        ]
     const nextCursor = before === 'opening' ? undefined : before === 'process' ? 'opening' : 'process'
-    await route.fulfill({ json: { sessionId: e2ePagedHistorySessionID, messages, page: { hasMoreBefore: !!nextCursor, beforeCursor: nextCursor } } })
+    await route.fulfill({ json: {
+      sessionId: e2ePagedHistorySessionID, sessionOrder: 1, messages,
+      page: { hasMoreBefore: !!nextCursor, beforeCursor: nextCursor },
+    } })
   })
 
   await openPagedHistoryJob(page)
   await expect(page.getByText('Opening question in the compact transcript')).toBeVisible()
   await expect(page.getByTestId('reply-process-header')).toHaveCount(1)
   await expect(page.getByTestId('message-history-loader')).toHaveCount(0)
+  const replies = page.locator('[data-message-role="assistant"]')
+  const finalReply = replies.filter({ hasText: e2ePagedHistoryLastAnswer })
+  const sessionTitle = `Session ID: ${e2ePagedHistorySessionID}`
+  await expect(replies.getByText('Preparing the answer', { exact: true })).toBeVisible()
+  await expect(replies.getByTitle(sessionTitle)).toHaveCount(1)
+  await expect(replies.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(1)
+  await expect(finalReply.getByTitle(sessionTitle)).toBeVisible()
+  await expect(finalReply.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  await expect(finalReply.getByTestId('message-tokens-per-second')).toHaveText('20 tok/s')
   expect(await page.getByTestId('message-list').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
 })
 

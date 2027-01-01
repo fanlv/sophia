@@ -1303,15 +1303,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @ViewBuilder
     private func messageActions(_ row: GroupChatMessage) -> some View {
         if canSend, !row.sessionId.isEmpty {
-            Button {
+            ChatMessageReplyButton(identifier: "group-chat-reply-\(row.id)") {
                 startReply(row)
-            } label: {
-                ChatFooterIcon(systemName: "arrowshape.turn.up.left")
             }
-            .buttonStyle(.plain)
             .disabled(isSending)
-            .accessibilityLabel("回复")
-            .accessibilityIdentifier("group-chat-reply-\(row.id)")
         }
         if !row.jobId.isEmpty, !row.sessionId.isEmpty || isWaitingInQueue(row.state) {
             let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1373,13 +1368,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 ChatWorkdirErrorButton(detail: detail)
             }
             if let reply {
-                targetHeader(
+                ChatReplyPreview(
                     avatar: AgentAvatarView(name: reply.agent.name, url: reply.agent.avatarUrl,
                                             tint: SophiaTheme.agentTint(reply.agent.id, color: reply.agent.color), size: 24),
-                    title: "\("回复".localizedForApp) \(reply.agent.name) · \(reply.title)",
+                    title: reply.title,
                     workdir: reply.workdir,
-                    quote: ChatComposerReferences(reply.content).display
+                    quote: ChatComposerReferences(reply.content).display,
+                    cancelIdentifier: "group-chat-clear-target",
+                    onCancel: resetTarget
                 )
+                .disabled(isSending)
             }
             if needsToolAgent {
                 Picker("工具目标", selection: $toolAgentID) {
@@ -1414,32 +1412,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             composerToolbar
                 .disabled(!canSend)
         }
-    }
-
-    private func targetHeader(avatar: AgentAvatarView, title: String, workdir: String, quote: String) -> some View {
-        HStack(spacing: 8) {
-            avatar
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.chat(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .lineLimit(1)
-                if !quote.isEmpty {
-                    Text(quote).lineLimit(1)
-                }
-                if !workdir.isEmpty {
-                    Text(workdir).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            .font(.chat(.detail))
-            .foregroundStyle(SophiaTheme.secondaryText)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            clearTarget
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 4)
-        .background(SophiaTheme.elevated, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
     }
 
     private var composerToolbar: some View {
@@ -1611,20 +1583,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
             model.present(error)
             return false
         }
-    }
-
-    private var clearTarget: some View {
-        Button(action: resetTarget) {
-            Image(systemName: "xmark")
-                .font(.chat(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isSending)
-        .accessibilityLabel("取消")
-        .accessibilityIdentifier("group-chat-clear-target")
     }
 
     private func startReply(_ row: GroupChatMessage) {
@@ -2878,7 +2836,7 @@ private struct GroupChatReplyContent<FooterActions: View>: View {
                                 showsProcess.toggle()
                             }
                             .padding(.bottom, expanded ? sectionSpacing : 0)
-                        case .provider:
+                        case .provider, .handoff:
                             EmptyView()
                         }
                     }

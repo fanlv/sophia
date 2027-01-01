@@ -33,14 +33,6 @@
   line-height: 1.3;
 }
 
-.group-chat-target-line > *,
-.group-chat-quote-preview {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .group-chat-button:hover:not(:disabled),
 .group-chat-reference:hover {
   color: var(--fg);
@@ -427,41 +419,8 @@
   background: color-mix(in srgb, var(--surface) 55%, var(--elevated));
 }
 
-.group-chat-target-info {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-control);
-}
-
-.group-chat-target-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 8px;
-}
-
-.group-chat-workdir,
-.group-chat-quote-preview {
-  color: var(--muted);
-  font-size: var(--text-caption);
-}
-
-.group-chat-workdir {
-  flex: 1 1 14em;
-  font-family: var(--font-mono);
-}
-
-.group-chat-quote-preview {
-  border-inline-start: 2px solid var(--accent-border);
-  padding-inline-start: 6px;
-}
-
 .group-chat-error .upload-btn {
   color: var(--muted);
-}
-
-.group-chat-dismiss {
-  font-size: var(--text-heading);
 }
 
 .group-chat-error {

@@ -5,6 +5,7 @@ struct ComposerDraft: Hashable, Sendable {
     let text: String
     let attachments: [PendingUpload]
     var reply: ChatMessageReply? = nil
+    var focusedSessionID: String? = nil
 }
 
 struct OutboxRequestContext: Hashable, Sendable {
@@ -14,6 +15,7 @@ struct OutboxRequestContext: Hashable, Sendable {
     let thoughtLevelID: String?
     let bypassCommand: Bool
     var executionTarget: ChatExecutionTarget? = nil
+    var resumeSession: Bool = false
 }
 
 struct DraftAIProviderConfiguration {
@@ -144,6 +146,62 @@ final class ChatServerClock {
 
 @MainActor
 final class ChatViewModel: ObservableObject {
+    struct SessionView {
+        let id: String
+        let requestID = UUID()
+        var history: [ChatMessage]?
+        var beforeCursor: String?
+        var environmentID: String?
+        var workdir: String?
+        var error: String?
+    }
+
+    @Published private(set) var sessionView: SessionView? {
+        didSet {
+            cachedSessionMessages = nil
+            userLinksAreStale = true
+        }
+    }
+    private var cachedSessionMessages: [ChatMessage]?
+
+    private(set) var interactiveSessionIDs: [String] = []
+
+    var visibleHasMore: Bool {
+        guard let sessionView else { return hasMoreEarlierMessages }
+        return sessionView.beforeCursor != nil
+    }
+
+    var visibleRunning: Bool { isRunning && (sessionView == nil || sessionView?.id == sessionID) }
+    var visibleReplyRunning: Bool { visibleRunning && isReplyRunning }
+
+    // Session history contains all visits. Overlay live rows from the single
+    // Job stream without changing the Job's ordering or paging cursor.
+    var visibleMessages: [ChatMessage] {
+        guard let sessionView else { return messages }
+        guard let history = sessionView.history else { return [] }
+        if let cachedSessionMessages { return cachedSessionMessages }
+        let live = messages.filter { $0.sourceSessionID == sessionView.id }
+        let byID = Dictionary(live.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+        var tail = 0
+        var result = live.filter { row in row.isRoundHeadPinned && !history.contains(where: { $0.id == row.id }) }
+        for row in history {
+            guard let index = byID[row.id] else {
+                result.append(row)
+                continue
+            }
+            tail = max(tail, index + 1)
+            let current = live[index]
+            result.append(current.isRoundHeadPinned || row.content.utf8.count > current.content.utf8.count ? row : current)
+        }
+        result.append(contentsOf: live.dropFirst(tail).filter { !$0.isRoundHeadPinned })
+        for index in result.indices where result[index].kind == .user {
+            result[index].providerHandoff = nil
+            result[index].environmentHandoff = nil
+        }
+        cachedSessionMessages = result
+        return result
+    }
+
     private struct PrefetchedHistoryPage {
         let sessionIndex: Int
         let messages: [ChatMessage]
@@ -151,7 +209,10 @@ final class ChatViewModel: ObservableObject {
     }
 
     @Published var messages: [ChatMessage] = [] {
-        didSet { if !applyingStreamDeltas { userLinksAreStale = true } }
+        didSet {
+            cachedSessionMessages = nil
+            if !applyingStreamDeltas { userLinksAreStale = true }
+        }
     }
     private var applyingStreamDeltas = false
     private var userLinksAreStale = true
@@ -159,7 +220,7 @@ final class ChatViewModel: ObservableObject {
 
     var userMessageLinks: [ChatUserMessageLink] {
         if userLinksAreStale {
-            cachedUserLinks = messages.compactMap { message in
+            cachedUserLinks = visibleMessages.compactMap { message in
                 guard message.kind == .user else { return nil }
                 return ChatUserMessageLink(id: message.id, content: message.content, timestamp: message.timestamp,
                                            hasImages: !message.imagePaths.isEmpty, attachmentName: message.fileAttachments.first?.name)
@@ -219,6 +280,7 @@ final class ChatViewModel: ObservableObject {
     private var didSeedInitialDraft = false
     private var knownQueuedItems: [String: QueuedJobMessage] = [:]
     @Published private var aiProviderDisplayInfoByReference: [String: AIProviderDisplayInfo] = [:]
+    @Published private(set) var sessionAIProviderReferences: [String: String] = [:]
     private var providerInfoRequest: Task<Void, Never>?
     private var pendingProviderReferences: Set<String> = []
     private var currentTurnIncludedInAccumulatedDuration = true
@@ -230,7 +292,12 @@ final class ChatViewModel: ObservableObject {
     private var isProcessingOutbox = false
     private var isGraph = false
     private var graphRunLive = false
-    private var historySessionIDs: [String] = []
+    private var historySessionIDs: [String] = [] {
+        didSet {
+            var seen = Set<String>()
+            interactiveSessionIDs = isGraph ? [] : historySessionIDs.filter { seen.insert($0).inserted }
+        }
+    }
     private var liveSessionOrder: Int?
     private var unscopedInteractiveSessionIDs: Set<String> = []
     private var oldestLoadedSessionIndex = -1
@@ -270,7 +337,10 @@ final class ChatViewModel: ObservableObject {
         // 常态下 outbox 是空的，先短路掉全量 ID Set 的构造 —— 这两个属性都在 body 里读。
         guard !outbox.isEmpty else { return [] }
         let optimisticMessageIDs = Set(messages.map(\.id))
-        return outbox.filter { $0.isVisibleInTimeline && !optimisticMessageIDs.contains($0.id) }
+        return outbox.filter {
+            $0.isVisibleInTimeline && !optimisticMessageIDs.contains($0.id)
+                && (sessionView == nil || $0.requestContext.targetSessionID == sessionView?.id)
+        }
     }
     var composerOutboxItems: [LocalOutboxItem] {
         guard !outbox.isEmpty else { return [] }
@@ -431,6 +501,8 @@ final class ChatViewModel: ObservableObject {
         historyWindowEstablished = false
         if changesJob || self.client?.baseURL != client.baseURL {
             jobAgent = nil
+            sessionView = nil
+            sessionAIProviderReferences.removeAll()
         }
         self.client = client
         jobID = route.summary.id
@@ -629,12 +701,12 @@ final class ChatViewModel: ObservableObject {
         guard !trimmed.isEmpty || !attachments.isEmpty || !remoteImagePaths.isEmpty || !remoteFileAttachments.isEmpty else { return nil }
         let item = LocalOutboxItem(
             id: clientMessageID ?? UUID().uuidString.lowercased(),
-            draft: ComposerDraft(text: trimmed, attachments: attachments, reply: reply),
+            draft: ComposerDraft(text: trimmed, attachments: attachments, reply: reply, focusedSessionID: sessionView?.id),
             createdAt: Int64(Date().timeIntervalSince1970 * 1_000),
             isInitialDraft: isInitialDraft,
             requestContext: currentRequestContext(
                 bypassCommand: isInitialDraft, executionTarget: executionTarget, providerConfiguration: providerConfiguration,
-                reply: reply
+                resumeSessionID: reply?.sessionID ?? sessionView?.id
             ),
             remoteImagePaths: remoteImagePaths,
             remoteFileAttachments: remoteFileAttachments,
@@ -696,7 +768,7 @@ final class ChatViewModel: ObservableObject {
             draft: item.draft,
             createdAt: startsNewExecution ? Int64(Date().timeIntervalSince1970 * 1_000) : item.createdAt,
             isInitialDraft: item.isInitialDraft,
-            requestContext: startsNewExecution && item.requestContext.executionTarget == nil && item.draft.reply == nil
+            requestContext: startsNewExecution && item.requestContext.executionTarget == nil && !item.requestContext.resumeSession
                 ? currentRequestContext(bypassCommand: item.isInitialDraft)
                 : item.requestContext,
             remoteImagePaths: item.remoteImagePaths,
@@ -710,11 +782,11 @@ final class ChatViewModel: ObservableObject {
     private func currentRequestContext(
         bypassCommand: Bool, executionTarget: ChatExecutionTarget? = nil,
         providerConfiguration: DraftAIProviderConfiguration? = nil,
-        reply: ChatMessageReply? = nil
+        resumeSessionID: String? = nil
     ) -> OutboxRequestContext {
-        if let reply {
-            return OutboxRequestContext(targetSessionID: reply.sessionID, modelID: nil, aiProviderType: nil,
-                                        thoughtLevelID: nil, bypassCommand: true)
+        if let resumeSessionID {
+            return OutboxRequestContext(targetSessionID: resumeSessionID, modelID: nil, aiProviderType: nil,
+                                        thoughtLevelID: nil, bypassCommand: true, resumeSession: true)
         }
         if usesAssignedAgent {
             return OutboxRequestContext(targetSessionID: nil, modelID: nil, aiProviderType: nil,
@@ -809,6 +881,80 @@ final class ChatViewModel: ObservableObject {
         publishRestore(item.draft)
         errorDetail = detail
         bumpScrollAnchor()
+    }
+
+    func selectSession(_ id: String?) {
+        guard let id else {
+            sessionView = nil
+            return
+        }
+        guard interactiveSessionIDs.contains(id) else { return }
+        sessionView = SessionView(id: id)
+    }
+
+    func loadSessionLabel(_ id: String) async {
+        guard let client, sessionAIProviderReferences[id] == nil else { return }
+        let revision = loadedConnectionRevision
+        do {
+            let response = try await client.sessionMessages(id: id, limit: 1)
+            guard !Task.isCancelled, revision == loadedConnectionRevision, interactiveSessionIDs.contains(id),
+                  sessionAIProviderReferences[id] == nil, let reference = displayValue(response.type) else { return }
+            sessionAIProviderReferences[id] = reference
+            _ = historyProviderInfo(response)
+        } catch {
+            guard !Task.isCancelled, revision == loadedConnectionRevision else { return }
+            errorDetail = errorText(error)
+        }
+    }
+
+    func loadSelectedSession() async {
+        guard let client, var view = sessionView, view.history == nil else { return }
+        do {
+            let response = try await client.sessionMessages(id: view.id, limit: Self.historyPageSize)
+            guard !Task.isCancelled, sessionView?.requestID == view.requestID else { return }
+            view.history = convertHistoryMessages(response, aiProviderInfo: historyProviderInfo(response))
+            view.environmentID = response.messages.lazy.compactMap(\.environmentId).first
+            view.workdir = response.workdir
+            view.beforeCursor = response.page?.hasMoreBefore == true ? displayValue(response.page?.beforeCursor) : nil
+        } catch {
+            guard !Task.isCancelled, sessionView?.requestID == view.requestID else { return }
+            view.error = errorText(error)
+        }
+        sessionView = view
+        bumpScrollAnchor()
+    }
+
+    private func loadEarlierSessionMessages(minimumTurns: Int, fillingViewport: Bool) async throws -> Int {
+        guard let client, var view = sessionView, let history = view.history else { return 0 }
+        let originalCursor = view.beforeCursor
+        var known = Set(history.map(\.id))
+        var earlier: [[ChatMessage]] = []
+        var turns = 0
+        for _ in 0..<(fillingViewport ? 1 : 8) {
+            guard let cursor = view.beforeCursor else { break }
+            let response: SessionMessagesResponse
+            do {
+                response = try await client.sessionMessages(id: view.id, beforeCursor: cursor, limit: Self.historyPageSize)
+            } catch {
+                guard !Task.isCancelled, sessionView?.requestID == view.requestID else { return 0 }
+                errorDetail = errorText(error)
+                if earlier.isEmpty { throw error }
+                break
+            }
+            guard !Task.isCancelled, sessionView?.requestID == view.requestID,
+                  sessionView?.beforeCursor == originalCursor else { return 0 }
+            let rows = convertHistoryMessages(response, aiProviderInfo: historyProviderInfo(response))
+                .filter { known.insert($0.id).inserted }
+            earlier.append(rows)
+            turns += rows.filter { $0.kind == .user }.count
+            let next = displayValue(response.page?.beforeCursor)
+            view.beforeCursor = response.page?.hasMoreBefore == true && next != cursor ? next : nil
+            if turns >= minimumTurns { break }
+        }
+        let prefix = earlier.reversed().flatMap { $0 }
+        view.history = prefix + history
+        sessionView = view
+        return prefix.count
     }
 
     private func loadHistory(sessionID: String) async throws {
@@ -919,6 +1065,9 @@ final class ChatViewModel: ObservableObject {
     }
 
     func loadEarlierMessages(minimumTurns: Int, fillingViewport: Bool) async throws -> Int {
+        if sessionView != nil {
+            return try await loadEarlierSessionMessages(minimumTurns: minimumTurns, fillingViewport: fillingViewport)
+        }
         guard !Task.isCancelled, hasMoreEarlierMessages else { return 0 }
         let expectedGeneration = historyGeneration
         let oldestIndex = oldestLoadedSessionIndex
@@ -1101,6 +1250,9 @@ final class ChatViewModel: ObservableObject {
         let isLatestSession = idPrefix == nil
         let currentSessionID = idPrefix ?? ""
         let sourceSessionID = response.sessionId ?? idPrefix
+        if let sourceSessionID, let reference = displayValue(response.type), sessionAIProviderReferences[sourceSessionID] != reference {
+            sessionAIProviderReferences[sourceSessionID] = reference
+        }
         let baseMessages = history.map {
             var message = ChatMessage(history: $0, idPrefix: isLatestSession ? nil : currentSessionID)
             message.sourceSessionID = sourceSessionID
@@ -1375,7 +1527,7 @@ final class ChatViewModel: ObservableObject {
                     clientMessageId: item.id,
                     acpThoughtLevel: item.requestContext.thoughtLevelID,
                     bypassCommand: item.requestContext.bypassCommand,
-                    resumeSession: item.draft.reply == nil ? nil : true,
+                    resumeSession: item.requestContext.resumeSession ? true : nil,
                     executionTarget: item.requestContext.executionTarget
                 )
             )
@@ -2013,6 +2165,7 @@ final class ChatViewModel: ObservableObject {
                 }
             }
             if !isGraph, let sid = displayValue(event.sessionId), let provider = displayValue(event.aiProviderId) {
+                sessionAIProviderReferences[sid] = provider
                 if event.sessionOrder.map({ $0 > historySessionIDs.count }) ?? !historySessionIDs.contains(sid) {
                     historySessionIDs.append(sid)
                 }

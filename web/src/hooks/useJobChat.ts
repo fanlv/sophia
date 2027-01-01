@@ -34,6 +34,7 @@ import { isKnownCommand } from '../utils/commands';
 import { claimJobCreateIntent, clearJobCreateIntent } from '../utils/jobCreateIntent';
 import { normalizeJobSessionUrl } from '../utils/appRoute';
 import type { JobSummary } from './useJobList';
+import { useSessionView } from './useSessionView';
 
 // showCommandToast displays a transient toast for slash-command feedback.
 // Kept local here so the command branch in the SSE handler has somewhere to
@@ -101,7 +102,7 @@ interface HistoryPageInfo {
   beforeCursor?: string;
 }
 
-interface LoadedHistoryPage {
+export interface LoadedHistoryPage {
   sessionId: string | null;
   sessionOrder?: number;
   messages: Message[];
@@ -124,7 +125,7 @@ function messageReply(message: MessageReplyFields | undefined, sessionId?: strin
   return { messageId: message.replyTo, sessionId: targetSessionId, quote: message.quote ?? '' };
 }
 
-type HistoryTarget = { jobId: string } | { sessionId: string };
+type HistoryTarget = { jobId: string } | { sessionId: string; interactive?: boolean; labelOnly?: boolean };
 
 interface EarlierHistoryPage {
   sessionId: string;
@@ -256,6 +257,7 @@ interface MessageQueueWait {
 
 export interface QueuedMessage {
   id: string;
+  resumeSessionId?: string;
   content: string;
   imageUrls?: string[];
   fileAttachments?: FileAttachment[];
@@ -307,6 +309,7 @@ export type JobSnapshotIdentity = Pick<JobSummary, 'id' | 'agentId' | 'mode' | '
 interface UseJobChatOptions {
   existingJobId?: string;
   initialSessionId?: string;
+  messageTarget?: SessionMessageTarget;
   shareToken?: string;
   /** Optimistic first message created by the home page. It is rendered while
    * job history, aiProviders and the SSE connection are still initializing. */
@@ -511,6 +514,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     messageQueueWillContinueRef.current = !!snapshot.willContinue;
     const projectItem = (item: MessageQueueItem): QueuedMessage => ({
       id: item.id,
+      resumeSessionId: item.sessionId,
       content: item.messages?.map((message) => message.content || '').filter(Boolean).join('\n') || '',
       imageUrls: item.messages?.flatMap((message) => message.imageUrls || []),
       fileAttachments: item.messages?.flatMap((message) => message.fileAttachments || []),
@@ -1592,7 +1596,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         ...(beforeCursor ? { before: beforeCursor } : {}),
       }));
       if (!response.ok) {
-        if (response.status === 404 && 'sessionId' in target) return {
+        if (response.status === 404 && 'sessionId' in target && !target.interactive) return {
           sessionId: target.sessionId,
           messages: [], page: { hasMoreBefore: false },
         };
@@ -1612,13 +1616,13 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         if (data.type && !data.aiProviders?.[data.type]) markAIProviderDisplayUnknown(data.type, true);
       }
 
-      if (isCurrentJob() && (!beforeCursor || !sessionMetaMapRef.current.has(sid))) {
+      if (isCurrentJob() && ((!beforeCursor && !('labelOnly' in target && target.labelOnly)) || !sessionMetaMapRef.current.has(sid))) {
         const previous = sessionMetaMapRef.current.get(sid);
         sessionMetaMapRef.current.set(sid, {
           modelId: data.modelId || null,
           type: data.type || null,
           acpThoughtLevel: data.acpThoughtLevel || null,
-          environmentId: data.messages?.[0]?.environmentId,
+          environmentId: data.messages?.[0]?.environmentId ?? previous?.environmentId,
           workdir: data.workdir,
           manusEnvironment: isPublic ? undefined : data.manusEnvironment || previous?.manusEnvironment ||
             (data.type === 'manus' ? '' : undefined),
@@ -1703,7 +1707,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             const toolCreatedAtFallback = msg.finishedAt || msg.thoughtFinishedAt || msg.startedAt || now;
             for (const tc of msg.toolCalls) {
               const toolIndex = converted.length;
-              converted.push({ id: timelineToolId(tc.id, 'jobId' in target ? sid : undefined), role: MessageRoleEnum.TOOL, content: '', createdAt: toolCreatedAtFallback, status: MessageStatusEnum.Started, toolCallId: tc.id, toolCallName: (tc.name && tc.name !== 'undefined') ? tc.name : '', toolCallArgs: tc.arguments, toolCallStatus: ToolCallStatusEnum.Processing, parentMessageId: msg.id, sessionId: sid });
+              converted.push({ id: timelineToolId(tc.id, 'jobId' in target || target.interactive ? sid : undefined), role: MessageRoleEnum.TOOL, content: '', createdAt: toolCreatedAtFallback, status: MessageStatusEnum.Started, toolCallId: tc.id, toolCallName: (tc.name && tc.name !== 'undefined') ? tc.name : '', toolCallArgs: tc.arguments, toolCallStatus: ToolCallStatusEnum.Processing, parentMessageId: msg.id, sessionId: sid });
               // Preserve the old findIndex semantics if malformed history
               // contains the same tool-call ID more than once: the first call
               // remains the result target.
@@ -2673,7 +2677,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   // server to skip its command-dispatch branch. Used by the home-page path
   // where the user typed `/help` as the very first message so the text becomes
   // the Job's first message, not a command.
-  const sendMessage = useCallback(async (content: string, modelId?: string | null, targetSessionId?: string | null, imageUrls?: string[], fileAttachments?: FileAttachment[], aiProviderType?: string, acpThoughtLevel?: string, options?: { bypassCommand?: boolean; optimisticMessageId?: string; presentAsQueued?: boolean; onAccepted?: (clientMessageId: string) => void; executionTarget?: ChatExecutionTarget; reply?: MessageReplyTarget }) => {
+  const sendMessage = useCallback(async (content: string, modelId?: string | null, targetSessionId?: string | null, imageUrls?: string[], fileAttachments?: FileAttachment[], aiProviderType?: string, acpThoughtLevel?: string, options?: { bypassCommand?: boolean; optimisticMessageId?: string; presentAsQueued?: boolean; onAccepted?: (clientMessageId: string) => void; executionTarget?: ChatExecutionTarget; reply?: MessageReplyTarget; resumeSessionId?: string }) => {
     if (!jobId || isPublic) return;
     // We're about to flip the buffering flag so handleEvent will route
     // incoming SSE events straight to state. Any events that were buffered
@@ -2702,7 +2706,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     const trimmed = content.trim();
     const hasAttachments = (!!imageUrls && imageUrls.length > 0) || (!!fileAttachments && fileAttachments.length > 0);
     const reply = options?.reply;
-    if (!reply && !options?.bypassCommand && !hasAttachments && isKnownCommand(trimmed)) {
+    const resumeSessionId = reply?.sessionId ?? options?.resumeSessionId;
+    if (!resumeSessionId && !options?.bypassCommand && !hasAttachments && isKnownCommand(trimmed)) {
       const commandIntentScope = `command:${jobId}`;
       const commandClientMessageId = options?.optimisticMessageId
         ?? claimJobCreateIntent(commandIntentScope, { content: trimmed });
@@ -2772,7 +2777,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       // Use targetSessionId if provided; otherwise fall back to the current
       // activeSessionId so the optimistic message is visible through the
       // session filter immediately (before RUN_STARTED confirms it).
-      sessionId: reply?.sessionId || targetSessionId || activeSessionIdRef.current || undefined,
+      sessionId: resumeSessionId || targetSessionId || activeSessionIdRef.current || undefined,
       reply,
       clientMessageId,
       pending: true,
@@ -2811,16 +2816,17 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           ...(reply && { replyTo: reply.messageId, replyToSessionId: reply.sessionId, quote: reply.quote }),
         }],
       };
-      if (modelId) payload.modelId = modelId;
-      if (targetSessionId) payload.sessionId = targetSessionId;
       payload.clientMessageId = clientMessageId;
-      if (acpThoughtLevel) payload.acpThoughtLevel = acpThoughtLevel;
-      if (aiProviderType) payload.aiProviderType = aiProviderType;
-      if (options?.executionTarget) Object.assign(payload, options.executionTarget);
       if (effectiveBypassCommand) payload.bypassCommand = true;
-      if (reply) {
-        payload.sessionId = reply.sessionId;
+      if (resumeSessionId) {
+        payload.sessionId = resumeSessionId;
         payload.resumeSession = true;
+      } else {
+        if (modelId) payload.modelId = modelId;
+        if (targetSessionId) payload.sessionId = targetSessionId;
+        if (acpThoughtLevel) payload.acpThoughtLevel = acpThoughtLevel;
+        if (aiProviderType) payload.aiProviderType = aiProviderType;
+        if (options?.executionTarget) Object.assign(payload, options.executionTarget);
       }
 
       const response = await fetch(`/api/v1/job/${jobId}/message`, {
@@ -2951,7 +2957,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const queueMessage = useCallback((msg: Omit<QueuedMessage, 'id'>) => {
     if (isGraph) return;
     void sendMessage(msg.content, msg.modelId ?? null, null, msg.imageUrls, msg.fileAttachments, msg.aiProviderType, msg.acpThoughtLevel, {
-      presentAsQueued: true, executionTarget: msg.executionTarget, reply: msg.reply,
+      presentAsQueued: true, executionTarget: msg.executionTarget, reply: msg.reply, resumeSessionId: msg.resumeSessionId,
     });
   }, [isGraph, sendMessage]);
 
@@ -3416,6 +3422,18 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     [dedupedMessages, activeSessionId],
   );
 
+  const loadSessionPage = useCallback((sessionId: string, beforeCursor?: string) =>
+    loadHistoryPage({ sessionId, interactive: true }, { beforeCursor }), [loadHistoryPage]);
+  const loadSessionLabel = useCallback(async (sessionId: string) => {
+    if (!getSessionMeta(sessionId)) {
+      await loadHistoryPage({ sessionId, interactive: true, labelOnly: true }, { limit: 1 });
+    }
+  }, [getSessionMeta, loadHistoryPage]);
+  const sessionView = useSessionView(
+    isGraph ? [] : historySessionIdsRef.current, dedupedMessages, loadSessionPage, setError, options.messageTarget,
+  );
+  const latestSessionId = historySessionIdsRef.current.at(-1);
+
   return {
     jobId,
     jobTitle,
@@ -3424,11 +3442,15 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     jobShareToken: jobShareTokenState,
     jobShareShowAgentName,
     publicAgentName,
-    messages: isGraph ? filteredMessages : dedupedMessages,
+    messages: isGraph ? filteredMessages : sessionView.messages,
+    sessionView,
+    loadSessionLabel,
+    latestSessionId,
+    timelineRunning: isLoading && (!sessionView.id || sessionView.id === latestSessionId),
     allMessages: dedupedMessages,
     isLoading,
     isLoadingHistory,
-    hasMoreEarlierMessages,
+    hasMoreEarlierMessages: sessionView.id ? sessionView.hasMore : hasMoreEarlierMessages,
     backendPhase,
     manusRevision,
     error,
@@ -3458,7 +3480,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     graphSessionStatus,
     graphSessions,
     activeSessionId,
-    timelineSessionId: activeSessionId ?? historySessionIdsRef.current.at(-1),
+    timelineSessionId: activeSessionId ?? sessionView.id ?? latestSessionId,
     setActiveSessionId,
     graphSessionLoadError: activeSessionId ? sessionLoadErrors.get(activeSessionId) ?? null : null,
     retryGraphSessionLoad,
@@ -3477,7 +3499,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     continueMessageQueue,
     stopGeneration,
     clearMessages,
-    loadEarlierMessages,
+    loadEarlierMessages: sessionView.id ? sessionView.loadEarlier : loadEarlierMessages,
     eventsReady,
     isPublic,
   };

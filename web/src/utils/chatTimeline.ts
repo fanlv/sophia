@@ -1,4 +1,5 @@
 import { MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum, type AssistantMessage, type Message, type ToolMessage } from '../types';
+import type { AIProviderHandoff } from '../types/message';
 
 type ProcessPhase = 'thinking' | 'tool' | 'replying' | 'waiting';
 
@@ -14,6 +15,7 @@ export interface ReplyProcess {
 
 export type ChatTimelineRow =
   | { message: Message; showThinking: boolean; showReplyFooter?: boolean; roundElapsed?: ReplyProcess['elapsed'] }
+  | { handoff: { id: string; sessions?: { from: string; to: string }; providers?: AIProviderHandoff } }
   | { replyProvider: { id: string; sessionId?: string; environmentId?: string } }
   | { tools: ToolMessage[] }
   | { process: ReplyProcess; expanded: boolean };
@@ -138,21 +140,31 @@ export function projectChatTimeline(
     isRunning?: boolean;
     activeRoundStartedAt?: number;
   } = {},
+  previousSessionId?: string,
 ) {
   const rows: ChatTimelineRow[] = [];
   let turn: Message[] = [];
   let turnSessionId: string | undefined;
+  let lastSessionId = previousSessionId;
   let mayStartMidTurn = hasUnloadedEarlier;
 
   for (const message of messages) {
     const sessionId = message.sessionId ?? defaultSessionId;
     const startsTurn = message.role === MessageRoleEnum.USER;
     const changesSession = message.role !== MessageRoleEnum.SYSTEM && turnSessionId != null && sessionId != null && turnSessionId !== sessionId;
-    if (startsTurn || changesSession) {
+    const confirmedSessionId = message.role !== MessageRoleEnum.SYSTEM && !message.roundHeadPinned && !message.pending
+      && (!startsTurn || message.deliveryStatus !== 'failed') ? message.sessionId : undefined;
+    const sessionSwitch = lastSessionId && confirmedSessionId && lastSessionId !== confirmedSessionId
+      ? { from: lastSessionId, to: confirmedSessionId } : undefined;
+    const providerHandoff = startsTurn ? message.providerHandoff : undefined;
+    if (startsTurn || changesSession || sessionSwitch) {
       appendProcessRows(turn, rows, openProcesses, mayStartMidTurn);
       turn = [];
       turnSessionId = undefined;
       if (!message.roundHeadPinned) mayStartMidTurn = false;
+    }
+    if (sessionSwitch || providerHandoff) {
+      rows.push({ handoff: { id: message.id, sessions: sessionSwitch, providers: providerHandoff } });
     }
     if (startsTurn) {
       rows.push({ message, showThinking: false });
@@ -160,15 +172,16 @@ export function projectChatTimeline(
       turn.push(message);
     }
     if (message.role !== MessageRoleEnum.SYSTEM) turnSessionId = sessionId ?? turnSessionId;
+    if (confirmedSessionId) lastSessionId = confirmedSessionId;
   }
   const { phase, messageIds } = appendProcessRows(turn, rows, openProcesses, mayStartMidTurn, isRunning, activeRoundStartedAt);
-  return { rows, phase, hasLiveProcess: phase !== undefined && messageIds.length > 0 };
+  return { rows, phase, hasLiveProcess: phase !== undefined && messageIds.length > 0, lastSessionId };
 }
 
 export function createChatTimelineProjector() {
   let completed: {
     messages: Message[]; processes: ReadonlySet<string>;
-    sessionId?: string; hasUnloadedEarlier?: boolean; rows: ChatTimelineRow[];
+    sessionId?: string; hasUnloadedEarlier?: boolean; rows: ChatTimelineRow[]; lastSessionId?: string;
   } | undefined;
   return (messages: Message[], processes: ReadonlySet<string>, options: NonNullable<Parameters<typeof projectChatTimeline>[2]>) => {
     let boundary = messages.length - 1;
@@ -182,12 +195,12 @@ export function createChatTimelineProjector() {
         completed.hasUnloadedEarlier !== hasUnloadedEarlier || completed.messages.length !== boundary ||
         completed.messages.some((message, index) => message !== messages[index])) {
       const prefix = messages.slice(0, boundary);
+      const { rows, lastSessionId } = projectChatTimeline(prefix, processes, { defaultSessionId, hasUnloadedEarlier });
       completed = {
-        messages: prefix, processes, sessionId: defaultSessionId, hasUnloadedEarlier,
-        rows: projectChatTimeline(prefix, processes, { defaultSessionId, hasUnloadedEarlier }).rows,
+        messages: prefix, processes, sessionId: defaultSessionId, hasUnloadedEarlier, rows, lastSessionId,
       };
     }
-    const tail = projectChatTimeline(messages.slice(boundary), processes, { ...options, hasUnloadedEarlier: false });
+    const tail = projectChatTimeline(messages.slice(boundary), processes, { ...options, hasUnloadedEarlier: false }, completed.lastSessionId);
     return { ...tail, rows: [...completed.rows, ...tail.rows] };
   };
 }

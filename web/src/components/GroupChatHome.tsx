@@ -41,7 +41,7 @@ import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
 import { GroupChatReply, type GroupMessage } from './GroupChatReply';
 import { HomeHeader } from './HomeHeader';
-import { MessageItem } from './MessageItem';
+import { MessageItem, MessageReplyButton, MessageReplyPreview } from './MessageItem';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { RunningChatSessions } from './RunningChatSessions';
 import { SidebarIcon } from './SidebarControls';
@@ -750,12 +750,7 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
       )
     );
     const footerActions = <>
-      {!local && row.sessionId && canExecute && <button type="button" className="message-action-btn" disabled={sending}
-        title={t('groupChat.reply')} aria-label={t('groupChat.reply')} onClick={() => startReply(row)}>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 10l-5 5 5 5M4 15h11a4 4 0 0 0 4-4V6" />
-        </svg>
-      </button>}
+      {!local && row.sessionId && canExecute && <MessageReplyButton disabled={sending} onClick={() => startReply(row)} />}
       {!local && row.jobId && (row.sessionId || queueWaitLabel) && <a className="message-action-btn"
         href={jobListEntryUrl(row.jobId).href} target="_blank" rel="noopener noreferrer"
         title={jobTitle} aria-label={t('groupChat.open')}>
@@ -938,18 +933,8 @@ export function GroupChatHome({ active, onOpenConversation, refreshKey, logoUrl,
                 {t('chat.dropAttachment')}
               </div>
             )}
-            {reply && <div className="group-chat-target">
-              <AgentAvatar name={reply.agent.name} avatarUrl={reply.agent.avatarUrl} color={reply.agent.color} size={24} />
-              <div className="group-chat-target-info">
-                <div className="group-chat-target-line">
-                  <strong>{t('groupChat.replyingTo', { name: reply.agent.name, title: reply.title })}</strong>
-                  {workdir && <span className="group-chat-workdir" title={workdir}>{workdir}</span>}
-                </div>
-                <div className="group-chat-quote-preview">{projectFileMentions(reply.content).text || t('groupChat.quoted')}</div>
-              </div>
-              <button className="chat-btn upload-btn group-chat-dismiss" type="button" disabled={sending} aria-label={t('common.close')}
-                onClick={resetTarget}>×</button>
-            </div>}
+            {reply && <MessageReplyPreview agent={reply.agent} title={reply.title} workdir={workdir}
+              quote={projectFileMentions(reply.content).text} disabled={sending} onCancel={resetTarget} />}
             {needsToolAgent && (
               <label className="group-chat-target">
                 <span>{t('executionEnvironments.toolAgent')}</span>

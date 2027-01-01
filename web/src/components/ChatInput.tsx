@@ -26,14 +26,14 @@ import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 import type { QueuedMessage } from '../hooks/useJobChat';
 import { formatMessageTime } from '../utils/time';
-import { MessageReplyPreview } from './MessageItem';
 
 interface ChatInputProps {
   onSend: (message: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => void;
   onStop?: () => void;
   reply?: MessageReplyTarget;
-  replyProvider?: string;
-  onCancelReply?: () => void;
+  replyPreview?: ReactNode;
+  sessionDestination?: ReactNode;
+  onUploadingChange?: (uploading: boolean) => void;
   isLoading: boolean;
   disabled?: boolean;
   sendDisabled?: boolean;
@@ -90,8 +90,9 @@ export function ChatInput({
   onSend,
   onStop,
   reply,
-  replyProvider,
-  onCancelReply,
+  replyPreview,
+  sessionDestination,
+  onUploadingChange,
   isLoading,
   disabled = false,
   sendDisabled = false,
@@ -177,6 +178,10 @@ export function ChatInput({
     uploadChatAttachment,
     handleAttachmentUploaded,
   );
+  const uploading = pendingAttachments.some(attachment => attachment.uploading);
+  useEffect(() => {
+    onUploadingChange?.(uploading);
+  }, [onUploadingChange, uploading]);
 
   const { items: historyItems, keyDown: historyKeyDown, reset: resetHistoryNavigation } = useSentMessageHistoryNavigation({
     hasDraft: input.length > 0 || pendingAttachments.length > 0 || pickedImageUrls.length > 0 || pickedFileAttachments.length > 0,
@@ -291,7 +296,7 @@ export function ChatInput({
       return;
     }
     if (isLoading && !canQueue) return;
-    if (isLoading && !reply && isKnownCommand(input) && !isReadOnlyCommand(input)) {
+    if (isLoading && !reply && !sessionDestination && isKnownCommand(input) && !isReadOnlyCommand(input)) {
       showToast(t('chat.commandUnavailableWhileRunning'));
       return;
     }
@@ -442,7 +447,7 @@ export function ChatInput({
           </div>
           {queuedCount > 0 && (
             <ol className="chat-queued-list" role="list" aria-label={t('chat.waitingToSend')}>
-              {queuedMessages?.map(({ id, content, imageUrls, fileAttachments, aiProviderType, state, error }, index) => {
+              {queuedMessages?.map(({ id, content, imageUrls, fileAttachments, aiProviderType, resumeSessionId, state, error }, index) => {
                 const imageCount = imageUrls?.length ?? 0;
                 const fileCount = fileAttachments?.length ?? 0;
                 const attachments = [
@@ -455,7 +460,7 @@ export function ChatInput({
                 const providerName = aiProviderType && (aiProviders?.find((provider) =>
                   provider.ai_provider_id === aiProviderType || provider.type === aiProviderType
                 )?.display_name || aiProviderType);
-                const details = [providerName, preview && attachments].filter(Boolean).join(' · ');
+                const details = [providerName, resumeSessionId && `sid: ${resumeSessionId.slice(-6)}`, preview && attachments].filter(Boolean).join(' · ');
                 const deleting = deletingQueuedIds.has(id);
                 return (
                   <li
@@ -508,7 +513,7 @@ export function ChatInput({
       <div
         className={`chat-input-wrapper${isDraggingAttachment ? ' attachment-drag-active' : ''}`}
       >
-        {reply && <MessageReplyPreview reply={reply} provider={replyProvider} onCancel={onCancelReply} />}
+        {replyPreview}
         {isDraggingAttachment && (
           <div className="attachment-drop-overlay" data-testid="attachment-drop-overlay">
             {t('chat.dropAttachment')}
@@ -560,6 +565,7 @@ export function ChatInput({
         />
         <ChatComposerToolbar
           configuration={<>
+            {sessionDestination}
             {environmentPicker}
             {aiProviders && (
               <ChatModelConfigurationPicker
@@ -609,7 +615,7 @@ export function ChatInput({
           }}
           attachmentsDisabled={composerLocked}
           onSelectAttachments={handleAttachmentSelect}
-          actions={isLoading && (
+          actions={isLoading && onStop && (
             <button type="button" className="chat-btn stop-btn" onClick={onStop} disabled={controlsDisabled || !onStop}
               title={hasQueued ? t('chat.stopAndPauseQueue') : t('chat.stopGeneration')} data-testid="chat-stop-button">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
@@ -631,7 +637,7 @@ export function ChatInput({
             testId: 'chat-send-button',
             disabled: composerLocked || sendDisabled ||
               (!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) ||
-              pendingAttachments.some((attachment) => attachment.uploading),
+              uploading,
           }}
         />
       </div>

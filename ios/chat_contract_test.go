@@ -385,13 +385,13 @@ func TestPinnedRoundHeadIsAlwaysRenderedOutsideTheTimelineWindow(t *testing.T) {
 	view := iosSource(t, "Sophia/Features/Chat/JobChatView.swift")
 	for _, contract := range []string{
 		"private var pinnedRoundHeadCount: Int",
-		"chat.messages.prefix(while: { $0.isRoundHeadPinned }).count",
+		"chat.visibleMessages.prefix(while: { $0.isRoundHeadPinned }).count",
 		// Outside the window quota, always rendered in front of it.
-		"return Array(chat.messages.prefix(pinnedCount)) + Array(body)",
+		"return Array(chat.visibleMessages.prefix(pinnedCount)) + Array(body)",
 		// The window skips a count of BODY entries, so the pinned head appearing or
 		// disappearing cannot shift which record the window starts at.
-		"let body = chat.messages.dropFirst(pinnedCount + hiddenTimelineMessageCount)",
-		"max(0, chat.messages.count - pinnedRoundHeadCount)",
+		"let body = chat.visibleMessages.dropFirst(pinnedCount + hiddenTimelineMessageCount)",
+		"max(0, chat.visibleMessages.count - pinnedRoundHeadCount)",
 	} {
 		if !strings.Contains(view, contract) {
 			t.Fatalf("pinned round head rendering contract missing %q", contract)
