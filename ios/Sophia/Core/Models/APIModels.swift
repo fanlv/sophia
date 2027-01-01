@@ -2103,6 +2103,7 @@ struct JobDetail: Decodable, Identifiable, Sendable {
     let serverTime: Int64?
     let graphRunId: String?
     let sessionIds: [String]?
+    var sessionTimeline: [String]? = nil
     let graphSessionIds: [String]?
     let progress: JobRunProgress?
     let lastRunOutcome: String?
@@ -2114,6 +2115,8 @@ struct JobDetail: Decodable, Identifiable, Sendable {
     let agent: JobAgentIdentity?
 
     var isActive: Bool { status == "running" || status == "pending" }
+
+    var orderedSessions: [String] { sessionTimeline ?? sessionIds ?? [] }
 
     var sessionCount: Int { (sessionIds?.count ?? 0) + (graphSessionIds?.count ?? 0) }
 
@@ -2187,6 +2190,7 @@ struct JobRunProgress: Decodable, Sendable {
 
 struct SessionMessagesResponse: Decodable, Sendable {
     let sessionId: String?
+    var sessionOrder: Int? = nil
     let modelId: String
     let type: String?
     let messages: [HistoryMessage]
@@ -2264,6 +2268,9 @@ struct HistoryMessage: Decodable, Identifiable, Hashable, Sendable {
     let environmentHandoff: ExecutionEnvironmentHandoff?
     let environmentId: String?
     let workdir: String?
+    var replyTo: String? = nil
+    var replyToSessionId: String? = nil
+    var quote: String? = nil
 }
 
 struct ExecutionEnvironmentHandoff: Decodable, Hashable, Sendable {
@@ -2299,6 +2306,14 @@ struct ChatReplyIdentity: Hashable, Sendable {
     let thoughtLevelID: String?
     var environmentID: String? = nil
     var manusEnvironment: String? = nil
+}
+
+struct ChatMessageReply: Hashable, Sendable {
+    let messageID: String
+    let sessionID: String
+    let quote: String
+    var environmentID: String? = nil
+    var workdir: String? = nil
 }
 
 struct ChatMessage: Identifiable, Hashable, Sendable {
@@ -2349,6 +2364,8 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
     var replyIdentity: ChatReplyIdentity?
     var isOptimistic: Bool
     var sourceSessionID: String?
+    var sessionOrder: Int? = nil
+    var reply: ChatMessageReply? = nil
     /// True for the stand-in copy of the user message that opened the round the
     /// loaded window is showing. The real record is already on disk but sits
     /// above the newest page, so no page can position this copy: it is pinned to
@@ -2386,6 +2403,8 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         replyIdentity: ChatReplyIdentity? = nil,
         isOptimistic: Bool = false,
         sourceSessionID: String? = nil,
+        sessionOrder: Int? = nil,
+        reply: ChatMessageReply? = nil,
         isRoundHeadPinned: Bool = false,
         roundUsage: RoundUsage? = nil,
         handoffPrompt: HandoffPromptReference? = nil
@@ -2413,6 +2432,8 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
         self.replyIdentity = replyIdentity
         self.isOptimistic = isOptimistic
         self.sourceSessionID = sourceSessionID
+        self.sessionOrder = sessionOrder
+        self.reply = reply
         self.isRoundHeadPinned = isRoundHeadPinned
         self.roundUsage = roundUsage
         self.handoffPrompt = handoffPrompt
@@ -2475,6 +2496,7 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
 struct ServerEvent: Decodable, Sendable {
     let type: String
     let sessionId: String?
+    var sessionOrder: Int? = nil
     let runId: String?
     let clientMessageId: String?
     let aiProviderId: String?
@@ -2643,6 +2665,7 @@ struct SendMessageRequest: Encodable, Sendable {
     let clientMessageId: String
     let acpThoughtLevel: String?
     let bypassCommand: Bool
+    let resumeSession: Bool?
     let environmentId: String?
     let workdir: String?
 
@@ -2654,6 +2677,7 @@ struct SendMessageRequest: Encodable, Sendable {
         clientMessageId: String,
         acpThoughtLevel: String?,
         bypassCommand: Bool = false,
+        resumeSession: Bool? = nil,
         executionTarget: ChatExecutionTarget? = nil
     ) {
         self.messages = messages
@@ -2663,6 +2687,7 @@ struct SendMessageRequest: Encodable, Sendable {
         self.clientMessageId = clientMessageId
         self.acpThoughtLevel = acpThoughtLevel
         self.bypassCommand = bypassCommand
+        self.resumeSession = resumeSession
         self.environmentId = executionTarget?.environmentID
         self.workdir = executionTarget?.workdir
     }
@@ -2858,6 +2883,7 @@ struct MessageQueueSnapshot: Decodable, Hashable, Sendable {
     let willContinue: Bool
     let active: QueuedJobMessage?
     let items: [QueuedJobMessage]
+    var activeStartedAt: Int64? = nil
 }
 
 struct QueuedMessageWait: Decodable, Hashable, Sendable {
@@ -2871,6 +2897,9 @@ struct QueuedJobMessage: Decodable, Identifiable, Hashable, Sendable {
         let content: String
         let imageUrls: [String]?
         let fileAttachments: [FileAttachment]?
+        var replyTo: String? = nil
+        var replyToSessionId: String? = nil
+        var quote: String? = nil
     }
 
     let id: String
@@ -2892,6 +2921,12 @@ struct QueuedJobMessage: Decodable, Identifiable, Hashable, Sendable {
 
     var imagePaths: [String] { messages.flatMap { $0.imageUrls ?? [] } }
     var fileAttachments: [FileAttachment] { messages.flatMap { $0.fileAttachments ?? [] } }
+
+    var reply: ChatMessageReply? {
+        guard let message = messages.first, let replyTo = message.replyTo,
+              let sessionID = message.replyToSessionId ?? sessionId else { return nil }
+        return ChatMessageReply(messageID: replyTo, sessionID: sessionID, quote: message.quote ?? "")
+    }
 }
 
 struct UploadResponse: Decodable, Sendable {

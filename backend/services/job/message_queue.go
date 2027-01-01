@@ -687,7 +687,8 @@ func queuedMessageOptions(message model.QueuedJobMessage) *SendMessageOptions {
 	}
 	return &SendMessageOptions{
 		SessionID: message.SessionID, IdempotencySessionID: message.SessionID, ClientMessageID: message.ID,
-		Messages: messages, AIProviderType: message.AIProviderType, AIProviderBinding: binding, ModelID: message.ModelID,
+		ResumeSession: message.ResumeSession,
+		Messages:      messages, AIProviderType: message.AIProviderType, AIProviderBinding: binding, ModelID: message.ModelID,
 		EnvironmentID: message.EnvironmentID, Workdir: message.Workdir,
 		ACPMode: message.ACPMode, ACPThoughtLevel: message.ACPThoughtLevel, FromMessageQueue: true,
 	}
@@ -720,6 +721,9 @@ func messageQueueSnapshotLocked(job *model.Job) model.MessageQueueSnapshot {
 		item.QuotaAccountKey = ""
 		if item.State == model.QueuedMessageStateProcessing {
 			activeItem := item
+			if receipt := copyJob.ClientMessageReceipts[item.ID]; receipt.SessionID != "" {
+				activeItem.SessionID = receipt.SessionID
+			}
 			active = &activeItem
 			continue
 		}
@@ -728,9 +732,14 @@ func messageQueueSnapshotLocked(job *model.Job) model.MessageQueueSnapshot {
 	if items == nil {
 		items = []model.QueuedJobMessage{}
 	}
+	var activeStartedAt int64
+	if active != nil {
+		activeStartedAt = job.StartedAt
+	}
 	return model.MessageQueueSnapshot{
 		JobID: job.ID, Version: job.MessageQueueVersion, Paused: job.MessageQueuePaused, PauseReason: job.MessageQueuePauseReason,
 		WillContinue: job.Status == model.JobStatusRunning || (!job.MessageQueuePaused && len(items) > 0 && items[0].Wait == nil), Active: active, Items: items,
+		ActiveStartedAt: activeStartedAt,
 	}
 }
 

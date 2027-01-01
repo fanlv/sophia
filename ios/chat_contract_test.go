@@ -8,7 +8,7 @@ import (
 func TestInteractiveChatPagesNewestSessionAndKeepsGraphTargetScoped(t *testing.T) {
 	source := iosSource(t, "Sophia/Features/Chat/ChatViewModel.swift")
 	for _, contract := range []string{
-		"let interactiveSessions = detail.sessionIds ?? []",
+		"let interactiveSessions = detail.orderedSessions",
 		"loadInteractiveHistory(sessionIDs: interactiveSessions)",
 		"guard let expectedSessionID = nonEmptySessionIDs.last else { return }",
 		"client.jobMessages(id: jobID, limit: Self.historyPageSize)",
@@ -19,7 +19,7 @@ func TestInteractiveChatPagesNewestSessionAndKeepsGraphTargetScoped(t *testing.T
 		"preloadEarlierMessages()",
 		"private static let historyPageSize = 80",
 		"if requestedSession?.isEmpty == false, let sessionID",
-		"idPrefix: isNewestInteractiveSession || isGraph ? nil : currentSessionID",
+		"idPrefix: isNewestInteractiveSession || isGraph || response.sessionOrder != nil ? nil : currentSessionID",
 	} {
 		if !strings.Contains(source, contract) {
 			t.Fatalf("interactive history source contract missing %q", contract)
@@ -324,7 +324,7 @@ func TestRunningQueueMessageOutsideTheWindowIsPinnedAboveItInsteadOfAppended(t *
 	for _, contract := range []string{
 		// Single placement helper shared by the queue snapshot and RUN_STARTED.
 		"private func insertRunningQueueMessage(_ item: QueuedJobMessage, timestamp: Int64?, isOptimistic: Bool)",
-		"insertRunningQueueMessage(active, timestamp: active.createdAt, isOptimistic: true)",
+		"insertRunningQueueMessage(active, timestamp: snapshot.activeStartedAt ?? active.createdAt, isOptimistic: true)",
 		"insertRunningQueueMessage(queued, timestamp: event.timestamp ?? queued.createdAt, isOptimistic: false)",
 		// Older than the loaded window => pinned to its front, never appended.
 		"if hasMoreEarlierMessages, let timestamp, timestamp < newestLoaded {",

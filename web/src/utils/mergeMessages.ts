@@ -217,6 +217,14 @@ function isTransient(message: Message): boolean {
  * stay intact when this session's newest page is reconciled.
  */
 export function mergeLatestHistoryPage(existing: Message[], latest: Message[]): Message[] {
+  const sessionOrder = latest[0]?.sessionOrder;
+  if (sessionOrder) {
+    const next = existing.findIndex((message) => !message.roundHeadPinned && (message.sessionOrder ?? 0) > sessionOrder);
+    const covered = next < 0 ? existing : existing.slice(0, next);
+    const { pinned, rest } = extractPinnedRoundHeads(covered, latest);
+    const merged = [...pinned, ...spliceLatestHistoryPage(rest, latest)];
+    return next < 0 ? merged : dedupeById([...merged, ...existing.slice(next)], 'latest-page');
+  }
   const sessionId = latest[0]?.sessionId;
   if (sessionId && latest.every((message) => message.sessionId === sessionId)
     && existing.some((message) => message.sessionId !== sessionId)) {

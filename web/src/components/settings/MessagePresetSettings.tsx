@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Cpu, MessageSquare, Plus, Terminal, Trash2 } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Cpu, GripVertical, MessageSquare, Plus, Terminal, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchAvailableAIProviderList } from '../../api/aiProviders';
 import { useAuthPrincipal } from '../../auth';
@@ -21,6 +21,29 @@ import '../FormControls.css';
 import './MessagePresetSettings.css';
 
 interface Props { onDirtyChange?: (dirty: boolean) => void; }
+
+interface PresetDropTarget {
+  id: string;
+  edge: 'before' | 'after';
+}
+
+interface PresetDrag {
+  id: string;
+  pointerId: number;
+  startY: number;
+  x: number;
+  y: number;
+  frame: number;
+  target?: PresetDropTarget | null;
+}
+
+function presetDropTarget(list: HTMLDivElement, drag: PresetDrag): PresetDropTarget | null {
+  const row = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>('[data-preset-id]');
+  const id = row?.dataset.presetId;
+  if (!id || id === drag.id || row?.parentElement !== list) return null;
+  const { top, height } = row.getBoundingClientRect();
+  return { id, edge: drag.y < top + height / 2 ? 'before' : 'after' };
+}
 
 function newPreset(): MessagePreset {
   const suffix = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
@@ -122,7 +145,12 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   const [dirty, setDirty] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; target: PresetDropTarget | null } | null>(null);
+  const [sortAnnouncement, setSortAnnouncement] = useState('');
   const listId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<PresetDrag | null>(null);
+  const gripToFocus = useRef<HTMLButtonElement | null>(null);
   const newPresetToFocus = useRef<string | null>(null);
   const canEdit = canWrite && !loading && !loadError && !saving;
 
@@ -177,6 +205,14 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [dirty]);
+  useEffect(() => () => {
+    if (dragRef.current) window.cancelAnimationFrame(dragRef.current.frame);
+    dragRef.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    gripToFocus.current?.focus();
+    gripToFocus.current = null;
+  }, [messages]);
 
   const changeMessages = (next: MessagePreset[]) => {
     setMessages(next);
@@ -214,11 +250,82 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     }
   };
 
-  const movePreset = (index: number, offset: number) => {
-    const target = index + offset;
+  const movePreset = (index: number, target: number, grip?: HTMLButtonElement) => {
+    if (!canEdit || !messages[index] || !messages[target] || index === target) return;
     const next = [...messages];
-    [next[index], next[target]] = [next[target], next[index]];
+    const [preset] = next.splice(index, 1);
+    next.splice(target, 0, preset);
+    gripToFocus.current = grip ?? null;
+    setSortAnnouncement(t('settings.messagePresets.moved', { position: target + 1, total: next.length }));
     changeMessages(next);
+  };
+
+  const beginDrag = (event: PointerEvent<HTMLButtonElement>, id: string) => {
+    if (!canEdit || !event.isPrimary || event.button !== 0 || dragRef.current) return;
+    const { pointerId, clientX: x, clientY: y } = event;
+    dragRef.current = { id, pointerId, x, y, startY: y, frame: 0 };
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(pointerId);
+  };
+
+  const trackDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (drag?.pointerId !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (drag.frame || Math.abs(drag.y - drag.startY) < 5) return;
+    const list = listRef.current;
+    if (!list) return;
+    const scroller = list.closest<HTMLElement>('.settings-content');
+    let previousFrameTime: number | undefined;
+    const tick = (time: number) => {
+      if (!list.isConnected) {
+        endDrag(drag.pointerId);
+        return;
+      }
+      const elapsed = Math.min(time - (previousFrameTime ?? time), 50);
+      previousFrameTime = time;
+      if (scroller) {
+        const { top, bottom, left, right, height } = scroller.getBoundingClientRect();
+        if (drag.x >= left && drag.x <= right && drag.y >= top && drag.y <= bottom) {
+          const edge = Math.min(48, height / 4);
+          const up = Math.max(0, top + edge - drag.y);
+          const down = Math.max(0, drag.y - bottom + edge);
+          if (up || down) scroller.scrollTop += (down - up) * elapsed / 50;
+        }
+      }
+      const target = presetDropTarget(list, drag);
+      if (drag.target === undefined || target?.id !== drag.target?.id || target?.edge !== drag.target?.edge) {
+        drag.target = target;
+        setDragPreview({ id: drag.id, target });
+      }
+      drag.frame = window.requestAnimationFrame(tick);
+    };
+    drag.frame = window.requestAnimationFrame(tick);
+  };
+
+  const endDrag = (pointerId: number) => {
+    const drag = dragRef.current;
+    if (drag?.pointerId !== pointerId) return;
+    window.cancelAnimationFrame(drag.frame);
+    dragRef.current = null;
+    setDragPreview(null);
+    return drag;
+  };
+
+  const dropPreset = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = endDrag(event.pointerId);
+    const list = listRef.current;
+    if (!canEdit || !drag?.frame || !list) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    const target = presetDropTarget(list, drag);
+    if (!target) return;
+    const from = messages.findIndex(item => item.id === drag.id);
+    const to = messages.findIndex(item => item.id === target.id);
+    if (from === -1 || to === -1) return;
+    const insert = to + (target.edge === 'after' ? 1 : 0);
+    movePreset(from, insert > from ? insert - 1 : insert);
   };
 
   const updatePreset = (index: number, fields: Partial<Omit<MessagePreset, 'id'>>) => {
@@ -226,6 +333,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   };
 
   const empty = messages.length === 0;
+  const showGrip = canWrite && messages.length > 1;
   const showFooter = canWrite && !loading && !loadError && (dirty || notice !== null);
   const addButton = (prominent: boolean) => (
     <button type="button" className={`settings-btn${prominent ? ' settings-btn-primary' : ''}`} onClick={addPreset} disabled={!canEdit}>
@@ -250,10 +358,10 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
       {!loading && !loadError && !empty && (
         <>
           {canWrite && <div className="preset-toolbar">{addButton(false)}</div>}
-          <div className="preset-list">
+          <div className="preset-list" ref={listRef} data-dragging={dragPreview ? true : undefined}>
             {messages.map((item, index) => {
               const expanded = expandedId === item.id;
-              const editorId = `${listId}-preset-${index}`;
+              const editorId = `${listId}-${encodeURIComponent(item.id)}`;
               const preview = item.content.trim().replace(/\s+/g, ' ');
               const characters = Array.from(preview);
               const excerpt = characters.length > 160 ? `${characters.slice(0, 160).join('')}…` : preview;
@@ -264,8 +372,28 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
               const PresetIcon = preview.startsWith('/') ? Terminal : MessageSquare;
 
               return (
-                <div className="preset-row" key={item.id}>
+                <div className="preset-row" key={item.id} data-preset-id={item.id}
+                  data-drag-source={dragPreview?.id === item.id ? true : undefined}
+                  data-drop-edge={dragPreview?.target?.id === item.id ? dragPreview.target.edge : undefined}>
                   <div className="preset-row-heading">
+                    {showGrip && (
+                      <button type="button" className="preset-drag-grip" disabled={!canEdit}
+                        aria-label={t('settings.messagePresets.reorder', { name: title })}
+                        title={t('settings.messagePresets.reorder', { name: title })} aria-keyshortcuts="ArrowUp ArrowDown"
+                        onPointerDown={event => beginDrag(event, item.id)} onPointerMove={trackDrag} onPointerUp={dropPreset}
+                        onLostPointerCapture={event => endDrag(event.pointerId)}
+                        onKeyDown={event => {
+                          if (event.key === 'Escape' && dragRef.current) {
+                            event.preventDefault();
+                            endDrag(dragRef.current.pointerId);
+                          } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                            event.preventDefault();
+                            if (!dragRef.current) movePreset(index, index + (event.key === 'ArrowUp' ? -1 : 1), event.currentTarget);
+                          }
+                        }}>
+                        <GripVertical size={16} aria-hidden="true" />
+                      </button>
+                    )}
                     <button type="button" className="preset-summary" aria-expanded={expanded} aria-controls={editorId}
                       onClick={() => setExpandedId(expanded ? null : item.id)}>
                       <span className="preset-summary-icon"><PresetIcon size={16} aria-hidden="true" /></span>
@@ -281,12 +409,12 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                     {canWrite && (
                       <AIProviderActionMenu label={t('settings.messagePresets.actionsFor', { name: title })}>
                         {index > 0 && (
-                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, -1)}>
+                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, index - 1)}>
                             <ArrowUp size={14} aria-hidden="true" />{t('settings.agent.moveUp')}
                           </button>
                         )}
                         {index < messages.length - 1 && (
-                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, 1)}>
+                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, index + 1)}>
                             <ArrowDown size={14} aria-hidden="true" />{t('settings.agent.moveDown')}
                           </button>
                         )}
@@ -331,6 +459,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
               );
             })}
           </div>
+          <span className="preset-sort-announcement" role="status">{sortAnnouncement}</span>
         </>
       )}
       {showFooter && (

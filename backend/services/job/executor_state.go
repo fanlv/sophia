@@ -407,7 +407,7 @@ func (s *serviceImpl) publishTerminalEvent(jobID string, status model.JobStatus,
 // the next run's first event is not mis-attributed to the orphan round.
 //
 // Panic recovery doesn't have direct access to the in-flight run's runID, so
-// it uses the most recent SessionIDs entry as best-effort attribution.
+// it uses the latest session as best-effort attribution.
 // The panic path only closes the stream boundary; it does not alter other
 // persisted run diagnostics.
 func (s *serviceImpl) closePanicRoundIfOpen(job *model.Job, panicErr error) {
@@ -417,10 +417,7 @@ func (s *serviceImpl) closePanicRoundIfOpen(job *model.Job, panicErr error) {
 	}
 
 	s.mu.RLock()
-	sessionID := ""
-	if n := len(job.SessionIDs); n > 0 {
-		sessionID = job.SessionIDs[n-1]
-	}
+	sessionID := job.LatestSessionID()
 	s.mu.RUnlock()
 
 	s.publishRunOutcome(job.ID, sessionID, "", panicErr, s.nowMillis())

@@ -129,6 +129,7 @@ type JobMessageRequest struct {
 	ModelID         string           `json:"modelId,omitempty"`
 	AIProviderType  string           `json:"aiProviderType,omitempty"`
 	SessionID       string           `json:"sessionId,omitempty"`
+	ResumeSession   bool             `json:"resumeSession,omitempty"`
 	ClientMessageID string           `json:"clientMessageId,omitempty"`
 	ACPMode         string           `json:"acpMode,omitempty"`
 	ACPThoughtLevel string           `json:"acpThoughtLevel,omitempty"`

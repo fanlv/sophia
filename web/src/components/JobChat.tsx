@@ -33,7 +33,7 @@ import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMess
 import { useAuthPrincipal } from '../auth';
 import { fetchAIProviderList } from '../api/aiProviders';
 import type { TerminalTarget } from '../types/terminal';
-import type { SessionMessageTarget } from '../types/message';
+import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
 import './JobChat.css';
 
 const GraphRunProgress = lazy(() =>
@@ -830,6 +830,8 @@ export function JobChat(props: JobChatProps) {
   // button is driven by real state on both edges: appearing when the user
   // scrolls away from the bottom, disappearing when the list returns to it.
   const [timelineView, setTimelineView] = useState<TimelineViewState>({ browsing: false, hasPending: false });
+  const [reply, setReply] = useState<MessageReplyTarget>();
+  const replySession = reply ? getSessionMeta(reply.sessionId) : null;
   const handleTimelineViewChange = useCallback((next: TimelineViewState) => {
     setTimelineView((prev) => (
       prev.browsing === next.browsing && prev.hasPending === next.hasPending ? prev : next
@@ -838,7 +840,15 @@ export function JobChat(props: JobChatProps) {
 
   const handleSendMessage = useCallback(
     (content: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => {
-      if (!canExecuteJobs || !jobEnable || configurationPending || missingDynamicWorkdir || !selectedAIProvider || selectedAIProvider.available === false) return;
+      if (!canExecuteJobs) return;
+      if (reply) {
+        messageListControlsRef.current?.forceFollowAndScrollToBottom();
+        if (isLoading) queueMessage({ content, imageUrls, fileAttachments, reply });
+        else void sendMessage(content, undefined, undefined, imageUrls, fileAttachments, undefined, undefined, { reply });
+        setReply(undefined);
+        return;
+      }
+      if (!jobEnable || configurationPending || missingDynamicWorkdir || !selectedAIProvider || selectedAIProvider.available === false) return;
       const aiProviderType = canChooseAIProvider ? selectedAIProvider.ai_provider_id || selectedAIProvider.type : selectedAIProvider.type;
       const executionTarget = canChooseAIProvider && composerEnvironmentId
         ? { environmentId: composerEnvironmentId, workdir: composerWorkdir || undefined } : undefined;
@@ -861,7 +871,7 @@ export function JobChat(props: JobChatProps) {
       }
       sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId, { executionTarget });
     },
-    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage, isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId, composerWorkdir]
+    [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage, isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId, composerWorkdir, reply]
   );
 
   // Send initial message — only after SSE connection is ready
@@ -1407,6 +1417,7 @@ export function JobChat(props: JobChatProps) {
             isLoading={isLoading || initialDispatchPending}
             loadingLabel={backendPhase ? t(`chat.preparationPhase.${backendPhase}`) : undefined}
             onSendMessage={canExecuteJobs && !aiProviderSendDisabled ? handleSendMessage : undefined}
+            onReply={canExecuteJobs && !isGraph && !initialDispatchPending ? setReply : undefined}
             resolveAIProviderForSession={resolveAIProviderForSession}
             resolveHandoffProvider={resolveHandoffProvider}
             executionEnvironments={isReadonly ? undefined : environments}
@@ -1483,6 +1494,9 @@ export function JobChat(props: JobChatProps) {
             </div>
           ) : <ChatInput
             onSend={handleSendMessage}
+            reply={reply}
+            replyProvider={reply ? resolveAIProviderForSession(reply.sessionId).displayName : undefined}
+            onCancelReply={() => setReply(undefined)}
             onStop={canExecuteJobs ? stopGeneration : undefined}
             isLoading={isLoading}
             // NOTE: deliberately NOT disabled on transient SSE disconnect
@@ -1492,29 +1506,29 @@ export function JobChat(props: JobChatProps) {
             // "click does nothing". The send path already waits for the event
             // stream (ensureEventStreamReady, 15s timeout) and surfaces errors,
             // so the composer stays editable and only the run is gated.
-            disabled={initialDispatchPending || !!activeAIProviderBlockHint || (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)))}
-            sendDisabled={aiProviderSendDisabled || configurationPending || missingDynamicWorkdir}
-            configurationPending={configurationPending}
+            disabled={initialDispatchPending || (!reply && !!activeAIProviderBlockHint) || (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)))}
+            sendDisabled={!reply && (aiProviderSendDisabled || configurationPending || missingDynamicWorkdir)}
+            configurationPending={!reply && configurationPending}
             configurationUpdating={changingACPConfiguration}
             configurationError={acpConfigError}
             loadingThoughtLevels={loadingThoughtLevels}
             readOnly={!canExecuteJobs}
-            placeholder={activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
+            placeholder={reply ? undefined : activeAIProviderBlockHint ?? (isGraph && !(activeSessionId && endedSessionIds.has(activeSessionId)) ? 'Graph workflow run' : !canExecuteJobs ? 'Read-only mode' : undefined)}
             localDraftKey={principal ? `user:${encodeURIComponent(principal.user.id)}:job:${encodeURIComponent(jobId || existingJobId)}` : undefined}
-            usageAIProviderType={usageAIProviderType}
+            usageAIProviderType={reply ? undefined : usageAIProviderType}
             usageRefreshKey={lastJobFinishedAt}
             canSwitchCodexAccount={canChooseAIProvider && principal?.permissions.includes('ai-provider.manage')}
             canReadStats={canReadStats}
             totalDurationBaseMs={graphAggregateDuration?.baseMs}
             totalDurationRunningStartedAts={graphAggregateDuration?.runningStartedAts}
-            aiProviders={aiProviders}
+            aiProviders={reply ? undefined : aiProviders}
             selectedAIProviderIndex={selectedAIProviderIndex}
             aiProviderLabel={aiProviderLabel}
             onSelectAIProvider={canSwitchAIProvider ? handleSelectAIProvider : undefined}
-            workdir={composerWorkdir}
-            environmentId={composerEnvironmentId}
-            jobId={changingEnvironment ? undefined : jobId || existingJobId}
-            environmentPicker={canChooseAIProvider ? <>
+            workdir={reply ? replySession?.workdir : composerWorkdir}
+            environmentId={reply ? replySession?.environmentId : composerEnvironmentId}
+            jobId={changingEnvironment && !reply ? undefined : jobId || existingJobId}
+            environmentPicker={canChooseAIProvider && !reply ? <>
               <ChatExecutionEnvironmentPicker environments={environments} value={providerEnvironment}
                 disabled={initialDispatchPending || changingACPConfiguration}
                 onChange={id => {
@@ -1529,7 +1543,7 @@ export function JobChat(props: JobChatProps) {
             </> : undefined}
             canReadFiles={canReadFiles}
             agentId={changingEnvironment ? undefined : agentId}
-            jobEnable={jobEnable}
+            jobEnable={!!reply || jobEnable}
             queuedMessages={canExecuteJobs ? queuedMessages : undefined}
             onCancelQueuedMessage={canExecuteJobs ? (id) => cancelQueuedMessage(id).catch((err) => {
                 console.error('[messageQueue] delete failed:', err);
@@ -1544,7 +1558,7 @@ export function JobChat(props: JobChatProps) {
             canQueueWhileRunning={!isGraph && canExecuteJobs}
             onSelectModel={!isLoadingHistory && !aiProviderSendDisabled && selectedAIProvider?.models ? handleSelectModel : undefined}
             onSelectThoughtLevel={!aiProviderSendDisabled && selectedAIProvider?.thoughtLevels ? handleSelectThoughtLevel : undefined}
-            onApplyPreset={canChooseAIProvider ? handleApplyPreset : undefined}
+            onApplyPreset={canChooseAIProvider && !reply ? handleApplyPreset : undefined}
             overrideModelId={effectiveModelId}
             overrideThoughtLevelId={effectiveThoughtLevelId}
           />}

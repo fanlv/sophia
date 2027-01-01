@@ -1,14 +1,16 @@
 import React, { useState, useEffect, createContext, useContext, useCallback, useMemo, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { Reply, X } from 'lucide-react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
 import { Message, UserMessage, AssistantMessage, ToolMessage, SystemMessage, MessageRoleEnum, MessageStatusEnum, ToolCallStatusEnum, type CommandSystemMessageEvent, type FileAttachment, type HandoffPromptReference } from '../types';
+import type { MessageReplyTarget } from '../types/message';
 import { readAPIResponse } from '../api/response';
 import { copyToClipboard } from '../utils/clipboard';
 import { buildFilePreviewUrl, decodePathTarget, fileNameFromPath, formatFileSize, isImageFile } from '../utils/file';
-import { fileMentionLabel } from '../utils/fileMentions';
+import { fileMentionLabel, projectFileMentions } from '../utils/fileMentions';
 import { formatTokenCount } from '../utils/statsFormat';
 import { formatMessageTime } from '../utils/time';
 import { showToast } from '../utils/toast';
@@ -119,6 +121,8 @@ interface MessageItemProps {
   workdir?: string;
   shareToken?: string;
   footerActions?: React.ReactNode;
+  showSessionId?: boolean;
+  onReply?: (reply: MessageReplyTarget) => void;
   roundStartedAt?: number;
   roundFinishedAt?: number;
   navigationTarget?: boolean;
@@ -202,10 +206,51 @@ function resolveFilePath(filePath: string, workdir: string): string {
   return base + filePath;
 }
 
-function UserMessageContent({ message, footerActions, navigationTarget }: {
+function MessageSessionId({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation();
+  return <span className="message-session-id" title={t('chat.sessionIdTooltip', { id: sessionId })}>
+    sid: {sessionId.slice(-6)}
+  </span>;
+}
+
+export function MessageReplyPreview({ reply, provider, onCancel }: {
+  reply: MessageReplyTarget;
+  provider?: string;
+  onCancel?: () => void;
+}) {
+  const { t } = useTranslation();
+  return <div className="message-reply-preview" data-testid="message-reply-preview">
+    <Reply size={16} aria-hidden />
+    <div className="message-reply-preview-content">
+      <div>{t('groupChat.reply')}{provider && ` · ${provider}`} · <MessageSessionId sessionId={reply.sessionId} /></div>
+      <div className="message-reply-excerpt">{reply.quote || t('groupChat.quoted')}</div>
+    </div>
+    {onCancel && <button type="button" className="message-action-btn" title={t('chat.cancelReply')}
+      aria-label={t('chat.cancelReply')} onClick={onCancel}><X size={16} aria-hidden /></button>}
+  </div>;
+}
+
+function MessageReplyButton({ sessionId, message, onReply }: {
+  sessionId: string;
+  message: UserMessage | AssistantMessage;
+  onReply: (reply: MessageReplyTarget) => void;
+}) {
+  const { t } = useTranslation();
+  const label = t('groupChat.reply');
+  return <button type="button" className="message-action-btn" title={label} aria-label={label}
+    onClick={() => onReply({
+      sessionId,
+      messageId: message.id,
+      quote: [...projectFileMentions(message.content.trim()).text].slice(0, 500).join(''),
+    })}><Reply size={14} aria-hidden /></button>;
+}
+
+function UserMessageContent({ message, footerActions, navigationTarget, sessionId, onReply }: {
   message: UserMessage;
   footerActions?: React.ReactNode;
   navigationTarget?: boolean;
+  sessionId?: string;
+  onReply?: MessageItemProps['onReply'];
 }) {
   const { t } = useTranslation();
   const shareInfo = useContext(ShareInfoContext);
@@ -232,6 +277,9 @@ function UserMessageContent({ message, footerActions, navigationTarget }: {
       <div className="message-content">
         <div className="user-bubble-row">
           <div className="message-bubble user-bubble">
+            {message.reply && <div className="message-reply-excerpt user-reply-quote" title={message.reply.quote}>
+              {message.reply.quote || t('groupChat.quoted')}
+            </div>}
             {imageUrls && imageUrls.length > 0 && (
               <div className="user-message-images">
                 {imageUrls.map((url, i) => (
@@ -267,9 +315,12 @@ function UserMessageContent({ message, footerActions, navigationTarget }: {
         )}
         <div className="message-footer user-message-footer">
           {timeStr && <span className="message-timestamp">{timeStr}</span>}
-          {(content.trim() || footerActions || handoffPrompt) && <div className="message-footer-actions">
+          {sessionId && <MessageSessionId sessionId={sessionId} />}
+          {(content.trim() || footerActions || handoffPrompt || onReply) && <div className="message-footer-actions">
             {content.trim() && <CopyMessageButton content={content} />}
             {handoffPrompt && <HandoffPromptButton reference={handoffPrompt} />}
+            {sessionId && onReply && !message.pending && !isSending && !isSendFailed &&
+              <MessageReplyButton sessionId={sessionId} message={message} onReply={onReply} />}
             {footerActions}
           </div>}
         </div>
@@ -540,39 +591,42 @@ function ThinkingBlock({ message }: { message: AssistantMessage }) {
   );
 }
 
-function AssistantMessageContent({ message, showThinking, showReplyFooter, footerActions, roundStartedAt, roundFinishedAt }: {
+function AssistantMessageContent({ message, showThinking, showReplyFooter, footerActions, roundStartedAt, roundFinishedAt, sessionId, onReply }: {
   message: AssistantMessage;
   showThinking: boolean;
   showReplyFooter: boolean;
   footerActions?: React.ReactNode;
   roundStartedAt?: number;
   roundFinishedAt?: number;
+  sessionId?: string;
+  onReply?: MessageItemProps['onReply'];
 }) {
   const { t, i18n } = useTranslation();
   const isStreaming = message.status === MessageStatusEnum.Started;
   const text = message.content.trim();
-  const usage = message.roundUsage;
+  const usage = showReplyFooter ? message.roundUsage : undefined;
   const timeStr = formatMessageTime(message.createdAt);
   const copyText = [message.thinkingContent, message.content].filter(Boolean).join('\n\n');
   const bodyStartedAt = message.thinkingFinishedAt ?? (!message.thinkingContent ? message.startedAt ?? message.createdAt : undefined);
-  const hasCopyActions = !!text && !isStreaming;
+  const hasCopyActions = showReplyFooter && !!text && !isStreaming;
+  const canReply = !!sessionId && !!onReply && !!text && message.status === MessageStatusEnum.Finished;
   const tokenCount = usage?.totalTokens.toLocaleString(i18n.resolvedLanguage);
   const tokenTitle = usage && (usage.finishedAt == null
     ? t(usage.estimated ? 'chat.tokenUsageLocalLabel' : 'chat.tokenUsageVendorLabel', { count: tokenCount })
     : t(usage.estimated ? 'chat.roundTokensEstimatedHint' : 'chat.roundTokensReportedHint', { amount: tokenCount }));
 
-  const hasFooter = showReplyFooter && !!(text || usage || footerActions);
+  const hasFooter = (showReplyFooter && !!(text || usage || footerActions)) || (!!sessionId && !!text);
   if (!text && !(showThinking && message.thinkingContent) && !hasFooter) return null;
   const footer = hasFooter && (
     <div className="message-footer assistant-reply-meta">
       {isStreaming && <span className="thinking-indicator" />}
-      <DurationBadge
+      {showReplyFooter && <DurationBadge
         key={usage?.finishedAt != null ? usage.id : undefined}
         startedAt={usage?.startedAt ?? roundStartedAt ?? (text && (isStreaming || message.finishedAt != null) ? bodyStartedAt : undefined)}
         endedAt={usage?.finishedAt ?? (roundStartedAt != null ? roundFinishedAt : message.finishedAt)}
         variant="assistant"
         showIcon
-      />
+      />}
       {timeStr && <span className="message-timestamp">{timeStr}</span>}
       {usage && (
         <span
@@ -603,12 +657,14 @@ function AssistantMessageContent({ message, showThinking, showReplyFooter, foote
           {usage.tokensPerSecond.toLocaleString(i18n.resolvedLanguage)} tok/s
         </span>
       )}
-      {(hasCopyActions || footerActions) && (
+      {sessionId && <MessageSessionId sessionId={sessionId} />}
+      {(hasCopyActions || footerActions || canReply) && (
         <div className="message-footer-actions">
           {hasCopyActions && <>
             <SelectResponseTextButton content={message.content} />
             <CopyMessageButton content={copyText} />
           </>}
+          {sessionId && onReply && canReply && <MessageReplyButton sessionId={sessionId} message={message} onReply={onReply} />}
           {footerActions}
         </div>
       )}
@@ -1265,8 +1321,10 @@ function FileChip({ filePath, fileName, rawText, line, endLine, mention, explici
 
 export const MessageItem = memo(function MessageItem({
   message, showThinking = true, showReplyFooter = true, jobId, environmentId, workdir, shareToken, footerActions, roundStartedAt, roundFinishedAt,
-  toolDetails, navigationTarget,
+  toolDetails, navigationTarget, showSessionId, onReply,
 }: MessageItemProps) {
+  const sessionId = showSessionId ? message.sessionId : undefined;
+  const replyAction = message.sessionOrder ? onReply : undefined;
   const shareInfo = useMemo<ShareInfo | null>(
     () => (shareToken && jobId ? { shareToken, jobId } : null),
     [shareToken, jobId]
@@ -1292,10 +1350,12 @@ export const MessageItem = memo(function MessageItem({
       {(() => {
         switch (message.role) {
           case MessageRoleEnum.USER:
-            return <UserMessageContent message={message} footerActions={footerActions} navigationTarget={navigationTarget} />;
+            return <UserMessageContent message={message} footerActions={footerActions} navigationTarget={navigationTarget}
+              sessionId={sessionId} onReply={replyAction} />;
           case MessageRoleEnum.ASSISTANT:
             return <AssistantMessageContent message={message} showThinking={showThinking} footerActions={footerActions}
-              showReplyFooter={showReplyFooter} roundStartedAt={roundStartedAt} roundFinishedAt={roundFinishedAt} />;
+              showReplyFooter={showReplyFooter} roundStartedAt={roundStartedAt} roundFinishedAt={roundFinishedAt}
+              sessionId={sessionId} onReply={replyAction} />;
           case MessageRoleEnum.TOOL:
             return <ToolMessageContent message={message as ToolMessage} details={toolDetails} />;
           case MessageRoleEnum.SYSTEM:

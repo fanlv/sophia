@@ -344,18 +344,37 @@ struct ChatBubble: View, Equatable {
     /// 时间线内容区的可用宽度。作为显式入参而不是环境值传入，让它进入 `Equatable` 比较：
     /// 宽度只在旋转、分屏这类容器变化时才动，动了就该重排，稳定时不影响流式输出的短路。
     let contentWidth: CGFloat
+    let showSessionID: Bool
+    let onReply: (@MainActor @Sendable (ChatMessage) -> Void)?
+
+    init(message: ChatMessage, showThinking: Bool, showReplyFooter: Bool, contentWidth: CGFloat,
+         showSessionID: Bool = false, onReply: (@MainActor @Sendable (ChatMessage) -> Void)? = nil) {
+        self.message = message
+        self.showThinking = showThinking
+        self.showReplyFooter = showReplyFooter
+        self.contentWidth = contentWidth
+        self.showSessionID = showSessionID
+        self.onReply = onReply
+    }
+
+    nonisolated static func == (lhs: ChatBubble, rhs: ChatBubble) -> Bool {
+        lhs.message == rhs.message && lhs.showThinking == rhs.showThinking
+            && lhs.showReplyFooter == rhs.showReplyFooter && lhs.contentWidth == rhs.contentWidth
+            && lhs.showSessionID == rhs.showSessionID && (lhs.onReply == nil) == (rhs.onReply == nil)
+    }
 
     var body: some View {
         Group {
             switch message.kind {
             case .user:
-                UserMessageBubble(message: message, contentWidth: contentWidth) { EmptyView() }
+                UserMessageBubble(message: message, contentWidth: contentWidth, showSessionID: showSessionID) { replyButton }
             case .assistant:
                 AssistantMessageCard(
                     message: message,
                     showThinking: showThinking,
-                    showReplyFooter: showReplyFooter
-                ) { EmptyView() }
+                    showReplyFooter: showReplyFooter,
+                    showSessionID: showSessionID
+                ) { replyButton }
             case .thought:
                 ThoughtMessageCard(message: message)
             case .tool:
@@ -363,6 +382,20 @@ struct ChatBubble: View, Equatable {
             case .system:
                 centeredEvent
             }
+        }
+    }
+
+    @ViewBuilder
+    private var replyButton: some View {
+        if let onReply, message.sourceSessionID != nil, message.sessionOrder != nil,
+           message.isFinished, !message.isOptimistic, !message.isFailed,
+           message.kind == .user || !message.content.isEmpty || !message.imagePaths.isEmpty {
+            Button { onReply(message) } label: {
+                ChatFooterIcon(systemName: "arrowshape.turn.up.left")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("回复".localizedForApp)
+            .accessibilityIdentifier("chat-message-reply")
         }
     }
 
@@ -381,9 +414,37 @@ struct ChatBubble: View, Equatable {
     }
 }
 
+struct ChatSessionIDLabel: View {
+    let sessionID: String
+    @State private var showsSessionID = false
+
+    var body: some View {
+        Button { showsSessionID = true } label: {
+            Text(verbatim: "sid: \(sessionID.suffix(6))")
+                .font(.chat(.compact))
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(AppLanguage.localizedFormat("Session ID: %@", sessionID))
+        .accessibilityIdentifier("chat-message-session-id")
+        .popover(isPresented: $showsSessionID) {
+            Text(AppLanguage.localizedFormat("Session ID: %@", sessionID))
+                .font(.chat(.detail))
+                .textSelection(.enabled)
+                .padding(16)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 struct UserMessageBubble<FooterActions: View>: View {
     let message: ChatMessage
     let contentWidth: CGFloat
+    var showSessionID = false
     @ViewBuilder let footerActions: () -> FooterActions
     @State private var showsHandoffPrompt = false
 
@@ -396,6 +457,14 @@ struct UserMessageBubble<FooterActions: View>: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             VStack(alignment: .leading, spacing: 9) {
+                if let reply = message.reply {
+                    Text(reply.quote.isEmpty ? "引用的消息".localizedForApp : reply.quote)
+                        .font(.chat(.compact))
+                        .foregroundStyle(SophiaTheme.onAccent)
+                        .lineLimit(1)
+                        .padding(.leading, 6)
+                        .overlay(alignment: .leading) { Rectangle().fill(SophiaTheme.onAccent).frame(width: 2) }
+                }
                 ForEach(message.imagePaths, id: \.self) { path in
                     AuthenticatedMessageImage(path: path)
                 }
@@ -425,6 +494,9 @@ struct UserMessageBubble<FooterActions: View>: View {
                     Text(chatTimeLabel(timestamp))
                         .font(.chat(.compact))
                         .monospacedDigit()
+                }
+                if showSessionID, let sessionID = message.sourceSessionID {
+                    ChatSessionIDLabel(sessionID: sessionID)
                 }
                 WrappingHStack(spacing: 1, rowAlignment: .center) {
                     if !displayContent.isEmpty {
@@ -601,6 +673,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
     let showThinking: Bool
     var showReplyFooter = true
     var showsFooterWithoutBody = false
+    var showSessionID = false
     @ViewBuilder let footerActions: () -> FooterActions
 
     @Environment(\.locale) private var locale
@@ -652,6 +725,12 @@ struct AssistantMessageCard<FooterActions: View>: View {
             }
             if showReplyFooter, hasBody || message.roundUsage != nil || showsFooterWithoutBody {
                 replyFooter
+            } else if showSessionID, hasBody, let sessionID = message.sourceSessionID {
+                HStack(spacing: 4) {
+                    ChatSessionIDLabel(sessionID: sessionID)
+                    footerActions()
+                }
+                .foregroundStyle(SophiaTheme.secondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -669,7 +748,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
     }
 
     private var replyFooter: some View {
-        HStack(spacing: 4) {
+        WrappingHStack(spacing: 4, rowAlignment: .center) {
             if !message.isFinished {
                 StreamingDot(color: SophiaTheme.accent)
             }
@@ -710,6 +789,9 @@ struct AssistantMessageCard<FooterActions: View>: View {
                     .layoutPriority(2)
                     .accessibilityValue((estimated ? "按流式输出估算的模型生成速度" : "模型生成速度").localizedForApp)
                     .accessibilityIdentifier("chat-message-tokens-per-second")
+            }
+            if showSessionID, let sessionID = message.sourceSessionID {
+                ChatSessionIDLabel(sessionID: sessionID)
             }
             HStack(spacing: 0) {
                 if message.isFinished, !message.content.isEmpty {

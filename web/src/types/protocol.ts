@@ -58,6 +58,7 @@ export enum ToolCallStatusEnum {
 export interface BaseEvent {
   type: EventTypeEnum;
   sessionId: string;
+  sessionOrder?: number;
   runId: string;
   stepId?: string;
   timestamp: number;

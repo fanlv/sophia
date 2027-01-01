@@ -102,6 +102,18 @@ type MessagePage struct {
 	BoundaryEndOffset int64
 	BoundaryHash      string
 	HasMore           bool
+	boundaries        []messagePageBoundary
+}
+
+type messagePageBoundary struct {
+	line string
+	end  int64
+}
+
+// BoundaryAt anchors a cursor before a record even when it is inside the page.
+func (p *MessagePage) BoundaryAt(index int) (offset, end int64, hash string) {
+	boundary := p.boundaries[index]
+	return p.Offsets[index], boundary.end, hashMessagePageLine(boundary.line)
 }
 
 // Equal reports whether two fingerprints describe the same on-disk
@@ -328,6 +340,7 @@ func (r *chatContextRepo) LoadMessagePage(
 	}
 	messages := make([]*chatmessage.Message, 0, len(tail.Lines))
 	offsets := make([]int64, 0, len(tail.Lines))
+	boundaries := make([]messagePageBoundary, 0, len(tail.Lines))
 	for i, line := range tail.Lines {
 		if line == "" {
 			continue
@@ -339,8 +352,13 @@ func (r *chatContextRepo) LoadMessagePage(
 		}
 		messages = append(messages, &msg)
 		offsets = append(offsets, tail.LineOffsets[i])
+		end := tail.EndOffset
+		if i+1 < len(tail.Lines) {
+			end = tail.LineOffsets[i+1]
+		}
+		boundaries = append(boundaries, messagePageBoundary{line: line, end: end})
 	}
-	page := &MessagePage{Messages: messages, Offsets: offsets, StartOffset: tail.StartOffset, HasMore: tail.HasMore}
+	page := &MessagePage{Messages: messages, Offsets: offsets, StartOffset: tail.StartOffset, HasMore: tail.HasMore, boundaries: boundaries}
 	if len(tail.Lines) > 0 {
 		page.BoundaryHash = hashMessagePageLine(tail.Lines[0])
 		page.BoundaryEndOffset = tail.EndOffset
@@ -667,6 +685,9 @@ func (r *chatContextRepo) ReplacePlaceholderToolResult(ctx context.Context, tool
 		merged.Extra = map[string]any{}
 	}
 	if oldExtra != nil {
+		if order, ok := oldExtra[msgextra.KeySessionOrder]; ok {
+			merged.Extra[msgextra.KeySessionOrder] = order
+		}
 		if _, ok := merged.Extra[msgextra.KeyStartedAt]; !ok {
 			if v, ok := oldExtra[msgextra.KeyStartedAt]; ok {
 				merged.Extra[msgextra.KeyStartedAt] = v

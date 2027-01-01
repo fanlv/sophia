@@ -40,7 +40,7 @@ func TestJobInitialInteractiveConfigurationJSONRoundTrip(t *testing.T) {
 
 func TestJobDeepCopyIsIndependent(t *testing.T) {
 	assertDeepCopyFieldsCovered(t, reflect.TypeOf(Job{}), []string{
-		"SessionIDs", "GraphSessionIDs", "Progress", "ClientMessageReceipts", "CommandReceipts", "MessageQueue",
+		"SessionIDs", "SessionTimeline", "GraphSessionIDs", "Progress", "ClientMessageReceipts", "CommandReceipts", "MessageQueue",
 		"ActiveTaskPush", "TaskPushResults",
 	})
 	assertDeepCopyFieldsCovered(t, reflect.TypeOf(JobProgress{}), []string{"PersistWarnings"})
@@ -48,6 +48,7 @@ func TestJobDeepCopyIsIndependent(t *testing.T) {
 	orig := &Job{
 		ID:              "job-1",
 		SessionIDs:      []string{"session-1", "session-2"},
+		SessionTimeline: []string{"session-1", "session-2", "session-1"},
 		GraphSessionIDs: []string{"graph-session-1", "graph-session-2"},
 		Progress: &JobProgress{
 			LastError:       "original error",
@@ -84,6 +85,7 @@ func TestJobDeepCopyIsIndependent(t *testing.T) {
 	}
 
 	cp.SessionIDs[0] = "copy-session"
+	cp.SessionTimeline[0] = "copy-session"
 	cp.GraphSessionIDs[0] = "copy-graph-session"
 	cp.Progress.LastError = "copy error"
 	cp.Progress.PersistWarnings[0] = "copy warning"
@@ -101,6 +103,9 @@ func TestJobDeepCopyIsIndependent(t *testing.T) {
 
 	if orig.SessionIDs[0] != "session-1" {
 		t.Fatalf("orig SessionIDs mutated via copy: got %q", orig.SessionIDs[0])
+	}
+	if orig.SessionTimeline[0] != "session-1" {
+		t.Fatalf("orig SessionTimeline mutated via copy: got %q", orig.SessionTimeline[0])
 	}
 	if orig.GraphSessionIDs[0] != "graph-session-1" {
 		t.Fatalf("orig GraphSessionIDs mutated via copy: got %q", orig.GraphSessionIDs[0])

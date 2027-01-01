@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { ExecutionEnvironment } from '../api/executionEnvironments';
 import { useMessageListScrollbarGutter } from '../hooks/useMessageListScrollbarGutter';
 import { Message, MessageRoleEnum, type JobAgentIdentity } from '../types';
-import type { SessionMessageTarget } from '../types/message';
+import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
 import { createChatTimelineProjector, timelineTurnStart } from '../utils/chatTimeline';
 import { focusTimelineRow } from '../utils/chatTimelineScroll';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
@@ -21,6 +21,7 @@ interface MessageListProps {
   /** Preparation label before there is model output. */
   loadingLabel?: string;
   onSendMessage?: (message: string, imageUrls?: string[]) => void;
+  onReply?: (reply: MessageReplyTarget) => void;
   aiProviderIconUrl?: string;
   aiProviderDisplayName?: string;
   resolveAIProviderForSession?: (sessionId?: string) => { iconUrl?: string; displayName?: string; modelName?: string; thoughtLevelName?: string };
@@ -129,6 +130,7 @@ export function MessageList({
   isLoading,
   loadingLabel,
   onSendMessage,
+  onReply,
   aiProviderIconUrl,
   aiProviderDisplayName,
   resolveAIProviderForSession,
@@ -270,14 +272,13 @@ export function MessageList({
   }, [messages]);
 
   const markFollowing = useCallback(() => {
-    if (userScrolledUpRef.current) setTimelineWindow({ contextKey: scrollContextKey });
     userScrolledUpRef.current = false;
     browsingFingerprintRef.current = null;
     hasPendingNewMessagesRef.current = false;
     pendingPrependAnchorRef.current = null;
     if (earlierPageRequestRef.current) earlierPageRequestRef.current.anchor = null;
     setScrollUiVersion((v) => v + 1);
-  }, [scrollContextKey]);
+  }, []);
 
   const beginBrowsing = useCallback(() => {
     if (userScrolledUpRef.current) return;
@@ -721,6 +722,7 @@ export function MessageList({
                   </div>
                 )}
                 <MessageItem message={message} showThinking={row.showThinking} jobId={jobId}
+                  showSessionId onReply={onReply}
                   workdir={message.workdir || (session && session.workdir) || workdir}
                   environmentId={message.environmentId || (session && session.environmentId) || environmentId} shareToken={shareToken}
                   showReplyFooter={row.showReplyFooter} roundStartedAt={row.roundElapsed?.startedAt} roundFinishedAt={row.roundElapsed?.finishedAt}

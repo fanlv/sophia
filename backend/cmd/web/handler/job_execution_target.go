@@ -23,8 +23,8 @@ func initialJobTarget(j *model.Job) jobExecutionTarget {
 
 func (h *Handler) jobTarget(j *model.Job, sessionID string) jobExecutionTarget {
 	target := initialJobTarget(j)
-	if sessionID == "" && j.Mode == model.JobModeInteractive && len(j.SessionIDs) > 0 {
-		sessionID = j.SessionIDs[len(j.SessionIDs)-1]
+	if sessionID == "" && j.Mode == model.JobModeInteractive {
+		sessionID = j.LatestSessionID()
 	}
 	if sessionID != "" {
 		if session, ok := h.lookupSession(sessionID); ok {
@@ -50,6 +50,9 @@ func (t jobExecutionTarget) sameLocation(other jobExecutionTarget) bool {
 
 func (h *Handler) requestedJobTarget(ctx context.Context, j *model.Job, req *model.JobMessageRequest) (jobExecutionTarget, jobExecutionTarget, error) {
 	sessionID := ""
+	if req.ResumeSession {
+		sessionID = req.SessionID
+	}
 	if j.Mode != model.JobModeInteractive {
 		if req.EnvironmentID != "" || req.Workdir != "" {
 			return jobExecutionTarget{}, jobExecutionTarget{}, fmt.Errorf("only interactive jobs can change their execution environment")

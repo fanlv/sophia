@@ -208,6 +208,7 @@ type SendMessageOptions struct {
 	// SessionID may be resolved from the Job's latest session and can therefore
 	// change between an original delivery and a later retry.
 	IdempotencySessionID string
+	ResumeSession        bool
 	ClientMessageID      string
 	ActorID              string
 	Messages             []*chatmessage.Message

@@ -27,7 +27,24 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 	if messages == nil {
 		messages = []*chatmessage.Message{chatmessage.UserMessage(msg)}
 	}
-	if opts != nil && (clientMessageID != "" || opts.IdempotencySessionID != "") {
+	s.mu.RLock()
+	runStartedAt := job.StartedAt
+	var sessionOrder, transcriptOrder int
+	var previousSessionID string
+	if opts != nil && job.Mode == model.JobModeInteractive {
+		sessions := job.OrderedSessions()
+		if n := len(sessions); n > 0 && sessions[n-1] == sessionID {
+			sessionOrder = n
+			if len(job.SessionTimeline) > 0 {
+				transcriptOrder = n
+			}
+			if opts.SessionID == "" && n > 1 {
+				previousSessionID = sessions[n-2]
+			}
+		}
+	}
+	s.mu.RUnlock()
+	if opts != nil && (clientMessageID != "" || opts.IdempotencySessionID != "" || transcriptOrder != 0) {
 		// A redelivery may still be hashing the original messages while this
 		// turn updates the token cache or the source of a quoted reply.
 		messages = slices.Clone(messages)
@@ -41,6 +58,12 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 				local.Extra[msgextra.KeyReplyTo] != nil && local.Extra[msgextra.KeyReplyToSessionID] == nil {
 				local.Extra[msgextra.KeyReplyToSessionID] = opts.IdempotencySessionID
 			}
+			if transcriptOrder != 0 {
+				if local.Extra == nil {
+					local.Extra = make(map[string]any)
+				}
+				local.Extra[msgextra.KeySessionOrder] = transcriptOrder
+			}
 			messages[i] = &local
 		}
 	}
@@ -48,22 +71,15 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 	// An interactive send treats RUN_STARTED as the run's semantic boundary
 	// used by the UI for per-round duration. It MUST share the same clock read
 	// as the persisted job.StartedAt to keep live vs reload consistent.
-	s.mu.RLock()
-	runStartedAt := job.StartedAt
-	var previousSessionID string
-	if opts != nil && opts.SessionID == "" && job.Mode == model.JobModeInteractive &&
-		len(job.SessionIDs) > 1 && job.SessionIDs[len(job.SessionIDs)-1] == sessionID {
-		previousSessionID = job.SessionIDs[len(job.SessionIDs)-2]
-	}
-	s.mu.RUnlock()
 	if runStartedAt <= 0 {
 		runStartedAt = s.nowMillis()
 	}
 	handler.roundStartedAt = runStartedAt
+	handler.sessionOrder = sessionOrder
 	started := &model.RunStartedEvent{
 		BaseEvent: model.BaseEvent{
 			Type: model.EventTypeRunStarted, JobID: job.ID,
-			SessionID: sessionID, RunID: handler.runID,
+			SessionID: sessionID, SessionOrder: sessionOrder, RunID: handler.runID,
 			Timestamp: runStartedAt,
 		},
 		ClientMessageID: clientMessageID,
@@ -111,7 +127,7 @@ func (s *serviceImpl) executeAIProviderTurn(ctx context.Context, job *model.Job,
 		s.Publish(job.ID, &model.CustomEvent{
 			BaseEvent: model.BaseEvent{
 				Type: model.EventTypeCustom, JobID: job.ID,
-				SessionID: sessionID, RunID: handler.runID, Timestamp: usage.FinishedAt,
+				SessionID: sessionID, SessionOrder: sessionOrder, RunID: handler.runID, Timestamp: usage.FinishedAt,
 			},
 			Name:  model.CustomNameRoundUsage,
 			Value: map[string]any{"roundUsage": usage},

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, KeyboardEvent } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AIProviderInfo, FileAttachment } from '../types';
+import type { MessageReplyTarget } from '../types/message';
 import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
 import { FileMention } from './FileMention';
 import { SlashFloater } from './SlashCompletion';
@@ -25,10 +26,14 @@ import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 import type { QueuedMessage } from '../hooks/useJobChat';
 import { formatMessageTime } from '../utils/time';
+import { MessageReplyPreview } from './MessageItem';
 
 interface ChatInputProps {
   onSend: (message: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => void;
   onStop?: () => void;
+  reply?: MessageReplyTarget;
+  replyProvider?: string;
+  onCancelReply?: () => void;
   isLoading: boolean;
   disabled?: boolean;
   sendDisabled?: boolean;
@@ -84,6 +89,9 @@ interface ChatInputProps {
 export function ChatInput({
   onSend,
   onStop,
+  reply,
+  replyProvider,
+  onCancelReply,
   isLoading,
   disabled = false,
   sendDisabled = false,
@@ -147,6 +155,12 @@ export function ChatInput({
   const isMobile = useIsMobile();
   const isTabletLayout = useIsMobile(1024);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!reply) return;
+    const input = textareaRef.current;
+    input?.focus({ preventScroll: true });
+    if (input) input.setSelectionRange(input.value.length, input.value.length);
+  }, [reply]);
   const [tabletBottomGap, setTabletBottomGap] = useState(0);
 
   const handleAttachmentUploaded = useCallback((attachment: UploadedAttachment) => {
@@ -277,7 +291,7 @@ export function ChatInput({
       return;
     }
     if (isLoading && !canQueue) return;
-    if (isLoading && isKnownCommand(input) && !isReadOnlyCommand(input)) {
+    if (isLoading && !reply && isKnownCommand(input) && !isReadOnlyCommand(input)) {
       showToast(t('chat.commandUnavailableWhileRunning'));
       return;
     }
@@ -494,6 +508,7 @@ export function ChatInput({
       <div
         className={`chat-input-wrapper${isDraggingAttachment ? ' attachment-drag-active' : ''}`}
       >
+        {reply && <MessageReplyPreview reply={reply} provider={replyProvider} onCancel={onCancelReply} />}
         {isDraggingAttachment && (
           <div className="attachment-drop-overlay" data-testid="attachment-drop-overlay">
             {t('chat.dropAttachment')}

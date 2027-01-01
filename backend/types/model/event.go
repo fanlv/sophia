@@ -61,12 +61,13 @@ const (
 )
 
 type BaseEvent struct {
-	Type      EventType      `json:"type"`
-	SessionID string         `json:"sessionId"`
-	RunID     string         `json:"runId"`
-	StepID    string         `json:"stepId,omitempty"`
-	Timestamp int64          `json:"timestamp"`
-	External  map[string]any `json:"external,omitempty"`
+	Type         EventType      `json:"type"`
+	SessionID    string         `json:"sessionId"`
+	SessionOrder int            `json:"sessionOrder,omitempty"`
+	RunID        string         `json:"runId"`
+	StepID       string         `json:"stepId,omitempty"`
+	Timestamp    int64          `json:"timestamp"`
+	External     map[string]any `json:"external,omitempty"`
 
 	JobID string `json:"jobId,omitempty"`
 }

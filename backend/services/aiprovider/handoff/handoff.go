@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanlv/sophia/backend/services/session"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/msgextra"
@@ -43,6 +44,7 @@ type historyMessage struct {
 	role          chatmessage.Role
 	text          string
 	turnStartedAt int64
+	sessionOrder  int
 	targets       [2]*replyTarget
 }
 
@@ -66,7 +68,8 @@ func LoadPrompt(ctx context.Context, transcripts TranscriptReader, job *model.Jo
 			}
 		}
 	}
-	history, err := loadHistory(ctx, transcripts, job, job.SessionIDs[:index], targets, prepareInput)
+	targetOrder := slices.Index(job.SessionTimeline, targetSessionID) + 1
+	history, err := loadHistory(ctx, transcripts, job, job.SessionIDs[:index], targetOrder, targets, prepareInput)
 	if err != nil {
 		return "", err
 	}
@@ -136,7 +139,7 @@ func currentInputs(messages []*chatmessage.Message) ([]userInput, map[transcript
 }
 
 func loadHistory(ctx context.Context, transcripts TranscriptReader, job *model.Job, sessionIDs []string,
-	targets map[transcriptReference]*replyTarget, prepareInput PrepareInput,
+	targetOrder int, targets map[transcriptReference]*replyTarget, prepareInput PrepareInput,
 ) ([]historyMessage, error) {
 	var history []historyMessage
 	for _, sourceID := range sessionIDs {
@@ -148,13 +151,18 @@ func loadHistory(ctx context.Context, transcripts TranscriptReader, job *model.J
 			return nil, fmt.Errorf("load AI Provider handoff from session %q: %w", sourceID, err)
 		}
 		var turnStartedAt int64
+		firstOrder := slices.Index(job.SessionTimeline, sourceID) + 1
 		turnTarget := targets[transcriptReference{sourceID, model.GroupChatReplyID(sourceID, "")}]
 		for position, message := range messages {
 			if message == nil || (message.Role != chatmessage.User && message.Role != chatmessage.Assistant) {
 				continue
 			}
+			order := cmp.Or(int(session.HistoryInt64(message.Extra[msgextra.KeySessionOrder])), firstOrder)
+			if targetOrder > 0 && order >= targetOrder {
+				continue
+			}
 			id := message.TranscriptID(sourceID, int64(position))
-			entry := historyMessage{role: message.Role}
+			entry := historyMessage{role: message.Role, sessionOrder: order}
 			entry.targets[0] = targets[transcriptReference{sourceID, id}]
 			if message.Role == chatmessage.User {
 				turnTarget = targets[transcriptReference{sourceID, model.GroupChatReplyID(sourceID, id)}]
@@ -182,9 +190,9 @@ func loadHistory(ctx context.Context, transcripts TranscriptReader, job *model.J
 			history = append(history, entry)
 		}
 	}
-	// Older Jobs may have turns in a previously resumed session. Order them
-	// by turn time when every turn has a timestamp, preserving order within a turn.
-	if !slices.ContainsFunc(history, func(m historyMessage) bool { return m.turnStartedAt <= 0 }) {
+	if targetOrder > 0 {
+		slices.SortStableFunc(history, func(a, b historyMessage) int { return cmp.Compare(a.sessionOrder, b.sessionOrder) })
+	} else if !slices.ContainsFunc(history, func(m historyMessage) bool { return m.turnStartedAt <= 0 }) {
 		slices.SortStableFunc(history, func(a, b historyMessage) int { return cmp.Compare(a.turnStartedAt, b.turnStartedAt) })
 	}
 	return history, nil

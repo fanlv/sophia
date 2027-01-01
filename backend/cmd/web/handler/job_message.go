@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,14 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 		httputil.NotFound(c, "session not found for job")
 		return
 	}
+	if req.ResumeSession {
+		if j.Mode != model.JobModeInteractive || req.SessionID == "" || !slices.Contains(j.SessionIDs, req.SessionID) ||
+			req.EnvironmentID != "" || req.Workdir != "" || req.AIProviderType != "" || req.ModelID != "" || req.ACPMode != "" || req.ACPThoughtLevel != "" {
+			httputil.BadRequest(c, "resuming a session requires an interactive session ID and uses that session's execution settings")
+			return
+		}
+		req.BypassCommand = true
+	}
 	if principal, _ := CurrentPrincipal(c); auth.IsChatOnly(principal) {
 		environmentID, err := h.chatJobEnvironment(principal, j)
 		if err != nil {
@@ -92,8 +101,10 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 			continue
 		}
 		quotedSessionID := firstNonEmptyString(message.ReplyToSessionID, req.SessionID)
-		if !j.AppearsInGroupChat() || quotedSessionID == "" || message.ReplyTo == "" || len(message.Quote) > 4096 {
-			httputil.BadRequest(c, "a quoted reply requires a group chat session, a message ID and a quote of at most 4096 bytes")
+		canQuote := j.AppearsInGroupChat() || req.ResumeSession
+		if !canQuote || quotedSessionID == "" || message.ReplyTo == "" || len(message.Quote) > 4096 ||
+			(req.ResumeSession && quotedSessionID != req.SessionID) {
+			httputil.BadRequest(c, "a quoted reply requires an eligible session, a message ID and a quote of at most 4096 bytes")
 			return
 		}
 		if !j.HasSession(quotedSessionID) {
@@ -357,6 +368,7 @@ func (h *Handler) prepareQueuedJobMessage(ctx context.Context, j *model.Job, req
 	}
 	queued := model.QueuedJobMessage{
 		ID: req.ClientMessageID, Messages: req.Messages, SessionID: req.SessionID,
+		ResumeSession:  req.ResumeSession,
 		AIProviderType: req.AIProviderType,
 		EnvironmentID:  req.EnvironmentID, Workdir: req.Workdir,
 		TargetEnvironmentID: target.environmentID, TargetWorkdir: target.workdir,
@@ -531,7 +543,7 @@ func (h *Handler) resolveJobMessageTarget(
 		return "", nil, err
 	}
 	provider := req.AIProviderType
-	if j.Mode == model.JobModeInteractive && req.SessionID != "" {
+	if j.Mode == model.JobModeInteractive && req.SessionID != "" && !req.ResumeSession {
 		latestSessionID, _ := h.resolveSessionID(j, "")
 		// Older clients send a quoted reply's sessionId as the execution target.
 		// Use its provider as the default for that reply, and continue from the
@@ -726,6 +738,7 @@ func (h *Handler) prepareIdempotencyOptions(req *model.JobMessageRequest) *job.S
 	}
 	return &job.SendMessageOptions{
 		IdempotencySessionID: req.SessionID,
+		ResumeSession:        req.ResumeSession,
 		ClientMessageID:      req.ClientMessageID,
 		Messages:             msgs,
 		EnvironmentID:        req.EnvironmentID,
@@ -769,10 +782,7 @@ func (h *Handler) resolveSessionID(j *model.Job, reqSessionID string) (string, e
 		}
 		return "", fmt.Errorf("session %s does not belong to job %s", reqSessionID, j.ID)
 	}
-	if len(j.SessionIDs) > 0 {
-		return j.SessionIDs[len(j.SessionIDs)-1], nil
-	}
-	return "", nil
+	return j.LatestSessionID(), nil
 }
 
 // maybeUpdateSessionModel updates the session's model only when modelID differs.

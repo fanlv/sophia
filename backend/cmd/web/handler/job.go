@@ -418,6 +418,7 @@ func (h *Handler) JobGet(ctx context.Context, c *app.RequestContext) {
 			TotalTurnDurationMs: job.TotalTurnDurationMs,
 			GraphRunID:          job.GraphRunID,
 			SessionIDs:          append([]string(nil), job.SessionIDs...),
+			SessionTimeline:     append([]string(nil), job.SessionTimeline...),
 			LastRunOutcome:      job.LastRunOutcome,
 			LastEventSeq:        lastSeq,
 			ServerTime:          time.Now().UnixMilli(),

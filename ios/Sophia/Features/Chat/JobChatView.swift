@@ -91,6 +91,8 @@ struct JobChatView<HomeActions: View>: View {
     @State private var initialDetail: JobDetail?
 
     @State private var draft = ""
+    @State private var reply: ChatMessageReply?
+    @FocusState private var chatOnlyComposerFocused: Bool
     @State private var restoredPersistentDraftJobID: String?
     @State private var pendingAttachments: [PendingUpload] = []
     @State private var attachmentImportCount = 0
@@ -280,6 +282,7 @@ struct JobChatView<HomeActions: View>: View {
             guard let restored = chat.restoreDraft else { return }
             draft = restored.text
             pendingAttachments = restored.attachments
+            reply = restored.reply
         }
         .onChange(of: chat.authoritativeTitleVersion) { _, _ in
             appModel.synchronizeJobTitle(
@@ -695,7 +698,9 @@ struct JobChatView<HomeActions: View>: View {
                                                     message: message,
                                                     showThinking: showThinking,
                                                     showReplyFooter: showReplyFooter,
-                                                    contentWidth: timelineContentWidth
+                                                    contentWidth: timelineContentWidth,
+                                                    showSessionID: true,
+                                                    onReply: canReplyToMessage ? selectReply : nil
                                                 )
                                                 .equatable()
                                                 .environment(\.chatMarkdownWorkdir, message.workdir ?? agentWorkdir)
@@ -996,9 +1001,11 @@ struct JobChatView<HomeActions: View>: View {
                 chatErrorButton(error, summary: "对话错误")
             }
             serverQueuePanel
+            replyPreview
             HStack(alignment: .bottom, spacing: 10) {
                 TextField("输入消息", text: $draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
+                    .focused($chatOnlyComposerFocused)
                     .lineLimit(1...5)
                     .accessibilityIdentifier("chat-only-composer")
                 if chat.isRunning {
@@ -1011,9 +1018,10 @@ struct JobChatView<HomeActions: View>: View {
                     .accessibilityIdentifier("chat-stop")
                 } else {
                     Button {
-                        guard chat.enqueueDraft(text: draft, attachments: []) != nil else { return }
+                        guard chat.enqueueDraft(text: draft, attachments: [], reply: reply) != nil else { return }
                         followBottomRequests &+= 1
                         draft = ""
+                        reply = nil
                     } label: {
                         ChatComposerActionIcon(icon: "arrow.up", foreground: SophiaTheme.onAccent,
                                                background: disabled ? SophiaTheme.elevated : SophiaTheme.accent, weight: .bold)
@@ -1026,6 +1034,51 @@ struct JobChatView<HomeActions: View>: View {
             }
         }
         .chatComposerDock()
+    }
+
+    private var canReplyToMessage: Bool {
+        route.summary.mode != "graph" && (appModel.isChatOnly || appModel.can("job.execute"))
+    }
+
+    private func selectReply(_ message: ChatMessage) {
+        guard let sessionID = message.sourceSessionID else { return }
+        let content = ChatComposerReferences(message.content).display.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = ChatMessageReply(
+            messageID: message.id, sessionID: sessionID,
+            quote: String(String.UnicodeScalarView(content.unicodeScalars.prefix(500))),
+            environmentID: message.environmentID, workdir: message.workdir
+        )
+        reply = target
+        Task { @MainActor in
+            guard reply == target else { return }
+            if appModel.isChatOnly { chatOnlyComposerFocused = true }
+            else { composerFocused = true }
+        }
+    }
+
+    @ViewBuilder
+    private var replyPreview: some View {
+        if let reply {
+            HStack(spacing: 8) {
+                Image(systemName: "arrowshape.turn.up.left")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("回复".localizedForApp)
+                    Text(reply.quote.isEmpty ? "引用的消息".localizedForApp : reply.quote)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ChatSessionIDLabel(sessionID: reply.sessionID)
+                Button { self.reply = nil } label: {
+                    ChatFooterIcon(systemName: "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("取消回复".localizedForApp)
+                .accessibilityIdentifier("chat-cancel-reply")
+            }
+            .font(.chat(.compact))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .accessibilityIdentifier("chat-reply-preview")
+        }
     }
 
     private var composer: some View {
@@ -1060,6 +1113,7 @@ struct JobChatView<HomeActions: View>: View {
             serverQueuePanel
 
             ChatComposerCard {
+                replyPreview
                 ChatPendingAttachmentStrip(
                     uploads: uploads,
                     dismissKeyboard: { composerFocused = false },
@@ -1073,11 +1127,13 @@ struct JobChatView<HomeActions: View>: View {
 
                 ChatComposerInput(
                     placeholder: "输入消息，用 # 引用文件", text: $draft, focus: $composerFocused,
-                    workdir: composerWorkdir, environmentID: composerEnvironmentID, jobID: changesEnvironment ? nil : route.summary.id
+                    workdir: reply == nil ? composerWorkdir : reply?.workdir,
+                    environmentID: reply?.environmentID ?? composerEnvironmentID,
+                    jobID: changesEnvironment && reply == nil ? nil : route.summary.id
                 )
 
                 ChatComposerToolbar {
-                    if route.summary.mode != "graph", appModel.can("job.execute") {
+                    if reply == nil, route.summary.mode != "graph", appModel.can("job.execute") {
                         ChatExecutionEnvironmentControls(
                             environments: environments,
                             selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
@@ -1085,13 +1141,13 @@ struct JobChatView<HomeActions: View>: View {
                         )
                         .disabled(chat.loading || changingACPConfiguration)
                     }
-                    composerContext
+                    if reply == nil { composerContext }
 
                     if appModel.can("stats.read") {
-                        SystemResourcesCard(environmentID: composerEnvironmentID, placement: .composer)
+                        SystemResourcesCard(environmentID: reply?.environmentID ?? composerEnvironmentID, placement: .composer)
                     }
 
-                    composerAIProviderUsage
+                    if reply == nil { composerAIProviderUsage }
 
                     ChatComposerHistoryButton {
                         composerFocused = false
@@ -1218,10 +1274,8 @@ struct JobChatView<HomeActions: View>: View {
 
     private var sendDisabled: Bool {
         chat.loading
-            || aiProviderSendDisabled
-            || changingACPConfiguration
+            || (reply == nil && (aiProviderSendDisabled || changingACPConfiguration || (workdirLookup != nil && composerWorkdir == nil)))
             || isImportingAttachments
-            || (workdirLookup != nil && composerWorkdir == nil)
             || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.all.isEmpty)
     }
 
@@ -1803,7 +1857,8 @@ struct JobChatView<HomeActions: View>: View {
         let submittedImports = appModel.importedChatAttachments
         let attachments = pendingAttachments + submittedImports
         guard !sendDisabled else { return }
-        guard !ChatComposerReferences(text).files.contains(where: { $0.environmentID != composerEnvironmentID }) else {
+        let targetEnvironment = reply?.environmentID ?? composerEnvironmentID
+        guard !ChatComposerReferences(text).files.contains(where: { $0.environmentID != targetEnvironment }) else {
             appModel.present(APIError(summary: "请重新引用文件", detail: "文件来自其他执行环境，请重新引用或作为附件发送。".localizedForApp))
             return
         }
@@ -1820,13 +1875,15 @@ struct JobChatView<HomeActions: View>: View {
         let configuration = changesEnvironment ? selectedAIProvider.map {
             DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
         } : nil
-        guard chat.enqueueDraft(text: text, attachments: attachments, executionTarget: execution, providerConfiguration: configuration) != nil else { return }
+        guard chat.enqueueDraft(text: text, attachments: attachments, executionTarget: execution,
+                                providerConfiguration: configuration, reply: reply) != nil else { return }
         appModel.consumeImportedChatAttachments(submittedImports)
         appModel.beginOptimisticJobExecution(id: route.summary.id, fallback: route.summary)
         appModel.clearJobConversationDraft(jobID: route.summary.id)
         // 发送就是“我不看历史了”，恢复跟随并回到底部。
         followBottomRequests &+= 1
         draft = ""
+        reply = nil
         pendingAttachments = []
     }
 
@@ -1834,6 +1891,7 @@ struct JobChatView<HomeActions: View>: View {
         let jobID = route.summary.id
         guard restoredPersistentDraftJobID != jobID else { return }
         draftEnvironment = nil
+        reply = nil
         pendingAttachments = []
         draft = appModel.jobConversationDraft(jobID: jobID)
         restoredPersistentDraftJobID = jobID

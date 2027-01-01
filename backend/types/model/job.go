@@ -91,6 +91,7 @@ type QueuedJobMessage struct {
 	ID                  string             `json:"id"`
 	Messages            []RequestMessage   `json:"messages"`
 	SessionID           string             `json:"sessionId,omitempty"`
+	ResumeSession       bool               `json:"resumeSession,omitempty"`
 	AIProviderType      string             `json:"aiProviderType,omitempty"`
 	AIProviderID        string             `json:"aiProviderId,omitempty"`
 	AIProviderRevision  string             `json:"aiProviderRevision,omitempty"`
@@ -113,13 +114,14 @@ type QueuedJobMessage struct {
 }
 
 type MessageQueueSnapshot struct {
-	JobID        string             `json:"jobId"`
-	Version      int64              `json:"version"`
-	Paused       bool               `json:"paused"`
-	PauseReason  string             `json:"pauseReason,omitempty"`
-	WillContinue bool               `json:"willContinue"`
-	Active       *QueuedJobMessage  `json:"active,omitempty"`
-	Items        []QueuedJobMessage `json:"items"`
+	JobID           string             `json:"jobId"`
+	Version         int64              `json:"version"`
+	Paused          bool               `json:"paused"`
+	PauseReason     string             `json:"pauseReason,omitempty"`
+	WillContinue    bool               `json:"willContinue"`
+	Active          *QueuedJobMessage  `json:"active,omitempty"`
+	ActiveStartedAt int64              `json:"activeStartedAt,omitempty"`
+	Items           []QueuedJobMessage `json:"items"`
 }
 
 func QueuedMessageEnvironment(j *Job, message QueuedJobMessage) string {
@@ -157,7 +159,7 @@ type CommandReceipt struct {
 //
 // Run-owned (written by the run goroutine):
 //
-//	Status, StartedAt, FinishedAt, GraphRunID, Progress, SessionIDs
+//	Status, StartedAt, FinishedAt, GraphRunID, Progress, SessionIDs, SessionTimeline
 //
 // Creation-initialized and service-maintained state:
 //
@@ -214,11 +216,12 @@ type Job struct {
 	GraphRunID          string         `json:"graphRunId,omitempty"`
 	GraphStatus         GraphRunStatus `json:"graphStatus,omitempty"`
 	SessionIDs          []string       `json:"sessionIds"`
+	// SessionTimeline records session switches once an interactive Job returns
+	// to a previously used session. Unlike SessionIDs it can contain repeats.
+	SessionTimeline []string `json:"sessionTimeline,omitempty"`
 	// GraphSessionIDs lists the sessions opened by AI Provider nodes of this job's
 	// graph run, kept separate from SessionIDs so they never pollute the
-	// linear chat/archive semantics of SessionIDs (e.g. the
-	// "last entry is the active session" assumption in resolveSessionID, or
-	// SessionCount = len(SessionIDs)). It exists purely as an authorization
+	// interactive conversation order or the session count. It is an authorization
 	// whitelist: an interactive message may target any session in here so a
 	// user can keep chatting in a finished graph node's session after the run
 	// stops. Graph nodes run concurrently, so order here is non-linear and must
@@ -281,6 +284,24 @@ func (j *Job) HasSession(id string) bool {
 	return id != "" && (slices.Contains(j.SessionIDs, id) || slices.Contains(j.GraphSessionIDs, id))
 }
 
+func (j *Job) OrderedSessions() []string {
+	if len(j.SessionTimeline) != 0 {
+		return j.SessionTimeline
+	}
+	if slices.Contains(j.SessionIDs, "") {
+		return slices.DeleteFunc(slices.Clone(j.SessionIDs), func(id string) bool { return id == "" })
+	}
+	return j.SessionIDs
+}
+
+func (j *Job) LatestSessionID() string {
+	sessions := j.OrderedSessions()
+	if len(sessions) == 0 {
+		return ""
+	}
+	return sessions[len(sessions)-1]
+}
+
 // SessionOverrides carries optional AI Provider/model overrides for session creation.
 // Zero/empty values mean "use job-level defaults".
 type SessionOverrides struct {
@@ -331,6 +352,7 @@ func (j *Job) DeepCopy() *Job {
 		cp.ActiveTaskPush = &active
 	}
 	cp.TaskPushResults = slices.Clone(j.TaskPushResults)
+	cp.SessionTimeline = slices.Clone(j.SessionTimeline)
 
 	// SessionIDs
 	if len(j.SessionIDs) > 0 {

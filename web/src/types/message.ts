@@ -7,6 +7,7 @@ interface BaseMessage {
   status: MessageStatusEnum;
   content: string;
   sessionId?: string;
+  sessionOrder?: number;
   environmentId?: string;
   workdir?: string;
   clientMessageId?: string;
@@ -66,6 +67,7 @@ export interface UserMessage extends BaseMessage {
   handoffPrompt?: HandoffPromptReference;
   providerHandoff?: AIProviderHandoff;
   environmentHandoff?: ExecutionEnvironmentHandoff;
+  reply?: MessageReplyTarget;
   // True for the script of a Graph Shell node's display session. Rendered as
   // preformatted text (not markdown) so newlines and shell syntax survive.
   isShellOutput?: boolean;
@@ -121,6 +123,10 @@ export type Message = UserMessage | AssistantMessage | ToolMessage | SystemMessa
 export interface SessionMessageTarget {
   sessionId: string;
   messageId: string;
+}
+
+export interface MessageReplyTarget extends SessionMessageTarget {
+  quote: string;
 }
 
 export interface TimerJobReference {

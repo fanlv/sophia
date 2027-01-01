@@ -489,6 +489,7 @@ type jobRunStateSnapshot struct {
 	TotalTurnDurationMs     int64
 	TurnDurationPending     bool
 	SessionIDs              []string
+	SessionTimeline         []string
 	Progress                *model.JobProgress
 	LastRunOutcome          model.RunOutcome
 	ActiveClientMessageID   string
@@ -511,6 +512,7 @@ func snapshotRunStateLocked(job *model.Job) jobRunStateSnapshot {
 		TotalTurnDurationMs:     cp.TotalTurnDurationMs,
 		TurnDurationPending:     cp.TurnDurationPending,
 		SessionIDs:              cp.SessionIDs,
+		SessionTimeline:         cp.SessionTimeline,
 		Progress:                cp.Progress,
 		LastRunOutcome:          cp.LastRunOutcome,
 		ActiveClientMessageID:   cp.ActiveClientMessageID,
@@ -532,6 +534,7 @@ func restoreRunStateLocked(job *model.Job, snap jobRunStateSnapshot) {
 	job.TotalTurnDurationMs = snap.TotalTurnDurationMs
 	job.TurnDurationPending = snap.TurnDurationPending
 	job.SessionIDs = snap.SessionIDs
+	job.SessionTimeline = snap.SessionTimeline
 	job.Progress = snap.Progress
 	job.LastRunOutcome = snap.LastRunOutcome
 	job.ActiveClientMessageID = snap.ActiveClientMessageID

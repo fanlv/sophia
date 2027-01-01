@@ -7,11 +7,12 @@ import { useJobChat } from '../hooks/useJobChat';
 import { useJobList } from '../hooks/useJobList';
 import { useLocalComposerDraft } from '../hooks/useLocalComposerDraft';
 import type { AgentSummary } from '../types';
-import type { SessionMessageTarget } from '../types/message';
+import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
 import { claimJobCreateIntent, clearJobCreateIntent } from '../utils/jobCreateIntent';
 import { getJobIdFromUrl, getMessageTargetFromUrl } from '../utils/appRoute';
 import { ServerClockProvider } from '../contexts/ServerClock';
 import { MessageList } from './MessageList';
+import { MessageReplyPreview } from './MessageItem';
 import { ManusPanel } from './ManusPanel';
 import { SessionSearch } from './SessionSearch';
 import './ChatOnlyApp.css';
@@ -136,7 +137,9 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
   const chat = useJobChat({ existingJobId: jobID });
   const draftKey = `quartet:composer_draft:user:${encodeURIComponent(userID)}:job:${encodeURIComponent(jobID)}`;
   const [draft, setDraft, clearDraft] = useLocalComposerDraft(chat.jobNotFound ? null : draftKey);
-  const pending = useRef<{ text: string; id: string } | undefined>(undefined);
+  const pending = useRef<{ text: string; id: string; reply?: MessageReplyTarget } | undefined>(undefined);
+  const [reply, setReply] = useState<MessageReplyTarget>();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
   const pauseReason = chat.messageQueuePauseReason;
   const queueWaiting = pauseReason === 'environment_waiting';
@@ -145,14 +148,15 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
   async function send() {
     const text = draft.text.trim();
     if (!text || sending || chat.isLoading || chat.isLoadingHistory || chat.jobNotFound) return;
-    if (pending.current?.text !== text) {
-      pending.current = { text, id: crypto.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    if (pending.current?.text !== text || pending.current.reply !== reply) {
+      pending.current = { text, reply, id: crypto.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     }
     setSending(true);
     try {
       await chat.sendMessage(text, undefined, undefined, undefined, undefined, undefined, undefined, {
         bypassCommand: true, optimisticMessageId: pending.current.id,
-        onAccepted: () => { pending.current = undefined; clearDraft(); },
+        reply,
+        onAccepted: () => { pending.current = undefined; setReply(undefined); clearDraft(); },
       });
     } finally {
       setSending(false);
@@ -165,6 +169,7 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
       <strong>{chat.jobTitle || t('chatOnly.newChat')}</strong>
     </header>
     <MessageList messages={chat.messages} isLoading={chat.isLoading} agent={chat.jobAgent}
+      onReply={sending ? undefined : (target) => { setReply(target); inputRef.current?.focus({ preventScroll: true }); }}
       timelineSessionId={chat.timelineSessionId} activeRoundStartedAt={chat.roundStartedAt}
       resolveSessionLocation={sessionId => ({ manusEnvironment: chat.getSessionMeta(sessionId)?.manusEnvironment })}
       scrollContextKey={jobID} hasMoreEarlier={chat.hasMoreEarlierMessages} onNeedEarlier={chat.loadEarlierMessages}
@@ -188,8 +193,9 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
         </li>)}
       </ul>
     </div>}
+    {reply && <MessageReplyPreview reply={reply} onCancel={sending ? undefined : () => setReply(undefined)} />}
     <form className="chat-only-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <textarea aria-label={t('chatOnly.message')} placeholder={t('chatOnly.message')} rows={2} value={draft.text}
+      <textarea ref={inputRef} aria-label={t('chatOnly.message')} placeholder={t('chatOnly.message')} rows={2} value={draft.text}
         disabled={sending || chat.jobNotFound} onChange={(event) => {
           const text = event.target.value;
           setDraft((previous) => ({ ...previous, text }));

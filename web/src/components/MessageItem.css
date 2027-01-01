@@ -160,6 +160,43 @@
   max-width: 100%;
 }
 
+.message-session-id {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.message-reply-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.message-reply-preview > svg {
+  flex: none;
+}
+
+.message-reply-preview-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.message-reply-excerpt {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-reply-quote {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: 6px;
+  margin-block-end: 4px;
+  opacity: 0.85;
+}
+
 .user-message-images {
   display: flex;
   flex-direction: column;
@@ -393,7 +430,6 @@
   background: transparent;
 }
 
-.assistant-reply-meta,
 .assistant-reply-meta .message-footer-actions {
   flex-wrap: nowrap;
 }
@@ -441,6 +477,11 @@
 
 @media (max-width: 768px), (pointer: coarse) {
   .message-footer .message-action-btn {
+    min-width: var(--touch-target-size);
+    min-height: var(--touch-target-size);
+  }
+
+  .message-reply-preview .message-action-btn {
     min-width: var(--touch-target-size);
     min-height: var(--touch-target-size);
   }

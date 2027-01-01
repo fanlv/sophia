@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -39,9 +40,11 @@ func (cursor messagePageCursor) valid() bool {
 }
 
 type jobMessageCursor struct {
-	JobID     string             `json:"jobId"`
-	SessionID string             `json:"sessionId"`
-	Page      *messagePageCursor `json:"page,omitempty"`
+	JobID     string                       `json:"jobId"`
+	SessionID string                       `json:"sessionId"`
+	Order     int                          `json:"order,omitempty"`
+	Page      *messagePageCursor           `json:"page,omitempty"`
+	Positions map[string]messagePageCursor `json:"positions,omitempty"`
 }
 
 func messagePageLimit(c *app.RequestContext) (int, error) {
@@ -99,9 +102,8 @@ func cursorBeforePage(page *repository.MessagePage) messagePageCursor {
 	}
 }
 
-// JobMessages pages backward through the interactive Job in session creation order.
-// Each response contains rows from one session so their provider and tool metadata
-// stay together. The cursor moves to the preceding session at a transcript boundary.
+// JobMessages pages backward through the interactive Job in conversation order.
+// Each response contains rows from one span of a session.
 func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 	c.Header("Cache-Control", "no-store")
 	j, ok := getPublicJob(c)
@@ -121,26 +123,30 @@ func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-	sessionIDs := slices.DeleteFunc(slices.Clone(j.SessionIDs), func(id string) bool { return id == "" })
-	sessionIndex := len(sessionIDs) - 1
-	var transcriptCursor messagePageCursor
+	sessionIDs := j.OrderedSessions()
+	cursor := jobMessageCursor{JobID: j.ID, Order: len(sessionIDs), SessionID: j.LatestSessionID()}
 	if raw := strings.TrimSpace(c.Query("before")); raw != "" {
-		var cursor jobMessageCursor
+		cursor = jobMessageCursor{}
 		if !decodeMessageCursor(raw, &cursor) || cursor.JobID != j.ID || cursor.SessionID == "" ||
 			(cursor.Page != nil && !cursor.Page.valid()) {
 			httputil.BadRequest(c, "invalid job message page cursor")
 			return
 		}
-		sessionIndex = slices.Index(sessionIDs, cursor.SessionID)
-		if sessionIndex < 0 {
+		if cursor.Order == 0 {
+			cursor.Order = slices.Index(sessionIDs, cursor.SessionID) + 1
+		}
+		if cursor.Order <= 0 || cursor.Order > len(sessionIDs) || sessionIDs[cursor.Order-1] != cursor.SessionID {
 			httputil.BadRequest(c, "invalid job message page cursor")
 			return
 		}
-		if cursor.Page != nil {
-			transcriptCursor = *cursor.Page
+		for id, position := range cursor.Positions {
+			if !position.valid() || !slices.Contains(j.SessionIDs, id) {
+				httputil.BadRequest(c, "invalid job message page cursor")
+				return
+			}
 		}
 	}
-	if sessionIndex < 0 {
+	if cursor.Order == 0 {
 		h.writeMessageHistory(ctx, c, model.GetMessagesResponse{
 			Messages: []model.HistoryMessage{},
 			Page:     &model.MessagePageInfo{},
@@ -153,27 +159,25 @@ func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 		httputil.InternalError(c, err.Error())
 		return
 	}
-	sessionID := sessionIDs[sessionIndex]
+	page, next, ok := h.readJobHistoryPage(ctx, c, j, &cursor, limit)
+	if !ok {
+		return
+	}
+	sessionID := cursor.SessionID
+	sessionIndex := cursor.Order - 1
 	s, found := sessions.Get(sessionID)
-	page, ok := h.readMessagePage(ctx, c, j, sessionID, transcriptCursor, limit)
-	if !ok {
-		return
-	}
-	var next any
-	if page.HasMore {
-		cursor := cursorBeforePage(page)
-		next = jobMessageCursor{JobID: j.ID, SessionID: sessionID, Page: &cursor}
-	} else if sessionIndex > 0 {
-		next = jobMessageCursor{JobID: j.ID, SessionID: sessionIDs[sessionIndex-1]}
-	}
-	pageInfo, ok := newMessagePageInfo(c, next)
-	if !ok {
-		return
+	pageInfo := &model.MessagePageInfo{}
+	if next != nil {
+		pageInfo, ok = newMessagePageInfo(c, next)
+		if !ok {
+			return
+		}
 	}
 	response := model.GetMessagesResponse{
-		SessionID: sessionID,
-		Messages:  h.projectMessageHistory(ctx, c, j.ID, sessionID, s, page.Messages, page.Offsets),
-		Page:      pageInfo,
+		SessionID:    sessionID,
+		SessionOrder: cursor.Order,
+		Messages:     h.projectMessageHistory(ctx, c, j.ID, sessionID, s, page.Messages, page.Offsets),
+		Page:         pageInfo,
 	}
 	if found {
 		response.ModelID = s.ModelID
@@ -182,7 +186,7 @@ func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 		response.ACPMode = s.ACPMode
 		response.ACPThoughtLevel = s.ACPThoughtLevel
 		response.ManusEnvironment = h.manusEnvironment(s)
-		if !page.HasMore && sessionIndex > 0 {
+		if !page.HasMore && sessionIndex > 0 && slices.Index(sessionIDs, sessionID) == sessionIndex {
 			if previous, exists := sessions.Get(sessionIDs[sessionIndex-1]); exists {
 				handoff := h.providerHandoff(ctx, previous, s)
 				var environmentHandoff *model.ExecutionEnvironmentHandoff
@@ -202,6 +206,74 @@ func (h *Handler) JobMessages(ctx context.Context, c *app.RequestContext) {
 		}
 	}
 	h.writeMessageHistory(ctx, c, response)
+}
+
+func (h *Handler) readJobHistoryPage(ctx context.Context, c *app.RequestContext, j *model.Job, cursor *jobMessageCursor, limit int) (*repository.MessagePage, *jobMessageCursor, bool) {
+	sessionIDs := j.OrderedSessions()
+	for {
+		var before messagePageCursor
+		if cursor.Page != nil {
+			before = *cursor.Page
+		}
+		page, ok := h.readMessagePage(ctx, c, j, cursor.SessionID, before, limit)
+		if !ok {
+			return nil, nil, false
+		}
+		next := *cursor
+		var earlier *messagePageCursor
+		if len(j.SessionTimeline) != 0 {
+			firstOrder := slices.Index(sessionIDs, cursor.SessionID) + 1
+			order := func(index int) int {
+				if value := session.HistoryInt64(page.Messages[index].Extra[msgextra.KeySessionOrder]); value > 0 {
+					return int(value)
+				}
+				return firstOrder
+			}
+			end := sort.Search(len(page.Messages), func(i int) bool { return order(i) > cursor.Order })
+			if end == 0 && page.HasMore {
+				before = cursorBeforePage(page)
+				cursor.Page = &before
+				continue
+			}
+			start := sort.Search(end, func(i int) bool { return order(i) >= cursor.Order })
+			if start == end {
+				earlier = cursor.Page
+			} else if start > 0 {
+				offset, bound, hash := page.BoundaryAt(start)
+				earlier = &messagePageCursor{BeforeOffset: offset, BoundaryEndOffset: bound, BoundaryHash: hash}
+			}
+			page.Messages = page.Messages[start:end]
+			page.Offsets = page.Offsets[start:end]
+			page.HasMore = start == 0 && start < end && page.HasMore
+		}
+		if page.HasMore {
+			before := cursorBeforePage(page)
+			next.Page = &before
+			return page, &next, true
+		}
+		if next.Order <= 1 {
+			return page, nil, true
+		}
+		// Pause a reused transcript at the beginning of this span while
+		// interleaved spans from other sessions are read.
+		if earlier != nil && slices.Contains(sessionIDs[:next.Order-1], next.SessionID) {
+			if next.Positions == nil {
+				next.Positions = make(map[string]messagePageCursor)
+			}
+			next.Positions[next.SessionID] = *earlier
+		}
+		next.Order--
+		next.SessionID = sessionIDs[next.Order-1]
+		next.Page = nil
+		if position, found := next.Positions[next.SessionID]; found {
+			next.Page = &position
+			delete(next.Positions, next.SessionID)
+		}
+		if len(page.Messages) != 0 || c.Query("before") == "" {
+			return page, &next, true
+		}
+		*cursor = next
+	}
 }
 
 func (h *Handler) GetSessionMessages(ctx context.Context, c *app.RequestContext) {
@@ -280,6 +352,7 @@ func (h *Handler) GetSessionMessages(ctx context.Context, c *app.RequestContext)
 	}
 
 	h.writeMessageHistory(ctx, c, model.GetMessagesResponse{
+		SessionID:        sessionID,
 		ModelID:          s.ModelID,
 		Type:             s.Type,
 		Messages:         h.projectMessageHistory(ctx, c, j.ID, sessionID, s, chatMessages, sourceOffsets),
@@ -355,11 +428,12 @@ func (h *Handler) writeMessageHistory(ctx context.Context, c *app.RequestContext
 			}
 		}
 		c.JSON(http.StatusOK, model.PublicGetMessagesResponse{
-			SessionID:   resp.SessionID,
-			Type:        resp.Type,
-			Messages:    resp.Messages,
-			AIProviders: h.resolvePublicAIProviders(ctx, refs, publicJob.ID),
-			Page:        resp.Page,
+			SessionID:    resp.SessionID,
+			SessionOrder: resp.SessionOrder,
+			Type:         resp.Type,
+			Messages:     resp.Messages,
+			AIProviders:  h.resolvePublicAIProviders(ctx, refs, publicJob.ID),
+			Page:         resp.Page,
 		})
 		return
 	}
@@ -386,6 +460,11 @@ func appendHistoryMessage(messages []model.HistoryMessage, msg *chatmessage.Mess
 
 	// Duration timestamps from Extra
 	if msg.Extra != nil {
+		if msg.Role == chatmessage.User {
+			historyMsg.ReplyTo, _ = msg.Extra[msgextra.KeyReplyTo].(string)
+			historyMsg.ReplyToSessionID, _ = msg.Extra[msgextra.KeyReplyToSessionID].(string)
+			historyMsg.Quote, _ = msg.Extra[msgextra.KeyQuote].(string)
+		}
 		if v, ok := msg.Extra[msgextra.KeyStartedAt]; ok {
 			historyMsg.StartedAt = session.HistoryInt64(v)
 		}

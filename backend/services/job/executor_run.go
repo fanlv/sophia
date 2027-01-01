@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/safe"
@@ -86,16 +87,23 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 	}
 	runOpts := *opts
 	if resolver, ok := runner.(InteractiveSessionResolver); ok && job.Mode == model.JobModeInteractive && !opts.QuotaContinuation {
-		var latestSessionID string
-		if len(job.SessionIDs) > 0 {
-			latestSessionID = job.SessionIDs[len(job.SessionIDs)-1]
+		targetSessionID := job.LatestSessionID()
+		if opts.ResumeSession {
+			targetSessionID = opts.IdempotencySessionID
+			if targetSessionID == "" || !slices.Contains(job.SessionIDs, targetSessionID) {
+				s.mu.Unlock()
+				return result, fmt.Errorf("session %q does not belong to job %q", targetSessionID, jobID)
+			}
 		}
 		// The persist lock serializes turns while the resolver reads session
 		// metadata. Release the shared Job mutex during that read.
 		s.mu.Unlock()
-		runOpts.SessionID, err = resolver.ResolveInteractiveSession(ctx, jobID, latestSessionID, opts.AIProviderBinding)
+		runOpts.SessionID, err = resolver.ResolveInteractiveSession(ctx, jobID, targetSessionID, opts.AIProviderBinding)
 		if err != nil {
 			return result, err
+		}
+		if opts.ResumeSession && runOpts.SessionID != targetSessionID {
+			return result, fmt.Errorf("cannot resume session %q with its original execution settings", targetSessionID)
 		}
 		s.mu.Lock()
 	}
@@ -121,6 +129,13 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 	}
 	priorStatus := job.Status
 	isGraph := job.Mode == model.JobModeGraph
+	if job.Mode == model.JobModeInteractive && runOpts.SessionID != "" &&
+		runOpts.SessionID != job.LatestSessionID() && slices.Contains(job.SessionIDs, runOpts.SessionID) {
+		if len(job.SessionTimeline) == 0 {
+			job.SessionTimeline = slices.Clone(job.OrderedSessions())
+		}
+		job.SessionTimeline = append(job.SessionTimeline, runOpts.SessionID)
+	}
 	job.Status = model.JobStatusRunning
 	job.StartedAt = s.nowMillis()
 	job.FinishedAt = 0
@@ -224,6 +239,7 @@ func clientMessagePayloadHash(opts *SendMessageOptions) (string, error) {
 	}
 	payload := struct {
 		SessionID       string                     `json:"sessionId,omitempty"`
+		ResumeSession   bool                       `json:"resumeSession,omitempty"`
 		Messages        []clientMessagePayloadPart `json:"messages"`
 		AIProviderType  string                     `json:"aiProviderType,omitempty"`
 		ModelID         string                     `json:"modelId,omitempty"`
@@ -233,6 +249,7 @@ func clientMessagePayloadHash(opts *SendMessageOptions) (string, error) {
 		Workdir         string                     `json:"workdir,omitempty"`
 	}{
 		SessionID:       opts.IdempotencySessionID,
+		ResumeSession:   opts.ResumeSession,
 		AIProviderType:  opts.AIProviderType,
 		ModelID:         opts.ModelID,
 		ACPMode:         opts.ACPMode,
@@ -398,6 +415,9 @@ func (s *serviceImpl) initAndAttachSession(ctx context.Context, job *model.Job, 
 	s.mu.Lock()
 	firstSession := len(job.SessionIDs) == 0
 	job.SessionIDs = append(job.SessionIDs, sid)
+	if job.Mode == model.JobModeInteractive && len(job.SessionTimeline) > 0 {
+		job.SessionTimeline = append(job.SessionTimeline, sid)
+	}
 	if receipt, ok := job.ClientMessageReceipts[job.ActiveClientMessageID]; ok {
 		receipt.SessionID = sid
 		job.ClientMessageReceipts[job.ActiveClientMessageID] = receipt

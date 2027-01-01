@@ -27,9 +27,10 @@ type aiProviderEventHandler struct {
 	// caller threads into RunIteration, so storing it here is safe.
 	ctx context.Context
 
-	jobID     string
-	sessionID string
-	publisher eventPublisher
+	jobID        string
+	sessionID    string
+	sessionOrder int
+	publisher    eventPublisher
 
 	tokens         int
 	runID          string
@@ -109,11 +110,12 @@ func (h *aiProviderEventHandler) baseEvent(eventType model.EventType) model.Base
 	}
 	h.nextBoundaryTs = 0
 	be := model.BaseEvent{
-		Type:      eventType,
-		SessionID: h.sessionID,
-		RunID:     h.runID,
-		Timestamp: ts,
-		JobID:     h.jobID,
+		Type:         eventType,
+		SessionID:    h.sessionID,
+		SessionOrder: h.sessionOrder,
+		RunID:        h.runID,
+		Timestamp:    ts,
+		JobID:        h.jobID,
 	}
 	return be
 }

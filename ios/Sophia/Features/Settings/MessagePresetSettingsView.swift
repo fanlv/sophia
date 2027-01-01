@@ -8,6 +8,14 @@ private struct MessagePresetRow: Identifiable, Equatable {
     var aiProviderID = ""
     var modelID = ""
     var thoughtLevelID = ""
+
+    var summary: (title: String, preview: String) {
+        let excerpt = content.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(161)
+        let preview = excerpt.count > 160 ? "\(excerpt.prefix(160))…" : String(excerpt)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmedName.isEmpty ? (preview.isEmpty ? "未命名预置消息".localizedForApp : preview) : trimmedName
+        return (title, preview)
+    }
 }
 
 private struct MessagePresetConfigurationFields: View {
@@ -224,6 +232,7 @@ struct MessagePresetSettingsView: View {
     @State private var loadError = ""
     @State private var isSaving = false
     @State private var isDirty = false
+    @State private var isReordering = false
     @State private var expandedRowID: String?
     @State private var showsSavedFeedback = false
     @State private var saveError: PresentedError?
@@ -242,7 +251,21 @@ struct MessagePresetSettingsView: View {
         }
         .background(SophiaTheme.canvas)
         .toolbar {
-            if model.canWriteMessagePresets && !rows.isEmpty && loadError.isEmpty {
+            if isReordering || (model.canWriteMessagePresets && rows.count > 1 && loadError.isEmpty) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    toolbarButton(
+                        isReordering ? "完成" : "调整顺序",
+                        icon: isReordering ? "checkmark" : "arrow.up.arrow.down",
+                        identifier: "message-preset-reorder"
+                    ) {
+                        sophiaDismissKeyboard()
+                        isReordering.toggle()
+                    }
+                    .disabled(!isReordering && !canEditPresets)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            if !isReordering && model.canWriteMessagePresets && !rows.isEmpty && loadError.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     toolbarButton("添加预置消息", icon: "plus", identifier: "message-preset-add", action: addRow)
                         .disabled(!canEditPresets)
@@ -281,6 +304,22 @@ struct MessagePresetSettingsView: View {
     }
 
     private var editor: some View {
+        Group {
+            if isReordering {
+                reorderList
+            } else {
+                presetEditor
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.canWriteMessagePresets && (isDirty || showsSavedFeedback) {
+                saveBar
+            }
+        }
+    }
+
+    private var presetEditor: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -305,12 +344,38 @@ struct MessagePresetSettingsView: View {
                 }
             }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.canWriteMessagePresets && (isDirty || showsSavedFeedback) {
-                saveBar
+    }
+
+    private var reorderList: some View {
+        List {
+            ForEach(rows) { row in
+                let summary = row.summary
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: summary.title)
+                        .font(.sophia(.control, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    if !summary.preview.isEmpty && summary.preview != summary.title {
+                        Text(verbatim: summary.preview)
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .listRowBackground(SophiaTheme.surface)
+                .listRowSeparatorTint(SophiaTheme.divider)
+                .moveDisabled(!canEditPresets)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("message-preset-reorder-row-\(row.id)")
             }
+            .onMove(perform: moveRows)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(.active))
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
     }
 
     private var saveBar: some View {
@@ -396,13 +461,9 @@ struct MessagePresetSettingsView: View {
 
     private func presetRow(_ row: MessagePresetRow, index: Int) -> some View {
         let expanded = expandedRowID == row.id
-        let content = row.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let excerpt = content.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(161)
-        let preview = excerpt.count > 160 ? "\(excerpt.prefix(160))…" : String(excerpt)
-        let name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = name.isEmpty ? (preview.isEmpty ? "未命名预置消息".localizedForApp : preview) : name
+        let (title, preview) = row.summary
         let configuration = configurationSummary(for: row)
-        let icon = content.hasPrefix("/") ? "terminal" : "text.bubble"
+        let icon = row.content.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") ? "terminal" : "text.bubble"
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
@@ -627,7 +688,15 @@ struct MessagePresetSettingsView: View {
         let target = index + offset
         guard rows.indices.contains(target) else { return }
         sophiaDismissKeyboard()
-        rows.swapAt(index, target)
+        moveRows(from: IndexSet(integer: index), to: target > index ? target + 1 : target)
+    }
+
+    private func moveRows(from offsets: IndexSet, to destination: Int) {
+        guard canEditPresets else { return }
+        var reordered = rows
+        reordered.move(fromOffsets: offsets, toOffset: destination)
+        guard reordered != rows else { return }
+        rows = reordered
         markEdited()
     }
 

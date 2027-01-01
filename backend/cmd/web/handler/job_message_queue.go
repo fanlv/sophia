@@ -123,6 +123,9 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		}
 	}
 	current := h.jobTarget(j, "")
+	if item.ResumeSession {
+		current = h.jobTarget(j, item.SessionID)
+	}
 	target := jobExecutionTarget{environmentID: environmentID, workdir: workdir}
 	if err := h.validateJobTargetChange(ctx, current, target); err != nil {
 		if errors.Is(err, environments.ErrOffline) || errors.Is(err, environments.ErrInactive) {
@@ -134,6 +137,7 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 	req := model.JobMessageRequest{
 		Messages: item.Messages, ModelID: item.ModelID, AIProviderType: item.AIProviderType,
 		SessionID: item.SessionID, ClientMessageID: item.ID, ACPMode: item.ACPMode,
+		ResumeSession:   item.ResumeSession,
 		ACPThoughtLevel: item.ACPThoughtLevel, BypassCommand: item.BypassCommand,
 		EnvironmentID: item.EnvironmentID, Workdir: item.Workdir,
 	}

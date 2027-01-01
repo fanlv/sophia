@@ -18,6 +18,9 @@ type HistoryMessage struct {
 	EnvironmentHandoff *ExecutionEnvironmentHandoff `json:"environmentHandoff,omitempty"`
 	EnvironmentID      string                       `json:"environmentId,omitempty"`
 	Workdir            string                       `json:"workdir,omitempty"`
+	ReplyTo            string                       `json:"replyTo,omitempty"`
+	ReplyToSessionID   string                       `json:"replyToSessionId,omitempty"`
+	Quote              string                       `json:"quote,omitempty"`
 	// Failed is true for role=tool messages whose stored content carries
 	// the "[failed] " prefix. The server detects the prefix once and
 	// surfaces this flag so the frontend can paint the tool bubble with
@@ -96,6 +99,7 @@ type ToolCallInfo struct {
 
 type GetMessagesResponse struct {
 	SessionID        string           `json:"sessionId,omitempty"`
+	SessionOrder     int              `json:"sessionOrder,omitempty"`
 	ModelID          string           `json:"modelId"`
 	Type             string           `json:"type,omitempty"`
 	Messages         []HistoryMessage `json:"messages"`
@@ -120,11 +124,12 @@ type SessionTokenUsageResponse struct {
 // identity needed to render it. Runtime selections, token usage and workdir
 // remain private even when the Job itself is shared.
 type PublicGetMessagesResponse struct {
-	SessionID   string                           `json:"sessionId,omitempty"`
-	Type        string                           `json:"type,omitempty"`
-	Messages    []HistoryMessage                 `json:"messages"`
-	AIProviders map[string]AIProviderDisplayInfo `json:"aiProviders,omitempty"`
-	Page        *MessagePageInfo                 `json:"page,omitempty"`
+	SessionID    string                           `json:"sessionId,omitempty"`
+	SessionOrder int                              `json:"sessionOrder,omitempty"`
+	Type         string                           `json:"type,omitempty"`
+	Messages     []HistoryMessage                 `json:"messages"`
+	AIProviders  map[string]AIProviderDisplayInfo `json:"aiProviders,omitempty"`
+	Page         *MessagePageInfo                 `json:"page,omitempty"`
 }
 
 // AIProviderDisplayInfo is the minimal display projection of an AI Provider record,
@@ -160,6 +165,7 @@ type PublicJobResponse struct {
 	TotalTurnDurationMs int64                            `json:"totalTurnDurationMs,omitempty"`
 	GraphRunID          string                           `json:"graphRunId,omitempty"`
 	SessionIDs          []string                         `json:"sessionIds"`
+	SessionTimeline     []string                         `json:"sessionTimeline,omitempty"`
 	Progress            *PublicJobProgress               `json:"progress,omitempty"`
 	LastRunOutcome      RunOutcome                       `json:"lastRunOutcome,omitempty"`
 	LastEventSeq        uint64                           `json:"lastEventSeq"`

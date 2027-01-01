@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '../fixtures/test'
+import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { graphFixtureProvider } from '../fixtures/graph'
 import {
   e2eAuthHeaders,
   e2eHandoffJobID,
@@ -80,6 +83,95 @@ test('opens all provider sessions in order and sends a provider switch on the sa
   const body = (await posted).postDataJSON()
   expect(body).toMatchObject({ aiProviderType: 'codebuddy', messages: [{ content: 'Continue this Job' }] })
   expect(body.sessionId).toBeUndefined()
+})
+
+test('replies to a historical message in its original session and keeps the Job timeline in turn order', async ({ page, request }) => {
+  test.setTimeout(60_000)
+  const fixture = fileURLToPath(new URL('../fixtures/timer-ai-provider.cjs', import.meta.url))
+  const providerResponse = await request.post('/api/v1/ai-provider/custom', {
+    data: {
+      display_name: 'Session reply test ACP',
+      definition: { bin: process.execPath, acp_program: process.execPath, acp_args: [fixture, 'session-reply-test'] },
+    },
+  })
+  expect(providerResponse.ok(), await providerResponse.text()).toBe(true)
+  const { aiProvider } = await providerResponse.json()
+  const firstProvider = aiProvider.ai_provider_id as string
+  const secondProvider = await graphFixtureProvider(request)
+  const created = await request.post('/api/v1/job/create', {
+    data: { agentId: 'agent-1', mode: 'interactive', aiProviderType: firstProvider },
+  })
+  expect(created.ok(), await created.text()).toBe(true)
+  const { jobId } = await created.json()
+  const jobPath = `/api/v1/job/${jobId}`
+
+  async function completedSession(id: string) {
+    let sessionId = ''
+    await expect.poll(async () => {
+      const receipt = await (await request.get(`${jobPath}/message/${id}`)).json()
+      sessionId = receipt.sessionId
+      return receipt.messageState
+    }, { timeout: 15_000 }).toBe('completed')
+    return sessionId
+  }
+
+  async function sendTurn(provider: string, content: string) {
+    const id = randomUUID()
+    const response = await request.post(`${jobPath}/message`, {
+      data: { clientMessageId: id, aiProviderType: provider, messages: [{ id, role: 'user', content }] },
+    })
+    expect(response.ok(), await response.text()).toBe(true)
+    return { id, sessionId: await completedSession(id) }
+  }
+
+  const first = await sendTurn(firstProvider, 'First session question')
+  const second = await sendTurn(secondProvider, 'Second session question')
+  expect(second.sessionId).not.toBe(first.sessionId)
+  await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
+  await page.goto(`/?jobId=${jobId}`)
+  const secondResponse = page.locator('[data-message-role="assistant"]').filter({ hasText: 'Timer received:' }).last()
+  await expect(secondResponse.getByText(`sid: ${second.sessionId.slice(-6)}`)).toHaveAttribute('title', `Session ID: ${second.sessionId}`)
+  await secondResponse.getByRole('button', { name: 'Reply', exact: true }).click()
+  const preview = page.getByTestId('message-reply-preview')
+  await expect(preview).toContainText(`sid: ${second.sessionId.slice(-6)}`)
+  await preview.getByRole('button', { name: 'Cancel reply' }).click()
+  await expect(preview).toHaveCount(0)
+  const firstMessage = page.locator(`[data-message-id="${first.id}"]`)
+  const earlier = page.getByRole('button', { name: 'View earlier messages' })
+  await expect.poll(async () => {
+    if (await earlier.isVisible()) await earlier.evaluate((button: HTMLButtonElement) => button.click())
+    return firstMessage.count()
+  }).toBe(1)
+  await expect(firstMessage.getByText(`sid: ${first.sessionId.slice(-6)}`)).toHaveAttribute('title', `Session ID: ${first.sessionId}`)
+  await firstMessage.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(preview).toContainText('First session question')
+  await expect(preview).toContainText(`sid: ${first.sessionId.slice(-6)}`)
+  await page.getByTestId('chat-input-container').getByRole('textbox', { name: 'Message', exact: true }).fill('Follow up in the first session')
+  const posted = page.waitForRequest(req => new URL(req.url()).pathname === `${jobPath}/message`)
+  await page.getByTestId('chat-send-button').click()
+  const body = (await posted).postDataJSON()
+  expect(body).toMatchObject({ sessionId: first.sessionId, resumeSession: true, messages: [{ replyTo: first.id }] })
+  expect(await completedSession(body.clientMessageId)).toBe(first.sessionId)
+  const duplicate = await request.post(`${jobPath}/message`, { data: body })
+  expect(await duplicate.json()).toMatchObject({ status: 'duplicate' })
+
+  await page.reload()
+  const replyMessage = page.locator(`[data-message-id="${body.clientMessageId}"]`)
+  await expect(replyMessage).toContainText('First session question')
+  await expect(replyMessage).toHaveAttribute('data-session-id', first.sessionId)
+  const users: string[] = []
+  const visited = new Set<string>()
+  let cursor = ''
+  do {
+    expect(visited.has(cursor)).toBe(false)
+    visited.add(cursor)
+    const response = await request.get(`${jobPath}/messages`, { params: { limit: 1, ...(cursor ? { before: cursor } : {}) } })
+    expect(response.ok(), await response.text()).toBe(true)
+    const history = await response.json()
+    for (const message of history.messages) if (message.role === 'user') users.push(message.id)
+    cursor = history.page.beforeCursor || ''
+  } while (cursor)
+  expect(users).toEqual([body.clientMessageId, second.id, first.id])
 })
 
 /**

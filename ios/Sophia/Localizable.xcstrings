@@ -1808,6 +1808,38 @@
         }
       }
     },
+    "取消回复": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel reply"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消回复"
+          }
+        }
+      }
+    },
+    "Session ID: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session ID: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session ID: %@"
+          }
+        }
+      }
+    },
     "回复": {
       "localizations": {
         "en": {
@@ -22494,6 +22526,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "调整工作流、Cron 与执行策略"
+          }
+        }
+      }
+    },
+    "调整顺序" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reorder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整顺序"
           }
         }
       }

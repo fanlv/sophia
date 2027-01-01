@@ -1055,12 +1055,28 @@ func (a *ACPAIProvider) Run(
 	}
 
 	a.builder.SetLogLabel(fmt.Sprintf("acp jobId=%s sessionId=%s acpSession=%s", jobID, a.sessionID, acpSession))
+	var sessionOrder int
+	if len(userMessages) > 0 && userMessages[0] != nil {
+		sessionOrder, _ = userMessages[0].Extra[msgextra.KeySessionOrder].(int)
+	}
+	markSessionOrder := func(message *chatmessage.Message) {
+		if sessionOrder == 0 {
+			return
+		}
+		if message.Extra == nil {
+			message.Extra = make(map[string]any)
+		}
+		message.Extra[msgextra.KeySessionOrder] = sessionOrder
+	}
 	a.builder.Reset(handler, func(msgs []*chatmessage.Message) {
 		if len(msgs) == 0 {
 			return
 		}
 		persistCtx, cancel := round.PersistContext(ctx)
 		defer cancel()
+		for _, message := range msgs {
+			markSessionOrder(message)
+		}
 		if err := ctxMgr.AppendMessages(persistCtx, msgs...); err != nil {
 			logger.Warnf(logCtx, "[acp] incremental persist failed: acpSession=%s err=%v", acpSession, err)
 			persistErr.Record(fmt.Errorf("acp incremental persist: %w", err))
@@ -1167,7 +1183,9 @@ func (a *ACPAIProvider) Run(
 				record := *usage
 				record.ProviderAccountID = handoff.ProviderAccountID
 				persistCtx, cancel := round.PersistContext(ctx)
-				err := ctxMgr.AppendMessages(persistCtx, &chatmessage.Message{Role: chatmessage.System, RoundUsage: &record})
+				message := &chatmessage.Message{Role: chatmessage.System, RoundUsage: &record}
+				markSessionOrder(message)
+				err := ctxMgr.AppendMessages(persistCtx, message)
 				cancel()
 				if err != nil {
 					persistErr.Record(fmt.Errorf("persist round usage: %w", err))

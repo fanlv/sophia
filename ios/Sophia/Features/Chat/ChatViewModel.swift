@@ -4,6 +4,7 @@ import UIKit
 struct ComposerDraft: Hashable, Sendable {
     let text: String
     let attachments: [PendingUpload]
+    var reply: ChatMessageReply? = nil
 }
 
 struct OutboxRequestContext: Hashable, Sendable {
@@ -144,7 +145,6 @@ final class ChatServerClock {
 @MainActor
 final class ChatViewModel: ObservableObject {
     private struct PrefetchedHistoryPage {
-        let sessionID: String
         let sessionIndex: Int
         let messages: [ChatMessage]
         let page: MessagePageInfo
@@ -231,9 +231,10 @@ final class ChatViewModel: ObservableObject {
     private var isGraph = false
     private var graphRunLive = false
     private var historySessionIDs: [String] = []
+    private var liveSessionOrder: Int?
     private var unscopedInteractiveSessionIDs: Set<String> = []
     private var oldestLoadedSessionIndex = -1
-    private var historyPageInfoBySession: [String: MessagePageInfo] = [:]
+    private var historyPageInfoByIndex: [Int: MessagePageInfo] = [:]
     private var prefetchedHistoryPage: PrefetchedHistoryPage?
     private var historyPrefetchTask: Task<Void, Never>?
     private var historyGeneration: UInt64 = 0
@@ -424,7 +425,8 @@ final class ChatViewModel: ObservableObject {
         }
         historySessionIDs = []
         oldestLoadedSessionIndex = -1
-        historyPageInfoBySession = [:]
+        historyPageInfoByIndex = [:]
+        liveSessionOrder = nil
         hasMoreEarlierMessages = false
         historyWindowEstablished = false
         if changesJob || self.client?.baseURL != client.baseURL {
@@ -499,7 +501,7 @@ final class ChatViewModel: ObservableObject {
                 || serverQueue.willContinue
             finishMessages(from: detail)
 
-            let interactiveSessions = detail.sessionIds ?? []
+            let interactiveSessions = detail.orderedSessions
             let fallbackSession = interactiveSessions.last ?? detail.graphSessionIds?.last
             let requestedSession = preferredSessionID?.trimmingCharacters(in: .whitespacesAndNewlines)
             sessionID = (requestedSession?.isEmpty == false ? requestedSession : nil) ?? graphDefaultSessionID ?? fallbackSession
@@ -620,17 +622,19 @@ final class ChatViewModel: ObservableObject {
         isInitialDraft: Bool = false,
         clientMessageID: String? = nil,
         executionTarget: ChatExecutionTarget? = nil,
-        providerConfiguration: DraftAIProviderConfiguration? = nil
+        providerConfiguration: DraftAIProviderConfiguration? = nil,
+        reply: ChatMessageReply? = nil
     ) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty || !remoteImagePaths.isEmpty || !remoteFileAttachments.isEmpty else { return nil }
         let item = LocalOutboxItem(
             id: clientMessageID ?? UUID().uuidString.lowercased(),
-            draft: ComposerDraft(text: trimmed, attachments: attachments),
+            draft: ComposerDraft(text: trimmed, attachments: attachments, reply: reply),
             createdAt: Int64(Date().timeIntervalSince1970 * 1_000),
             isInitialDraft: isInitialDraft,
             requestContext: currentRequestContext(
-                bypassCommand: isInitialDraft, executionTarget: executionTarget, providerConfiguration: providerConfiguration
+                bypassCommand: isInitialDraft, executionTarget: executionTarget, providerConfiguration: providerConfiguration,
+                reply: reply
             ),
             remoteImagePaths: remoteImagePaths,
             remoteFileAttachments: remoteFileAttachments,
@@ -692,7 +696,7 @@ final class ChatViewModel: ObservableObject {
             draft: item.draft,
             createdAt: startsNewExecution ? Int64(Date().timeIntervalSince1970 * 1_000) : item.createdAt,
             isInitialDraft: item.isInitialDraft,
-            requestContext: startsNewExecution && item.requestContext.executionTarget == nil
+            requestContext: startsNewExecution && item.requestContext.executionTarget == nil && item.draft.reply == nil
                 ? currentRequestContext(bypassCommand: item.isInitialDraft)
                 : item.requestContext,
             remoteImagePaths: item.remoteImagePaths,
@@ -705,8 +709,13 @@ final class ChatViewModel: ObservableObject {
 
     private func currentRequestContext(
         bypassCommand: Bool, executionTarget: ChatExecutionTarget? = nil,
-        providerConfiguration: DraftAIProviderConfiguration? = nil
+        providerConfiguration: DraftAIProviderConfiguration? = nil,
+        reply: ChatMessageReply? = nil
     ) -> OutboxRequestContext {
+        if let reply {
+            return OutboxRequestContext(targetSessionID: reply.sessionID, modelID: nil, aiProviderType: nil,
+                                        thoughtLevelID: nil, bypassCommand: true)
+        }
         if usesAssignedAgent {
             return OutboxRequestContext(targetSessionID: nil, modelID: nil, aiProviderType: nil,
                                         thoughtLevelID: nil, bypassCommand: true, executionTarget: nil)
@@ -818,7 +827,7 @@ final class ChatViewModel: ObservableObject {
         historySessionIDs = [sessionID]
         if !continuesSameSession {
             oldestLoadedSessionIndex = 0
-            historyPageInfoBySession[sessionID] = nil
+            historyPageInfoByIndex[0] = nil
         }
         let response = try await client.sessionMessages(id: sessionID, limit: Self.historyPageSize)
         guard generation == historyGeneration, !Task.isCancelled else { return }
@@ -829,7 +838,7 @@ final class ChatViewModel: ObservableObject {
         flushPendingDeltas()
         applyNewestHistoryPage(historyMessages, sessionID: sessionID)
         if !continuesSameSession {
-            historyPageInfoBySession[sessionID] = response.page ?? MessagePageInfo(hasMoreBefore: false, beforeCursor: nil)
+            historyPageInfoByIndex[0] = response.page ?? MessagePageInfo(hasMoreBefore: false, beforeCursor: nil)
         }
         updateHasMoreEarlierMessages()
         removeEchoedOutboxItems()
@@ -843,7 +852,7 @@ final class ChatViewModel: ObservableObject {
         guard let expectedSessionID = nonEmptySessionIDs.last else { return }
         let keepsPagingPosition = oldestLoadedSessionIndex >= 0
             && nonEmptySessionIDs.starts(with: historySessionIDs)
-            && historySessionIDs.last == expectedSessionID
+            && nonEmptySessionIDs.count == historySessionIDs.count
         historyGeneration &+= 1
         let generation = historyGeneration
         historyPrefetchTask?.cancel()
@@ -852,21 +861,23 @@ final class ChatViewModel: ObservableObject {
         historySessionIDs = nonEmptySessionIDs
         if !keepsPagingPosition {
             oldestLoadedSessionIndex = nonEmptySessionIDs.count - 1
-            historyPageInfoBySession = [:]
+            historyPageInfoByIndex = [:]
         }
         let response = try await client.jobMessages(id: jobID, limit: Self.historyPageSize)
         guard generation == historyGeneration, expectedSessionID == sessionID, !Task.isCancelled else { return }
         let aiProviderInfo = historyProviderInfo(response)
         let currentSessionID = response.sessionId ?? expectedSessionID
-        if currentSessionID != expectedSessionID {
+        let currentOrder = response.sessionOrder ?? (currentSessionID == expectedSessionID ? nonEmptySessionIDs.count : nonEmptySessionIDs.count + 1)
+        if currentOrder > historySessionIDs.count {
             sessionID = currentSessionID
-            if !historySessionIDs.contains(currentSessionID) { historySessionIDs.append(currentSessionID) }
+            historySessionIDs.append(currentSessionID)
             oldestLoadedSessionIndex = historySessionIDs.count - 1
         }
         let combined = convertHistoryMessages(response, aiProviderInfo: aiProviderInfo)
         applySessionMetadata(response, aiProviderInfo: aiProviderInfo)
-        if historyPageInfoBySession[currentSessionID] == nil {
-            historyPageInfoBySession[currentSessionID] = response.page ?? MessagePageInfo(hasMoreBefore: false, beforeCursor: nil)
+        let currentIndex = historySessionIDs.indices.contains(currentOrder - 1) ? currentOrder - 1 : historySessionIDs.count - 1
+        if historyPageInfoByIndex[currentIndex] == nil {
+            historyPageInfoByIndex[currentIndex] = response.page ?? MessagePageInfo(hasMoreBefore: false, beforeCursor: nil)
         }
         flushPendingDeltas()
         applyNewestHistoryPage(combined, sessionID: currentSessionID)
@@ -883,7 +894,7 @@ final class ChatViewModel: ObservableObject {
             hasMoreEarlierMessages = false
             return
         }
-        let pageInfo = historyPageInfoBySession[historySessionIDs[oldestLoadedSessionIndex]]
+        let pageInfo = historyPageInfoByIndex[oldestLoadedSessionIndex]
         hasMoreEarlierMessages = pageInfo?.hasMoreBefore == true && pageInfo?.beforeCursor != nil
     }
 
@@ -912,8 +923,7 @@ final class ChatViewModel: ObservableObject {
         let expectedGeneration = historyGeneration
         let oldestIndex = oldestLoadedSessionIndex
         guard historySessionIDs.indices.contains(oldestIndex) else { return 0 }
-        let oldestSessionID = historySessionIDs[oldestIndex]
-        let beforeCursor = historyPageInfoBySession[oldestSessionID]?.beforeCursor
+        let beforeCursor = historyPageInfoByIndex[oldestIndex]?.beforeCursor
         if let historyPrefetchTask { await historyPrefetchTask.value }
         guard !Task.isCancelled, historyGeneration == expectedGeneration else { return 0 }
 
@@ -925,7 +935,7 @@ final class ChatViewModel: ObservableObject {
         do {
             var next = prefetchedHistoryPage
             var index = oldestIndex
-            var pageInfo = historyPageInfoBySession[oldestSessionID]
+            var pageInfo = historyPageInfoByIndex[oldestIndex]
             while pages.count < pageLimit {
                 if next == nil {
                     next = try await fetchEarlierPage(generation: expectedGeneration, from: index, after: pageInfo)
@@ -952,10 +962,10 @@ final class ChatViewModel: ObservableObject {
         // must leave the previous cursor available to the next reader.
         guard !Task.isCancelled, historyGeneration == expectedGeneration,
               oldestIndex == oldestLoadedSessionIndex,
-              beforeCursor == historyPageInfoBySession[oldestSessionID]?.beforeCursor,
+              beforeCursor == historyPageInfoByIndex[oldestIndex]?.beforeCursor,
               let oldest = pages.last else { return 0 }
         prefetchedHistoryPage = nil
-        for page in pages { historyPageInfoBySession[page.sessionID] = page.page }
+        for page in pages { historyPageInfoByIndex[page.sessionIndex] = page.page }
         oldestLoadedSessionIndex = oldest.sessionIndex
         updateHasMoreEarlierMessages()
 
@@ -979,10 +989,10 @@ final class ChatViewModel: ObservableObject {
 
     private func messagesInSessionOrder(_ messages: [ChatMessage]) -> [ChatMessage] {
         guard !isGraph, historySessionIDs.count > 1 else { return messages }
-        let order = Dictionary(uniqueKeysWithValues: historySessionIDs.enumerated().map { ($1, $0) })
+        let order = Dictionary(historySessionIDs.enumerated().map { ($1, $0 + 1) }, uniquingKeysWith: { first, _ in first })
         func sessionOrder(_ message: ChatMessage) -> Int? {
             guard !message.isRoundHeadPinned, let sessionID = message.sourceSessionID else { return nil }
-            return order[sessionID]
+            return message.sessionOrder ?? order[sessionID]
         }
         // Fill a reconnect gap while retaining the position of in-flight bubbles.
         var ordered = messages.compactMap { message in sessionOrder(message).map { ($0, message) } }
@@ -1027,7 +1037,8 @@ final class ChatViewModel: ObservableObject {
         }
         guard historyGeneration == generation else { return nil }
         let currentSessionID = response.sessionId ?? oldestSessionID
-        guard let index = historySessionIDs.firstIndex(of: currentSessionID) else { return nil }
+        let index = response.sessionOrder.map { $0 - 1 } ?? historySessionIDs.firstIndex(of: currentSessionID)
+        guard let index, historySessionIDs.indices.contains(index), historySessionIDs[index] == currentSessionID else { return nil }
         let aiProviderInfo = historyProviderInfo(response)
         // A session that was displayed live keeps its original IDs when it
         // becomes an earlier page after a provider switch.
@@ -1035,7 +1046,7 @@ final class ChatViewModel: ObservableObject {
             && (index == historySessionIDs.count - 1 || unscopedInteractiveSessionIDs.contains(currentSessionID))
         let earlier = convertHistoryMessages(
             response,
-            idPrefix: isNewestInteractiveSession || isGraph ? nil : currentSessionID,
+            idPrefix: isNewestInteractiveSession || isGraph || response.sessionOrder != nil ? nil : currentSessionID,
             aiProviderInfo: aiProviderInfo
         )
         let nextPage = if let page = response.page, page.hasMoreBefore,
@@ -1045,7 +1056,7 @@ final class ChatViewModel: ObservableObject {
             MessagePageInfo(hasMoreBefore: false, beforeCursor: nil)
         }
         return PrefetchedHistoryPage(
-            sessionID: currentSessionID, sessionIndex: index, messages: earlier, page: nextPage
+            sessionIndex: index, messages: earlier, page: nextPage
         )
     }
 
@@ -1054,7 +1065,7 @@ final class ChatViewModel: ObservableObject {
         let index = oldestLoadedSessionIndex
         guard historySessionIDs.indices.contains(index) else { return }
         let generation = historyGeneration
-        let pageInfo = historyPageInfoBySession[historySessionIDs[index]]
+        let pageInfo = historyPageInfoByIndex[index]
         do {
             let page = try await fetchEarlierPage(generation: generation, from: index, after: pageInfo)
             if historyGeneration == generation {
@@ -1093,6 +1104,10 @@ final class ChatViewModel: ObservableObject {
         let baseMessages = history.map {
             var message = ChatMessage(history: $0, idPrefix: isLatestSession ? nil : currentSessionID)
             message.sourceSessionID = sourceSessionID
+            message.sessionOrder = response.sessionOrder
+            if let replyTo = $0.replyTo, let sessionID = $0.replyToSessionId ?? sourceSessionID {
+                message.reply = ChatMessageReply(messageID: replyTo, sessionID: sessionID, quote: $0.quote ?? "")
+            }
             return message
         }
         var converted: [ChatMessage] = []
@@ -1108,7 +1123,7 @@ final class ChatViewModel: ObservableObject {
                 }
 
                 for call in item.toolCalls ?? [] {
-                    let callID = Self.timelineToolID(call.id, sessionID: sourceSessionID)
+                    let callID = Self.timelineToolID(call.id, sessionID: isGraph ? nil : sourceSessionID)
                     let toolName = call.name == "undefined" ? "" : call.name
                     toolIndexByCallID[callID] = converted.count
                     converted.append(ChatMessage(
@@ -1131,7 +1146,7 @@ final class ChatViewModel: ObservableObject {
 
             if item.role == "tool" {
                 let rawCallID = item.toolCallId ?? item.id
-                let callID = Self.timelineToolID(rawCallID, sessionID: sourceSessionID)
+                let callID = Self.timelineToolID(rawCallID, sessionID: isGraph ? nil : sourceSessionID)
                 let finalStatus: ChatMessage.ToolStatus = item.placeholder == true
                     ? .placeholder
                     : (item.failed == true ? .error : .success)
@@ -1164,6 +1179,9 @@ final class ChatViewModel: ObservableObject {
             converted[index].isFinished = true
             converted[index].toolStatus = .placeholder
             converted[index].placeholderReason = "unknown"
+        }
+        for index in converted.indices where converted[index].kind == .tool {
+            converted[index].sessionOrder = response.sessionOrder
         }
         let identity = ChatReplyIdentity(
             aiProviderReference: aiProviderInfo?.aiProviderId ?? displayValue(response.type),
@@ -1346,7 +1364,10 @@ final class ChatViewModel: ObservableObject {
                         content: content,
                         timestamp: item.createdAt,
                         imageUrls: item.remoteImagePaths.isEmpty ? nil : item.remoteImagePaths,
-                        fileAttachments: item.remoteFileAttachments.isEmpty ? nil : item.remoteFileAttachments
+                        fileAttachments: item.remoteFileAttachments.isEmpty ? nil : item.remoteFileAttachments,
+                        replyTo: item.draft.reply?.messageID,
+                        replyToSessionId: item.draft.reply?.sessionID,
+                        quote: item.draft.reply?.quote
                     )],
                     modelId: item.requestContext.modelID,
                     aiProviderType: item.requestContext.aiProviderType,
@@ -1354,6 +1375,7 @@ final class ChatViewModel: ObservableObject {
                     clientMessageId: item.id,
                     acpThoughtLevel: item.requestContext.thoughtLevelID,
                     bypassCommand: item.requestContext.bypassCommand,
+                    resumeSession: item.draft.reply == nil ? nil : true,
                     executionTarget: item.requestContext.executionTarget
                 )
             )
@@ -1514,6 +1536,7 @@ final class ChatViewModel: ObservableObject {
             messages[index].content = item.draft.text
             messages[index].imagePaths = item.remoteImagePaths
             messages[index].fileAttachments = item.remoteFileAttachments
+            messages[index].reply = item.draft.reply
             messages[index].isFailed = false
             return
         }
@@ -1527,7 +1550,7 @@ final class ChatViewModel: ObservableObject {
             timestamp: item.createdAt,
             imagePaths: item.remoteImagePaths,
             fileAttachments: item.remoteFileAttachments,
-            isOptimistic: true
+            isOptimistic: true, sourceSessionID: item.requestContext.targetSessionID, reply: item.draft.reply
         ))
     }
 
@@ -1565,7 +1588,7 @@ final class ChatViewModel: ObservableObject {
         let previousEventID = lastEventID
         let snapshot = try await client.job(id: jobID)
         guard generation == streamGeneration, !Task.isCancelled else { return nil }
-        let sameTimeline = !isGraph && snapshot.updatedAt == lastJobSnapshotUpdatedAt && snapshot.sessionIds?.last == sessionID
+        let sameTimeline = !isGraph && snapshot.updatedAt == lastJobSnapshotUpdatedAt && snapshot.orderedSessions.last == sessionID
         // 运行中的快照可能给出本轮起点。当前时间线已收到的片段从原有游标之后续接。
         let resumesActiveRound = !reloadUnchangedHistory && sameTimeline && snapshot.status == "running"
             && previousEventID > 0 && snapshot.lastEventSeq <= previousEventID
@@ -1598,7 +1621,7 @@ final class ChatViewModel: ObservableObject {
         }
         guard generation == streamGeneration, !Task.isCancelled else { return nil }
         finishMessages(from: snapshot)
-        let interactiveSessions = snapshot.sessionIds ?? []
+        let interactiveSessions = snapshot.orderedSessions
         let fallbackSession = interactiveSessions.last ?? snapshot.graphSessionIds?.last
         sessionID = preferredSessionID ?? graphDefaultSessionID ?? fallbackSession
         if interactiveSessions.isEmpty && preferredSessionID == nil {
@@ -1864,9 +1887,15 @@ final class ChatViewModel: ObservableObject {
         // order them: restore them at the very front, and drop the ones whose
         // real record this page finally carries.
         let pageIDs = Set(page.map(\.id))
+        let coveredEnd = if let order = page.first?.sessionOrder {
+            existing.firstIndex(where: { !$0.isRoundHeadPinned && ($0.sessionOrder ?? 0) > order }) ?? existing.count
+        } else {
+            existing.count
+        }
+        let later = existing[coveredEnd...]
         var pinned: [ChatMessage] = []
         var body: [ChatMessage] = []
-        for message in existing {
+        for message in existing[..<coveredEnd] {
             if !message.isRoundHeadPinned {
                 body.append(message)
             } else if !pageIDs.contains(message.id) {
@@ -1904,7 +1933,7 @@ final class ChatViewModel: ObservableObject {
             merged.append(contentsOf: body[..<tailStart])
             merged.append(contentsOf: page)
             merged.append(contentsOf: body[tailStart...].filter { !isSuperseded($0) })
-            return dedupedByID(merged)
+            return dedupedByID(merged + later)
         }
 
         var out = Array(body[..<spineStart])
@@ -1925,7 +1954,7 @@ final class ChatViewModel: ObservableObject {
         layPageThrough(page.count - 1)
         var merged = pinned
         merged.append(contentsOf: out)
-        return dedupedByID(merged)
+        return dedupedByID(merged + later)
     }
 
     /// Drops repeated ids, keeping the first occurrence. A reconnect can replay
@@ -1961,6 +1990,7 @@ final class ChatViewModel: ObservableObject {
         // 同上：非 delta 事件统一先把缓冲落地。
         if !Self.deltaEventTypes.contains(event.type) { flushPendingDeltas() }
         let previousSessionID = sessionID
+        if let order = event.sessionOrder { liveSessionOrder = order }
         if let sessionId = event.sessionId, !sessionId.isEmpty {
             sessionID = sessionId
         }
@@ -1983,7 +2013,7 @@ final class ChatViewModel: ObservableObject {
                 }
             }
             if !isGraph, let sid = displayValue(event.sessionId), let provider = displayValue(event.aiProviderId) {
-                if !historySessionIDs.contains(sid) {
+                if event.sessionOrder.map({ $0 > historySessionIDs.count }) ?? !historySessionIDs.contains(sid) {
                     historySessionIDs.append(sid)
                 }
                 unscopedInteractiveSessionIDs.insert(sid)
@@ -2023,6 +2053,7 @@ final class ChatViewModel: ObservableObject {
                 setAwaitingEcho(itemID: clientMessageID)
                 if let index = messages.lastIndex(where: { $0.id == clientMessageID && $0.kind == .user }) {
                     messages[index].sourceSessionID = event.sessionId
+                    messages[index].sessionOrder = event.sessionOrder ?? messages[index].sessionOrder
                     messages[index].providerHandoff = event.providerHandoff ?? messages[index].providerHandoff
                     messages[index].environmentHandoff = event.environmentHandoff ?? messages[index].environmentHandoff
                     messages[index].environmentID = event.environmentId ?? messages[index].environmentID
@@ -2177,7 +2208,7 @@ final class ChatViewModel: ObservableObject {
         let summary = ChatMessage(
             id: usage.id, kind: .assistant, content: "", detail: nil,
             isFinished: usage.finishedAt != nil, isFailed: false, timestamp: usage.finishedAt ?? event.timestamp,
-            sourceSessionID: displayValue(event.sessionId) ?? sessionID, roundUsage: usage
+            sourceSessionID: displayValue(event.sessionId) ?? sessionID, sessionOrder: event.sessionOrder, roundUsage: usage
         )
         if let index = messages.lastIndex(where: { $0.id == usage.id }) {
             let previous = messages[index].roundUsage
@@ -2232,7 +2263,7 @@ final class ChatViewModel: ObservableObject {
             isFailed: failed,
             timestamp: timestamp,
             replyIdentity: kind != .user && kind != .system ? replyIdentity : nil,
-            sourceSessionID: sessionID
+            sourceSessionID: sessionID, sessionOrder: liveSessionOrder
         ))
         messages[messages.count - 1].environmentID = environmentID
         messages[messages.count - 1].workdir = sessionWorkdir ?? jobWorkdir
@@ -2257,7 +2288,7 @@ final class ChatViewModel: ObservableObject {
                 isFailed: false,
                 timestamp: timestamp,
                 replyIdentity: kind != .user && kind != .system ? replyIdentity : nil,
-                sourceSessionID: sessionID
+                sourceSessionID: sessionID, sessionOrder: liveSessionOrder
             ))
             messages[messages.count - 1].environmentID = environmentID
             messages[messages.count - 1].workdir = sessionWorkdir ?? jobWorkdir
@@ -2432,7 +2463,7 @@ final class ChatViewModel: ObservableObject {
                 // The loader re-applies the snapshot once the history window
                 // is known, so the active bubble can be placed in that window.
                 if historyWindowEstablished, !messages.contains(where: { $0.id == active.id }) {
-                    insertRunningQueueMessage(active, timestamp: active.createdAt, isOptimistic: true)
+                    insertRunningQueueMessage(active, timestamp: snapshot.activeStartedAt ?? active.createdAt, isOptimistic: true)
                 }
             }
         }
@@ -2471,7 +2502,7 @@ final class ChatViewModel: ObservableObject {
             id: item.id, kind: .user, content: item.summaryLine, detail: nil,
             isFinished: true, isFailed: false, timestamp: timestamp,
             imagePaths: item.imagePaths, fileAttachments: item.fileAttachments, isOptimistic: isOptimistic,
-            sourceSessionID: item.sessionId
+            sourceSessionID: item.sessionId, reply: item.reply
         )
         let newestLoaded = messages.compactMap(\.timestamp).max() ?? 0
         if hasMoreEarlierMessages, let timestamp, timestamp < newestLoaded {

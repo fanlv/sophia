@@ -22,7 +22,7 @@ import {
   type RoundUsage,
 } from '../types';
 import type { ChatExecutionTarget } from '../api/executionEnvironments';
-import type { SessionMessageTarget } from '../types/message';
+import type { MessageReplyTarget, SessionMessageTarget } from '../types/message';
 import { SSEClient } from '../utils/sse-client';
 import { GraphSSEClient } from '../utils/graph-sse-client';
 import { mergeLatestHistoryPage, mergeMessages } from '../utils/mergeMessages';
@@ -103,8 +103,25 @@ interface HistoryPageInfo {
 
 interface LoadedHistoryPage {
   sessionId: string | null;
+  sessionOrder?: number;
   messages: Message[];
   page: HistoryPageInfo;
+}
+
+function orderedJobSessions(job: { sessionTimeline?: string[]; sessionIds?: string[] }): string[] {
+  return (job.sessionTimeline ?? job.sessionIds ?? []).filter(Boolean);
+}
+
+interface MessageReplyFields {
+  replyTo?: string;
+  replyToSessionId?: string;
+  quote?: string;
+}
+
+function messageReply(message: MessageReplyFields | undefined, sessionId?: string): MessageReplyTarget | undefined {
+  const targetSessionId = message?.replyToSessionId || sessionId;
+  if (!message?.replyTo || !targetSessionId) return undefined;
+  return { messageId: message.replyTo, sessionId: targetSessionId, quote: message.quote ?? '' };
 }
 
 type HistoryTarget = { jobId: string } | { sessionId: string };
@@ -246,6 +263,7 @@ export interface QueuedMessage {
   acpThoughtLevel?: string;
   aiProviderType?: string;
   executionTarget?: ChatExecutionTarget;
+  reply?: MessageReplyTarget;
   state?: 'queued' | 'blocked' | 'processing';
   error?: string;
   wait?: MessageQueueWait;
@@ -254,7 +272,7 @@ export interface QueuedMessage {
 interface MessageQueueItem {
   id: string;
   sessionId?: string;
-  messages?: Array<{ content?: string; imageUrls?: string[]; fileAttachments?: FileAttachment[] }>;
+  messages?: Array<MessageReplyFields & { content?: string; imageUrls?: string[]; fileAttachments?: FileAttachment[] }>;
   modelId?: string;
   acpThoughtLevel?: string;
   aiProviderType?: string;
@@ -271,6 +289,7 @@ interface MessageQueueSnapshot {
   pauseReason?: string;
   willContinue: boolean;
   active?: MessageQueueItem;
+  activeStartedAt?: number;
   items: MessageQueueItem[];
 }
 
@@ -501,6 +520,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       state: item.state,
       error: item.error,
       wait: item.wait,
+      reply: messageReply(item.messages?.[0], item.sessionId),
     });
     const projectedItems = (snapshot.items || []).map(projectItem);
     for (const item of projectedItems) knownQueuedMessagesRef.current.set(item.id, item);
@@ -535,7 +555,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         const bubble = {
           id: active.id, role: MessageRoleEnum.USER, content: active.content,
           createdAt: activeCreatedAt, status: MessageStatusEnum.Finished,
-          sessionId: selectedSessionId ?? undefined,
+          sessionId: selectedSessionId ?? queuedSessionId ?? active.reply?.sessionId,
+          reply: active.reply,
           clientMessageId: active.id, pending: true, deliveryStatus: 'sent', imageUrls: active.imageUrls, fileAttachments: active.fileAttachments,
         } as Message;
         // `active` is the message the backend is running right now, and the run
@@ -546,7 +567,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         // replies to it. Pin it to the front of the window instead; backwards
         // paging brings in the real record and drops this stand-in.
         const newestLoadedCreatedAt = prev.reduce((max, m) => (m.createdAt > max ? m.createdAt : max), 0);
-        if (!hasMoreEarlierMessagesRef.current || activeCreatedAt >= newestLoadedCreatedAt) {
+        if (!hasMoreEarlierMessagesRef.current || (snapshot.activeStartedAt || activeCreatedAt) >= newestLoadedCreatedAt) {
           return [...prev, bubble];
         }
         return [{ ...bubble, roundHeadPinned: true }, ...prev];
@@ -1109,10 +1130,10 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           };
           sessionMetaMapRef.current.set(sid, meta);
           const sessionIds = historySessionIdsRef.current;
-          if (!sessionIds.includes(sid)) {
+          if (event.sessionOrder ? event.sessionOrder > sessionIds.length : !sessionIds.includes(sid)) {
             historySessionIdsRef.current = [...sessionIds, sid];
           }
-          if (historySessionIdsRef.current.at(-1) === sid) {
+          if (historySessionIdsRef.current.at(-1) === sid && (!event.sessionOrder || event.sessionOrder >= sessionIds.length)) {
             setSessionType(meta.type);
             setSessionModelId(meta.modelId);
             setSessionACPThoughtLevel(meta.acpThoughtLevel);
@@ -1132,6 +1153,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
                   createdAt: event.timestamp || Date.now(),
                   status: MessageStatusEnum.Finished,
                   sessionId: event.sessionId || undefined,
+                  sessionOrder: event.sessionOrder,
+                  reply: queued.reply,
                   clientMessageId: queued.id,
                   pending: false,
                   deliveryStatus: 'sent',
@@ -1144,6 +1167,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
                 ? {
                     ...message,
                     sessionId: event.sessionId || message.sessionId,
+                    sessionOrder: event.sessionOrder ?? message.sessionOrder,
                     pending: false,
                     deliveryStatus: 'sent',
                     sendError: undefined,
@@ -1204,6 +1228,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           isThinking,
           isShellOutput,
           sessionId: event.sessionId,
+          sessionOrder: event.sessionOrder,
         };
         setMessages((prev) => {
           const existingIndex = prev.findIndex((m) => m.id === event.messageId);
@@ -1242,6 +1267,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
               isThinking,
               isShellOutput: false,
               sessionId: event.sessionId,
+              sessionOrder: event.sessionOrder,
             };
             return [...prev, newMsg];
           }
@@ -1305,6 +1331,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           toolCallStatus: event.toolCallStatus || ToolCallStatusEnum.Processing,
           parentMessageId: event.parentMessageId,
           sessionId: event.sessionId,
+          sessionOrder: event.sessionOrder,
         };
         setMessages((prev) => {
           // Deduplicate: if a tool message with this ID already exists (e.g. from
@@ -1339,6 +1366,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
               toolCallArgs: event.delta || '',
               toolCallStatus: event.toolCallStatus || ToolCallStatusEnum.Processing,
               sessionId: event.sessionId,
+              sessionOrder: event.sessionOrder,
             };
             return [...prev, newTool];
           }
@@ -1371,6 +1399,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
               toolCallArgs: '',
               toolCallStatus: event.toolCallStatus || ToolCallStatusEnum.Processing,
               sessionId: event.sessionId,
+              sessionOrder: event.sessionOrder,
             };
             return [...prev, newTool];
           }
@@ -1490,6 +1519,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             content: '',
             createdAt: usage.finishedAt ?? event.timestamp,
             sessionId: event.sessionId,
+            sessionOrder: event.sessionOrder,
             roundUsage: usage,
           };
           setMessages((previous) => {
@@ -1551,6 +1581,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     const requestJobId = jobIdRef.current;
     const requestGeneration = historyHydrationGenerationRef.current;
     const requestLatestSession = historySessionIdsRef.current.at(-1);
+    const requestLatestOrder = historySessionIdsRef.current.length;
     const isCurrentJob = () => jobIdRef.current === requestJobId
       && historyHydrationGenerationRef.current === requestGeneration;
 
@@ -1570,6 +1601,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       const data = await response.json();
       const sid = 'sessionId' in target ? target.sessionId : data.sessionId as string | undefined;
       if (!sid) return { sessionId: null, messages: [], page: { hasMoreBefore: false } };
+      const sessionOrder = typeof data.sessionOrder === 'number' ? data.sessionOrder as number : undefined;
 
       // Public share responses carry the minimal display info of the AI Provider
       // this session references. Prime the shared display cache with it (the
@@ -1595,11 +1627,13 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
       const latestSession = historySessionIdsRef.current.at(-1);
       if ('jobId' in target && !beforeCursor && isCurrentJob()
-          && (latestSession === requestLatestSession || latestSession === sid)) {
+          && ((latestSession === requestLatestSession && historySessionIdsRef.current.length === requestLatestOrder)
+            || (latestSession === sid && (!sessionOrder || sessionOrder >= historySessionIdsRef.current.length)))) {
         setSessionModelId(data.modelId || null);
         if (data.type) setSessionType(data.type);
         setSessionACPThoughtLevel(data.acpThoughtLevel || null);
         if (data.workdir) setSessionWorkdir(data.workdir);
+        if (data.messages?.[0]?.environmentId) setJobEnvironmentId(data.messages[0].environmentId);
       }
 
       const historyMessages = data.messages || [];
@@ -1638,6 +1672,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
             status: MessageStatusEnum.Finished, sessionId: sid,
             imageUrls: msg.imageUrls, fileAttachments: msg.fileAttachments,
             isShellOutput: !!msg.isShellOutput, handoffPrompt: msg.handoffPrompt,
+            reply: messageReply(msg, sid),
             providerHandoff: msg.providerHandoff,
             environmentHandoff: msg.environmentHandoff, environmentId: msg.environmentId, workdir: msg.workdir,
           });
@@ -1700,6 +1735,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
 
       for (let j = 0; j < converted.length; j++) {
         const m = converted[j];
+        m.sessionOrder = sessionOrder;
         if (m.role === MessageRoleEnum.TOOL && (m as ToolMessage).toolCallStatus === ToolCallStatusEnum.Processing) {
           // A tool bubble still stuck in Processing at this point means
           // the history contained an assistant ToolCall but no tool
@@ -1717,7 +1753,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         && typeof nextCursor === 'string' && nextCursor !== '' && nextCursor !== beforeCursor
         ? { hasMoreBefore: true, beforeCursor: nextCursor }
         : { hasMoreBefore: false };
-      return { sessionId: sid, messages: converted, page };
+      return { sessionId: sid, sessionOrder, messages: converted, page };
     })();
     historyLoadsInFlightRef.current.set(requestKey, request);
     const clearInFlight = () => {
@@ -1850,9 +1886,12 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         const sessionIds = historySessionIdsRef.current;
         if (sessionIds.length < 2) return merged;
         // A reconnect can leave a gap between two sessions already on screen.
-        const order = new Map(sessionIds.map((id, index) => [id, index]));
+        const order = new Map<string, number>();
+        sessionIds.forEach((id, index) => {
+          if (!order.has(id)) order.set(id, index + 1);
+        });
         const sessionOrder = (message: Message) => message.sessionId && !message.roundHeadPinned
-          ? order.get(message.sessionId) : undefined;
+          ? message.sessionOrder ?? order.get(message.sessionId) : undefined;
         const ordered = merged.flatMap((message) => {
           const index = sessionOrder(message);
           return index === undefined ? [] : [{ message, index }];
@@ -1880,15 +1919,23 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   ): boolean => {
     const newestSid = latestPage.sessionId;
     if (!newestSid) return false;
-    const seenLive = historySessionIdsRef.current.at(-1) === newestSid;
-    historySessionIdsRef.current = sessionIds.includes(newestSid) ? sessionIds : [...sessionIds, newestSid];
-    if (!oldestHistorySessionRef.current || (!seenLive && historyPagingSessionRef.current !== newestSid)) {
+    const order = latestPage.sessionOrder;
+    const pagingContext = order ? `${order}:${newestSid}` : newestSid;
+    const seenLive = historySessionIdsRef.current.at(-1) === newestSid
+      && (!order || order === historySessionIdsRef.current.length);
+    if (order && order > sessionIds.length) {
+      sessionIds = [...sessionIds, newestSid];
+    }
+    if (historySessionIdsRef.current.length <= sessionIds.length) {
+      historySessionIdsRef.current = sessionIds;
+    }
+    if (!oldestHistorySessionRef.current || (!seenLive && historyPagingSessionRef.current !== pagingContext)) {
       oldestHistorySessionRef.current = newestSid;
       historyPageStateRef.current.set(newestSid, latestPage.page);
       prefetchedHistoryRef.current = null;
       earlierHistoryLoadRef.current = null;
     }
-    historyPagingSessionRef.current = newestSid;
+    historyPagingSessionRef.current = pagingContext;
     const hasMore = historyPageStateRef.current.get(oldestHistorySessionRef.current)?.hasMoreBefore === true;
     setHasMoreEarlierMessages(hasMore);
     return hasMore;
@@ -1933,7 +1980,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       if (job.title) {
         setJobTitle(job.title);
       }
-      if (!isPublic && (job.sessionIds?.length ?? 0) >= historySessionIdsRef.current.length) {
+      if (!isPublic && orderedJobSessions(job).length >= historySessionIdsRef.current.length) {
         if (job.environmentId) setJobEnvironmentId(job.environmentId);
         if (job.workdir) setSessionWorkdir(job.workdir);
       }
@@ -2036,7 +2083,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       const skipMessages = forceSkipMessages || isInitialSync || (metadataOnly && !isTerminal);
       console.debug(`[JobEvents] syncJobState: jobId=${id} status=${status} isInitialSync=${isInitialSync} metadataOnly=${metadataOnly} isTerminal=${isTerminal} skipMessages=${skipMessages}`);
       if (!skipMessages && job.mode !== 'graph') {
-        const sessionIds: string[] = (job.sessionIds || []).filter(Boolean);
+        const sessionIds = orderedJobSessions(job);
         if (sessionIds.length > 0) {
           const latestPage = await loadHistoryPage({ jobId: id });
           // Second generation check: discard if a newer syncJobState was
@@ -2160,7 +2207,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       const job = await res.json();
       if (cancelled) return;
 
-      const sessionIds: string[] = Array.isArray(job.sessionIds) ? job.sessionIds.filter(Boolean) : [];
+      const sessionIds = orderedJobSessions(job);
       // Drop any SSE events buffered before the reload — they pre-date the
       // disk-side message list we're about to install.
       pendingEventsRef.current = [];
@@ -2626,7 +2673,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   // server to skip its command-dispatch branch. Used by the home-page path
   // where the user typed `/help` as the very first message so the text becomes
   // the Job's first message, not a command.
-  const sendMessage = useCallback(async (content: string, modelId?: string | null, targetSessionId?: string | null, imageUrls?: string[], fileAttachments?: FileAttachment[], aiProviderType?: string, acpThoughtLevel?: string, options?: { bypassCommand?: boolean; optimisticMessageId?: string; presentAsQueued?: boolean; onAccepted?: (clientMessageId: string) => void; executionTarget?: ChatExecutionTarget }) => {
+  const sendMessage = useCallback(async (content: string, modelId?: string | null, targetSessionId?: string | null, imageUrls?: string[], fileAttachments?: FileAttachment[], aiProviderType?: string, acpThoughtLevel?: string, options?: { bypassCommand?: boolean; optimisticMessageId?: string; presentAsQueued?: boolean; onAccepted?: (clientMessageId: string) => void; executionTarget?: ChatExecutionTarget; reply?: MessageReplyTarget }) => {
     if (!jobId || isPublic) return;
     // We're about to flip the buffering flag so handleEvent will route
     // incoming SSE events straight to state. Any events that were buffered
@@ -2654,7 +2701,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
     // job_message.go), so the message + images stay bundled end-to-end.
     const trimmed = content.trim();
     const hasAttachments = (!!imageUrls && imageUrls.length > 0) || (!!fileAttachments && fileAttachments.length > 0);
-    if (!options?.bypassCommand && !hasAttachments && isKnownCommand(trimmed)) {
+    const reply = options?.reply;
+    if (!reply && !options?.bypassCommand && !hasAttachments && isKnownCommand(trimmed)) {
       const commandIntentScope = `command:${jobId}`;
       const commandClientMessageId = options?.optimisticMessageId
         ?? claimJobCreateIntent(commandIntentScope, { content: trimmed });
@@ -2724,7 +2772,8 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       // Use targetSessionId if provided; otherwise fall back to the current
       // activeSessionId so the optimistic message is visible through the
       // session filter immediately (before RUN_STARTED confirms it).
-      sessionId: targetSessionId || activeSessionIdRef.current || undefined,
+      sessionId: reply?.sessionId || targetSessionId || activeSessionIdRef.current || undefined,
+      reply,
       clientMessageId,
       pending: true,
       deliveryStatus: 'sending',
@@ -2759,6 +2808,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           role: 'user',
           imageUrls: imageUrls && imageUrls.length > 0 ? imageUrls : undefined,
           fileAttachments: fileAttachments && fileAttachments.length > 0 ? fileAttachments : undefined,
+          ...(reply && { replyTo: reply.messageId, replyToSessionId: reply.sessionId, quote: reply.quote }),
         }],
       };
       if (modelId) payload.modelId = modelId;
@@ -2768,6 +2818,10 @@ export function useJobChat(options: UseJobChatOptions = {}) {
       if (aiProviderType) payload.aiProviderType = aiProviderType;
       if (options?.executionTarget) Object.assign(payload, options.executionTarget);
       if (effectiveBypassCommand) payload.bypassCommand = true;
+      if (reply) {
+        payload.sessionId = reply.sessionId;
+        payload.resumeSession = true;
+      }
 
       const response = await fetch(`/api/v1/job/${jobId}/message`, {
         method: 'POST',
@@ -2897,7 +2951,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   const queueMessage = useCallback((msg: Omit<QueuedMessage, 'id'>) => {
     if (isGraph) return;
     void sendMessage(msg.content, msg.modelId ?? null, null, msg.imageUrls, msg.fileAttachments, msg.aiProviderType, msg.acpThoughtLevel, {
-      presentAsQueued: true, executionTarget: msg.executionTarget,
+      presentAsQueued: true, executionTarget: msg.executionTarget, reply: msg.reply,
     });
   }, [isGraph, sendMessage]);
 
@@ -3119,7 +3173,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
         } else {
           setIsGraph(false);
           setGraphRunId(null);
-          const allSessionIds = ((job.sessionIds ?? []) as string[]).filter(Boolean);
+          const allSessionIds = orderedJobSessions(job);
           if (!cancelled && allSessionIds.length > 0) {
             const latestPage = await loadHistoryPage({ jobId: existingJobId });
             if (!cancelled) {

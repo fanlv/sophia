@@ -56,6 +56,7 @@ const (
 	KeyInputImagePaths     = "input_image_paths"
 	KeyReplyTo             = "reply_to"
 	KeyReplyToSessionID    = "reply_to_session_id"
+	KeySessionOrder        = "job_session_order"
 	KeyQuote               = "quote"
 
 	// KeyTextTokenCountCacheV2 caches text-only tokens. Image tokens are calculated separately.
