@@ -20,6 +20,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/authentication"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
+	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
 	aiProviderversion "github.com/fanlv/sophia/backend/services/aiprovider/versioncheck"
@@ -356,10 +357,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		return nil, fmt.Errorf("init schedule repo failed: %w", err)
 	}
 
-	// Install flows run with the AI Provider's configured ACP environment, so an
-	// AI Provider that needs a proxy to reach its own vendor can be installed,
-	// upgraded and removed with the same settings its runtime uses.
-	acpProbeCache, err := probe.NewCacheService(ss.GetACPEnvVars)
+	// Keep saved account credentials out of downloaded installation scripts.
+	acpProbeCache, err := probe.NewCacheService(aiproviderinstall.ReleaseEnv(ss.GetACPEnvVars, proxySvc.Summary))
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +408,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		usageStats:            usageStats,
 		systemStats:           systemstats.NewService(ctx, ""),
 		usageService:          usage.NewService(accountService.Environment, aiProviderCatalog),
-		aiProviderVersions:    aiProviderversion.NewService(aiProviderCatalog, accountService.Environment),
+		aiProviderVersions:    aiProviderversion.NewService(aiProviderCatalog, aiproviderinstall.ReleaseEnv(accountService.Environment, proxySvc.Summary)),
 		acpProbeCache:         acpProbeCache,
 		skillsService:         skillsSvc,
 		authService:           authSvc,

@@ -144,7 +144,8 @@ func (s *CacheService) runBuiltinAIProviderInstall(ctx context.Context, aiProvid
 			if targetErr != nil {
 				return nil, fmt.Errorf("%w: %s: %w", ErrManualUpgradeOnly, def.DisplayName, targetErr)
 			}
-			stepsToRun, err = def.Install.UpgradeComponentPlan(ctx, platform, target, component, env)
+			spec := def.Install.ForInstalledCLI(ctx, target.Bin, env)
+			stepsToRun, err = spec.UpgradeComponentPlan(ctx, platform, target, component, env)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %s: %w", ErrManualUpgradeOnly, def.DisplayName, err)
 			}

@@ -39,6 +39,10 @@ Web 和 iOS 先将附件上传到 Sophia，再随消息发送附件元数据。�
 
 在运行 Manus 的执行环境中，将 [`manus-acp` 升级到 0.2.1](https://github.com/fanlv/manus-acp/releases/tag/v0.2.1) 或更高版本。该版本兼容数字和字符串形式的时间戳，升级后可继续使用已有会话。
 
+从 [0.3.0](https://github.com/fanlv/manus-acp/releases/tag/v0.3.0) 起，Sophia 调用 `manus-acp latest-version` 查询最新稳定版，调用 `manus-acp upgrade` 更新当前程序。旧版仍可通过安装脚本升级。查询版本只读取 GitHub 发布信息。
+
+检查版本、安装和升级时，优先使用 Manus 已配置的代理。未单独配置时，若执行环境的 Sophia 代理已启用且就绪，这些操作会自动使用它，并保留 `NO_PROXY` 规则。对话和账号请求仍沿用 Manus 的代理设置。
+
 若任务中断，Sophia 会显示适配器返回的具体原因和恢复提示。在原会话单独发送 `/manus sync` 即可接着获取进度，无需重发提示词或附件。已收到全部回复时，Sophia 会提示同步完成。
 
 新建对话时，模型配置中的设备选项对应 ACP 的 `execution_device`。Sophia 将设备标识存入会话的 `acpMode`，首次发送前由适配器核验目标。任务创建后更换设备需另建会话。

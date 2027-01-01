@@ -35,6 +35,26 @@ func (c Checker) UpgradeTarget(installed Status, envKey string, env map[string]s
 	return installed, nil
 }
 
+// ForInstalledCLI keeps the release check and upgrade plan on the same channel.
+// Early manus-acp builds support --version but have no self-updater. Probe
+// locally so a network failure never triggers an installer fallback.
+func (s InstallSpec) ForInstalledCLI(ctx context.Context, bin ExecutableStatus, env map[string]string) InstallSpec {
+	if s.LegacyGitHubRepo == "" || s.LatestVersionArg == "" {
+		return s
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := executil.CommandContext(ctx, bin.ResolvedPath, "--help")
+	cmd.Env = executil.AIProviderEnv(cmd, env)
+	cmd.WaitDelay = time.Second
+	help, err := cmd.CombinedOutput()
+	if err == nil && bytes.Contains(help, []byte("-version")) && !bytes.Contains(help, []byte("-"+s.LatestVersionArg)) {
+		s.LatestVersionArg = ""
+		s.UpgradeSteps = PlatformSteps{}
+	}
+	return s
+}
+
 // UpgradePlan chooses commands for the installation the backend can actually run.
 func (s InstallSpec) UpgradePlan(ctx context.Context, platform Platform, installed Status, env map[string]string) ([]InstallStep, error) {
 	return s.UpgradeComponentPlan(ctx, platform, installed, "", env)

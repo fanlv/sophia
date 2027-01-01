@@ -19,6 +19,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/authentication"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
+	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/runtimeenv"
 	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
@@ -89,8 +90,8 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 	state.proxy = aiproviderproxy.NewAt(ctx, filepath.Join(stateDir, "proxy"))
 	// Match the local installer. Keep configured proxies, but leave saved
 	// account credentials out of downloaded install and upgrade scripts.
-	state.probe = probe.NewMemoryCacheService(state.environment)
-	state.versions = versioncheck.NewService(state.catalog, state.GetACPEnvVars)
+	state.probe = probe.NewMemoryCacheService(aiproviderinstall.ReleaseEnv(state.environment, state.proxy.Summary))
+	state.versions = versioncheck.NewService(state.catalog, aiproviderinstall.ReleaseEnv(state.GetACPEnvVars, state.proxy.Summary))
 	state.auth = authentication.NewService(ctx, state.catalog, state, state.probe, func(id string) (func(), bool) {
 		_, release, err := acp.TrackRuntimeOperation(ctx, id)
 		return release, err == nil

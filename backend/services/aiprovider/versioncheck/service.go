@@ -32,6 +32,7 @@ const (
 )
 
 var versionPattern = regexp.MustCompile(`\bv?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\b`)
+var stableVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 type Service struct {
 	catalog *catalog.Service
@@ -134,6 +135,7 @@ func (s *Service) inspect(ctx context.Context, entry catalog.Entry) model.AIProv
 	}
 	installed = target
 	info.ExecutablePath = installed.Bin.ResolvedPath
+	spec = spec.ForInstalledCLI(ctx, installed.Bin, env)
 	steps, err := spec.UpgradePlan(ctx, platform, installed, env)
 	if err != nil {
 		info.UpgradeInstructions = err.Error()
@@ -143,7 +145,7 @@ func (s *Service) inspect(ctx context.Context, entry catalog.Entry) model.AIProv
 	}
 	info.UpgradeSupported = len(info.UpgradeCommands) > 0
 
-	if spec.VersionPackage != "" || len(spec.VersionPackageByMajor) > 0 || spec.VersionURL != "" || spec.NativeVersionURL != "" {
+	if spec.HasPublishedVersion() {
 		info.Components = append(info.Components, inspectPublishedCLI(ctx, installed.Bin, spec, env))
 	} else {
 		for _, pkg := range spec.NPMPackages(platform) {
@@ -178,6 +180,14 @@ func inspectPublishedCLI(ctx context.Context, executable aiproviderinstall.Execu
 	component := binaryComponent(ctx, executable, env)
 	if component.CurrentVersion == "" {
 		return component
+	}
+	if spec.LatestVersionArg != "" {
+		latest, err := inspectLatestVersionCommand(ctx, executable.ResolvedPath, spec.LatestVersionArg, env)
+		return withLatest(component, latest, err)
+	}
+	if spec.LegacyGitHubRepo != "" {
+		latest, err := inspectGitHubRelease(ctx, spec.LegacyGitHubRepo, httputil.AIProviderProxyFromEnv(env))
+		return withLatest(component, latest, err)
 	}
 	versionURL := spec.VersionURL
 	pkg := spec.VersionPackage
@@ -259,6 +269,18 @@ func inspectNPMLatest(ctx context.Context, pkg string, env map[string]string) (s
 	}
 	if _, ok := parseSemanticVersion(version); !ok {
 		return "", fmt.Errorf("npm view returned an invalid version for %q: %q", pkg, version)
+	}
+	return version, nil
+}
+
+func inspectLatestVersionCommand(ctx context.Context, binary, arg string, env map[string]string) (string, error) {
+	stdout, stderr, code, err := runCommand(ctx, binaryTimeout, env, binary, arg)
+	if err != nil || code != 0 {
+		return "", commandError([]string{binary, arg}, err, stdout, stderr)
+	}
+	version := strings.TrimSpace(stdout)
+	if !stableVersionPattern.MatchString(version) {
+		return "", fmt.Errorf("%s %s returned an invalid version: %q\nstderr:\n%s", binary, arg, stdout, stderr)
 	}
 	return version, nil
 }

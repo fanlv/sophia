@@ -113,6 +113,11 @@ type InstallSpec struct {
 	VersionPackageByMajor map[int64]string
 	// VersionURL returns the latest executable version as a plain semver string.
 	VersionURL string
+	// LatestVersionArg asks the resolved executable for a plain semver string.
+	LatestVersionArg string
+	// LegacyGitHubRepo identifies the repository for installations predating
+	// the CLI's latest-version and upgrade commands.
+	LegacyGitHubRepo string
 	// NativeVersionURL is the plain-semver latest endpoint of the native
 	// installer. When the resolved executable lives under NativeInstallDirs,
 	// version checks use this endpoint instead of VersionPackage, so the
@@ -173,6 +178,13 @@ func (s InstallSpec) AutoUpgradeable(platform Platform) bool {
 
 func (s InstallSpec) AutoUninstallable(platform Platform) bool {
 	return len(s.StepsForUninstall(platform)) > 0
+}
+
+// HasPublishedVersion selects the CLI's own release channel for version checks.
+func (s InstallSpec) HasPublishedVersion() bool {
+	return s.LatestVersionArg != "" || s.LegacyGitHubRepo != "" ||
+		s.VersionPackage != "" || len(s.VersionPackageByMajor) > 0 ||
+		s.VersionURL != "" || s.NativeVersionURL != ""
 }
 
 // StepDisplays returns the current platform's install commands for the UI.
