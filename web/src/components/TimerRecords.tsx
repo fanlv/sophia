@@ -2,6 +2,7 @@ import { Fragment, useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScheduleInfo, TimerJobReference } from '../types';
 import { timerExecutionTimestamp } from '../utils/timers';
+import { ErrorDisclosure } from './ErrorDisclosure';
 import { TimerField, TimerIcon, TimerSchedule, TimerStatus, TimerTime } from './TimerPresentation';
 import './RecordList.css';
 
@@ -138,7 +139,8 @@ export function TimerPlanRow({ timer, agentName, workflowName, canReadJobs, expa
             <TimerField label={t('timers.updated')}><TimerTime value={timer.updatedAt} zone={timer.timeZone} /></TimerField>
           </dl>
           {timer.stateReason && <p className="timer-feedback">{timer.stateReason}</p>}
-          {timer.lastTriggerError && <pre className="timer-feedback timer-feedback-error">{timer.lastTriggerError}</pre>}
+          {timer.lastTriggerError && <ErrorDisclosure title={t('timers.triggerFailed')}
+            detail={timer.lastTriggerError} preview={timer.lastTriggerError} />}
         </div>
       )}
     </article>
@@ -238,10 +240,8 @@ function TimerExecutionRow({ record, agentName, zone, trigger, canReadJobs }: {
           {canReadJobs && <TimerJobAction record={record} />}
         </div>
         {errors && (
-          <details className="timer-execution-error">
-            <summary>{t('timers.executionError')}</summary>
-            <pre className="timer-feedback timer-feedback-error">{errors}</pre>
-          </details>
+          <ErrorDisclosure className="timer-execution-error" title={t(record.error ? 'timers.executionError' : 'timers.detailsError')}
+            detail={errors} preview={record.error || record.detailsError} />
         )}
       </div>
     </article>

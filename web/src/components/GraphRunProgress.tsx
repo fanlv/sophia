@@ -52,6 +52,7 @@ import {
   useAIProviderDisplayVersion,
 } from '../utils/aiProviderDisplay';
 import { RefreshIcon } from './RefreshButton';
+import { ErrorDisclosure } from './ErrorDisclosure';
 import './GraphRunProgress.css';
 
 // The embedded mini canvas visualizes run state. Outside edit mode structural
@@ -851,12 +852,19 @@ export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapsh
     [editEdges, editNodes, editSnapshot],
   );
 
-  const lastError = Array.from(new Set([
-    run?.lastError?.message,
-    progress?.lastError,
-    error,
-    streamError,
-  ].filter((message): message is string => !!message))).join('\n');
+  const runtimeError = run?.lastError;
+  const errorMessages = [...new Set([runtimeError?.message, progress?.lastError, error, streamError]
+    .filter((message): message is string => !!message))];
+  const lastError = [
+    ...errorMessages,
+    runtimeError?.nodeTitle && `Node: ${runtimeError.nodeTitle}`,
+    runtimeError?.nodeId && `Node ID: ${runtimeError.nodeId}`,
+    runtimeError?.exitCode != null ? `Exit code: ${runtimeError.exitCode}` : undefined,
+    runtimeError?.stdout && `stdout:\n${runtimeError.stdout}`,
+    runtimeError?.stderr && `stderr:\n${runtimeError.stderr}`,
+    runtimeError?.modelOutput && `model output:\n${runtimeError.modelOutput}`,
+    ...Object.entries(runtimeError?.details ?? {}).map(([key, value]) => `${key}: ${value}`),
+  ].filter(Boolean).join('\n\n');
   const sessionProgress = run
     ? locateGraphSessionProgress(runConfigSnapshot(run), instances, run.status)
     : null;
@@ -1140,7 +1148,9 @@ export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapsh
       ) : null}
 
       {lastError && (
-        <pre className="graph-run-error" data-testid="graph-run-error">{lastError}</pre>
+        <ErrorDisclosure className="graph-run-error" testId="graph-run-error"
+          title={t(runtimeError?.nodeId ? 'graph.runPanel.nodeError' : 'graph.runPanel.runError')}
+          detail={lastError} preview={errorMessages[0]} />
       )}
     </div>
   );

@@ -245,6 +245,7 @@ final class ChatViewModel: ObservableObject {
     @Published var sending = false
     @Published private var streamState: StreamConnectionState = .offline
     @Published var errorDetail: String?
+    @Published private(set) var latestRunError: String?
     @Published var restoreDraft: ComposerDraft?
     @Published var restoreDraftVersion = 0
     @Published var scrollAnchor = 0
@@ -519,6 +520,7 @@ final class ChatViewModel: ObservableObject {
         thoughtLevelID = route.thoughtLevelID
         loading = true
         errorDetail = nil
+        latestRunError = nil
         let seededInitialDraftID = seedInitialDraftIfNeeded(route: route)
 
         do {
@@ -546,6 +548,7 @@ final class ChatViewModel: ObservableObject {
             environmentID = detail.environmentId
             jobWorkdir = detail.workdir
             status = detail.status
+            updateLatestRunError(from: detail)
             applyInteractiveAccumulatedDuration(detail.totalTurnDurationMs)
             runStartedAt = detail.status == "running" ? detail.startedAt : nil
             runFinishedAt = nil
@@ -1755,6 +1758,7 @@ final class ChatViewModel: ObservableObject {
         environmentID = snapshot.environmentId
         jobWorkdir = snapshot.workdir
         status = snapshot.status
+        updateLatestRunError(from: snapshot)
         applyInteractiveAccumulatedDuration(snapshot.totalTurnDurationMs)
         runStartedAt = snapshot.status == "running" ? snapshot.startedAt : nil
         runFinishedAt = nil
@@ -2152,11 +2156,13 @@ final class ChatViewModel: ObservableObject {
         switch event.type {
         case "JOB_STARTED":
             status = "running"
+            latestRunError = nil
             isTurnRunning = true
             runStartedAt = event.timestamp ?? runStartedAt
             runFinishedAt = nil
             currentTurnIncludedInAccumulatedDuration = false
         case "RUN_STARTED":
+            latestRunError = nil
             if !isGraph, let target = displayValue(event.environmentId) {
                 environmentID = target
                 if let workdir = displayValue(event.workdir) {
@@ -2586,6 +2592,15 @@ final class ChatViewModel: ObservableObject {
             timestamp: snapshot.finishedAt,
             startedThrough: snapshot.finishedAt ?? snapshot.serverTime
         )
+    }
+
+    private func updateLatestRunError(from snapshot: JobDetail) {
+        if !isGraph, (snapshot.lastRunOutcome ?? snapshot.status) == "failed",
+           let detail = snapshot.latestRunLastError, !detail.isEmpty {
+            latestRunError = detail
+        } else {
+            latestRunError = nil
+        }
     }
 
     private func finishOpenMessages(outcome: String = "completed", timestamp: Int64? = nil, startedThrough: Int64? = nil) {

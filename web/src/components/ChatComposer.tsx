@@ -1,3 +1,4 @@
+import { LoaderCircle, RotateCw } from 'lucide-react';
 import { useRef, type ComponentProps, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
@@ -7,6 +8,7 @@ import { AttachmentIcon, SendIcon } from './ComposerIcons';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { ComposerBackdrop } from './SlashCompletion';
 import { SystemStatsRings } from './stats/SystemStatsRings';
+import { UsageErrorTip } from './UsageRing';
 import './ChatInput.css';
 
 interface ChatComposerEditorProps extends ComponentPropsWithoutRef<'textarea'> {
@@ -34,6 +36,27 @@ export function ChatComposerEditor({ textareaRef, value, mentions, composing, sk
           if (backdropRef.current) backdropRef.current.scrollTop = event.currentTarget.scrollTop;
         }}
       />
+    </div>
+  );
+}
+
+export function ChatProviderCatalogStatus({ error, onRetry }: { error?: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  if (error === undefined) {
+    return (
+      <span className="model-tag chat-provider-catalog-status" role="status">
+        <LoaderCircle className="chat-provider-catalog-spinner" size={14} aria-hidden="true" />
+        <span>{t('chat.loadingProviderCatalog')}</span>
+      </span>
+    );
+  }
+  return (
+    <div className="chat-provider-catalog-status">
+      <button type="button" className="model-tag chat-provider-catalog-retry" onClick={onRetry}>
+        <RotateCw size={14} aria-hidden="true" />
+        <span>{t('chat.retryProviderCatalog')}</span>
+      </button>
+      <UsageErrorTip message={error} label={t('settings.aiProviders.viewDiagnostics')} />
     </div>
   );
 }

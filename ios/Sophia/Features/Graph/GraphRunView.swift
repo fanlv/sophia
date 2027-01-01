@@ -136,24 +136,15 @@ struct GraphRunView: View {
                 metric("SKIP", progress?.skippedCount ?? 0, SophiaTheme.stopped)
             }
             GraphRunMetaGrid(run: run, sessionCount: sessionGroups.count)
-            if let error = currentInstance?.error ?? snapshot?.run?.lastError {
-                Button {
-                    appModel.present(APIError(summary: "Graph 节点错误", detail: error.fullDetail))
-                } label: {
-                    Label(error.message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.sophia(.compact))
-                        .foregroundStyle(SophiaTheme.failed)
-                        .lineLimit(3)
+            if let error = currentInstance?.error ?? run?.lastError {
+                let title = currentInstance?.error != nil || error.nodeId != nil ? "Graph 节点错误" : "Graph 运行错误"
+                SophiaErrorRow(title: title, preview: error.message, identifier: "graph-run-error") {
+                    appModel.present(APIError(summary: title, detail: error.fullDetail))
                 }
-                .buttonStyle(.plain)
             } else if let lastError = progress?.lastError, !lastError.isEmpty {
-                Button { appModel.present(APIError(summary: "Graph 运行错误", detail: lastError)) } label: {
-                    Label(lastError, systemImage: "exclamationmark.triangle.fill")
-                        .font(.sophia(.compact))
-                        .foregroundStyle(SophiaTheme.failed)
-                        .lineLimit(3)
+                SophiaErrorRow(title: "Graph 运行错误", preview: lastError, identifier: "graph-run-error") {
+                    appModel.present(APIError(summary: "Graph 运行错误", detail: lastError))
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(18)

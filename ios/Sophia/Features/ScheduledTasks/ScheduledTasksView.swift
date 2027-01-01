@@ -655,11 +655,9 @@ private struct ScheduleActionsSheet: View {
             if let endDate = schedule.endDate { LabeledContent("结束日期", value: endDate) }
             if let reason = schedule.stateReason { Text(reason).foregroundStyle(SophiaTheme.secondaryText) }
             if let detail = schedule.lastTriggerError, !detail.isEmpty {
-                Button("查看完整错误") { error = PresentedError(title: "查看完整错误".localizedForApp, detail: detail) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(SophiaTheme.failed)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("schedule-trigger-error")
+                SophiaErrorRow(title: "定时器触发失败", preview: detail, identifier: "schedule-trigger-error") {
+                    error = PresentedError(title: "定时器触发失败", detail: detail)
+                }
             }
             Divider().overlay(SophiaTheme.divider)
             DisclosureGroup("定时器详情") {
@@ -1406,9 +1404,7 @@ private struct TimerHistoryView: View {
                     day: row.day,
                     isOpeningJob: openingJobID != nil && openingJobID == row.execution.linkedJobID,
                     openJob: openJob,
-                    showError: { detail in
-                        error = PresentedError(title: "查看完整错误".localizedForApp, detail: detail)
-                    }
+                    showError: { error = $0 }
                 )
             }
         }
@@ -1475,7 +1471,7 @@ private struct TimerExecutionRow: View {
     let day: DateComponents?
     let isOpeningJob: Bool
     let openJob: (String) -> Void
-    let showError: (String) -> Void
+    let showError: (PresentedError) -> Void
 
     var body: some View {
         let titleLayout = dynamicTypeSize.isAccessibilitySize
@@ -1511,16 +1507,11 @@ private struct TimerExecutionRow: View {
                 .background(SophiaTheme.elevated.opacity(0.45), in: .rect(cornerRadius: 7))
 
             let errors = [execution.error, execution.detailsError].compactMap { $0 }.filter { !$0.isEmpty }
-            if !errors.isEmpty {
-                Button { showError(errors.joined(separator: "\n\n")) } label: {
-                    Label("查看完整错误", systemImage: "exclamationmark.circle")
-                        .font(.sophia(.detail, weight: .medium))
-                        .foregroundStyle(SophiaTheme.failed)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+            if let preview = errors.first {
+                let title = execution.error?.isEmpty == false ? "定时任务执行错误" : "执行记录异常"
+                SophiaErrorRow(title: title, preview: preview, identifier: "timer-execution-error-\(execution.id)") {
+                    showError(PresentedError(title: title, detail: errors.joined(separator: "\n\n")))
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("timer-execution-error-\(execution.id)")
             }
         }
         .padding(.horizontal, 12)

@@ -434,17 +434,7 @@
 }
 
 .graph-run-error {
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--control-border-invalid);
-  background: var(--danger-soft);
-  color: var(--on-danger-soft);
-  font-size: 11px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 180px;
-  overflow: auto;
+  margin-block-start: 10px;
 }
 
 @media (max-width: 768px) {

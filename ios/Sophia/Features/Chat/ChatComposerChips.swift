@@ -57,6 +57,74 @@ struct ChatExecutionEnvironmentControls: View {
     }
 }
 
+struct ChatProviderCatalogRequest: Equatable {
+    let environmentID: String
+    let connectionRevision: UInt64
+    let attempt: UInt
+    var jobID: String? = nil
+
+    func checkProbeErrors(in catalog: [AIProviderSummary]) throws {
+        guard environmentID != "local", !catalog.contains(where: \.available) else { return }
+        // The daemon reports individual model probe errors in the catalog.
+        let details = catalog.compactMap { provider -> String? in
+            guard let error = provider.error, !error.isEmpty else { return nil }
+            return provider.displayName + "\n" + error
+        }
+        if !details.isEmpty {
+            throw APIError(summary: "AI 提供商信息加载失败", detail: details.joined(separator: "\n\n"))
+        }
+    }
+}
+
+struct ChatProviderCatalogResult {
+    let request: ChatProviderCatalogRequest
+    var error: Error? = nil
+}
+
+struct ChatProviderCatalogStatus: View {
+    @EnvironmentObject private var model: AppModel
+    let error: Error?
+    let identifier: String
+    let retry: () -> Void
+
+    var body: some View {
+        if let error {
+            HStack(spacing: 4) {
+                Button(action: retry) {
+                    Label("加载失败 · 重试", systemImage: "arrow.clockwise")
+                        .foregroundStyle(SophiaTheme.failed)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("\(identifier)-retry")
+
+                Button { model.present(error) } label: {
+                    Image(systemName: "exclamationmark.circle")
+                        .foregroundStyle(SophiaTheme.failed)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看完整错误")
+                .accessibilityIdentifier("\(identifier)-error")
+            }
+            .font(.chat(.detail))
+        } else {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text("正在加载 AI 提供商和模型…")
+                    .font(.chat(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 44)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("\(identifier)-loading")
+        }
+    }
+}
+
 struct ChatComposerCard<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -132,7 +200,7 @@ extension View {
     }
 }
 
-struct ChatComposerInput<Actions: View>: View {
+struct ChatComposerInput: View {
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .body) private var scaledSuggestionHeight: CGFloat = 44
@@ -144,8 +212,6 @@ struct ChatComposerInput<Actions: View>: View {
     var environmentID: String? = nil
     var jobID: String? = nil
     var agents: [AgentSummary]?
-    var actionsDisabled = false
-    @ViewBuilder let actions: Actions
     @State private var selection: NSRange?
     @State private var results: [ChatFileMatch] = []
     @State private var resolvedSearch: FileSearch?
@@ -236,14 +302,8 @@ struct ChatComposerInput<Actions: View>: View {
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: 0) {
-                ChatComposerEditor(source: $text, focus: $focus, selection: $selection,
-                                   projection: projection, placeholder: placeholder.localized(in: locale), identifier: identifier)
-                HStack(spacing: 0) { actions }
-                    .disabled(actionsDisabled)
-                    .fixedSize()
-                    .padding(.trailing, 4)
-            }
+            ChatComposerEditor(source: $text, focus: $focus, selection: $selection,
+                               projection: projection, placeholder: placeholder.localized(in: locale), identifier: identifier)
         }
         .task(id: search) {
             guard let search else { return }
@@ -352,7 +412,7 @@ private struct ChatComposerEditor: UIViewRepresentable {
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.tintColor = UIColor(SophiaTheme.accent)
-        view.textContainerInset = UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 2)
+        view.textContainerInset = UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14)
         view.textContainer.lineFragmentPadding = 0
         view.showsVerticalScrollIndicator = false
         view.accessibilityIdentifier = identifier
@@ -626,62 +686,28 @@ struct ChatComposerReferences: Equatable {
     }
 }
 
-// Keep one instance of each picker as the model, environment and text size change.
-// A two-line summary often fits in the controls' existing touch height.
-private struct ComposerControlsLayout: Layout {
-    private let gap: CGFloat = 6
-
-    private func rows(width: CGFloat, subviews: Subviews) -> (summary: CGSize, controls: CGSize, inline: Bool) {
-        let controls = subviews[1].sizeThatFits(.unspecified)
-        let available = width - controls.width - gap
-        if available > 0 {
-            let summary = subviews[0].sizeThatFits(.init(width: available, height: nil))
-            if summary.width > 0 && summary.width <= available && summary.height <= controls.height {
-                return (summary, controls, true)
-            }
-        }
-        let full = ProposedViewSize(width: width, height: nil)
-        return (subviews[0].sizeThatFits(full), subviews[1].sizeThatFits(full), false)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
-            ?? subviews[0].sizeThatFits(.unspecified).width + gap + subviews[1].sizeThatFits(.unspecified).width
-        let row = rows(width: width, subviews: subviews)
-        return CGSize(width: width, height: row.controls.height + (row.inline ? 0 : row.summary.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let row = rows(width: bounds.width, subviews: subviews)
-        // Give ViewThatFits the same width it measured, including fractional space around the text.
-        let summaryWidth = row.inline ? bounds.width - row.controls.width - gap : bounds.width
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: row.inline ? bounds.midY : bounds.minY + row.summary.height / 2),
-                          anchor: .leading, proposal: .init(width: summaryWidth, height: nil))
-        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY),
-                          anchor: .bottomTrailing, proposal: ProposedViewSize(row.controls))
-    }
-}
-
-struct ChatComposerToolbar<Configuration: View, Machine: View, Actions: View>: View {
-    @ViewBuilder let configuration: Configuration
+struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: View>: View {
     @ViewBuilder let machine: Machine
-    @ViewBuilder let usage: AIProviderUsageStrip
     @ViewBuilder let actions: Actions
+    @ViewBuilder let send: Send
+    @ViewBuilder let details: Details
 
     var body: some View {
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
-            ComposerControlsLayout {
-                HStack(spacing: 8) { configuration }
-                WrappingHStack(spacing: 4, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true) {
-                    HStack(spacing: 4) { machine }
-                    HStack(spacing: 0) { actions }
-                }
+            HStack(spacing: 0) {
+                HStack(spacing: 4) { machine }
+                    .layoutPriority(1)
+                HStack(spacing: 0) { actions }
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                HStack(spacing: 0) { send }
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
-            usage
-                .padding(.horizontal, 6)
+            .padding(.horizontal, 6)
+            details
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
                 .background(SophiaTheme.elevated.opacity(0.48))
         }
         .clipShape(.rect(bottomLeadingRadius: 20, bottomTrailingRadius: 20))
@@ -711,14 +737,7 @@ struct ChatComposerHistoryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("预置消息与历史", systemImage: "clock.arrow.circlepath")
-                .labelStyle(.titleAndIcon)
-                .font(.chat(.detail, weight: .medium))
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            ChatComposerActionIcon(icon: "clock.arrow.circlepath")
         }
         .buttonStyle(.plain)
         .accessibilityLabel("预置消息与历史")
@@ -797,6 +816,7 @@ struct ChatModelConfigurationPicker: View {
     let model: Section
     let thoughtLevel: Section
     var device: Section? = nil
+    var manusEnvironment: String? = nil
     var isUpdating = false
     let dismissKeyboard: () -> Void
     var loadProviderDetails: (() async -> Void)?
@@ -849,12 +869,15 @@ struct ChatModelConfigurationPicker: View {
     }
 
     private var configurationDetails: [String] {
-        [model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name, device?.name]
-            .compactMap(AIProviderUsageFormat.trimmed)
+        [
+            AIProviderUsageFormat.trimmed(model.selection) ?? model.name,
+            thoughtLevel.isLoading ? nil : thoughtLevel.name ?? thoughtLevel.selection,
+            device?.name ?? device?.selection ?? manusEnvironment
+        ].compactMap(AIProviderUsageFormat.trimmed)
     }
 
-    private var summary: String {
-        ([provider.name].compactMap(AIProviderUsageFormat.trimmed) + configurationDetails).joined(separator: " · ")
+    private var providerName: String {
+        AIProviderUsageFormat.trimmed(provider.name) ?? "模型配置".localizedForApp
     }
 
     var body: some View {
@@ -862,21 +885,36 @@ struct ChatModelConfigurationPicker: View {
     }
 
     private var trigger: some View {
-        Button {
+        let details = configurationDetails
+        let summary = ([providerName] + details).joined(separator: " · ")
+        return Button {
             dismissKeyboard()
             field = .model
             isPresented = true
         } label: {
-            HStack(spacing: 4) {
-                AIProviderIdentityIcon(iconUrl: providerIconURL)
-                    .id(providerIconURL)
-                configurationLabel
+            HStack(spacing: 5) {
+                WrappingHStack(spacing: 5, rowSpacing: 2, rowAlignment: .center) {
+                    HStack(spacing: 4) {
+                        AIProviderIdentityIcon(iconUrl: providerIconURL)
+                            .id(providerIconURL)
+                        Text(verbatim: providerName)
+                            .fontWeight(.semibold)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
+                        Text(verbatim: detail)
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if activeField != nil {
                     Image(systemName: "chevron.down")
                         .font(.chat(.compact, weight: .semibold))
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
             }
+            .font(.chat(.detail, weight: .medium))
+            .multilineTextAlignment(.leading)
             .foregroundStyle(SophiaTheme.primaryText)
             .padding(.vertical, 4)
             .frame(minHeight: 44, alignment: .leading)
@@ -887,35 +925,6 @@ struct ChatModelConfigurationPicker: View {
         .accessibilityLabel("模型配置")
         .accessibilityValue(Text(verbatim: summary))
         .accessibilityIdentifier(identifier)
-    }
-
-    private var configurationLabel: some View {
-        let details = configurationDetails
-        let name = AIProviderUsageFormat.trimmed(provider.name) ?? (details.isEmpty ? "模型配置".localizedForApp : "")
-        let primary = Text(verbatim: name).fontWeight(.semibold)
-        let secondary = Text(verbatim: details.joined(separator: " · ")).foregroundStyle(SophiaTheme.secondaryText)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 5) {
-                if !name.isEmpty { primary }
-                if !details.isEmpty { secondary }
-            }
-            if let modelName = AIProviderUsageFormat.trimmed(model.name), details.count > 1 {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        if !name.isEmpty { primary }
-                        Text(verbatim: modelName)
-                    }
-                    Text(verbatim: details.dropFirst().joined(separator: " · ")).foregroundStyle(SophiaTheme.secondaryText)
-                }
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                if !name.isEmpty { primary }
-                if !details.isEmpty { secondary }
-            }
-        }
-        .font(.chat(.detail, weight: .medium))
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var configurationSheet: some View {
@@ -1168,6 +1177,7 @@ struct ComposerMetadataChip: View {
     let text: String
     let accessibilityLabel: String
     var isPicker = false
+    var lineLimit: Int? = 2
 
     var body: some View {
         HStack(spacing: 4) {
@@ -1175,11 +1185,12 @@ struct ComposerMetadataChip: View {
                 .font(.chat(.detail, weight: .medium))
             Text(text)
                 .font(.chat(isPicker ? .detail : .compact, weight: .medium))
-                .lineLimit(2)
+                .lineLimit(lineLimit)
+                .fixedSize(horizontal: false, vertical: true)
                 .truncationMode(.middle)
         }
         .foregroundStyle(isPicker ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
-        .padding(.horizontal, isPicker ? 7 : 0)
+        .padding(.horizontal, isPicker ? 4 : 0)
         .frame(minHeight: 28)
         .background(isPicker ? SophiaTheme.elevated : Color.clear, in: Capsule())
         .frame(minWidth: isPicker ? 44 : nil, minHeight: isPicker ? 44 : nil)
@@ -1976,7 +1987,7 @@ private extension CodeBuddyAIProviderUsage {
     }
 }
 
-struct AIProviderUsageStrip: View {
+struct AIProviderUsageStrip<Configuration: View>: View {
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.locale) private var locale
 
@@ -1986,6 +1997,7 @@ struct AIProviderUsageStrip: View {
     var allowsCodexAccountSwitch = false
     var environmentID: String? = nil
     var environmentName: String? = nil
+    @ViewBuilder let configuration: Configuration
 
     @State private var showsCodexSheet = false
     @State private var showsUsageError = false
@@ -2015,26 +2027,19 @@ struct AIProviderUsageStrip: View {
 
     var body: some View {
         let codex = provider == .codex ? usage?.codex : nil
-        VStack(spacing: 0) {
+        WrappingHStack(spacing: 8, rowSpacing: 0, rowAlignment: .center) {
+            configuration
             if let provider, loadedScope == usageScope, showsUsage || requestError != nil {
-                HStack(spacing: 0) {
-                    WrappingHStack(spacing: 10, rowSpacing: 0, rowAlignment: .center) {
-                        usageContent(for: provider)
-                        if let requestError { usageErrorButton(requestError) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 5)
-                    if showsUsage { refreshButton }
+                usageContent(for: provider)
+                if provider == .claude, let value = usage?.claude {
+                    additionalClaudeUsage(value)
+                } else if provider == .antigravity, let value = usage?.antigravity,
+                          value.claude5h != nil || value.claudeWeekly != nil,
+                          value.gemini5h != nil || value.geminiWeekly != nil {
+                    antigravityQuotaGroup(name: "Gemini", windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)])
                 }
-            }
-            if provider == .claude, let value = usage?.claude {
-                additionalClaudeUsage(value)
-            } else if provider == .antigravity, let value = usage?.antigravity,
-                      value.claude5h != nil || value.claudeWeekly != nil,
-                      value.gemini5h != nil || value.geminiWeekly != nil {
-                Divider().overlay(SophiaTheme.divider)
-                antigravityQuotaGroup(name: "Gemini", windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)])
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let requestError { usageErrorButton(requestError) }
+                if showsUsage { refreshButton }
             }
         }
         .task(id: identity) {
@@ -2193,32 +2198,32 @@ struct AIProviderUsageStrip: View {
     }
 
     private func balance(title: String, amount: String, percent: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            let titleLabel = Text(title).foregroundStyle(SophiaTheme.secondaryText)
-            let numbers = HStack(spacing: 7) {
-                Text(amount).foregroundStyle(SophiaTheme.primaryText).fontWeight(.semibold)
-                if let percent {
-                    Text(AIProviderUsageFormat.percent(percent, locale: locale))
-                        .foregroundStyle(percent >= 80 ? SophiaTheme.failed : SophiaTheme.secondaryText)
-                }
+        let titleLabel = Text(title).foregroundStyle(SophiaTheme.secondaryText)
+        let numbers = HStack(spacing: 7) {
+            Text(amount).foregroundStyle(SophiaTheme.primaryText).fontWeight(.semibold)
+            if let percent {
+                Text(AIProviderUsageFormat.percent(percent, locale: locale))
+                    .foregroundStyle(percent >= 80 ? SophiaTheme.failed : SophiaTheme.secondaryText)
             }
-            .monospacedDigit()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    titleLabel
-                    Spacer(minLength: 0)
-                    numbers
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    titleLabel
-                    numbers
-                }
+        }
+        .monospacedDigit()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                titleLabel
+                numbers
             }
-            .font(.chat(.detail))
-            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                titleLabel
+                numbers
+            }
+        }
+        .font(.chat(.detail))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, percent == nil ? 0 : 8)
+        .overlay(alignment: .bottom) {
             if let percent { QuotaMeter(percent: percent) }
         }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -2249,22 +2254,21 @@ struct AIProviderUsageStrip: View {
     @ViewBuilder
     private func additionalClaudeUsage(_ value: ClaudeAIProviderUsage) -> some View {
         if let windows = value.weeklyScoped, !windows.isEmpty {
-            Divider().overlay(SophiaTheme.divider)
             WrappingHStack(spacing: 8, rowSpacing: 0, rowAlignment: .center) {
                 Text("每周额度").font(.chat(.compact)).foregroundStyle(SophiaTheme.secondaryText)
                 ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
                     usageRing(label: window.label, window: window.window)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         if let extra = value.extraUsage, extra.enabled {
             let currency = displayValue(extra.currency) ?? "USD"
             let used = extra.usedCredits.map(credits) ?? "—"
             let limit = extra.monthlyLimit.map(credits) ?? "—"
-            LabeledContent("额外用量") { Text(verbatim: "\(used) / \(limit) \(currency)") }
+            Text(verbatim: "\("额外用量".localized(in: locale)) \(used) / \(limit) \(currency)")
                 .font(.chat(.compact))
-                .padding(.vertical, 6)
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

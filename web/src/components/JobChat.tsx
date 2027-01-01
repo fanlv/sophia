@@ -13,6 +13,7 @@ import { TimelineBackToBottom } from './TimelineBackToBottom';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
 import { ManusPanel } from './ManusPanel';
 import { ChatInput } from './ChatInput';
+import { ChatProviderCatalogStatus } from './ChatComposer';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { JobAgentControl } from './JobAgentControl';
 import { GraphSessionSidebar } from './GraphSessionSidebar';
@@ -23,6 +24,7 @@ import { FormDialog } from './FormDialog';
 import { AIProviderIdentityIcon } from './AIProviderIdentityIcon';
 import { AgentAvatar } from './AgentAvatar';
 import { BackButton } from './BackButton';
+import { ErrorDisclosure } from './ErrorDisclosure';
 import { SidebarToolRegistration } from './SidebarControls';
 import { SophiaLogo } from './SophiaLogo';
 import { TaskListDialog } from './TaskListDialog';
@@ -35,7 +37,7 @@ import { aiProviderConfigurationLabels, ensureAIProviderDisplays, invalidateAIPr
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
 import { findMessagePresetAIProvider, hasMessagePresetConfiguration, previewMessagePresetConfiguration, supportsMessagePresetModel, type MessagePreset } from '../utils/messagePresets';
 import { useAuthPrincipal } from '../auth';
-import { fetchAIProviderList } from '../api/aiProviders';
+import { fetchChatAIProviderCatalog } from '../api/aiProviders';
 import type { TerminalTarget } from '../types/terminal';
 import type { SessionMessageTarget } from '../types/message';
 import './JobChat.css';
@@ -46,20 +48,6 @@ const GraphRunProgress = lazy(() =>
 
 // Must match the backend limit in backend/cmd/web/handler/job.go (jobTitleMaxLen).
 const JOB_TITLE_MAX_LEN = 200;
-
-async function loadAIProviderList(environmentId?: string): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean; error?: string }> {
-  try {
-    return await fetchAIProviderList(environmentId);
-  } catch (err) {
-    console.error('Failed to fetch AI Provider list:', err);
-    return {
-      aiProviders: [],
-      workdir: '',
-      jobEnable: true,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
 
 function matchesAIProviderReference(aiProvider: AIProviderInfo, reference: string): boolean {
   const resolvedId = peekAIProviderDisplay(reference)?.aiProviderId;
@@ -210,7 +198,8 @@ export function JobChat(props: JobChatProps) {
 
   const [aiProviders, setAIProviders] = useState<AIProviderInfo[]>([]);
   const [draftAIProviderId, setDraftAIProviderId] = useState<string | null>(null);
-  const [loadedProviderEnvironment, setLoadedProviderEnvironment] = useState<string | null>(null);
+  const [providerCatalogRetry, retryProviderCatalog] = useState(0);
+  const [providerCatalogResult, setProviderCatalogResult] = useState<{ request: object; error?: string }>();
   const [workdir, setWorkdir] = useState(initialWorkdir || '');
   const jobEnvironmentId = loadedEnvironmentId || initialEnvironmentId;
   const [draftEnvironment, setDraftEnvironment] = useState<string>();
@@ -227,7 +216,13 @@ export function JobChat(props: JobChatProps) {
     : (changingEnvironment && composerEnvironmentId === defaultEnvironmentId ? agent?.workdir : undefined) || workdir;
   const missingDynamicWorkdir = dynamicOverride && !composerWorkdir;
   const providerEnvironment = composerEnvironmentId || 'local';
-  const aiProviderListLoaded = loadedProviderEnvironment === providerEnvironment;
+  const providerCatalogRequest = useMemo(() => ({
+    environmentId: composerEnvironmentId, jobId: existingJobId, retry: providerCatalogRetry,
+  }), [composerEnvironmentId, existingJobId, providerCatalogRetry]);
+  const currentProviderCatalog = providerCatalogResult?.request === providerCatalogRequest ? providerCatalogResult : undefined;
+  const providerCatalogError = currentProviderCatalog?.error;
+  const aiProviderListLoaded = !!currentProviderCatalog && providerCatalogError === undefined;
+  const providerCatalogUnavailable = canReadAIProviders && !aiProviderListLoaded;
   const { environments, error: environmentError } = useChatExecutionEnvironments(!isReadonly && !!principal, props.environmentRefreshKey);
   const [hasUserSelected, setHasUserSelected] = useState(false);
   const [hasUserSelectedThoughtLevel, setHasUserSelectedThoughtLevel] = useState(false);
@@ -276,7 +271,8 @@ export function JobChat(props: JobChatProps) {
   const usesSessionConfiguration = !changingEnvironment && (!draftAIProvider || (!!selectedAIProvider && !!activeAIProviderReference
     && matchesAIProviderReference(selectedAIProvider, activeAIProviderReference)));
   const aiProviderSendDisabled = !selectedAIProvider || selectedAIProvider.available === false;
-  const usageAIProviderType = canReadAIProviders ? selectedAIProvider?.type ?? activeAIProviderReference ?? undefined : undefined;
+  const usageAIProviderType = canReadAIProviders && aiProviderListLoaded
+    ? selectedAIProvider?.type ?? activeAIProviderReference ?? undefined : undefined;
   const aiProviderEffectiveModelId = selectedAIProvider ? (selectedAIProvider.models?.currentModelId || selectedAIProvider.model_id) : null;
   const effectiveModelId = hasUserSelected || !usesSessionConfiguration
     ? aiProviderEffectiveModelId
@@ -408,26 +404,20 @@ export function JobChat(props: JobChatProps) {
   useEffect(() => {
     if (!canReadAIProviders) {
       setAIProviders([]);
-      setLoadedProviderEnvironment(null);
+      setProviderCatalogResult(undefined);
       setJobEnable(false);
       setInitialAIProviderRefreshPending(false);
       return;
     }
-    let cancelled = false;
-    if (!composerEnvironmentId && existingJobId) return;
-    void loadAIProviderList(composerEnvironmentId).then(({ aiProviders: list, jobEnable: je, error: listError }) => {
-      if (cancelled) return;
-      setLoadedProviderEnvironment(providerEnvironment);
+    if (!providerCatalogRequest.environmentId && providerCatalogRequest.jobId) return;
+    const controller = new AbortController();
+    void fetchChatAIProviderCatalog(providerCatalogRequest.environmentId, controller.signal).then(({ aiProviders: list, jobEnable: je }) => {
+      if (controller.signal.aborted) return;
+      setProviderCatalogResult({ request: providerCatalogRequest });
       setInitialAIProviderRefreshPending(false);
       if (initialMessage && !list.some((a) => a.available !== false) && !initialMessageSent.current) {
         setInitialDispatchPending(false);
-        setAIProviderListError(
-          listError
-            ? { key: 'chat.loadAIProvidersFailed', params: { error: listError } }
-            : { key: 'chat.noAIProvidersAvailable' }
-        );
-      } else if (listError) {
-        setAIProviderListError({ key: 'chat.loadAIProviderStatusFailed', params: { error: listError } });
+        setAIProviderListError({ key: 'chat.noAIProvidersAvailable' });
       } else {
         setAIProviderListError(null);
       }
@@ -468,7 +458,7 @@ export function JobChat(props: JobChatProps) {
       linkedModelsByProvider.current.set(`${providerEnvironment}::${selected.type}`, selectedModelId);
       setInitialAIProviderRefreshPending(true);
       void relinkACPThoughtLevels(selected.type, selectedModelId).then((state) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         let thoughtLevels = state;
         if (initialAcpThoughtLevel && thoughtLevels.availableThoughtLevels.some((level) => level.id === initialAcpThoughtLevel)) {
           thoughtLevels = { ...thoughtLevels, currentThoughtLevelId: initialAcpThoughtLevel };
@@ -479,20 +469,29 @@ export function JobChat(props: JobChatProps) {
             : aiProvider
         ));
       }).catch((err) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : String(err);
         setAcpConfigError(msg);
         setAIProviders(current => current.map(provider => provider.type === selected.type
           ? { ...provider, thoughtLevels: undefined } : provider));
         console.error('[JobChat] refresh initial ACP thought levels failed:', err);
       }).finally(() => {
-        if (!cancelled) setInitialAIProviderRefreshPending(false);
+        if (!controller.signal.aborted) setInitialAIProviderRefreshPending(false);
       });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      const detail = error instanceof Error ? error.message : String(error);
+      setProviderCatalogResult({ request: providerCatalogRequest, error: detail });
+      setAIProviders([]);
+      setJobEnable(false);
+      setInitialAIProviderRefreshPending(false);
+      if (initialMessage && !initialMessageSent.current) {
+        setInitialDispatchPending(false);
+        setAIProviderListError({ key: 'chat.loadAIProvidersFailed', params: { error: detail } });
+      }
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [canReadAIProviders, existingJobId, initialMessage, initialAIProviderType, initialModelId, initialAcpThoughtLevel, composerEnvironmentId, providerEnvironment]);
+    return () => controller.abort();
+  }, [canReadAIProviders, initialMessage, initialAIProviderType, initialModelId, initialAcpThoughtLevel, providerCatalogRequest, providerEnvironment]);
 
   useEffect(() => {
     if (sessionWorkdir) setWorkdir(sessionWorkdir);
@@ -914,7 +913,7 @@ export function JobChat(props: JobChatProps) {
 
   // Send initial message — only after SSE connection is ready
   useEffect(() => {
-    if (!initialMessage || initialMessageSent.current) return;
+    if (!initialMessage || initialMessageSent.current || changingEnvironment) return;
     // A hook-level error (SSE connect failure, history load failure, …) blocks
     // the dispatch below and never clears itself. The error banner already
     // shows the cause, so release the composer here instead of leaving it
@@ -947,7 +946,7 @@ export function JobChat(props: JobChatProps) {
         console.error('Failed to send initial message:', err);
       }).finally(() => setInitialDispatchPending(false));
     }
-  }, [aiProviderListLoaded, aiProviderSendDisabled, canExecuteJobs, jobEnable, effectiveModelId, error, eventsReady, initialAIProviderRefreshPending, initialMessage, initialImageUrls, initialFileAttachments, initialUserMessage, isLoadingHistory, onInitialMessageAccepted, sendMessage, selectedAIProvider]);
+  }, [aiProviderListLoaded, aiProviderSendDisabled, canExecuteJobs, changingEnvironment, jobEnable, effectiveModelId, error, eventsReady, initialAIProviderRefreshPending, initialMessage, initialImageUrls, initialFileAttachments, initialUserMessage, isLoadingHistory, onInitialMessageAccepted, sendMessage, selectedAIProvider]);
 
   const handleNewChat = () => {
     clearMessages();
@@ -1370,15 +1369,15 @@ export function JobChat(props: JobChatProps) {
       )}
 
       {error && (
-        <div className="error-banner" data-testid="job-error-banner">
-          <span>{error}</span>
-          <button onClick={() => { window.location.href = '/'; }}>Back</button>
+        <div className="job-chat-error" data-testid="job-error-banner" role="alert">
+          <ErrorDisclosure title={t('chat.conversationError')} detail={error} preview={error} />
+          <button type="button" onClick={() => { window.location.href = '/'; }}>{t('chat.returnToHome')}</button>
         </div>
       )}
       {titleGenerationError && (
-        <div className="acp-config-error" data-testid="title-generation-error" role="alert">
-          <span>{titleGenerationError}</span>
-          <button type="button" onClick={clearTitleGenerationError} aria-label="dismiss">×</button>
+        <div className="job-chat-error" data-testid="title-generation-error" role="alert">
+          <ErrorDisclosure title={t('chat.titleGenerationFailed')} detail={titleGenerationError} preview={titleGenerationError} />
+          <button type="button" onClick={clearTitleGenerationError} aria-label={t('common.close')}>×</button>
         </div>
       )}
 
@@ -1447,8 +1446,8 @@ export function JobChat(props: JobChatProps) {
           <div className="timeline-viewport">
           {sessionView.error || (isGraph && activeSessionId && graphSessionLoadError) ? (
             <div className="graph-session-load-error" role="alert">
-              <strong>{t('chat.sessionLoadFailed')}</strong>
-              <pre>{sessionView.error ?? graphSessionLoadError}</pre>
+              <ErrorDisclosure title={t('chat.sessionLoadFailed')} detail={sessionView.error || graphSessionLoadError || ''}
+                preview={sessionView.error || graphSessionLoadError || undefined} />
               <button type="button" onClick={isGraph ? retryGraphSessionLoad : () => selectSession(focusedSessionId)}>{t('common.retry')}</button>
             </div>
           ) : sessionView.loading || (isGraph && activeSessionId && !loadedSessionIds.has(activeSessionId)) ? (
@@ -1572,6 +1571,9 @@ export function JobChat(props: JobChatProps) {
             totalDurationBaseMs={graphAggregateDuration?.baseMs}
             totalDurationRunningStartedAts={graphAggregateDuration?.runningStartedAts}
             aiProviders={resumeSessionId ? undefined : aiProviders}
+            providerCatalogStatus={!resumeSessionId && providerCatalogUnavailable ? (
+              <ChatProviderCatalogStatus error={providerCatalogError} onRetry={() => retryProviderCatalog(attempt => attempt + 1)} />
+            ) : undefined}
             selectedAIProviderIndex={selectedAIProviderIndex}
             aiProviderLabel={aiProviderLabel}
             onSelectAIProvider={canSwitchAIProvider ? handleSelectAIProvider : undefined}
@@ -1594,7 +1596,7 @@ export function JobChat(props: JobChatProps) {
             </> : undefined}
             canReadFiles={canReadFiles}
             agentId={changingEnvironment ? undefined : agentId}
-            jobEnable={!!resumeSessionId || jobEnable}
+            jobEnable={!!resumeSessionId || providerCatalogUnavailable || jobEnable}
             queuedMessages={canExecuteJobs ? queuedMessages : undefined}
             onCancelQueuedMessage={canExecuteJobs ? (id) => cancelQueuedMessage(id).catch((err) => {
                 console.error('[messageQueue] delete failed:', err);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useConnectionStatus } from '../contexts/ConnectionStatus';
@@ -19,6 +19,7 @@ import { TokenUsageBadge } from './TokenUsageBadge';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { SystemStatsRings } from './stats/SystemStatsRings';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
+import { ChatProviderCatalogStatus } from './ChatComposer';
 import { useManusDevice } from '../hooks/useManusDevice';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { AttachmentIcon, SendIcon } from './ComposerIcons';
@@ -38,7 +39,7 @@ import { agentColor, loadAgentPrefs, migrateAgentPrefsToServer, registerAgentCol
 import { relinkACPThoughtLevels, setACPConfig, type ACPConfigState, type ACPConfigTarget } from '../utils/acpConfig';
 import { isImeComposing } from '../utils/keyboard';
 import { showToast } from '../utils/toast';
-import { fetchAvailableAIProviderList } from '../api/aiProviders';
+import { fetchChatAIProviderCatalog } from '../api/aiProviders';
 import { useLocalComposerDraft } from '../hooks/useLocalComposerDraft';
 import { useComposerMention } from '../hooks/useComposerMention';
 import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
@@ -58,10 +59,6 @@ interface ChatPageProps {
   onSelectAgent?: (ws: AgentSummary) => void;
   onSelectJob?: (jobId: string, agentId?: string) => void;
   onOpenAIProviderSettings?: () => void;
-}
-
-async function fetchAIProviderList(environmentId?: string): Promise<{ aiProviders: AIProviderInfo[]; workdir: string; jobEnable: boolean }> {
-  return fetchAvailableAIProviderList(environmentId);
 }
 
 function withSelectedModel(aiProvider: AIProviderInfo, modelId?: string): AIProviderInfo {
@@ -168,7 +165,14 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
     }));
   }, [setComposerDraft]);
   const [aiProviders, setAIProviders] = useState<AIProviderInfo[]>([]);
-  const [aiProvidersLoaded, setAIProvidersLoaded] = useState(false);
+  const [providerCatalogRetry, retryProviderCatalog] = useState(0);
+  const [providerCatalogResult, setProviderCatalogResult] = useState<{ request: object; error?: string }>();
+  const providerCatalogRequest = useMemo(() => ({
+    connected, agentId, agentWorkdir, environmentId, refreshKey, retry: providerCatalogRetry,
+  }), [connected, agentId, agentWorkdir, environmentId, refreshKey, providerCatalogRetry]);
+  const currentProviderCatalog = providerCatalogResult?.request === providerCatalogRequest ? providerCatalogResult : undefined;
+  const aiProvidersLoaded = !!currentProviderCatalog && currentProviderCatalog.error === undefined;
+  const providerCatalogUnavailable = canExecuteJobs && canReadAIProviders && !aiProvidersLoaded;
   const [acpConfigError, setAcpConfigError] = useState<string | null>(null);
   const [applyingConfiguration, setApplyingConfiguration] = useState(false);
   const [linkingThoughtLevels, setLinkingThoughtLevels] = useState(false);
@@ -283,7 +287,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
   // Current git branch of the home compose workdir, shown in the agent tag.
   const gitBranch = useGitBranch(composerWorkdir, canReadFiles, environmentId);
 
-  const composerLocked = isInitializing || !jobEnable || !connected;
+  const composerLocked = isInitializing || (!jobEnable && !providerCatalogUnavailable) || !connected;
   const fileMention = useComposerMention({
     source: input,
     setSource: setInput,
@@ -336,38 +340,35 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
     }
   }, [canWriteFiles, handleImageSelect]);
 
-  const loadedAIProviderRequest = useRef<string | null>(null);
   useEffect(() => {
     if (!canExecuteJobs || !canReadAIProviders) {
-      loadedAIProviderRequest.current = null;
+      setProviderCatalogResult(undefined);
       ++configurationRequest.current;
       setApplyingConfiguration(false);
       setLinkingThoughtLevels(false);
       setAIProviders([]);
-      setAIProvidersLoaded(true);
       setJobEnable(false);
       return;
     }
-    const request = JSON.stringify([agentId, agentWorkdir, environmentId, refreshKey]);
-    if (!connected || loadedAIProviderRequest.current === request) return;
-    let cancelled = false;
+    const { agentId, agentWorkdir, environmentId } = providerCatalogRequest;
+    if (!providerCatalogRequest.connected) return;
+    const controller = new AbortController();
     const configuration = ++configurationRequest.current;
     setApplyingConfiguration(false);
     setLinkingThoughtLevels(false);
-    setAIProvidersLoaded(false);
+    setAcpConfigError(null);
     void migrateStoredAIProviderReferences(agentId)
-      .then(() => fetchAIProviderList(environmentId))
-      .then(({ aiProviders: list, workdir: wd, jobEnable: je }) => {
-        if (cancelled) return;
-        loadedAIProviderRequest.current = request;
+      .then(() => fetchChatAIProviderCatalog(environmentId, controller.signal))
+      .then(({ aiProviders: catalog, workdir: wd, jobEnable: je }) => {
+        if (controller.signal.aborted) return;
+        const list = catalog.filter(provider => provider.available !== false);
+        setProviderCatalogResult({ request: providerCatalogRequest });
         setJobEnable(je);
-        setAcpConfigError(null);
 
         // Job creation fills in an active agent's workdir while its record is loading.
         setWorkdir(agentId ? (agentWorkdir || '') : wd);
         if (list.length === 0) {
           setAIProviders(list);
-          setAIProvidersLoaded(true);
           return;
         }
 
@@ -395,7 +396,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
         if (selectedModelId && selected.available !== false) {
           setLinkingThoughtLevels(true);
           void relinkACPThoughtLevels(selected.type, selectedModelId, environmentId).then((state) => {
-            if (cancelled || configuration !== configurationRequest.current) return;
+            if (controller.signal.aborted || configuration !== configurationRequest.current) return;
             const preferred = agentDefaults?.defaultThoughtLevel;
             const thoughtLevels = preferred && state.availableThoughtLevels.some(level => level.id === preferred)
               ? { ...state, currentThoughtLevelId: preferred }
@@ -406,29 +407,24 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                 : aiProvider
             ));
           }).catch((err) => {
-            if (cancelled || configuration !== configurationRequest.current) return;
+            if (controller.signal.aborted || configuration !== configurationRequest.current) return;
             const msg = err instanceof Error ? err.message : String(err);
             setAcpConfigError(msg);
             console.error('[ChatPage] refresh initial ACP thought levels failed:', err);
           }).finally(() => {
-            if (!cancelled && configuration === configurationRequest.current) setLinkingThoughtLevels(false);
+            if (!controller.signal.aborted && configuration === configurationRequest.current) setLinkingThoughtLevels(false);
           });
         }
-        setAIProvidersLoaded(true);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const message = err instanceof Error ? err.message : String(err);
         setAIProviders([]);
         setJobEnable(false);
-        setAcpConfigError(message);
-        setAIProvidersLoaded(true);
-        console.error('Failed to fetch AI Provider list:', err);
+        setProviderCatalogResult({ request: providerCatalogRequest, error: message });
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [canExecuteJobs, canReadAIProviders, connected, refreshKey, agentWorkdir, agentId, environmentId]);
+    return () => controller.abort();
+  }, [canExecuteJobs, canReadAIProviders, providerCatalogRequest]);
 
   const selectedAIProvider = aiProvidersLoaded ? aiProviders[selectedIndex] ?? null : null;
   const manusDevice = useManusDevice(selectedAIProvider, JSON.stringify([agent?.id, environmentId]));
@@ -766,20 +762,13 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
               {canExecuteJobs && <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
                 defaultEnvironmentId={agentEnvironmentId} disabled={isInitializing || applyingConfiguration}
                 onChange={id => {
-                  if ((id || agentEnvironmentId) !== environmentId) {
-                    loadedAIProviderRequest.current = null;
-                    setAIProvidersLoaded(false);
-                  }
                   setEnvironmentSelection(id);
                   fileMention.close();
                   closeSlash();
                 }} />}
-              {!aiProvidersLoaded ? (
-                <div className="chat-model-selector">
-                  <div className="model-tag disabled home-ai-provider-loading" aria-live="polite">
-                    <span>{t('home.loadingAIProviders')}</span>
-                  </div>
-                </div>
+              {providerCatalogUnavailable ? (
+                <ChatProviderCatalogStatus error={currentProviderCatalog?.error}
+                  onRetry={() => retryProviderCatalog(attempt => attempt + 1)} />
               ) : aiProviders.length === 0 ? (
                 <div className="chat-model-selector">
                   <button
@@ -820,11 +809,11 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                   onSelectThoughtLevel={handleSelectThoughtLevel}
                 />
               )}
+              <div className="chat-input-metrics">
+                <DurationBadge variant="total" showIcon showZero />
+                <TokenUsageBadge totalTokens={0} estimated />
+              </div>
               {canReadStats && <SystemStatsRings environmentId={agentId ? environmentId || 'local' : null} />}
-            </div>
-            <div className="chat-input-metrics">
-              <DurationBadge variant="total" showIcon showZero />
-              <TokenUsageBadge totalTokens={0} estimated />
             </div>
             <AIProviderUsageCard
               environmentId={environmentId}

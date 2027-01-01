@@ -273,10 +273,7 @@ struct MessagePresetSettingsView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
-        .sheet(item: $saveError) { error in
-            AIProviderSettingsErrorSheet(error: error)
-                .sophiaSheetStyle()
-        }
+        .sheet(item: $saveError) { ErrorDetailView(error: $0) }
         .task(id: showsSavedFeedback) {
             guard showsSavedFeedback else { return }
             if UIAccessibility.isVoiceOverRunning {

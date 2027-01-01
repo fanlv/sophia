@@ -29,10 +29,6 @@
   box-sizing: border-box;
 }
 
-.home-ai-provider-loading {
-  cursor: wait;
-}
-
 .model-tag.home-ai-provider-empty-trigger {
   max-width: none;
   appearance: none;

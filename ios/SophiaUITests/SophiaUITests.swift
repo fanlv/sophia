@@ -23,10 +23,14 @@ final class SophiaUITests: XCTestCase {
         app.secureTextFields["connection-password"].typeText("test-password")
         app.buttons["connection-submit"].tap()
 
-        XCTAssertTrue(app.navigationBars["服务地址无效"].waitForExistence(timeout: 5))
+        let errorSheet = app.navigationBars["服务地址无效"]
+        XCTAssertTrue(errorSheet.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "当前值：not-a-url")).firstMatch.exists)
-        XCTAssertTrue(app.buttons["复制"].exists)
-        app.buttons["关闭"].tap()
+        let copy = app.buttons["error-detail-copy"]
+        XCTAssertTrue(copy.exists)
+        copy.tap()
+        XCTAssertEqual(copy.label, "已复制")
+        app.dismissSheet(using: errorSheet)
         XCTAssertTrue(server.waitForExistence(timeout: 2))
     }
 
@@ -82,6 +86,13 @@ final class SophiaUITests: XCTestCase {
 
         let composer = app.textViews["group-chat-composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
+        checkComposerLayout(
+            editor: composer,
+            environmentID: "group-chat-execution-environment",
+            historyID: "group-chat-message-history",
+            attachmentID: "group-chat-attachment",
+            sendID: "group-chat-send"
+        )
         XCTAssertFalse(app.buttons["group-chat-agent-selector"].exists)
         XCTAssertFalse(app.buttons["group-chat-mention-button"].exists)
         composer.tap()
@@ -775,10 +786,15 @@ final class SophiaUITests: XCTestCase {
         let agentContext = agentFooter.value as? String ?? ""
         XCTAssertTrue(agentContext.contains("/agent/quartet"))
         XCTAssertTrue(agentContext.contains("main"))
+        let editor = app.textViews["chat-composer"]
+        XCTAssertLessThanOrEqual(agentFooter.frame.maxY, editor.frame.minY)
         checkComposerLayout(
+            editor: editor,
+            environmentID: "chat-execution-environment",
             historyID: "chat-message-history",
             attachmentID: "chat-attachment-menu",
             sendID: "chat-send",
+            configurationID: "chat-model-configuration",
             stopID: "chat-stop",
             screenshot: "Conversation"
         )
@@ -804,7 +820,7 @@ final class SophiaUITests: XCTestCase {
         close.tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
         let selected = configuration.value as? String ?? ""
-        XCTAssertTrue(selected.contains("GPT-5.4"))
+        XCTAssertTrue(selected.contains("gpt-5.4"))
         XCTAssertTrue(selected.contains("深入"))
 
         configuration.tap()
@@ -817,7 +833,7 @@ final class SophiaUITests: XCTestCase {
         let preset = app.buttons["message-preset-ios-ui-test-review"]
         XCTAssertTrue(preset.waitForExistence(timeout: 2))
         preset.tap()
-        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "GPT-5.6"), object: configuration)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "gpt-5.6"), object: configuration)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 3), .completed)
         XCTAssertTrue((configuration.value as? String ?? "").contains("深入"))
     }
@@ -1020,7 +1036,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["voice-transcription-retry"].waitForExistence(timeout: 3))
         app.buttons["voice-recording-error"].tap()
         XCTAssertTrue(app.staticTexts["Synthetic transcription failure."].waitForExistence(timeout: 3))
-        app.buttons["关闭"].tap()
+        app.dismissSheet(using: app.navigationBars["语音转写失败"])
         app.buttons["voice-transcription-retry"].tap()
 
         XCTAssertTrue(recorder.waitForNonExistence(timeout: 3))
@@ -1058,11 +1074,17 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(configuration.waitForExistence(timeout: 3))
         let selected = configuration.value as? String ?? ""
         XCTAssertTrue(selected.contains("TraeCode"))
-        XCTAssertTrue(selected.contains("GPT-5.6"))
+        XCTAssertTrue(selected.contains("gpt-5.6"))
+        let agentFooter = app.buttons["agent-footer"]
+        XCTAssertTrue(agentFooter.exists)
+        XCTAssertLessThanOrEqual(agentFooter.frame.maxY, message.frame.minY)
         checkComposerLayout(
+            editor: message,
+            environmentID: "new-task-execution-environment",
             historyID: "new-task-message-history",
             attachmentID: "new-task-attachment-menu",
             sendID: "new-conversation-create",
+            configurationID: "new-task-model-configuration",
             screenshot: "Home"
         )
 
@@ -1077,7 +1099,7 @@ final class SophiaUITests: XCTestCase {
         model.tap()
         XCTAssertTrue(panel.exists)
         app.dismissSheet(using: panel)
-        XCTAssertTrue((configuration.value as? String ?? "").contains("GPT-5.4"))
+        XCTAssertTrue((configuration.value as? String ?? "").contains("gpt-5.4"))
         XCTAssertFalse(app.scrollViews["chat-timeline"].exists)
 
         let prompt = "验证新建对话主路径"
@@ -1291,7 +1313,7 @@ final class SophiaUITests: XCTestCase {
                 openedChat = true
                 break
             }
-            if app.buttons["复制"].exists && app.buttons["关闭"].exists {
+            if app.buttons["error-detail-copy"].exists {
                 XCTFail("Opening an existing Job presented an error detail sheet.")
                 return
             }
@@ -1300,7 +1322,7 @@ final class SophiaUITests: XCTestCase {
         }
 
         XCTAssertTrue(openedChat, "No interactive chat was available in the live Job list.")
-        XCTAssertFalse(app.buttons["复制"].exists && app.buttons["关闭"].exists)
+        XCTAssertFalse(app.buttons["error-detail-copy"].exists)
     }
 
     func testLiveBackendMessagePagination() throws {
@@ -1593,38 +1615,34 @@ final class SophiaUITests: XCTestCase {
         _ = app.navigationBars["定时任务"].waitForExistence(timeout: 10)
     }
 
-    private func checkComposerLayout(historyID: String, attachmentID: String, sendID: String, stopID: String? = nil, screenshot: String) {
-        let history = app.buttons[historyID]
-        let attachment = app.buttons[attachmentID]
-        let voice = app.buttons["chat-voice-input"]
-        let send = app.buttons[sendID]
-        let resources = app.buttons["stats-system-summary"]
+    private func checkComposerLayout(
+        editor: XCUIElement, environmentID: String, historyID: String, attachmentID: String, sendID: String,
+        configurationID: String? = nil, stopID: String? = nil, screenshot: String? = nil
+    ) {
         XCTAssertFalse(app.staticTexts["AI 提供商版本 v1.0.0"].exists)
         XCTAssertFalse(app.buttons["刷新 AI 提供商用量"].exists)
 
-        var controls = [attachment, voice, send, resources, history]
-        if let stopID {
-            controls.append(app.buttons[stopID])
+        let identifiers = [environmentID, "stats-system-summary", attachmentID, "chat-voice-input", historyID]
+            + (stopID.map { [$0] } ?? []) + [sendID]
+        let controls = identifiers.map { app.buttons[$0] }
+        let row = controls[0].frame
+        for (identifier, control) in zip(identifiers, controls) {
+            XCTAssertTrue(control.exists, identifier)
+            XCTAssertEqual(control.frame.midY, row.midY, accuracy: 2, identifier)
+            XCTAssertGreaterThanOrEqual(control.frame.minX, app.frame.minX, identifier)
+            XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX, identifier)
         }
-        for control in controls {
-            XCTAssertTrue(control.exists)
-        }
-
         for (previous, next) in zip(controls, controls.dropFirst()) {
-            if abs(previous.frame.midY - next.frame.midY) < 2 {
-                XCTAssertGreaterThan(next.frame.midX, previous.frame.midX)
-            } else {
-                XCTAssertGreaterThan(next.frame.midY, previous.frame.midY)
-            }
+            XCTAssertLessThanOrEqual(previous.frame.maxX, next.frame.minX + 1)
         }
-        let agentFooter = app.buttons["agent-footer"]
-        XCTAssertTrue(agentFooter.exists)
-        let chatEditor = app.textViews["chat-composer"]
-        let editor = chatEditor.exists ? chatEditor : app.textViews["new-conversation-message"]
-        XCTAssertLessThanOrEqual(agentFooter.frame.maxY, editor.frame.minY)
-        XCTAssertEqual(attachment.frame.midY, send.frame.midY, accuracy: 2)
-        XCTAssertLessThanOrEqual(send.frame.maxY, resources.frame.minY)
+        XCTAssertLessThanOrEqual(editor.frame.maxY, row.minY + 1)
+        if let configurationID {
+            let configuration = app.buttons[configurationID]
+            XCTAssertTrue(configuration.waitForExistence(timeout: 3))
+            XCTAssertGreaterThanOrEqual(configuration.frame.minY + 1, row.maxY)
+        }
 
+        guard let screenshot else { return }
         let screenshotAttachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshotAttachment.name = screenshot
         screenshotAttachment.lifetime = .keepAlways

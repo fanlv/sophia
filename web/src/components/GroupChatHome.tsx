@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Paperclip, Play, Trash2 } from 'lucide-react
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
-import { fetchAIProviderList } from '../api/aiProviders';
+import { fetchAIProviderList, fetchChatAIProviderCatalog } from '../api/aiProviders';
 import { deleteJob } from '../api/jobs';
 import { requestJSON } from '../api/requestJSON';
 import { useConfirmation } from '../contexts/Confirmation';
@@ -34,9 +34,10 @@ import { AgentAvatar } from './AgentAvatar';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
 import { useManusDevice } from '../hooks/useManusDevice';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
-import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
+import { ChatComposerEditor, ChatComposerToolbar, ChatProviderCatalogStatus } from './ChatComposer';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { DeleteJobDialog } from './DeleteJobDialog';
+import { ErrorDisclosure } from './ErrorDisclosure';
 import { ReplyExecutionEnvironment } from './ExecutionEnvironmentPicker';
 import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
@@ -174,9 +175,9 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
   const attachments = usePendingAttachments(uploadChatAttachment);
   const taskList = useTaskList(canRead && active, { refreshKey });
   const [agentList, setAgentList] = useState<{ agents: AgentSummary[]; refreshKey?: number }>();
-  const [localProviderCatalog, setProviderCatalog] = useState<AIProviderInfo[]>([]);
-  const [remoteProviders, setRemoteProviders] = useState<Record<string, Awaited<ReturnType<typeof fetchAIProviderList>>>>({});
-  const [jobEnabled, setJobEnabled] = useState(false);
+  const [providerLists, setProviderLists] = useState<Record<string, Awaited<ReturnType<typeof fetchAIProviderList>>>>({});
+  const [providerCatalogRetry, retryProviderCatalog] = useState(0);
+  const [providerCatalogResult, setProviderCatalogResult] = useState<{ request: string; error?: string }>();
   const [draft, setDraft] = useState('');
   const [restoredAttachments, setRestoredAttachments] = useState<Pick<SentMessageHistoryItem, 'imageUrls' | 'fileAttachments'>>({});
   const [reply, setReply] = useState<GroupMessage>();
@@ -251,6 +252,11 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
   const defaultEnvironmentId = (reply ? reply.environmentId : target?.environmentId) || 'local';
   const environmentSelection = reply ? replyEnvironment : homeEnvironment;
   const targetEnvironmentId = environmentSelection || defaultEnvironmentId;
+  const providerCatalogRequest = JSON.stringify([targetEnvironmentId, refreshKey, providerCatalogRetry]);
+  const currentProviderCatalog = providerCatalogResult?.request === providerCatalogRequest ? providerCatalogResult : undefined;
+  const providerCatalogPending = active && canReadAIProviders && !currentProviderCatalog;
+  const providerCatalogError = currentProviderCatalog?.error;
+  const providerCatalogUnavailable = providerCatalogPending || providerCatalogError !== undefined;
   const newLocation = targetEnvironmentId !== defaultEnvironmentId;
   const destinationAgents = reply ? [] : mentionedIds.length ? agents.filter(agent => mentionedIds.includes(agent.id)) : target ? [target] : [];
   const replyAgent = reply && agents.find(agent => agent.id === reply.agentId);
@@ -268,7 +274,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
       ? resolvedWorkdirs[agent.id]?.error : agent.workdirError);
   const statsAgent = mentionedIds.length ? agents.find(agent => agent.id === mentionedIds[0]) : mainAgent;
   const statsEnvironmentId = reply || environmentSelection ? targetEnvironmentId : statsAgent ? statsAgent.environmentId || 'local' : null;
-  const providerCatalog = targetEnvironmentId === 'local' ? localProviderCatalog : remoteProviders[targetEnvironmentId]?.aiProviders ?? emptyProviders;
+  const providerCatalog = providerCatalogUnavailable ? emptyProviders : providerLists[targetEnvironmentId]?.aiProviders ?? emptyProviders;
   const providers = providerCatalog.filter(item => item.available !== false);
   const withoutAgents = removeAgentMentions(draft, projection);
   const fileReferences = projectFileMentions(withoutAgents).mentions.filter(mention => mention.kind === 'file');
@@ -309,6 +315,8 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
   const requestedReplyProvider = activeReplyChoices?.aiProviderId ||
     (newLocation && reply && targetReplyProvider ? providerID(targetReplyProvider) : undefined);
   const replyProviderOverride = !newLocation && requestedReplyProvider === originalReplyProviderId ? undefined : requestedReplyProvider;
+  const awaitingProviderCatalog = providerCatalogUnavailable && (reply ? newLocation || !!replyProviderOverride
+    : destinationAgents.some(agent => (homeEnvironment || agent.environmentId || 'local') === targetEnvironmentId));
   const replyProviderId = replyProviderOverride ?? originalReplyProviderId;
   const quotaProvider = replyProviderOverride
     ? providerCatalog.find(item => providerID(item) === replyProviderOverride)
@@ -347,28 +355,39 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
           }
         });
     }
-    if (canReadAIProviders) void fetchAIProviderList()
-      .then(data => { if (!cancelled) { setProviderCatalog(data.aiProviders); setJobEnabled(data.jobEnable); } })
-      .catch(err => { if (!cancelled) setError(String(err)); });
     return () => { cancelled = true; };
-  }, [active, canExecute, canReadAgents, canReadAIProviders, refreshKey]);
+  }, [active, canExecute, canReadAgents, refreshKey]);
 
   useEffect(() => {
     if (!active || !canReadAIProviders) return;
-    const ids = new Set([targetEnvironmentId, ...(agentList?.agents ?? []).map(agent => agent.environmentId || 'local')]);
-    ids.delete('local');
-    let cancelled = false;
+    const controller = new AbortController();
+    setProviderCatalogResult(undefined);
+    void fetchChatAIProviderCatalog(targetEnvironmentId, controller.signal).then(list => {
+      if (controller.signal.aborted) return;
+      setProviderLists(current => ({ ...current, [targetEnvironmentId]: list }));
+      setProviderCatalogResult({ request: providerCatalogRequest });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setProviderCatalogResult({ request: providerCatalogRequest, error: error instanceof Error ? error.message : String(error) });
+    });
+    return () => controller.abort();
+  }, [active, canReadAIProviders, providerCatalogRequest, targetEnvironmentId]);
+
+  useEffect(() => {
+    if (!active || !canReadAIProviders) return;
+    const ids = new Set(['local', ...(agentList?.agents ?? []).map(agent => agent.environmentId || 'local')]);
+    ids.delete(targetEnvironmentId);
+    const controller = new AbortController();
     for (const id of ids) {
-      void fetchAIProviderList(id)
-        .then(value => { if (!cancelled) setRemoteProviders(previous => ({ ...previous, [id]: value })); })
-        .catch(reason => {
-          if (!cancelled) {
-            setRemoteProviders(previous => ({ ...previous, [id]: { aiProviders: [], workdir: '', jobEnable: false } }));
-            if (targetEnvironmentId === id) setError(String(reason));
+      void fetchAIProviderList(id, controller.signal)
+        .then(value => { if (!controller.signal.aborted) setProviderLists(previous => ({ ...previous, [id]: value })); })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setProviderLists(previous => ({ ...previous, [id]: { aiProviders: [], workdir: '', jobEnable: false } }));
           }
         });
     }
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [active, agentList, canReadAIProviders, refreshKey, targetEnvironmentId]);
 
   const quotaProviderId = quotaProvider ? providerID(quotaProvider) : quotaProviderType;
@@ -434,9 +453,8 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
     if (!hasConfiguration && nextPrimaryId === primaryId) return;
     const nextAgent = nextPrimaryId ? agents.find(agent => agent.id === nextPrimaryId) : mainAgent;
     const nextEnvironmentId = homeEnvironment || nextAgent?.environmentId || 'local';
-    const nextCatalog = reply ? providers
-      : (nextEnvironmentId === 'local' ? localProviderCatalog : remoteProviders[nextEnvironmentId]?.aiProviders ?? [])
-        .filter(item => item.available !== false);
+    const nextCatalog = reply || nextEnvironmentId === targetEnvironmentId ? providers
+      : (providerLists[nextEnvironmentId]?.aiProviders ?? emptyProviders).filter(item => item.available !== false);
     const next = agentConfiguration(nextAgent, nextCatalog, choicesByAgent[nextPrimaryId]);
     const currentProvider = reply ? quotaProvider : next.provider;
     const currentModel = reply ? replyModelId : next.modelId;
@@ -479,6 +497,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
 
   async function send() {
     if (submitting.current || !canExecute || linked.loading || unresolvedWorkdir || attachments.pendingAttachments.some(item => item.uploading || item.error)) return;
+    if (awaitingProviderCatalog) return;
     if (!messageContent && !hasAttachments) return;
     if (replyProviderOverride && (!quotaProvider || quotaProvider.available === false)) {
       setError(quotaProvider?.error || t('chat.aiProviderUnavailableName', { name: replyProviderOverride }));
@@ -502,8 +521,9 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
         const agentEnvironment = agent?.environmentId || 'local';
         const environmentId = homeEnvironment || agentEnvironment;
         const directory = agent ? directoryForAgent(agent, environmentId) : '';
-        const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviders[environmentId]?.aiProviders ?? [];
-        const enabled = environmentId === 'local' ? jobEnabled : remoteProviders[environmentId]?.jobEnable;
+        const list = providerLists[environmentId];
+        const catalog = list?.aiProviders ?? emptyProviders;
+        const enabled = list?.jobEnable;
         const config = id === target?.id ? { provider, modelId, thoughtLevel }
           : agentConfiguration(agent, catalog.filter(item => item.available !== false), choicesByAgent[mentionedIds.length ? id : '']);
         const create = agent && directory && config.provider && enabled ? {
@@ -810,9 +830,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
             <MessageItem message={{ ...row, role: MessageRoleEnum.USER, createdAt: row.timestamp, status: MessageStatusEnum.Finished }}
               jobId={row.jobId || undefined} workdir={row.workdir} environmentId={row.environmentId} footerActions={local ? undefined : footerActions} />
           )}
-          {row.error && <details className="group-chat-disclosure"><summary>{t('groupChat.errorDetails')}</summary>
-            <pre className="group-chat-error-detail">{row.error}</pre>
-          </details>}
+          {row.error && <ErrorDisclosure title={t('groupChat.executionFailed')} detail={row.error} preview={row.error} />}
         </article>
       );
     }
@@ -840,7 +858,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
       const title = row.title?.trim() || t('groupChat.runningSessions.untitled');
       const time = formatMessageTime(first.timestamp);
       const environmentId = row.environmentId || 'local';
-      const catalog = environmentId === 'local' ? localProviderCatalog : remoteProviders[environmentId]?.aiProviders ?? emptyProviders;
+      const catalog = providerLists[environmentId]?.aiProviders ?? emptyProviders;
       const provider = catalog.find(item => providerID(item) === row.aiProviderId || item.type === row.aiProviderId);
       const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(provider, row.modelId, row.thoughtLevel);
       const executionEnvironment = environmentId === 'local'
@@ -896,13 +914,14 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
       </article>;
     });
   }, [beginBrowsing, canExecute, canManageJobs, canRead, compactMessages, deletingJob, environments, expandedMessage, favoriteKeys, favorites,
-    localProviderCatalog, providerCatalog, refresh, remoteProviders, reveal, sending, setFavorite, startReply, t, timelineRows, toggleMessageDetails,
+    providerCatalog, providerLists, refresh, reveal, sending, setFavorite, startReply, t, timelineRows, toggleMessageDetails,
     updatingFavorite]);
 
   const mentionKeyword = composer.open?.kind === 'agent' ? composer.open.keyword.toLocaleLowerCase() : undefined;
   const matchingAgents = mentionKeyword === undefined ? [] : agents.filter(agent =>
     !mentionedIds.includes(agent.id) && agent.title.toLocaleLowerCase().includes(mentionKeyword));
   const sendDisabled = sending || linked.loading || unresolvedWorkdir || (!messageContent && !hasAttachments) || (newLocation && !provider && !replyProviderOverride) ||
+    awaitingProviderCatalog ||
     attachments.pendingAttachments.some(item => item.uploading || item.error);
   if (!active) return null;
   return (
@@ -968,14 +987,12 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
           )}
         </div>
         <div className="chat-input-container group-chat-dock">
-          {(loadError || earlierFailure) && <div className="group-chat-error" role="alert">
-            <pre className="group-chat-error-detail">{[loadError, earlierFailure?.error].filter(Boolean).join('\n\n')}</pre>
+          {(loadError || earlierFailure) && <div className="group-chat-error-notice" role="alert">
+            <ErrorDisclosure title={t('groupChat.historyLoadFailed')}
+              detail={[loadError, earlierFailure?.error].filter(Boolean).join('\n\n')} />
           </div>}
-          {sendError && <div className="group-chat-error" role="alert">
-            <div>
-              <div>{t('groupChat.sendUnconfirmed')}</div>
-              <pre className="group-chat-error-detail">{sendError}</pre>
-            </div>
+          {sendError && <div className="group-chat-error-notice" role="alert">
+            <ErrorDisclosure title={t('groupChat.sendUnconfirmed')} preview={t('groupChat.draftRetained')} detail={sendError} />
             <button className="chat-btn upload-btn" type="button" aria-label={t('common.close')} onClick={() => setSendError('')}>×</button>
           </div>}
           {error && <div className="group-chat-error" role="alert">
@@ -1058,7 +1075,9 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
               configuration={<>
                 <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
                   defaultEnvironmentId={defaultEnvironmentId} reply={!!reply} disabled={sending} onChange={selectEnvironment} />
-                {(reply || (target && provider)) && (
+                {providerCatalogUnavailable ? (
+                  <ChatProviderCatalogStatus error={providerCatalogError} onRetry={() => retryProviderCatalog(attempt => attempt + 1)} />
+                ) : (reply || (target && provider)) && (
                   <ChatModelConfigurationPicker
                     device={manusDevice}
                     aiProviders={providers}
@@ -1102,7 +1121,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
               canReadStats={canReadStats && active}
               statsEnvironmentId={statsEnvironmentId}
               usage={{
-                aiProviderType: canReadAIProviders ? quotaProviderType : undefined,
+                aiProviderType: canReadAIProviders && !providerCatalogUnavailable ? quotaProviderType : undefined,
                 environmentId: targetEnvironmentId,
                 environmentName: environments.find(environment => environment.id === targetEnvironmentId)?.name,
                 displayName: quotaProvider?.display_name,

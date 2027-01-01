@@ -108,7 +108,8 @@ struct JobChatView<HomeActions: View>: View {
 
     @EnvironmentObject private var appModel: AppModel
     @State private var remoteProviderCatalog: [AIProviderSummary] = []
-    @State private var loadedProviderEnvironmentID: String?
+    @State private var providerCatalogResult: ChatProviderCatalogResult?
+    @State private var providerCatalogAttempt: UInt = 0
     @State private var environments: [ExecutionEnvironmentInfo] = []
     @State private var draftEnvironment: String?
     @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
@@ -160,7 +161,6 @@ struct JobChatView<HomeActions: View>: View {
     @State private var configuredThoughtLevels: AIProviderThoughtLevelState?
     @State private var configuredThoughtLevelSelection: ChatAIProviderModelSelection?
     @State private var thoughtLevelRequestID: UUID?
-    @State private var loadedAIProviderCatalog: StreamRequest?
     @State private var titleRetryVisit: StreamRequest?
     @State private var changingACPConfiguration = false
     @State private var showsConfiguration = false
@@ -279,27 +279,18 @@ struct JobChatView<HomeActions: View>: View {
                 appModel.present(error)
             }
         }
-        .task(id: [connectionRequest.map { String(reflecting: $0) }, composerEnvironmentID]) {
-            guard let connectionRequest, appModel.can("ai-provider.read") else { return }
-            let requestedEnvironment = composerEnvironmentID
+        .task(id: providerCatalogRequest) {
+            guard let request = providerCatalogRequest, !Task.isCancelled else { return }
+            providerCatalogResult = nil
             do {
-                if requestedEnvironment != "local" {
-                    let response = try await appModel.apiClient().aiProviders(environmentID: requestedEnvironment)
-                    try Task.checkCancellation()
-                    guard requestedEnvironment == composerEnvironmentID else { return }
-                    remoteProviderCatalog = response.aiProviderList
-                } else {
-                    _ = try await appModel.aiProviderCatalog()
-                }
-                try Task.checkCancellation()
-                guard requestedEnvironment == composerEnvironmentID else { return }
-                loadedProviderEnvironmentID = requestedEnvironment
-                loadedAIProviderCatalog = connectionRequest
-            } catch is CancellationError {
-                return
+                let catalog = try await appModel.aiProviderCatalog(environmentID: request.environmentID)
+                guard !Task.isCancelled, providerCatalogRequest == request else { return }
+                try request.checkProbeErrors(in: catalog)
+                if request.environmentID != "local" { remoteProviderCatalog = catalog }
+                providerCatalogResult = ChatProviderCatalogResult(request: request)
             } catch {
-                guard !Task.isCancelled else { return }
-                appModel.present(error)
+                guard !Task.isCancelled, providerCatalogRequest == request else { return }
+                providerCatalogResult = ChatProviderCatalogResult(request: request, error: error)
             }
         }
         .onChange(of: composerEnvironmentID) { _, _ in
@@ -467,8 +458,8 @@ struct JobChatView<HomeActions: View>: View {
     @ViewBuilder
     private var sessionTimeline: some View {
         if let view = chat.sessionView, let error = view.error {
-            VStack(spacing: 12) {
-                chatErrorButton(error, summary: "Session 消息加载失败".localizedForApp)
+            VStack(alignment: .leading, spacing: 4) {
+                chatErrorRow(error, title: "Session 消息加载失败", identifier: "chat-session-error")
                 Button("重试") { chat.selectSession(view.id) }
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("chat-session-retry")
@@ -1224,9 +1215,7 @@ struct JobChatView<HomeActions: View>: View {
     private var chatOnlyComposer: some View {
         let disabled = chat.loading || sessionPending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 10) {
-            if let error = chat.errorDetail {
-                chatErrorButton(error, summary: "对话错误")
-            }
+            conversationErrorNotice
             serverQueuePanel
             ChatComposerCard {
                 replyPreview
@@ -1309,12 +1298,9 @@ struct JobChatView<HomeActions: View>: View {
         let hasPendingAttachment = !uploads.isEmpty
         return VStack(spacing: 10) {
             if let error = chat.titleGenerationError {
-                chatErrorButton(error, summary: "标题生成".localizedForApp)
-                    .accessibilityIdentifier("chat-title-generation-error")
+                chatErrorRow(error, title: "标题生成失败", identifier: "chat-title-generation-error")
             }
-            if let error = chat.errorDetail ?? composerConfigurationError {
-                chatErrorButton(error, summary: "对话错误")
-            }
+            conversationErrorNotice
 
             if !chat.composerOutboxItems.isEmpty {
                 VStack(spacing: 8) {
@@ -1353,7 +1339,21 @@ struct JobChatView<HomeActions: View>: View {
                     workdir: resumeSessionID == nil ? composerWorkdir : reply?.workdir ?? chat.sessionView?.workdir,
                     environmentID: targetEnvironmentID,
                     jobID: changesEnvironment && resumeSessionID == nil ? nil : route.summary.id
-                ) {
+                )
+
+                ChatComposerToolbar {
+                    if resumeSessionID == nil, route.summary.mode != "graph", appModel.can("job.execute") {
+                        ChatExecutionEnvironmentControls(
+                            environments: environments,
+                            selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
+                            identifier: "chat-execution-environment"
+                        )
+                        .disabled(chat.loading || changingACPConfiguration)
+                    }
+                    if appModel.can("stats.read") {
+                        SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
+                    }
+                } actions: {
                     ChatComposerAttachmentButton(
                         hasAttachments: hasPendingAttachment,
                         dismissKeyboard: { composerFocused = false },
@@ -1364,6 +1364,30 @@ struct JobChatView<HomeActions: View>: View {
 
                     ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
                         .id(route.summary.id)
+
+                    ChatComposerHistoryButton {
+                        composerFocused = false
+                        loadSentMessageHistory()
+                        showsMessageLibrary = true
+                    }
+                    .disabled(chat.loading || changingACPConfiguration)
+                } send: {
+                    if chat.visibleRunning {
+                        Button(role: .destructive) {
+                            composerFocused = false
+                            confirmsStop = true
+                        } label: {
+                            ChatComposerActionIcon(
+                                icon: "stop.fill",
+                                foreground: SophiaTheme.onAccent,
+                                background: SophiaTheme.chatStop,
+                                weight: .bold
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("停止生成")
+                        .accessibilityIdentifier("chat-stop")
+                    }
 
                     Button {
                         composerFocused = false
@@ -1381,54 +1405,16 @@ struct JobChatView<HomeActions: View>: View {
                     .opacity(chat.sending ? 0.55 : 1)
                     .accessibilityLabel("发送消息")
                     .accessibilityIdentifier("chat-send")
-                }
-
-                ChatComposerToolbar {
-                    if resumeSessionID == nil { composerContext } else { sessionDestination }
-                } machine: {
-                    if resumeSessionID == nil, route.summary.mode != "graph", appModel.can("job.execute") {
-                        ChatExecutionEnvironmentControls(
-                            environments: environments,
-                            selection: Binding(get: { composerEnvironmentID }, set: selectExecutionEnvironment),
-                            identifier: "chat-execution-environment"
-                        )
-                        .disabled(chat.loading || changingACPConfiguration)
-                    }
-                    if appModel.can("stats.read") {
-                        SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
-                    }
-                } usage: {
+                } details: {
                     AIProviderUsageStrip(
-                        command: resumeSessionID == nil && appModel.can("ai-provider.read") ? aiProviderRuntimeType : nil,
+                        command: resumeSessionID == nil && aiProviderCatalogLoaded ? aiProviderRuntimeType : nil,
                         displayName: composerAIProviderLabel,
                         refreshKey: Int64(chat.terminalStateVersion),
                         allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
                         environmentID: composerEnvironmentID,
                         environmentName: environments.first { $0.id == composerEnvironmentID }?.displayName
-                    )
-                } actions: {
-                    ChatComposerHistoryButton {
-                        composerFocused = false
-                        loadSentMessageHistory()
-                        showsMessageLibrary = true
-                    }
-                    .disabled(chat.loading || changingACPConfiguration)
-
-                    if chat.visibleRunning {
-                        Button(role: .destructive) {
-                            composerFocused = false
-                            confirmsStop = true
-                        } label: {
-                            ChatComposerActionIcon(
-                                icon: "stop.fill",
-                                foreground: SophiaTheme.onAccent,
-                                background: SophiaTheme.chatStop,
-                                weight: .bold
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("停止生成")
-                        .accessibilityIdentifier("chat-stop")
+                    ) {
+                        if resumeSessionID == nil { composerContext } else { sessionDestination }
                     }
                 }
                 .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
@@ -1437,18 +1423,18 @@ struct JobChatView<HomeActions: View>: View {
         .chatComposerDock()
     }
 
-    private func chatErrorButton(_ error: String, summary: String) -> some View {
-        Button {
-            appModel.present(APIError(summary: summary, detail: error))
-        } label: {
-            HStack {
-                Image(systemName: "exclamationmark.triangle.fill")
-                Text(error).lineLimit(2)
-                Spacer()
-                Text("详情")
-            }
-            .font(.chat(.detail))
-            .foregroundStyle(SophiaTheme.failed)
+    @ViewBuilder
+    private var conversationErrorNotice: some View {
+        if let error = chat.errorDetail ?? (appModel.isChatOnly ? nil : composerConfigurationError) {
+            chatErrorRow(error, title: "对话错误", identifier: "chat-error")
+        } else if let error = chat.latestRunError {
+            chatErrorRow(error, title: "最新运行错误", identifier: "chat-latest-run-error")
+        }
+    }
+
+    private func chatErrorRow(_ detail: String, title: String, identifier: String) -> some View {
+        SophiaErrorRow(title: title, preview: detail, identifier: identifier) {
+            appModel.present(APIError(summary: title, detail: detail))
         }
     }
 
@@ -1470,13 +1456,20 @@ struct JobChatView<HomeActions: View>: View {
             isLoading: isRefreshingThoughtLevels
         )
         return Group {
-            ChatModelConfigurationPicker(
-                isPresented: $showsConfiguration, error: $configurationError,
-                identifier: "chat-model-configuration",
-                providerIconURL: selectedAIProvider?.iconUrl ?? (chat.draftAIProvider == nil ? chat.aiProviderDisplayIconUrl : nil),
-                provider: providerSection, model: modelSection, thoughtLevel: thoughtSection,
-                isUpdating: changingACPConfiguration, dismissKeyboard: { composerFocused = false }
-            )
+            if providerCatalogRequest != nil, !aiProviderCatalogLoaded {
+                ChatProviderCatalogStatus(error: currentProviderCatalog?.error, identifier: "chat-provider-catalog") {
+                    providerCatalogAttempt &+= 1
+                }
+            } else {
+                ChatModelConfigurationPicker(
+                    isPresented: $showsConfiguration, error: $configurationError,
+                    identifier: "chat-model-configuration",
+                    providerIconURL: selectedAIProvider?.iconUrl ?? (chat.draftAIProvider == nil ? chat.aiProviderDisplayIconUrl : nil),
+                    provider: providerSection, model: modelSection, thoughtLevel: thoughtSection,
+                    manusEnvironment: !changesEnvironment && chat.draftAIProvider == nil ? chat.replyIdentity.manusEnvironment : nil,
+                    isUpdating: changingACPConfiguration, dismissKeyboard: { composerFocused = false }
+                )
+            }
             if route.summary.mode == "graph" {
                 if chat.isRunning && chat.showsDuration {
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -1689,11 +1682,19 @@ struct JobChatView<HomeActions: View>: View {
             : chat.thoughtLevelIDForDisplay
     }
 
+    private var providerCatalogRequest: ChatProviderCatalogRequest? {
+        guard appModel.phase == .connected, appModel.can("ai-provider.read") else { return nil }
+        return ChatProviderCatalogRequest(environmentID: composerEnvironmentID, connectionRevision: appModel.connectionRevision,
+                                          attempt: providerCatalogAttempt, jobID: route.summary.id)
+    }
+
+    private var currentProviderCatalog: ChatProviderCatalogResult? {
+        guard providerCatalogResult?.request == providerCatalogRequest else { return nil }
+        return providerCatalogResult
+    }
+
     private var aiProviderCatalogLoaded: Bool {
-        loadedProviderEnvironmentID == composerEnvironmentID && loadedAIProviderCatalog == StreamRequest(
-            jobID: route.summary.id,
-            connectionRevision: appModel.connectionRevision
-        )
+        currentProviderCatalog != nil && currentProviderCatalog?.error == nil
     }
 
     private var aiProviderUnavailable: Bool {
@@ -1785,7 +1786,7 @@ struct JobChatView<HomeActions: View>: View {
 
     private var providerCatalog: [AIProviderSummary] {
         if composerEnvironmentID == "local" { return appModel.aiProviderCatalogSnapshot }
-        return loadedProviderEnvironmentID == composerEnvironmentID ? remoteProviderCatalog : []
+        return aiProviderCatalogLoaded ? remoteProviderCatalog : []
     }
 
     private var agentWorkdir: String? {

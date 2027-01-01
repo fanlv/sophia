@@ -118,7 +118,8 @@ struct NewConversationView: View {
     @State private var showsMessageLibrary = false
     @State private var showsConfiguration = false
     @State private var configurationError: PresentedError?
-    @State private var loading = true
+    @State private var providerCatalogResult: ChatProviderCatalogResult?
+    @State private var providerCatalogAttempt: UInt = 0
     @State private var waitingForValidation = false
     @State private var validationTimedOut = false
     @State private var localError: PresentedError?
@@ -131,6 +132,13 @@ struct NewConversationView: View {
     private var agent: AgentSummary? { model.agents.first { $0.id == agentID } }
     private var defaultEnvironmentID: String { agent?.environmentId ?? "local" }
     private var environmentID: String { environmentSelection.isEmpty ? defaultEnvironmentID : environmentSelection }
+    private var providerCatalogRequest: ChatProviderCatalogRequest {
+        ChatProviderCatalogRequest(environmentID: environmentID, connectionRevision: model.connectionRevision,
+                                   attempt: providerCatalogAttempt)
+    }
+    private var currentProviderCatalog: ChatProviderCatalogResult? {
+        providerCatalogResult?.request == providerCatalogRequest ? providerCatalogResult : nil
+    }
     private var providerUsageNamespace: String { environmentID == "local" ? model.serverAddress : model.serverAddress + "#" + environmentID }
     private var changesEnvironment: Bool { environmentID != defaultEnvironmentID }
     private var manusDeviceScope: ManusDeviceSelection.Scope {
@@ -151,7 +159,8 @@ struct NewConversationView: View {
     private var draftAttachments: ChatDraftAttachments { ChatDraftAttachments(local: $pendingAttachments, model: model) }
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
     private var aiProvider: AIProviderSummary? {
-        providerEnvironmentID == environmentID ? aiProviders.first { $0.id == aiProviderID } : nil
+        guard currentProviderCatalog != nil, currentProviderCatalog?.error == nil else { return nil }
+        return aiProviders.first { $0.id == aiProviderID }
     }
     private var availableModels: [AIProviderModel] { aiProvider?.models?.availableModels ?? [] }
     private var aiProviderName: String {
@@ -217,9 +226,9 @@ struct NewConversationView: View {
                 present(error)
             }
         }
-        .task(id: [String(model.connectionRevision), environmentID]) {
-            guard model.connectionState.isConnected else { return }
-            await load(preserveSelection: providerEnvironmentID == environmentID)
+        .task(id: providerCatalogRequest) {
+            guard model.connectionState.isConnected, !Task.isCancelled else { return }
+            await load(providerCatalogRequest)
         }
         .task(id: thoughtLevelSelection) {
             await refreshThoughtLevels(for: thoughtLevelSelection)
@@ -333,7 +342,22 @@ struct NewConversationView: View {
                 focus: $composerFocused,
                 identifier: "new-conversation-message",
                 workdir: workdir, environmentID: environmentID
-            ) {
+            )
+
+            ChatComposerToolbar {
+                ChatExecutionEnvironmentControls(
+                    environments: environments,
+                    selection: Binding(get: { environmentSelection }, set: { id in
+                        environmentSelection = id
+                        hasExplicitConfigurationSelection = false
+                        pendingPresetThoughtLevel = nil
+                    }),
+                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment"
+                )
+                if model.can("stats.read") {
+                    SystemResourcesCard(environmentID: environmentID, placement: .composer)
+                }
+            } actions: {
                 ChatComposerAttachmentButton(
                     hasAttachments: !uploads.isEmpty,
                     dismissKeyboard: { composerFocused = false },
@@ -345,6 +369,12 @@ struct NewConversationView: View {
 
                 ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
 
+                ChatComposerHistoryButton(identifier: "new-task-message-history") {
+                    composerFocused = false
+                    loadSentMessageHistory()
+                    showsMessageLibrary = true
+                }
+            } send: {
                 Button {
                     composerFocused = false
                     Task { await create() }
@@ -366,40 +396,15 @@ struct NewConversationView: View {
                 .disabled(cannotCreate)
                 .accessibilityLabel(creating ? Text("正在创建…") : Text("发送消息"))
                 .accessibilityIdentifier("new-conversation-create")
-            }
-
-            ChatComposerToolbar {
-                WrappingHStack(spacing: 10, rowSpacing: 0, rowAlignment: .center) {
-                    configurationControls
-                    HStack(spacing: 10) {
-                        ChatComposerDurationChip(label: "0ms")
-                        ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
-                    }
-                }
-            } machine: {
-                ChatExecutionEnvironmentControls(
-                    environments: environments,
-                    selection: Binding(get: { environmentSelection }, set: { id in
-                        environmentSelection = id
-                        hasExplicitConfigurationSelection = false
-                        pendingPresetThoughtLevel = nil
-                    }),
-                    defaultEnvironmentID: defaultEnvironmentID, identifier: "new-task-execution-environment"
-                )
-                if model.can("stats.read") {
-                    SystemResourcesCard(environmentID: environmentID, placement: .composer)
-                }
-            } usage: {
+            } details: {
                 AIProviderUsageStrip(
                     command: aiProvider?.type, displayName: aiProviderName,
                     allowsCodexAccountSwitch: true, environmentID: environmentID,
                     environmentName: environments.first { $0.id == environmentID }?.displayName
-                )
-            } actions: {
-                ChatComposerHistoryButton(identifier: "new-task-message-history") {
-                    composerFocused = false
-                    loadSentMessageHistory()
-                    showsMessageLibrary = true
+                ) {
+                    configurationControls
+                    ChatComposerDurationChip(label: "0ms")
+                    ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
                 }
             }
             .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
@@ -410,16 +415,10 @@ struct NewConversationView: View {
 
     private var configurationControls: some View {
         Group {
-            if loading, aiProviders.isEmpty {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityLabel("正在准备任务")
-            } else if aiProviders.isEmpty {
-                Button("重新检查") { Task { await load() } }
-                    .font(.chat(.detail, weight: .semibold))
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("new-task-reload-ai-providers")
+            if currentProviderCatalog == nil || currentProviderCatalog?.error != nil {
+                ChatProviderCatalogStatus(error: currentProviderCatalog?.error, identifier: "new-task-provider-catalog") {
+                    providerCatalogAttempt &+= 1
+                }
             } else {
                 ChatModelConfigurationPicker(
                     isPresented: $showsConfiguration, error: $configurationError,
@@ -463,7 +462,7 @@ struct NewConversationView: View {
                         .textSelection(.enabled)
                 }
                 if !waitingForValidation {
-                    Button("重新检查") { Task { await load(preserveSelection: true) } }
+                    Button("重新检查") { providerCatalogAttempt &+= 1 }
                         .font(.sophia(.detail, weight: .semibold))
                 }
             }
@@ -475,32 +474,27 @@ struct NewConversationView: View {
 
     private var rowDivider: some View { Divider().overlay(SophiaTheme.divider) }
 
-    private func load(preserveSelection: Bool = false) async {
-        let requestedEnvironment = environmentID
-        loading = true
+    private func load(_ request: ChatProviderCatalogRequest) async {
+        let requestedEnvironment = request.environmentID
+        let preserveSelection = providerEnvironmentID == requestedEnvironment
+        providerCatalogResult = nil
         waitingForValidation = false
         validationTimedOut = false
-        defer { if requestedEnvironment == environmentID { loading = false } }
         do {
             var didInitializeSelection = preserveSelection && !aiProviderID.isEmpty
-            var receivedSnapshot = false
             for attempt in 1...15 {
                 try Task.checkCancellation()
-                let snapshot: [AIProviderSummary]
-                if requestedEnvironment != "local" {
-                    snapshot = try await model.apiClient().aiProviders(environmentID: requestedEnvironment).aiProviderList
-                } else {
-                    snapshot = try await model.aiProviderCatalog()
-                }
+                let snapshot = try await model.aiProviderCatalog(environmentID: requestedEnvironment)
                 try Task.checkCancellation()
-                guard requestedEnvironment == environmentID else { return }
-                receivedSnapshot = true
+                guard request == providerCatalogRequest else { return }
+                try request.checkProbeErrors(in: snapshot)
                 guard !snapshot.isEmpty else {
                     throw APIError(summary: "没有可用的 AI 提供商", detail: "GET /api/v1/ai-provider/list 返回空列表。")
                 }
                 let selectedWasAvailable = aiProvider?.available == true
                 aiProviders = snapshot
                 providerEnvironmentID = requestedEnvironment
+                providerCatalogResult = ChatProviderCatalogResult(request: request)
                 if !didInitializeSelection || !snapshot.contains(where: { $0.id == aiProviderID }) {
                     applyAgentDefaults()
                     didInitializeSelection = true
@@ -510,8 +504,6 @@ struct NewConversationView: View {
                 } else if !selectedWasAvailable, aiProvider?.available == true {
                     applyInitialConfiguration(includeAgentDefault: true)
                 }
-                loading = false
-
                 let hasPending = snapshot.contains(where: \.isValidationPending)
                 if !hasPending {
                     waitingForValidation = false
@@ -521,12 +513,17 @@ struct NewConversationView: View {
                 if attempt < 15 { try await Task.sleep(for: .seconds(2)) }
             }
             waitingForValidation = false
-            validationTimedOut = receivedSnapshot
+            validationTimedOut = true
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, request == providerCatalogRequest else { return }
             waitingForValidation = false
-            present(error)
+            if currentProviderCatalog == nil {
+                providerCatalogResult = ChatProviderCatalogResult(request: request, error: error)
+            } else {
+                present(error)
+            }
         }
     }
 

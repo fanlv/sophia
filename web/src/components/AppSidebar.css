@@ -146,59 +146,19 @@
   color: var(--accent-deep);
 }
 
-.app-sidebar-favorites-status,
-.app-sidebar-favorites-error {
+.app-sidebar-favorites-status {
   margin: 0;
   padding: 6px 10px;
   color: var(--muted);
   font-size: var(--text-caption);
 }
 
-.app-sidebar-favorites-error-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-}
-
-.app-sidebar-favorites-error-row p {
-  flex: 1;
-  min-inline-size: min(5rem, 100%);
-  color: var(--danger);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.app-sidebar-favorites-error :is(.refresh-button, summary) {
-  min-block-size: var(--inline-control-height);
-}
-
-.app-sidebar-favorites-error summary {
-  inline-size: fit-content;
-  max-inline-size: 100%;
-  align-content: center;
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
-.app-sidebar-favorites-error summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.app-sidebar-favorites-error pre {
-  padding: 8px;
-  border-radius: var(--radius-control);
-  background: var(--canvas);
-  color: var(--fg);
-  font-family: var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.app-sidebar-favorites-error {
+  padding: 6px 10px;
 }
 
 .app-sidebar-drawer .app-sidebar-favorite-link,
-.app-sidebar-drawer .app-sidebar-favorites-error :is(.refresh-button, summary) {
+.app-sidebar-drawer .app-sidebar-favorites-error .refresh-button {
   min-block-size: var(--touch-target-size);
 }
 

@@ -412,55 +412,6 @@ struct AIProviderSettingsSaveBar: View {
     }
 }
 
-/// 全量展示错误正文的弹窗，保留请求方法、URL、状态码并支持复制。
-struct AIProviderSettingsErrorSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let error: PresentedError
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.sophia(.regular, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.failed)
-                        .frame(width: 44, height: 44)
-                        .background(SophiaTheme.failed.opacity(0.12), in: Circle())
-                    ScrollView {
-                        Text(error.detail)
-                            .font(.sophia(.detail, design: .monospaced))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(SophiaTheme.failed.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(SophiaTheme.failed.opacity(0.2)))
-
-                HStack(spacing: 10) {
-                    Button("复制错误") { UIPasteboard.general.string = error.detail }
-                        .foregroundStyle(SophiaTheme.primaryText)
-                        .frame(maxWidth: .infinity).frame(height: 50)
-                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    Button("关闭") { dismiss() }
-                        .foregroundStyle(SophiaTheme.onAccent)
-                        .frame(maxWidth: .infinity).frame(height: 50)
-                        .background(SophiaTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .font(.sophia(.control, weight: .semibold))
-                .buttonStyle(.plain)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle(error.title.localizedForApp)
-        }
-    }
-}
-
 // MARK: - 思考等级联动
 
 /// 按 AI 提供商和模型加载并缓存可选的思考等级。

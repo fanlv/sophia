@@ -4322,6 +4322,8 @@
     "模型生成速度" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model generation speed"}}}},
     "按流式输出估算的模型生成速度" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Model generation speed estimated from streaming output"}}}},
     "AI 提供商信息加载失败" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Provider details could not be loaded"}}}},
+    "加载失败 · 重试" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Load failed · Retry"}}}},
+    "正在加载 AI 提供商和模型…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Loading AI Providers and models…"}}}},
     "所选范围暂无可计价用量。" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No priced usage in this range."}}}},
     "未计价" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unpriced"}}}},
     "%@ 个 Token 未计价" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ tokens without a price"}}}},
@@ -6498,6 +6500,41 @@
         "zh-Hans" : {
           "stringUnit" : { "state" : "translated", "value" : "查看完整错误" }
         }
+      }
+    },
+    "消息加载失败" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t load messages" } }
+      }
+    },
+    "未能确认发送" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send could not be confirmed" } }
+      }
+    },
+    "原稿和附件已保留，可以重试。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your draft and attachments are still available. You can retry." } }
+      }
+    },
+    "标题生成失败" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t generate a title" } }
+      }
+    },
+    "定时器触发失败" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Timer failed to trigger" } }
+      }
+    },
+    "定时任务执行错误" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Scheduled execution error" } }
+      }
+    },
+    "执行记录异常" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Execution details unavailable" } }
       }
     },
     "此 AI 提供商仅提供版本信息。" : {

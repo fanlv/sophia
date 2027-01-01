@@ -178,9 +178,12 @@
   max-width: 100%;
 }
 
+.chat-input-options {
+  flex-wrap: wrap;
+}
+
 .chat-input-options > .execution-environment-picker-composer {
   flex: none;
-  max-width: clamp(90px, 30%, 11rem);
 }
 
 .chat-input-options > .execution-environment-picker-composer > .model-tag {
@@ -230,6 +233,36 @@
   padding-inline: 2px;
 }
 
+.chat-provider-catalog-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--composer-button-gap);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-provider-catalog-status svg {
+  flex: none;
+}
+
+.chat-provider-catalog-status > .usage-tip-anchor {
+  flex: none;
+  min-width: var(--inline-control-height);
+  min-height: var(--inline-control-height);
+}
+
+.chat-input-options .chat-provider-catalog-retry {
+  color: var(--danger);
+}
+
+.chat-provider-catalog-spinner {
+  animation: spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-provider-catalog-spinner { animation: none; }
+}
+
 /* Use the composer width so split panes and the sidebar behave like a narrow screen. */
 @container (max-width: 35rem) {
   .chat-input-options {
@@ -248,10 +281,6 @@
 }
 
 @container (max-width: 20rem) {
-  .chat-input-options:has(.chat-model-detail[data-field="device"]) {
-    flex-wrap: wrap;
-  }
-
   .chat-input-options:has(.chat-model-detail[data-field="device"]) .chat-model-configuration {
     order: -1;
     flex-basis: 100%;
@@ -260,10 +289,6 @@
 
 /* Enlarged resource rings can otherwise squeeze a short model name to one letter per line. */
 @container (max-width: 10rem) {
-  .chat-input-options {
-    flex-wrap: wrap;
-  }
-
   .chat-input-options > .chat-model-configuration {
     order: -1;
     flex-basis: 100%;

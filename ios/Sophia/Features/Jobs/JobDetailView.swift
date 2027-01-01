@@ -29,7 +29,7 @@ struct JobDetailView: View {
     @State private var loading = true
     @State private var stopping = false
     @State private var confirmsStop = false
-    @State private var presentsLatestError = false
+    @State private var presentedError: PresentedError?
     @State private var copiedWebLink = false
     @State private var sharing = false
     @State private var copiedShareLink = false
@@ -41,11 +41,14 @@ struct JobDetailView: View {
                 if loading {
                     HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 40)
                 } else if let detail {
+                    if let latestError = [detail.latestRunLastError, graphState?.lastError]
+                        .compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+                        SophiaErrorRow(title: "最新运行错误", preview: latestError, identifier: "job-latest-run-error") {
+                            presentedError = PresentedError(title: "最新运行错误", detail: latestError)
+                        }
+                    }
                     webLinkActions(detail)
                     metadata(detail)
-                    if let latestError = detail.latestRunLastError ?? graphState?.lastError, !latestError.isEmpty {
-                        latestErrorCard(latestError)
-                    }
                 }
             }
             .padding(20)
@@ -68,28 +71,7 @@ struct JobDetailView: View {
         }
         .task { await load() }
         .refreshable { await load() }
-        .sheet(isPresented: $presentsLatestError) {
-            NavigationStack {
-                ScrollView {
-                    Text(detail?.latestRunLastError ?? graphState?.lastError ?? "暂无错误详情")
-                        .font(.sophia(.detail, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
-                }
-                .background(SophiaTheme.canvas)
-                .sophiaNavigationTitle("最新运行错误")
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("复制") {
-                            UIPasteboard.general.string = detail?.latestRunLastError ?? graphState?.lastError
-                        }
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-            }
-            .sophiaSheetStyle()
-        }
+        .sheet(item: $presentedError) { ErrorDetailView(error: $0) }
         .sophiaConfirmation("停止这个 Job？", isPresented: $confirmsStop, confirmTitle: "停止 \(summary.displayTitle)",
                             tone: .destructive, identifier: "job-detail-stop", onConfirm: { Task { await stop() } }) {
             Text("正在执行的 AI 提供商或工作流将收到停止请求。")
@@ -161,29 +143,6 @@ struct JobDetailView: View {
             DetailRow(label: "SESSIONS", value: String(detail.sessionCount))
             DetailRow(label: "LAST EVENT", value: String(detail.lastEventSeq), showsDivider: false)
         }
-        .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(SophiaTheme.divider))
-    }
-
-    private func latestErrorCard(_ latestError: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("LATEST RUN ERROR", systemImage: "exclamationmark.triangle.fill")
-                    .font(.sophia(.compact, weight: .bold, design: .monospaced))
-                    .foregroundStyle(SophiaTheme.failed)
-                Spacer()
-                Button("复制") { UIPasteboard.general.string = latestError }
-                    .font(.sophia(.compact, weight: .semibold))
-            }
-            Text(latestError)
-                .font(.sophia(.detail))
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .lineLimit(5)
-                .textSelection(.enabled)
-            Button("展开完整错误") { presentsLatestError = true }
-                .font(.sophia(.control, weight: .semibold))
-        }
-        .padding(18)
         .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(SophiaTheme.divider))
     }

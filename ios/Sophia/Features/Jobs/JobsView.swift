@@ -649,41 +649,16 @@ struct SessionFavoritesSheet: View {
     }
 
     private func loadFailure(_ error: Error, state: AppModel.SessionFavoritesState) -> some View {
-        let retry = SophiaRefreshButton(title: "重试", isLoading: state.isRefreshing, showsTitle: true) {
-            Task { await model.refreshSessionFavorites() }
-        }
-        .disabled(state.isSaving || !model.connectionState.isConnected)
-        .accessibilityIdentifier("session-favorites-retry")
-
-        let details = Button {
-            model.present(error)
-        } label: {
-            Text("查看完整错误")
-                .font(.sophia(.control))
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("session-favorites-error")
-
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("无法加载收藏的会话")
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.failed)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    retry
-                    details
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    retry
-                    details
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            SophiaErrorRow(title: "无法加载收藏的会话", identifier: "session-favorites-error") {
+                model.present(error)
             }
+            SophiaRefreshButton(title: "重试", isLoading: state.isRefreshing, showsTitle: true) {
+                Task { await model.refreshSessionFavorites() }
+            }
+            .disabled(state.isSaving || !model.connectionState.isConnected)
+            .accessibilityIdentifier("session-favorites-retry")
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 4)
     }
 
     private func favoriteRow(_ favorite: SessionFavorite) -> some View {

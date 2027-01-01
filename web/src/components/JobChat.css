@@ -506,24 +506,21 @@
   gap: 10px;
   height: 100%;
   padding: 24px;
-  color: var(--danger);
-  text-align: center;
 }
 
-.graph-session-load-error pre {
-  max-width: min(720px, 100%);
-  margin: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  font: inherit;
+.graph-session-load-error .error-disclosure {
+  inline-size: min(720px, 100%);
 }
 
-.graph-session-load-error button {
+.graph-session-load-error > button,
+.job-chat-error > button {
+  flex: none;
+  min-block-size: 36px;
   padding: 6px 14px;
-  border: 1px solid var(--control-border-invalid);
+  border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--danger-soft);
-  color: var(--on-danger-soft);
+  background: var(--surface);
+  color: var(--fg);
   cursor: pointer;
 }
 
@@ -532,31 +529,15 @@
   to { transform: rotate(360deg); }
 }
 
-.error-banner {
+.job-chat-error {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 24px;
-  background: linear-gradient(180deg, #fff5f5, #fef2f2);
-  border-bottom: 1px solid #fecaca;
-  color: #991b1b;
-  font-size: 12px;
-  line-height: 1.45;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 16px;
 }
 
-.error-banner button {
-  background: none;
-  border: none;
-  color: #b91c1c;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.error-banner button:hover {
-  color: #7f1d1d;
+.job-chat-error > .error-disclosure {
+  flex: 1;
 }
 
 /* Inline error shown above the composer when a live ACP config switch
@@ -734,8 +715,12 @@
     display: block;
   }
 
-  .error-banner {
-    padding: 10px 12px;
-    font-size: 11px;
+  .job-chat-error {
+    padding-inline: 12px;
+  }
+
+  .graph-session-load-error > button,
+  .job-chat-error > button {
+    min-block-size: var(--touch-target-size);
   }
 }

@@ -692,8 +692,7 @@ struct CodexAccountsSettingsView: View {
 
     @ViewBuilder private func sheet(for page: SheetPage) -> some View {
         if case .error = page {
-            AIProviderSettingsErrorSheet(error: PresentedError(title: "操作失败", detail: errorDetail))
-                .sophiaSheetStyle()
+            ErrorDetailView(error: PresentedError(title: "操作失败", detail: errorDetail))
         } else if case .activate(let account, let current, let appliesCurrentConfig) = page {
             let action = appliesCurrentConfig ? "应用账号配置" : "确认切换"
             let busyTitle = appliesCurrentConfig ? "正在处理…" : "正在切换账号…"

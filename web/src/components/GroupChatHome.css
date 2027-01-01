@@ -392,11 +392,15 @@
   color: var(--accent-deep);
 }
 
-.group-chat-disclosure > summary {
-  padding-block: 4px;
-  color: var(--muted);
-  font-size: var(--text-control);
-  cursor: pointer;
+.group-chat-error-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-block-end: 6px;
+}
+
+.group-chat-error-notice > .error-disclosure {
+  flex: 1;
 }
 
 .group-chat-target,

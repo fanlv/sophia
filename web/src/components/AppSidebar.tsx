@@ -8,6 +8,7 @@ import { sessionFavoriteKey, type SessionFavorites } from '../hooks/useSessionFa
 import { jobListEntryUrl, type AgentView } from '../utils/appRoute';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConnectionIndicator, SidebarBuildTime } from './ConnectionIndicator';
+import { ErrorDisclosure } from './ErrorDisclosure';
 import { RefreshButton } from './RefreshButton';
 import { SidebarButton, SidebarIcon, SidebarTools } from './SidebarControls';
 import { SophiaLogo } from './SophiaLogo';
@@ -214,20 +215,14 @@ function SidebarFavorites({ collapsed, expandSidebar, closeDrawer, favorites, on
           if (!visible) void favorites.refresh();
         }} />
       <div id={listId} hidden={!visible}>
-        {error && <div className="app-sidebar-favorites-error">
-          <div className="app-sidebar-favorites-error-row">
-            <p role="alert">{t(actionError ? 'sessionFavorites.updateFailed' : 'sessionFavorites.loadFailed')}</p>
-            <RefreshButton label={t('common.retry')} showLabel compact loading={favorites.refreshing}
-              disabled={favorites.refreshing || favorites.updating}
-              onClick={async () => {
-                await favorites.refresh();
-                setActionError(current => current === actionError ? '' : current);
-              }} />
-          </div>
-          <details>
-            <summary>{t('sessionFavorites.errorDetails')}</summary>
-            <pre>{error}</pre>
-          </details>
+        {error && <div className="app-sidebar-favorites-error" role="alert">
+          <ErrorDisclosure title={t(actionError ? 'sessionFavorites.updateFailed' : 'sessionFavorites.loadFailed')} detail={error} />
+          <RefreshButton label={t('common.retry')} showLabel compact loading={favorites.refreshing}
+            disabled={favorites.refreshing || favorites.updating}
+            onClick={async () => {
+              await favorites.refresh();
+              setActionError(current => current === actionError ? '' : current);
+            }} />
         </div>}
         {items?.length ? (
           <ul className="app-sidebar-favorites-list">

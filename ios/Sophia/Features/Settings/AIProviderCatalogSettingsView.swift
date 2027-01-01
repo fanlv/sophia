@@ -360,9 +360,7 @@ struct AIProviderCatalogSettingsView: View {
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
         case .error(let error):
-            AIProviderSettingsErrorSheet(error: error)
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
+            ErrorDetailView(error: error)
         }
     }
 
@@ -2447,11 +2445,7 @@ private struct CustomAIProviderEditorSheet: View {
             }
             .interactiveDismissDisabled(isSaving)
         }
-        .sheet(item: $error) {
-            AIProviderSettingsErrorSheet(error: $0)
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
-        }
+        .sheet(item: $error) { ErrorDetailView(error: $0) }
     }
 
     private var basicsCard: some View {

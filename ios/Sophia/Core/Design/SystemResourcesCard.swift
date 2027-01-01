@@ -180,17 +180,23 @@ struct SystemResourcesCard: View {
                         }
                     }
                 }
-                if collectionError != nil {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.sophia(.compact))
-                        .foregroundStyle(SophiaTheme.failed)
-                }
             }
             .frame(minWidth: 44, minHeight: 44)
+            .overlay(alignment: .topTrailing) {
+                if collectionError != nil {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 10, height: 10)
+                        .foregroundStyle(SophiaTheme.failed)
+                        .accessibilityHidden(true)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("机器资源")
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(collectionError == nil ? Text("机器资源") : Text("机器资源采集失败"))
         .accessibilityValue(metrics.map { "\($0.title) \($0.value)" }.joined(separator: " · "))
         .accessibilityHint("查看用量详情")
         .accessibilityIdentifier("stats-system-summary")

@@ -33,6 +33,7 @@ interface ChatInputProps {
   reply?: MessageReplyTarget;
   replyPreview?: ReactNode;
   sessionDestination?: ReactNode;
+  providerCatalogStatus?: ReactNode;
   onUploadingChange?: (uploading: boolean) => void;
   isLoading: boolean;
   disabled?: boolean;
@@ -93,6 +94,7 @@ export function ChatInput({
   reply,
   replyPreview,
   sessionDestination,
+  providerCatalogStatus,
   onUploadingChange,
   isLoading,
   disabled = false,
@@ -569,7 +571,7 @@ export function ChatInput({
           configuration={<>
             {sessionDestination}
             {environmentPicker}
-            {aiProviders && (
+            {providerCatalogStatus ?? (aiProviders && (
               <ChatModelConfigurationPicker
                 providerId={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
                 providerLabel={aiProviderLabel}
@@ -590,7 +592,7 @@ export function ChatInput({
                 onSelectModel={onSelectModel}
                 onSelectThoughtLevel={interactionDisabled ? undefined : onSelectThoughtLevel}
               />
-            )}
+            ))}
             {(totalDurationBaseMs != null || !!totalDurationRunningStartedAts?.length) && (
               <DurationBadge startedAt={totalDurationRunningStartedAts} baseMs={totalDurationBaseMs ?? 0} variant="total" showIcon showZero />
             )}

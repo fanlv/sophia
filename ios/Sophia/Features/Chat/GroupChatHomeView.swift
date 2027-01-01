@@ -20,14 +20,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var history = History()
     @State private var livePages: [GroupChatPage] = []
     @State private var showingCachedHead = false
-    @State private var localProviders: [AIProviderSummary] = []
-    @State private var remoteProviders: [String: AIProviderListResponse] = [:]
+    @State private var providerLists: [String: AIProviderListResponse] = [:]
+    @State private var providerCatalogResult: ChatProviderCatalogResult?
+    @State private var providerCatalogAttempt: UInt = 0
     @State private var confirmsCopy = false
     @State private var copyRecipients = ""
     @State private var jobToDelete: GroupChatMessage?
     @State private var isDeletingJob = false
     @State private var attachmentCopies = GroupChatAttachmentCopies()
-    @State private var jobEnabled = false
     @State private var draft = ""
     @State private var reply: GroupChatMessage?
     @State private var environments: [ExecutionEnvironmentInfo] = []
@@ -285,10 +285,20 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     connected: model.connectionState.isConnected)
     }
 
-    private var providerCatalogRequest: UInt64? {
+    private var providerCatalogRequest: ChatProviderCatalogRequest? {
         guard isVisible, model.connectionState.isConnected, !model.isRunningUITests,
               model.can("ai-provider.read") else { return nil }
-        return model.currentConnectionGeneration
+        return ChatProviderCatalogRequest(environmentID: environmentID, connectionRevision: model.connectionRevision,
+                                          attempt: providerCatalogAttempt)
+    }
+
+    private var currentProviderCatalog: ChatProviderCatalogResult? {
+        guard providerCatalogResult?.request == providerCatalogRequest else { return nil }
+        return providerCatalogResult
+    }
+
+    private var providerCatalogUnavailable: Bool {
+        providerCatalogRequest != nil && (currentProviderCatalog == nil || currentProviderCatalog?.error != nil)
     }
 
     private var agents: [AgentSummary] { model.agents }
@@ -359,14 +369,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var providerCatalog: [AIProviderSummary] { providers(in: environmentID) }
 
     private func providers(in id: String) -> [AIProviderSummary] {
-        id == "local" ? localProviders : remoteProviders[id]?.aiProviderList ?? []
+        guard id != environmentID || !providerCatalogUnavailable else { return [] }
+        return providerLists[id]?.aiProviderList ?? []
     }
 
-    private var remoteProviderIDs: [String] {
-        // Don't make the composer wait behind a different, possibly offline, environment.
-        let selected = environmentID
-        let others = Set(agents.compactMap(\.environmentId)).subtracting(["local", selected]).sorted()
-        return selected == "local" ? others : [selected] + others
+    private var backgroundProviderIDs: [String] {
+        guard providerCatalogRequest != nil else { return [] }
+        let agentEnvironments = agents.map { $0.environmentId ?? "local" }
+        return Set(["local"] + agentEnvironments).subtracting([environmentID]).sorted()
     }
     private var agentID: String? { reply?.agentId ?? target?.id }
     private var canSend: Bool { model.connectionState.isConnected && model.can("job.execute") }
@@ -378,7 +388,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var isImportingAttachments: Bool { attachmentImportCount > 0 || model.chatFileImportCount > 0 }
     private var sendDisabled: Bool {
         let text = ChatComposerReferences(draft, includeAgents: reply == nil).withoutAgents
+        let usesProviderCatalog = reply != nil ? changesEnvironment || replyProviderOverride != nil
+            : destinationAgents.contains { (homeEnvironment.isEmpty ? $0.environmentId ?? "local" : homeEnvironment) == environmentID }
         return !canSend || isSending || isImportingAttachments || isLinkingThoughtLevels
+            || (providerCatalogUnavailable && usesProviderCatalog)
             || (reply == nil && agents.isEmpty && model.isRefreshing)
             || workdirLookups.contains { resolvedWorkdirs[$0]?.workdir == nil }
             || (reply != nil && changesEnvironment && (replyProviderOverride == nil || workdir?.isEmpty != false))
@@ -717,17 +730,21 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     }
                 }
                 if let loadError {
-                    Button("查看完整错误") { model.present(loadError) }
-                        .accessibilityIdentifier("group-chat-load-error")
+                    SophiaErrorRow(
+                        title: "消息加载失败", preview: (loadError as? APIError)?.summary.localized(in: locale),
+                        identifier: "group-chat-load-error"
+                    ) { model.present(loadError) }
+                    .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+                    .padding(.vertical, 4)
                 }
                 if showsComposer {
                     if let sendError {
-                        ViewThatFits(in: .horizontal) {
-                            HStack { sendErrorNotice(sendError) }
-                            VStack(alignment: .leading, spacing: 0) { sendErrorNotice(sendError) }
-                        }
-                        .font(.chat(.detail))
+                        SophiaErrorRow(
+                            title: "未能确认发送", preview: "原稿和附件已保留，可以重试。".localized(in: locale),
+                            identifier: "group-chat-send-error"
+                        ) { model.present(sendError) }
                         .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+                        .padding(.vertical, 4)
                     }
                     composer
                         .tracksChatComposerVisibility()
@@ -772,27 +789,30 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .task(id: providerCatalogRequest) {
             guard let request = providerCatalogRequest, !Task.isCancelled else { return }
+            providerCatalogResult = nil
             do {
-                let response = try await model.apiClient().aiProviders()
+                let response = try await model.apiClient().aiProviders(environmentID: request.environmentID)
                 guard !Task.isCancelled, providerCatalogRequest == request else { return }
-                localProviders = response.aiProviderList
-                jobEnabled = response.jobEnable
+                try request.checkProbeErrors(in: response.aiProviderList)
+                providerLists[request.environmentID] = response
+                providerCatalogResult = ChatProviderCatalogResult(request: request)
             } catch {
-                if !Task.isCancelled, providerCatalogRequest == request { model.present(error) }
+                guard !Task.isCancelled, providerCatalogRequest == request else { return }
+                providerCatalogResult = ChatProviderCatalogResult(request: request, error: error)
             }
         }
-        .task(id: remoteProviderIDs + [String(providerCatalogRequest ?? 0)]) {
-            guard let generation = providerCatalogRequest else { return }
-            for id in remoteProviderIDs {
+        .task(id: backgroundProviderIDs + [String(model.connectionRevision)]) {
+            let revision = model.connectionRevision
+            for id in backgroundProviderIDs {
+                guard !Task.isCancelled else { return }
                 do {
                     let list = try await model.apiClient().aiProviders(environmentID: id)
-                    guard !Task.isCancelled, generation == providerCatalogRequest else { return }
-                    remoteProviders[id] = list
+                    guard !Task.isCancelled, model.connectionRevision == revision, id != environmentID else { return }
+                    providerLists[id] = list
                 } catch is CancellationError { return }
                 catch {
-                    guard !Task.isCancelled, generation == providerCatalogRequest else { return }
-                    remoteProviders[id] = nil
-                    if id == environmentID { model.present(error) }
+                    guard !Task.isCancelled, model.connectionRevision == revision, id != environmentID else { return }
+                    providerLists[id] = nil
                 }
             }
         }
@@ -878,9 +898,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .onChange(of: loadContext.generation) { _, _ in
             cancelEarlierPage()
             jobToDelete = nil
-            localProviders = []
-            remoteProviders = [:]
-            jobEnabled = false
+            providerLists = [:]
+            providerCatalogResult = nil
             environments = []
             homeEnvironment = ""
             resetTarget()
@@ -1187,15 +1206,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func sendErrorNotice(_ error: APIError) -> some View {
-        Text("未能确认发送。原稿和附件已保留，可以重试。")
-            .foregroundStyle(SophiaTheme.failed)
-        Button("查看完整错误") { model.present(error) }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("group-chat-send-error")
-    }
-
     private func localMessageRow(_ preview: LocalMessage, width: CGFloat) -> some View {
         let payload = preview.intent.payload
         return VStack(alignment: .trailing, spacing: 5) {
@@ -1376,8 +1386,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .environment(\.chatMarkdownJobID, row.jobId)
             .environment(\.openURL, messageLinks(workdir: row.workdir, jobID: row.jobId, environmentID: row.environmentId))
             if let error = row.error, !error.isEmpty {
-                Button("查看完整错误") { model.present(APIError(summary: "执行失败", detail: error)) }
-                    .accessibilityIdentifier("group-chat-error-\(row.id)")
+                SophiaErrorRow(title: "执行失败", preview: error, identifier: "group-chat-error-\(row.id)") {
+                    model.present(APIError(summary: "执行失败", detail: error))
+                }
+                .frame(maxWidth: isUser ? SophiaChatMetrics.userBubbleMaxWidth(contentWidth: width) : .infinity)
             }
         }
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
@@ -1497,41 +1509,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     : primaryID == nil ? "发给主 Agent，或用 @ 提及 Agent" : "用 @ 提及 Agent，用 # 引用文件",
                 text: $draft, focus: $composerFocused, identifier: "group-chat-composer", workdir: workdir,
                 environmentID: environmentID, jobID: changesEnvironment ? nil : reply?.jobId,
-                agents: reply == nil ? agents : nil, actionsDisabled: !canSend
-            ) {
-                ChatComposerAttachmentButton(
-                    hasAttachments: !draftAttachments.all.isEmpty,
-                    dismissKeyboard: { composerFocused = false },
-                    uploads: $pendingAttachments,
-                    importCount: $attachmentImportCount,
-                    presentError: model.present,
-                    identifier: "group-chat-attachment"
-                )
-
-                ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
-
-                Button {
-                    composerFocused = false
-                    Task { await send() }
-                } label: {
-                    if isSending {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 44, height: 44)
-                    } else {
-                        ChatComposerActionIcon(
-                            icon: "arrow.up",
-                            foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                            background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
-                            weight: .bold
-                        )
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(sendDisabled)
-                .accessibilityLabel("发送消息")
-                .accessibilityIdentifier("group-chat-send")
-            }
+                agents: reply == nil ? agents : nil
+            )
             .disabled(isSending)
             composerToolbar
                 .disabled(!canSend)
@@ -1547,8 +1526,6 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
             .compactMap(\.finishedAt).max()
         return ChatComposerToolbar {
-            composerConfiguration.disabled(isSending)
-        } machine: {
             ChatExecutionEnvironmentControls(
                 environments: environments,
                 selection: Binding(get: { environmentSelection }, set: selectEnvironment),
@@ -1559,26 +1536,67 @@ struct GroupChatHomeView<HomeActions: View>: View {
             if model.can("stats.read") {
                 SystemResourcesCard(environmentID: statsEnvironmentID, placement: .composer)
             }
-        } usage: {
-            AIProviderUsageStrip(
-                command: model.can("ai-provider.read") ? quotaCommand : nil,
-                displayName: quotaProvider?.displayName ?? quotaCommand ?? "",
-                refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID,
-                environmentName: environments.first { $0.id == environmentID }?.displayName
-            )
         } actions: {
+            ChatComposerAttachmentButton(
+                hasAttachments: !draftAttachments.all.isEmpty,
+                dismissKeyboard: { composerFocused = false },
+                uploads: $pendingAttachments,
+                importCount: $attachmentImportCount,
+                presentError: model.present,
+                identifier: "group-chat-attachment"
+            )
+            .disabled(isSending)
+
+            ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                .disabled(isSending)
+
             ChatComposerHistoryButton(identifier: "group-chat-message-history") {
                 composerFocused = false
                 loadSentMessageHistory()
                 showsMessageLibrary = true
             }
             .disabled(isImportingAttachments || isSending)
+        } send: {
+            Button {
+                composerFocused = false
+                Task { await send() }
+            } label: {
+                if isSending {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 44, height: 44)
+                } else {
+                    ChatComposerActionIcon(
+                        icon: "arrow.up",
+                        foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
+                        background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
+                        weight: .bold
+                    )
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(sendDisabled)
+            .accessibilityLabel("发送消息")
+            .accessibilityIdentifier("group-chat-send")
+        } details: {
+            AIProviderUsageStrip(
+                command: model.can("ai-provider.read") && !providerCatalogUnavailable ? quotaCommand : nil,
+                displayName: quotaProvider?.displayName ?? quotaCommand ?? "",
+                refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID,
+                environmentName: environments.first { $0.id == environmentID }?.displayName
+            ) {
+                composerConfiguration.disabled(isSending)
+            }
         }
     }
 
     @ViewBuilder
     private var composerConfiguration: some View {
-        if reply != nil || (target != nil && provider != nil) {
+        if providerCatalogUnavailable {
+            ChatProviderCatalogStatus(error: currentProviderCatalog?.error, identifier: "group-chat-provider-catalog") {
+                providerCatalogAttempt &+= 1
+            }
+        } else if reply != nil || (target != nil && provider != nil) {
             let providerID = provider?.id ?? replyProviderOverride ?? reply?.aiProviderId ?? ""
             let modelID = selectedModel
             let thoughtID = selectedThought
@@ -1604,6 +1622,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 device: reply == nil
                     ? ChatModelConfigurationPicker.manusDevice(provider, selection: $manusDevice, scope: manusDeviceScope)
                     : nil,
+                manusEnvironment: !changesEnvironment && replyProviderOverride == nil ? reply?.manusEnvironment : nil,
                 dismissKeyboard: { composerFocused = false }
             )
         }
@@ -2492,8 +2511,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             return
         }
         let unavailable = recipients.filter {
-            $0.directory.isEmpty || $0.configuration.provider == nil ||
-                ($0.environmentID == "local" ? !jobEnabled : remoteProviders[$0.environmentID]?.jobEnable != true)
+            $0.directory.isEmpty || $0.configuration.provider == nil || providerLists[$0.environmentID]?.jobEnable != true
         }
         if !unavailable.isEmpty {
             let detail = unavailable.map { $0.agent.name + "\n" + "当前 Agent 缺少可用的工作目录或 AI 提供商。".localizedForApp }

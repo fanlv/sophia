@@ -1,0 +1,109 @@
+.error-disclosure {
+  min-inline-size: 0;
+  border: 1px solid color-mix(in srgb, var(--danger) 22%, var(--border));
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: start;
+}
+
+.error-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 36px;
+  padding: 5px 8px;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+
+.error-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.error-disclosure > summary:hover {
+  background: var(--elevated);
+}
+
+.error-disclosure-icon {
+  display: grid;
+  flex: 0 0 24px;
+  block-size: 24px;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: var(--on-danger-soft);
+}
+
+.error-disclosure-summary {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--text-control);
+  overflow-wrap: anywhere;
+}
+
+.error-disclosure-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.error-disclosure-chevron {
+  flex: none;
+  color: var(--muted);
+}
+
+.error-disclosure[open] .error-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.error-disclosure-body {
+  display: grid;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+
+.error-disclosure-body pre {
+  max-block-size: min(14rem, 35vh);
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  font: var(--text-control)/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.error-disclosure-body button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  min-block-size: 28px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+
+.error-disclosure-body p {
+  margin: 0;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .error-disclosure > summary,
+  .error-disclosure-body button {
+    min-block-size: var(--touch-target-size);
+  }
+}

@@ -96,11 +96,7 @@ struct StorageHistoryCleanupSheet: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $error) { error in
-            AIProviderSettingsErrorSheet(error: error)
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
-        }
+        .sheet(item: $error) { ErrorDetailView(error: $0) }
         .onDisappear { operation?.cancel() }
     }
 

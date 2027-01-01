@@ -34,6 +34,11 @@
   white-space: nowrap;
 }
 
+.execution-environment-picker-composer :is(.choice-picker-name, .model-dropdown-name) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .execution-environment-status {
   --environment-status-fg: var(--muted);
   flex: none;

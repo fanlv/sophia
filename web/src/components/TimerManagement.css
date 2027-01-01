@@ -349,18 +349,7 @@
 
 .timer-execution-error {
   grid-column: 1 / -1;
-  padding-inline-start: 38px;
-  color: var(--on-danger-soft);
-}
-
-.timer-execution-error summary {
-  width: fit-content;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.timer-execution-error pre {
-  margin-top: 6px;
+  margin-inline-start: 38px;
 }
 
 .timer-details {
@@ -590,16 +579,11 @@
   }
 
   .timer-execution-error {
-    grid-column: 1 / -1;
-    padding-inline-start: 0;
+    margin-inline-start: 0;
   }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .timer-execution-error summary {
-    padding-block: calc((var(--touch-target-size) - 1.4em) / 2);
-  }
-
   .timer-filter {
     isolation: isolate;
     border-color: transparent;
