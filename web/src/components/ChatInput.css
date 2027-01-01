@@ -165,7 +165,7 @@
   align-items: center;
   padding: 5px 8px;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px var(--composer-button-gap);
 }
 
 .chat-input-options,
@@ -227,6 +227,7 @@
 
 .chat-input-options .system-stats-rings {
   column-gap: var(--composer-button-gap);
+  padding-inline: 2px;
 }
 
 /* Use the composer width so split panes and the sidebar behave like a narrow screen. */
@@ -240,7 +241,7 @@
   }
 
   .chat-input-footer > .ai-provider-usage-inline {
-    padding-inline: 6px;
+    padding-inline: var(--composer-button-gap);
     border-radius: 14px;
     background: color-mix(in srgb, var(--fg) 4%, transparent);
   }
