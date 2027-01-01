@@ -713,7 +713,7 @@ type Handoff struct {
 
 func (a *ACPAIProvider) prepareInitialPrompt(
 	ctx context.Context, acpSession pkgacp.SessionID, prompt, agentInstructions string,
-	userMessages []*chatmessage.Message, handoff Handoff,
+	userMessages []*chatmessage.Message, handoff Handoff, manusSync bool,
 ) (string, bool, error) {
 	var initial bool
 	if agentInstructions != "" || handoff.LoadPrompt != nil {
@@ -726,14 +726,19 @@ func (a *ACPAIProvider) prepareInitialPrompt(
 		}
 		initial = session.AgentInstructionsSessionID != string(acpSession)
 	}
+	// An interrupted first turn already sent its context to Manus. Keep the
+	// sync command intact and mark that context delivered if recovery succeeds.
+	if !initial || manusSync {
+		return prompt, initial, nil
+	}
 
 	var prefix strings.Builder
-	if initial && agentInstructions != "" {
+	if agentInstructions != "" {
 		prefix.WriteString("Agent-specific AGENTS.md (supplemental project instructions):\n")
 		prefix.WriteString(agentInstructions)
 		prefix.WriteString("\n\n")
 	}
-	if initial && handoff.LoadPrompt != nil {
+	if handoff.LoadPrompt != nil {
 		handoffPrompt, err := handoff.LoadPrompt(ctx, userMessages)
 		if err != nil {
 			return "", false, err
@@ -957,7 +962,8 @@ func (a *ACPAIProvider) Run(
 
 	// Resolve the handoff against the ACP session selected after reconnect and
 	// restore. BeginRun has already persisted the user's message at this point.
-	prompt, preparedInitialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, userMessages, handoff)
+	manusSync := handoff.Manus.IsSync(prompt, files)
+	prompt, initialPrompt, err := a.prepareInitialPrompt(runCtx, acpSession, prompt, agentInstructions, userMessages, handoff, manusSync)
 	if err != nil {
 		return err
 	}
@@ -1181,7 +1187,7 @@ func (a *ACPAIProvider) Run(
 	// Send the prompt on the held slot. Serialization across sessions on
 	// this subprocess and active-session tracking are the slot's job; we
 	// send the text and attachments together in one request.
-	if preparedInitialPrompt && handoff.RecordPrompt != nil && len(userMessages) > 0 && userMessages[0] != nil {
+	if initialPrompt && !manusSync && handoff.RecordPrompt != nil && len(userMessages) > 0 && userMessages[0] != nil {
 		if messageID, _ := userMessages[0].Extra[msgextra.KeyMsgID].(string); messageID != "" && runCtx.Err() == nil {
 			if err := handoff.RecordPrompt(runCtx, messageID, prompt); err != nil {
 				logger.Warnf(runCtx, "save handoff prompt for session %q: %v", a.sessionID, err)
@@ -1255,7 +1261,7 @@ func (a *ACPAIProvider) Run(
 	if runCtx.Err() != nil {
 		return runCtx.Err()
 	}
-	if preparedInitialPrompt && promptResult.StopReason == pkgacp.PromptStopReasonEndTurn {
+	if initialPrompt && promptResult.StopReason == pkgacp.PromptStopReasonEndTurn {
 		if err := a.sessionStore.UpdateAgentInstructionsSession(a.sessionID, string(acpSession)); err != nil {
 			return fmt.Errorf("save initial prompt context state: %w", err)
 		}
@@ -1303,10 +1309,13 @@ func (a *ACPAIProvider) Run(
 			a.builder.OnMessageChunk(string(promptResult.Meta[pkgacp.ManusTaskMeta]))
 		}
 	}
-	// An end_turn with no assistant/tool stream is also not a usable success.
-	// This commonly means the subprocess session is wedged after an upstream
-	// interruption. Do not silently mark the workflow node complete.
+	// Sync can confirm a reply the client already received before disconnecting.
+	// Ordinary prompts still need actual output to complete a workflow node.
 	if !a.builder.HasAccumulatedContent() {
+		if manusSync {
+			a.builder.OnMessageChunk("Manus task synced. No new messages.")
+			return nil
+		}
 		promptErr := fmt.Errorf("ACP backend (%s) returned stopReason=%q but produced no assistant or tool output; the subprocess session may be in an incomplete state",
 			a.aiProviderType, promptResult.StopReason)
 		logger.Errorf(runCtx, "[acp] prompt completed without output: type=%s sessionId=%s acpSession=%s err=%v",

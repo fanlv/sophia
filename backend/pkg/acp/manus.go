@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	acpsdk "github.com/caelis-labs/acp-go-sdk"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -21,6 +22,15 @@ type ManusTurn struct {
 	Outputs     []string                           `json:"outputs,omitempty"`
 	Plan        func([]model.ManusPlanEntry) error `json:"-"`
 	Confirm     ManusConfirmationHandler           `json:"-"`
+}
+
+// IsSync matches the adapter's standalone, text-only recovery command.
+func (m *ManusTurn) IsSync(text string, files []PromptFile) bool {
+	if m == nil || len(files) != 0 || !strings.HasPrefix(strings.TrimSpace(text), "/manus") {
+		return false
+	}
+	fields := strings.Fields(text)
+	return len(fields) == 2 && fields[0] == "/manus" && fields[1] == "sync"
 }
 
 func (c *Conn) ManusProjects(ctx context.Context) ([]model.ManusProject, error) {
