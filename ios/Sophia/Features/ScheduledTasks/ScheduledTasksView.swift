@@ -158,19 +158,15 @@ struct ScheduledTasksView: View {
     }
 
     private var tabs: some View {
-        Picker("定时任务", selection: $selection.tab) {
-            Text("定时器").tag(ScheduledTasksTab.plans)
-            Text("执行记录").tag(ScheduledTasksTab.executions)
-        }
-        .sophiaAdaptiveSegmentedPicker()
+        SophiaSegmentedPicker(title: Text("定时任务"), selection: $selection.tab, options: [
+            .init(.plans, Text("定时器"), identifier: "timer-tabs-plans"),
+            .init(.executions, Text("执行记录"), identifier: "timer-tabs-executions"),
+        ])
         .accessibilityIdentifier("timer-tabs")
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 2)
         .background(SophiaTheme.canvas)
-        .overlay(alignment: .bottom) {
-            Divider().overlay(SophiaTheme.divider).padding(.horizontal, 16)
-        }
     }
 
     @ViewBuilder
@@ -840,11 +836,10 @@ private struct ScheduleEditorView: View {
                     } else {
                         editorCard("任务", systemImage: "calendar.badge.clock") {
                             editorTextField("任务名称", text: $name, identifier: "schedule-name")
-                            Picker("执行类型", selection: $kind) {
-                                Text("Graph Workflow").tag("graph")
-                                Text("Prompt").tag("prompt")
-                            }
-                            .sophiaAdaptiveSegmentedPicker()
+                            SophiaSegmentedPicker(title: Text("执行类型"), selection: $kind, options: [
+                                .init("graph", Text("Graph Workflow"), identifier: "schedule-kind-graph"),
+                                .init("prompt", Text("Prompt"), identifier: "schedule-kind-prompt"),
+                            ])
                             .accessibilityIdentifier("schedule-kind")
                             if kind == "graph" {
                                 selectionField(title: "Graph Workflow", value: workflows.first { $0.id == graphWorkflowId }?.name ?? graphWorkflowId,
@@ -868,11 +863,10 @@ private struct ScheduleEditorView: View {
                         }
 
                         editorCard("执行计划", systemImage: "clock") {
-                            Picker("执行计划", selection: $single) {
-                                Text("重复").tag(false)
-                                Text("单次").tag(true)
-                            }
-                            .sophiaAdaptiveSegmentedPicker()
+                            SophiaSegmentedPicker(title: Text("执行计划"), selection: $single, options: [
+                                .init(false, Text("重复"), identifier: "schedule-timing-repeat"),
+                                .init(true, Text("单次"), identifier: "schedule-timing-single"),
+                            ])
                             .accessibilityIdentifier("schedule-timing")
                             editorTextField("时区（留空使用后端默认）", text: $timeZone, identifier: "schedule-time-zone")
                             if single {

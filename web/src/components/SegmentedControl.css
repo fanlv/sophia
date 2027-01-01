@@ -1,0 +1,106 @@
+.segmented-control {
+  --segment-touch-inset: 0px;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.segmented-control::before,
+.segmented-control-option::before,
+.segmented-control-option + .segmented-control-option::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.segmented-control::before {
+  z-index: -1;
+  inset: var(--segment-touch-inset) 0;
+  border: 1px solid var(--segment-border, var(--border));
+  border-radius: 8px;
+  background: var(--segment-track, var(--canvas));
+}
+
+:where(.segmented-control) > .segmented-control-option {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-inline-size: 0;
+  min-block-size: calc(32px + 2 * var(--segment-touch-inset));
+  padding: calc(4px + var(--segment-touch-inset)) 8px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-control, 13px);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.segmented-control-option::before {
+  z-index: -1;
+  inset: calc(1px + var(--segment-touch-inset)) 1px;
+  border-radius: 6px;
+}
+
+.segmented-control-option + .segmented-control-option::after {
+  inset-block-start: calc(50% - 8px);
+  inset-inline-start: 0;
+  block-size: 16px;
+  inline-size: 1px;
+  background: var(--segment-border, var(--border));
+}
+
+.segmented-control > .segmented-control-option:hover:not(:disabled) {
+  color: var(--segment-selected-text, var(--fg));
+}
+
+.segmented-control-option:hover:not(:disabled)::before {
+  background: var(--segment-hover, var(--surface-hover));
+}
+
+.segmented-control > .segmented-control-option:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page']) {
+  color: var(--segment-selected-text, var(--fg));
+  font-weight: 600;
+}
+
+.segmented-control-option:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'])::before {
+  background: var(--segment-selected, var(--elevated));
+}
+
+.segmented-control-option:focus-visible {
+  outline: 2px solid var(--segment-focus, var(--focus-ring));
+  outline-offset: -2px;
+}
+
+.segmented-control > .segmented-control-option:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .segmented-control { --segment-touch-inset: 6px; }
+  .segmented-control > .segmented-control-option { min-inline-size: min(44px, 100%); }
+}
+
+@media (forced-colors: active) {
+  .segmented-control > .segmented-control-option:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page']) {
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .segmented-control-option:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'])::before {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

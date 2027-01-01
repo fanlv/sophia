@@ -5,7 +5,7 @@ private struct PushArticleRoute: Hashable {
     let id: String
 }
 
-private enum PushReadFilter: CaseIterable {
+private enum PushReadFilter: String, CaseIterable {
     case all, unread, read
 
     var title: LocalizedStringKey {
@@ -130,12 +130,13 @@ struct PushMessagesView: View {
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                Picker("阅读状态", selection: $readFilter) {
-                    ForEach(PushReadFilter.allCases, id: \.self) { filter in
-                        Text(filter.title).tag(filter)
+                SophiaSegmentedPicker(
+                    title: Text("阅读状态"),
+                    selection: $readFilter,
+                    options: PushReadFilter.allCases.map { filter in
+                        .init(filter, Text(filter.title), identifier: "push-messages-read-filter-\(filter.rawValue)")
                     }
-                }
-                .sophiaAdaptiveSegmentedPicker()
+                )
                 .accessibilityIdentifier("push-messages-read-filter")
                 .onChange(of: readFilter) { _, _ in initialSelectionPending = false }
                 syncStatus(snapshot)

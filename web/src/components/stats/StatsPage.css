@@ -39,34 +39,6 @@
 
 .stats-toolbar > * { flex-shrink: 0; }
 
-/* ---- Segmented control --------------------------------------------------- */
-
-.stats-segmented {
-  display: inline-flex;
-  border: 1px solid #dbe4dd;
-  border-radius: 6px;
-  overflow: hidden;
-  max-width: 100%;
-}
-
-.stats-segmented-btn {
-  border: none;
-  background: var(--surface);
-  color: #46564b;
-  padding: 5px 12px;
-  font-size: var(--text-caption);
-  cursor: pointer;
-  border-right: 1px solid #dbe4dd;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.stats-segmented-btn:last-child { border-right: none; }
-.stats-segmented-btn:hover { background: #f8fbf8; }
-.stats-segmented-btn.active {
-  background: var(--accent);
-  color: #fff;
-}
-
 .stats-custom-range {
   display: grid;
   width: min(100%, 20.75rem);

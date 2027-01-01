@@ -11,6 +11,7 @@ import { createReaderScope, ReaderScope } from './data.js';
 import PushInbox from './PushInbox.jsx';
 import './app.css';
 import './integration.css';
+import '../components/SegmentedControl.css';
 import './entry.css';
 
 function ReaderPage({ userId, canReadPush, canShare }) {

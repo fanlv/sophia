@@ -221,26 +221,6 @@
   margin-bottom: 0;
 }
 
-#root .stats-segmented {
-  padding: 3px;
-  border-color: var(--border);
-  border-radius: 9px;
-  background: var(--elevated);
-}
-
-#root .stats-segmented-btn {
-  border: 0;
-  border-radius: 7px;
-  color: var(--muted);
-  background: transparent;
-}
-
-#root .stats-segmented-btn.active {
-  color: var(--accent-deep);
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgba(20, 32, 25, 0.11);
-}
-
 #root .graph-page-main {
   gap: 16px;
   padding: 16px;

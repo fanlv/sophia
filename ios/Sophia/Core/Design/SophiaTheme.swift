@@ -862,10 +862,6 @@ extension View {
         modifier(SophiaPlainNavigationBackButtonModifier(usesSystemSwipeBack: usesSystemSwipeBack))
     }
 
-    func sophiaAdaptiveSegmentedPicker() -> some View {
-        modifier(SophiaAdaptiveSegmentedPickerModifier())
-    }
-
     func sophiaRecordListStyle() -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return background(SophiaTheme.surface, in: shape)
@@ -890,21 +886,6 @@ struct SophiaPrimaryFormButtonStyle: ButtonStyle {
                         in: .rect(cornerRadius: SophiaTheme.formButtonCornerRadius))
             .opacity(configuration.isPressed ? 0.8 : 1)
             .contentShape(Rectangle())
-    }
-}
-
-private struct SophiaAdaptiveSegmentedPickerModifier: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    func body(content: Content) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            content
-                .pickerStyle(.menu)
-                .font(.sophia(.control, weight: .medium))
-                .frame(minHeight: 44, alignment: .leading)
-        } else {
-            content.pickerStyle(.segmented)
-        }
     }
 }
 

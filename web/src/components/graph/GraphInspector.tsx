@@ -832,10 +832,11 @@ export function GraphInspector({
         <>
           <div className="gi-field">
             <label>{t('graph.inspector.loopMode')}</label>
-            <div className="gi-seg">
+            <div className="segmented-control" role="group" aria-label={t('graph.inspector.loopMode')}>
               <button
                 type="button"
-                className={cfg.loopMode !== 'until' ? 'active' : ''}
+                className="segmented-control-option"
+                aria-pressed={cfg.loopMode !== 'until'}
                 disabled={readOnly || frozen}
                 onClick={() => setCfg({ loopMode: 'fixed' as GraphLoopMode, maxIterations: undefined })}
               >
@@ -843,7 +844,8 @@ export function GraphInspector({
               </button>
               <button
                 type="button"
-                className={cfg.loopMode === 'until' ? 'active' : ''}
+                className="segmented-control-option"
+                aria-pressed={cfg.loopMode === 'until'}
                 disabled={readOnly || frozen}
                 onClick={() => setCfg({ loopMode: 'until' as GraphLoopMode })}
               >

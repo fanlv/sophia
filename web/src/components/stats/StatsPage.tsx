@@ -112,9 +112,9 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
     <main className="stats-page">
       <div className="stats-shell">
         <header className="stats-toolbar usage-toolbar">
-          <div className="usage-mode-tabs stats-segmented usage-segmented" role="group" aria-label={t('stats.dashboard.view')}>
+          <div className="usage-mode-tabs segmented-control" role="group" aria-label={t('stats.dashboard.view')}>
             {MODES.map((item) => <button type="button" key={item}
-              className={`stats-segmented-btn ${mode === item ? 'active' : ''}`}
+              className="segmented-control-option"
               aria-pressed={mode === item} onClick={() => setMode(item)}>{modeLabel(item)}</button>)}
           </div>
           <select className="usage-mode-menu" aria-label={t('stats.dashboard.view')} value={mode}
@@ -125,9 +125,9 @@ export function StatsPage({ currentAgentId, onJumpToAgent, canReadAIProviders = 
             onChange={(event) => setPreset(event.target.value as RangePreset)}>
             {RANGES.map((range) => <option key={range} value={range}>{rangeLabel(range)}</option>)}
           </select>
-          <div className="usage-range stats-segmented usage-segmented" role="group" aria-label={t('stats.rangeLabel')}>
+          <div className="usage-range segmented-control" role="group" aria-label={t('stats.rangeLabel')}>
             {RANGES.map((range) => <button type="button" key={range}
-              className={`stats-segmented-btn ${preset === range ? 'active' : ''}`}
+              className="segmented-control-option"
               aria-pressed={preset === range} onClick={() => setPreset(range)}>
               {rangeLabel(range)}
             </button>)}

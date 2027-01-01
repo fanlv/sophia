@@ -181,34 +181,12 @@
 
 .graph-library-tabs {
   display: flex;
-  gap: 4px;
-  padding: 8px 8px 0;
+  margin: 8px 8px 0;
 }
 
-.graph-library-tab {
-  --button-background: var(--surface);
-  --button-border: var(--border);
-  flex: 1;
-  min-height: var(--inline-control-height);
-  padding: 0 10px;
-  border-radius: var(--radius-control);
-  color: var(--muted);
+.graph-library-tabs > .graph-library-tab {
+  flex: 1 1 0;
   font-size: var(--text-caption);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-
-.graph-library-tab:hover {
-  --button-background: var(--surface-hover);
-  --button-border: var(--border-strong);
-  color: var(--fg);
-}
-
-.graph-library-tab.active {
-  --button-background: var(--accent-soft);
-  --button-border: var(--accent-border);
-  color: var(--accent-deep);
 }
 
 .graph-workflow-list {

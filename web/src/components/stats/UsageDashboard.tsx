@@ -194,9 +194,9 @@ export function UsageDashboardPanel({ dashboard, aiProviders, showIcons }: {
         <section className="usage-section">
           <div className="usage-details-head">
             <h2>{t('stats.dashboard.details')}</h2>
-            <div className="stats-segmented usage-segmented" role="group" aria-label={t('stats.dashboard.details')}>
+            <div className="segmented-control" role="group" aria-label={t('stats.dashboard.details')}>
               {(['models', 'periods'] as const).map((item) => (
-                <button key={item} type="button" className={`stats-segmented-btn ${group === item ? 'active' : ''}`}
+                <button key={item} type="button" className="segmented-control-option"
                   aria-pressed={group === item} onClick={() => setGroup(item)}>
                   {t(item === 'periods' && dashboard.hourly ? 'stats.dashboard.hours' : `stats.dashboard.${item}`)}
                 </button>

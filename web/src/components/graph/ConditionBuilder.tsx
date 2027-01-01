@@ -172,10 +172,11 @@ export function ConditionBuilder({
     <div className="gi-cond">
       <div className="gi-cond-modebar">
         {simple.rules.length > 1 ? (
-          <div className="gi-seg gi-cond-join">
+          <div className="segmented-control gi-cond-join" role="group" aria-label={t('graph.inspector.condBuilderMode')}>
             <button
               type="button"
-              className={simple.join === '且' ? 'active' : ''}
+              className="segmented-control-option"
+              aria-pressed={simple.join === '且'}
               disabled={readOnly}
               onClick={() => commitSimple({ ...simple, join: '且' as CondJoin })}
             >
@@ -183,7 +184,8 @@ export function ConditionBuilder({
             </button>
             <button
               type="button"
-              className={simple.join === '或' ? 'active' : ''}
+              className="segmented-control-option"
+              aria-pressed={simple.join === '或'}
               disabled={readOnly}
               onClick={() => commitSimple({ ...simple, join: '或' as CondJoin })}
             >

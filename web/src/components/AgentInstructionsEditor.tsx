@@ -226,11 +226,11 @@ export function AgentInstructionsEditor({ file, onClose }: AgentInstructionsEdit
                   <span className="instructions-editor-filepath">{selectedEnvironmentName} · {directory || '/'}</span>
                 </div>
                 {!loading && !loadError && (
-                  <div className="instructions-editor-tabs instructions-editor-view-modes" role="group" aria-label={t('filePreview.viewMode')}>
-                    <button type="button" className="instructions-editor-tab" aria-pressed={!showSource} onClick={() => setShowSource(false)}>
+                  <div className="segmented-control instructions-editor-view-modes" role="group" aria-label={t('filePreview.viewMode')}>
+                    <button type="button" className="segmented-control-option" aria-pressed={!showSource} onClick={() => setShowSource(false)}>
                       {t('filePreview.preview')}
                     </button>
-                    <button type="button" className="instructions-editor-tab" aria-pressed={showSource} onClick={() => setShowSource(true)}>
+                    <button type="button" className="segmented-control-option" aria-pressed={showSource} onClick={() => setShowSource(true)}>
                       {t('chat.projectInstructions.source')}
                     </button>
                   </div>

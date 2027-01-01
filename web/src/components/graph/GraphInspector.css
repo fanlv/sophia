@@ -122,28 +122,11 @@
   line-height: 1.5;
 }
 
-.gi-seg {
-  display: flex;
-  gap: 0;
-  border: 1px solid var(--graph-border-strong, #39764b);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.gi-seg button {
-  flex: 1;
-  background: var(--graph-panel-2, #18221b);
-  border: none;
-  color: var(--graph-text-dim, #a3b2a7);
-  padding: 7px 0;
+.gi-field > .segmented-control { display: flex; }
+
+.gi-field > .segmented-control > .segmented-control-option,
+.gi-cond-join > .segmented-control-option {
   font-size: var(--text-caption);
-  cursor: pointer;
-}
-.gi-seg button.active {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-.gi-seg button:disabled {
-  cursor: not-allowed;
 }
 
 .gi-node-actions {

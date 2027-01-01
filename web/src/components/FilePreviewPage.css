@@ -154,8 +154,7 @@
   gap: 7px;
 }
 
-.file-preview-button,
-.file-preview-segmented button {
+.file-preview-button {
   min-height: var(--compact-control-height);
   color: var(--fg);
   font: inherit;
@@ -183,21 +182,12 @@
   color: var(--accent-deep);
 }
 
-.file-preview-segmented button:hover,
-.file-preview-segmented button.active {
-  border-color: var(--accent-border);
-  color: var(--accent-deep);
-  background: var(--accent-soft);
-}
-
-.file-preview-button:focus-visible,
-.file-preview-segmented button:focus-visible {
+.file-preview-button:focus-visible {
   outline: 3px solid var(--accent-ring);
   outline-offset: 1px;
 }
 
-.file-preview-button:disabled,
-.file-preview-segmented button:disabled {
+.file-preview-button:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -232,26 +222,8 @@
   --button-background: color-mix(in srgb, var(--accent-deep) 88%, var(--fg));
 }
 
-.file-preview-segmented {
-  display: flex;
-  padding: 2px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--elevated);
-}
-
-.file-preview-segmented button {
-  min-height: calc(var(--compact-control-height) - 6px);
-  padding: 0 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-}
-
-.file-preview-segmented button.active {
-  color: var(--accent-deep);
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+.file-preview-segmented > .segmented-control-option {
+  font-size: var(--text-caption);
 }
 
 .file-preview-notice {
@@ -569,12 +541,6 @@
   .file-preview-source-line-content { padding: 0 14px; }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
-  .file-preview-segmented button {
-    min-height: var(--compact-control-height);
-  }
-}
-
 @media (pointer: coarse), (max-width: 768px) {
   .file-preview-icon {
     --button-face-inline-inset: 5px;
@@ -584,7 +550,7 @@
   }
 
   .file-preview-button,
-  .file-preview-segmented button { font-size: var(--text-control); }
+  .file-preview-segmented > .segmented-control-option { font-size: var(--text-control); }
 
   .file-preview-editor { font-size: var(--text-compact-input); }
 }

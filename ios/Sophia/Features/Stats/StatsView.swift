@@ -716,22 +716,22 @@ private struct StatsActivityDashboard: View {
         return VStack(alignment: .leading, spacing: 8) {
             heading(title)
             if mode == .tokens {
-                Picker("趋势分组", selection: $trendByAIProvider) {
-                    Text("提供商").tag(true)
-                    Text("模型").tag(false)
-                }
-                .sophiaAdaptiveSegmentedPicker()
+                SophiaSegmentedPicker(title: Text("趋势分组"), selection: $trendByAIProvider, options: [
+                    .init(true, Text("提供商"), identifier: "stats-trend-group-provider"),
+                    .init(false, Text("模型"), identifier: "stats-trend-group-model"),
+                ])
+                .accessibilityIdentifier("stats-trend-group")
                 .onChange(of: trendByAIProvider) { _, _ in hiddenSeries = [] }
             }
             if mode == .agents {
-                Picker("趋势指标", selection: $agentMetric) {
-                    ForEach(StatsDisplayMode.agentMetrics) { metric in
-                        Text(metric.statisticTitle.localized(in: locale)).tag(metric)
-                            .accessibilityIdentifier("stats-agent-metric-\(metric.rawValue)")
+                SophiaSegmentedPicker(
+                    title: Text("趋势指标"),
+                    selection: $agentMetric,
+                    options: StatsDisplayMode.agentMetrics.map { metric in
+                        .init(metric, Text(metric.statisticTitle.localized(in: locale)),
+                              identifier: "stats-agent-metric-\(metric.rawValue)")
                     }
-                }
-                .sophiaAdaptiveSegmentedPicker()
-                .frame(minHeight: 44)
+                )
                 .accessibilityIdentifier("stats-agent-metric")
             }
             if series.isEmpty {
@@ -883,12 +883,14 @@ private struct StatsActivityDashboard: View {
             heading(mode == .agents ? "Agent汇总" : "明细")
             if mode.usesActivityLayout { detailScope(period) }
             if groups.count > 1 {
-                Picker("明细", selection: Binding(get: { activeGroup }, set: { group = $0 })) {
-                    ForEach(groups) { item in
-                        Text(item.title(hourly: activity.hourly).localized(in: locale)).tag(item)
+                SophiaSegmentedPicker(
+                    title: Text("明细"),
+                    selection: Binding(get: { activeGroup }, set: { group = $0 }),
+                    options: groups.map { item in
+                        .init(item, Text(item.title(hourly: activity.hourly).localized(in: locale)),
+                              identifier: "stats-usage-detail-\(item.rawValue)")
                     }
-                }
-                .sophiaAdaptiveSegmentedPicker()
+                )
                 .accessibilityIdentifier("stats-usage-detail")
             }
             if rows.isEmpty {

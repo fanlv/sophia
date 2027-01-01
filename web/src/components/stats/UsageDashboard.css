@@ -18,40 +18,8 @@
 .usage-mode-menu,
 .usage-range-menu { display: none; }
 
-.usage-segmented.stats-segmented {
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 2px;
-  gap: 2px;
-  background: var(--elevated);
-  border: 0;
-}
-
-.usage-toolbar .usage-segmented {
-  flex-wrap: nowrap;
-  max-width: none;
+.usage-toolbar .segmented-control {
   white-space: nowrap;
-}
-
-.usage-segmented .stats-segmented-btn {
-  min-height: var(--inline-control-height);
-  padding: 3px 8px;
-  border: 0;
-  border-radius: 4px;
-  font-size: var(--text-control);
-  font-weight: 550;
-  background: transparent;
-  color: var(--muted);
-}
-
-.usage-segmented .stats-segmented-btn:hover,
-.usage-segmented .stats-segmented-btn.active {
-  color: var(--fg);
-  background: var(--surface);
-}
-
-.usage-segmented .stats-segmented-btn.active {
-  box-shadow: 0 1px 2px var(--border);
 }
 
 .usage-dashboard {
@@ -294,7 +262,6 @@
     min-width: var(--touch-target-size);
     min-height: var(--touch-target-size);
   }
-  .usage-segmented .stats-segmented-btn,
   .usage-mode-menu,
   .usage-range-menu,
   .stats-trend-legend-item,

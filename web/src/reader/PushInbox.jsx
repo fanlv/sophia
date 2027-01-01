@@ -212,8 +212,8 @@ export default function PushInbox({ canReadFiles, canShare }) {
       <div className="library-nav">
         {canReadFiles && <ReaderSources active="push"/>}
         <div className="reader-push-filter-row">
-          <div className="reader-push-filters" role="group" aria-label={t('pushMessages.statusFilter')}>
-            {filters.map(status => <button key={status} type="button" aria-pressed={status === filter}
+          <div className="segmented-control reader-push-filters" role="group" aria-label={t('pushMessages.statusFilter')}>
+            {filters.map(status => <button key={status} type="button" className="segmented-control-option" aria-pressed={status === filter}
               onClick={() => selectFilter(status)}>{t('pushMessages.' + status)}</button>)}
           </div>
           <IconButton label={t('pushMessages.refresh')} onClick={() => void fetchList()} disabled={loading}>

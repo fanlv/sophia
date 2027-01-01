@@ -793,9 +793,9 @@ export function FilePreviewPage() {
         </div>
         <div className="file-preview-actions">
           {(html || svg) && hasSource && (
-            <div className="file-preview-segmented" role="group" aria-label={t('filePreview.viewMode')}>
-              <button type="button" className={!showSource ? 'active' : ''} aria-pressed={!showSource} disabled={saving} onClick={() => setShowSource(false)}>{t('filePreview.preview')}</button>
-              <button type="button" className={showSource ? 'active' : ''} aria-pressed={showSource} disabled={saving} onClick={() => setShowSource(true)}>{t('filePreview.source')}</button>
+            <div className="segmented-control file-preview-segmented" role="group" aria-label={t('filePreview.viewMode')}>
+              <button type="button" className="segmented-control-option" aria-pressed={!showSource} disabled={saving} onClick={() => setShowSource(false)}>{t('filePreview.preview')}</button>
+              <button type="button" className="segmented-control-option" aria-pressed={showSource} disabled={saving} onClick={() => setShowSource(true)}>{t('filePreview.source')}</button>
             </div>
           )}
           {editActions}

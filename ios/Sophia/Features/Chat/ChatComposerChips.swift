@@ -1008,48 +1008,18 @@ struct ChatModelConfigurationPicker: View {
     }
 
     private var fields: some View {
-        let targets = Field.allCases.filter { section($0) != nil }
-        let columns = dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : targets.count
-        let rowStarts = Array(stride(from: 0, to: targets.count, by: columns))
-        return Grid(horizontalSpacing: 4, verticalSpacing: 4) {
-            ForEach(rowStarts, id: \.self) { start in
-                let row = targets[start..<min(start + columns, targets.count)]
-                GridRow {
-                    ForEach(row) { target in
-                        if let item = section(target) {
-                            fieldButton(target, section: item)
-                                .gridCellColumns(row.count == 1 ? columns : 1)
-                        }
-                    }
-                }
-            }
+        let selection = Binding<Field?>(get: { activeField }, set: { field = $0 ?? .model })
+        let options = Field.allCases.compactMap { target -> SophiaSegmentedPicker<Field?>.Option? in
+            guard let item = section(target) else { return nil }
+            return .init(
+                target,
+                Text(target.title.localizedForApp),
+                identifier: "\(identifier)-\(target.rawValue)-tab",
+                accessibilityValue: Text(verbatim: item.isLoading ? "正在刷新…".localizedForApp : item.name ?? ""),
+                isDisabled: !item.canBrowse
+            )
         }
-        .padding(4)
-        .background(SophiaTheme.elevated, in: .rect(cornerRadius: SophiaTheme.formButtonCornerRadius))
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func fieldButton(_ target: Field, section item: Section) -> some View {
-        let selected = activeField == target
-        return Button { field = target } label: {
-            Text(target.title.localizedForApp)
-                .font(.sophia(.detail, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(selected ? SophiaTheme.surface : .clear, in: .rect(cornerRadius: 9))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opacity(item.canBrowse ? 1 : 0.55)
-        .disabled(!item.canBrowse)
-        .accessibilityLabel(target.title.localizedForApp)
-        .accessibilityValue(Text(verbatim: item.isLoading ? "正在刷新…".localizedForApp : item.name ?? ""))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("\(identifier)-\(target.rawValue)-tab")
+        return SophiaSegmentedPicker(title: Text("模型配置"), selection: selection, options: options)
     }
 }
 

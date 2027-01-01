@@ -152,13 +152,15 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
                 {t('timers.name')}
                 <input className="form-control" required value={name} onChange={event => setName(event.target.value)} />
               </label>
-              <label>
-                {t('timers.kind')}
-                <select className="form-control" value={kind} onChange={event => setKind(event.target.value as 'graph' | 'prompt')}>
-                  <option value="graph">{t('timers.graph')}</option>
-                  <option value="prompt">{t('timers.prompt')}</option>
-                </select>
-              </label>
+              <div className="form-field">
+                <span>{t('timers.kind')}</span>
+                <div className="segmented-control" role="group" aria-label={t('timers.kind')}>
+                  <button type="button" className="segmented-control-option" aria-pressed={kind === 'graph'}
+                    onClick={() => setKind('graph')}>{t('timers.graph')}</button>
+                  <button type="button" className="segmented-control-option" aria-pressed={kind === 'prompt'}
+                    onClick={() => setKind('prompt')}>{t('timers.prompt')}</button>
+                </div>
+              </div>
               {kind === 'graph' ? (
                 <label className="timer-field-wide">
                   {t('timers.graph')}
@@ -190,13 +192,15 @@ export function ScheduleEditModal({ schedule, options, optionsError, permissions
           <fieldset className="timer-form-section" disabled={busy}>
             <legend>{t('timers.plan')}</legend>
             <div className="form-fields">
-              <label>
-                {t('timers.scheduleType')}
-                <select className="form-control" value={single ? 'single' : 'repeat'} onChange={event => setSingle(event.target.value === 'single')}>
-                  <option value="repeat">{t('timers.repeat')}</option>
-                  <option value="single">{t('timers.single')}</option>
-                </select>
-              </label>
+              <div className="form-field">
+                <span>{t('timers.scheduleType')}</span>
+                <div className="segmented-control" role="group" aria-label={t('timers.scheduleType')}>
+                  <button type="button" className="segmented-control-option" aria-pressed={!single}
+                    onClick={() => setSingle(false)}>{t('timers.repeat')}</button>
+                  <button type="button" className="segmented-control-option" aria-pressed={single}
+                    onClick={() => setSingle(true)}>{t('timers.single')}</button>
+                </div>
+              </div>
               {single ? (
                 <ScheduleDateTimeInput value={runAt} timeZone={zone} onChange={setRunAt} />
               ) : (

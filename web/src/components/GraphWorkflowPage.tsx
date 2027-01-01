@@ -2143,12 +2143,12 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
             </div>
           </div>
 
-          <div className="graph-library-tabs" role="tablist" aria-label={t('graph.sidebar.library')}>
+          <div className="segmented-control graph-library-tabs" role="tablist" aria-label={t('graph.sidebar.library')}>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'user'}
-              className={`graph-library-tab${activeTab === 'user' ? ' active' : ''}`}
+              className="segmented-control-option graph-library-tab"
               data-testid="graph-library-tab-user"
               onClick={() => setActiveTab('user')}
             >
@@ -2158,7 +2158,7 @@ export function GraphWorkflowPage({ onDirtyChange, onRunStarted }: GraphWorkflow
               type="button"
               role="tab"
               aria-selected={activeTab === 'cli'}
-              className={`graph-library-tab${activeTab === 'cli' ? ' active' : ''}`}
+              className="segmented-control-option graph-library-tab"
               data-testid="graph-library-tab-ai-provider"
               onClick={() => setActiveTab('cli')}
             >

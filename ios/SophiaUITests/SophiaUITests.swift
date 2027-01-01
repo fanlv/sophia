@@ -279,11 +279,11 @@ final class SophiaUITests: XCTestCase {
         pushMessages.tap()
         XCTAssertTrue(app.navigationBars["推送消息"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["暂无推送消息"].exists)
-        let pushFilters = app.segmentedControls["push-messages-read-filter"]
-        XCTAssertTrue(pushFilters.buttons["未读"].exists)
-        pushFilters.buttons["未读"].tap()
+        let unread = app.buttons["push-messages-read-filter-unread"]
+        XCTAssertTrue(unread.exists)
+        unread.tap()
         XCTAssertTrue(app.staticTexts["暂无未读推送消息"].exists)
-        pushFilters.buttons["已读"].tap()
+        app.buttons["push-messages-read-filter-read"].tap()
         XCTAssertTrue(app.staticTexts["暂无已读推送消息"].exists)
         XCTAssertFalse(app.searchFields.firstMatch.exists)
         app.navigationBars.buttons["返回"].tap()
@@ -893,10 +893,9 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(periodToggle.exists)
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.45)).tap()
         XCTAssertTrue((chart.value as? String)?.contains("Turn 6") == true, "Chart selection: \(String(describing: chart.value))")
-        let metrics = app.segmentedControls["stats-agent-metric"]
-        metrics.buttons["总 Token"].tap()
+        app.buttons["stats-agent-metric-tokens"].tap()
         XCTAssertTrue((chart.value as? String)?.contains("总 Token 4.7K") == true)
-        metrics.buttons["工具调用"].tap()
+        app.buttons["stats-agent-metric-tools"].tap()
         XCTAssertTrue((chart.value as? String)?.contains("工具调用 13") == true, "Chart selection: \(String(describing: chart.value))")
 
         for _ in 0..<3 where !periodToggle.isHittable { app.swipeUp() }
@@ -1394,9 +1393,8 @@ final class SophiaUITests: XCTestCase {
         app.navigationBars.buttons["返回"].tap()
         XCTAssertTrue(latestJob.waitForExistence(timeout: 5))
 
-        let tabs = app.segmentedControls["timer-tabs"]
-        let plans = tabs.buttons["定时器"]
-        let executions = tabs.buttons["执行记录"]
+        let plans = app.buttons["timer-tabs-plans"]
+        let executions = app.buttons["timer-tabs-executions"]
         executions.tap()
         let record = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-execution-")).firstMatch
         XCTAssertTrue(record.waitForExistence(timeout: 10))

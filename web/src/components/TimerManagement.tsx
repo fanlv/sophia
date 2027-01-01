@@ -219,9 +219,9 @@ export default function TimerManagement({ permissions }: { permissions: string[]
     <main className="timer-page">
       <div className="timer-shell">
         <div className="timer-toolbar">
-          <nav className="timer-tabs" aria-label={t('timers.title')}>
+          <nav className="segmented-control timer-tabs" aria-label={t('timers.title')}>
             {views.map(tab => (
-              <button className="timer-tab" type="button" key={tab} aria-current={view === tab ? 'page' : undefined} onClick={() => navigate(tab)}>
+              <button className="segmented-control-option timer-tab" type="button" key={tab} aria-current={view === tab ? 'page' : undefined} onClick={() => navigate(tab)}>
                 <TimerIcon name={viewIcons[tab]} />{t(`timers.${tab}`)}
               </button>
             ))}

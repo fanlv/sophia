@@ -231,11 +231,11 @@ struct StatsUsageOverview: View {
             HStack {
                 heading("明细")
                 Spacer()
-                Picker("明细", selection: $detail) {
-                    Text("模型").tag(Detail.models)
-                    Text((report.hourly ? "小时" : "天").localized(in: locale)).tag(Detail.periods)
-                }
-                .pickerStyle(.segmented)
+                SophiaSegmentedPicker(title: Text("明细"), selection: $detail, options: [
+                    .init(.models, Text("模型"), identifier: "stats-usage-detail-models"),
+                    .init(.periods, Text((report.hourly ? "小时" : "天").localized(in: locale)),
+                          identifier: "stats-usage-detail-periods"),
+                ])
                 .frame(maxWidth: 170)
                 .accessibilityIdentifier("stats-usage-detail")
             }

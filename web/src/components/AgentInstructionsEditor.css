@@ -109,7 +109,6 @@
 
 .instructions-editor-view-modes {
   flex: none;
-  flex-wrap: nowrap;
   margin-inline-start: auto;
 }
 

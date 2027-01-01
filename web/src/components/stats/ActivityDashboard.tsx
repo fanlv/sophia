@@ -418,14 +418,14 @@ export function ActivityDashboard({ activity, rows, mode, agentMetric, onAgentMe
       <section className="usage-chart">
         <div className="usage-details-head">
           <h2>{chartTitle}</h2>
-          {mode === 'tokens' && <div className="stats-segmented usage-segmented" role="group" aria-label={t('stats.activity.series')}>
+          {mode === 'tokens' && <div className="segmented-control" role="group" aria-label={t('stats.activity.series')}>
             {(['aiProviders', 'models'] as const).map((key) => <button key={key} type="button"
-              className={`stats-segmented-btn ${tokenTrend === key ? 'active' : ''}`} aria-pressed={tokenTrend === key}
+              className="segmented-control-option" aria-pressed={tokenTrend === key}
               onClick={() => { setTokenTrend(key); setHidden(new Set()); }}>{t(`stats.activity.group.${key}`)}</button>)}
           </div>}
-          {mode === 'agents' && <div className="stats-segmented usage-segmented" role="group" aria-label={t('stats.metric.selectorLabel')}>
+          {mode === 'agents' && <div className="segmented-control" role="group" aria-label={t('stats.metric.selectorLabel')}>
             {AGENT_METRICS.map((key) => <button key={key} type="button"
-              className={`stats-segmented-btn ${agentMetric === key ? 'active' : ''}`} aria-pressed={agentMetric === key}
+              className="segmented-control-option" aria-pressed={agentMetric === key}
               onClick={() => onAgentMetricChange(key)}>{t(`stats.activity.metric.${key}`)}</button>)}
           </div>}
         </div>
@@ -469,9 +469,9 @@ export function ActivityDashboard({ activity, rows, mode, agentMetric, onAgentMe
     <section className={`usage-section${tokensMode ? '' : ' usage-activity-details'}`}>
       <div className="usage-details-head">
         <h2>{detailTitle}</h2>
-        {GROUPS[mode].length > 1 && <div className="stats-segmented usage-segmented" role="group" aria-label={t('stats.dashboard.details')}>
+        {GROUPS[mode].length > 1 && <div className="segmented-control" role="group" aria-label={t('stats.dashboard.details')}>
           {GROUPS[mode].map((key) => <button key={key} type="button"
-            className={`stats-segmented-btn ${group === key ? 'active' : ''}`} aria-pressed={group === key}
+            className="segmented-control-option" aria-pressed={group === key}
             onClick={() => setGroup(key)}>{groupLabel(key)}</button>)}
         </div>}
       </div>

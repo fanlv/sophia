@@ -209,11 +209,10 @@ struct ProjectConventionsEditorView: View {
     @ViewBuilder
     private var modePicker: some View {
         if case .ready = fileState {
-            Picker("显示模式", selection: $showsSource) {
-                Text("预览").tag(false)
-                Text("源码").tag(true)
-            }
-            .sophiaAdaptiveSegmentedPicker()
+            SophiaSegmentedPicker(title: Text("显示模式"), selection: $showsSource, options: [
+                .init(false, Text("预览"), identifier: "project-conventions-mode-preview"),
+                .init(true, Text("源码"), identifier: "project-conventions-mode-source"),
+            ])
             .accessibilityIdentifier("project-conventions-mode")
         }
     }

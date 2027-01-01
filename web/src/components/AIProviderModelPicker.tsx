@@ -229,12 +229,12 @@ export function ChatModelConfigurationPicker({
         if (value !== active?.value) active?.select?.(value);
       }}
       menuHeader={
-        <div className="chat-model-configuration-fields" role="group" aria-label={title}>
+        <div className="segmented-control chat-model-configuration-fields" role="group" aria-label={title}>
           {sections.map(section => {
             const valueId = `${fieldsId}-${section.id}`;
             const fullName = section.fullName ?? section.name;
             return (
-              <button key={section.id} type="button" className="chat-model-configuration-field"
+              <button key={section.id} type="button" className="segmented-control-option chat-model-configuration-field"
                 aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={fullName ? valueId : undefined}
                 title={fullName}
                 disabled={!canBrowse(section)} onClick={() => setField(section.id)}>

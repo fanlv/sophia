@@ -1795,13 +1795,15 @@ struct GraphNodeConfigurationView: View {
         GraphEditorCard("循环", systemImage: "arrow.triangle.2.circlepath") {
             VStack(alignment: .leading, spacing: 6) {
                 graphFieldLabel("循环模式")
-                Picker("循环模式", selection: configBinding(\.loopMode, default: "fixed")) {
-                    Text("固定次数").tag("fixed")
-                    Text("满足条件前持续").tag("until")
-                }
-                .font(.sophia(.detail, weight: .medium))
-                .sophiaAdaptiveSegmentedPicker()
-                .labelsHidden()
+                SophiaSegmentedPicker(
+                    title: Text("循环模式"),
+                    selection: configBinding(\.loopMode, default: "fixed"),
+                    options: [
+                        .init("fixed", Text("固定次数"), identifier: "graph-loop-mode-fixed"),
+                        .init("until", Text("满足条件前持续"), identifier: "graph-loop-mode-until"),
+                    ]
+                )
+                .accessibilityIdentifier("graph-loop-mode")
             }
             graphFieldDivider
             if config.loopMode == "until" {
