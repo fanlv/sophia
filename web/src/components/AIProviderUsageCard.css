@@ -1,17 +1,49 @@
 .ai-provider-usage-inline {
-  display: contents;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-size: var(--text-caption);
   color: var(--muted);
 }
 
-:is(.ai-provider-usage-inline, .ai-provider-usage-inline .chat-input-actions) > .refresh-button {
+.usage-readings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.usage-readings > .usage-tip-anchor:has(.codex-spending) {
+  flex: 1 1 8rem;
+  justify-content: flex-start;
+}
+
+.ai-provider-usage-inline > .refresh-button,
+.ai-provider-usage-inline > .usage-retry {
   min-width: var(--inline-control-height);
   min-height: var(--inline-control-height);
   border-radius: var(--radius-control);
 }
 
+.ai-provider-usage-inline > .usage-retry {
+  padding-inline: 8px;
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  cursor: pointer;
+  font: inherit;
+}
+
+.ai-provider-usage-inline > .usage-retry:hover {
+  background: var(--surface-hover);
+}
+
 @media (max-width: 768px), (pointer: coarse) {
-  :is(.ai-provider-usage-inline, .ai-provider-usage-inline .chat-input-actions) > .refresh-button::before {
+  .ai-provider-usage-inline > .refresh-button::before {
     inset: calc(var(--chat-action-inset) - 1px) -1px;
   }
 }
@@ -286,15 +318,10 @@
   }
 }
 
-.ai-provider-usage-inline > .usage-tip-anchor:has(.usage-quota-bar) {
-  flex: 1 1 10rem;
+.usage-readings > .usage-tip-anchor:has(.usage-quota-bar) {
+  flex: 1 1 auto;
   max-width: 18rem;
   text-align: start;
-}
-
-.ai-provider-usage-inline > .usage-tip-anchor:has(> .usage-quota-window) {
-  flex: 0 0 auto;
-  min-width: 3.25rem;
 }
 
 .ai-provider-usage-inline .usage-balance {
@@ -442,7 +469,7 @@ button.codex-switch-option:not(:disabled):hover {
   margin-inline-start: auto;
 }
 
-.codex-switch-usage > .usage-tip-anchor:has(.usage-quota-bar) {
+.codex-switch-usage > .usage-tip-anchor:has(.codex-spending) {
   flex: 1 0 100%;
   text-align: start;
   color: var(--fg);

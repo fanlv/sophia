@@ -210,9 +210,13 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
         await expect(button).toHaveCSS('width', '44px')
         await expect(button).toHaveCSS('height', '44px')
       }
-      const [refreshBox, sendBox] = await Promise.all([refresh.boundingBox(), send.boundingBox()])
-      expect(sendBox!.y).toBeCloseTo(refreshBox!.y)
-      expect(sendBox!.x - refreshBox!.x - refreshBox!.width).toBeCloseTo(await footer.evaluate(footer => parseFloat(getComputedStyle(footer).columnGap)))
+      const history = footer.getByRole('button', { name: 'Presets and history' })
+      await expect(history).toHaveText('Presets and history')
+      const usage = footer.getByTestId('ai-provider-usage-card')
+      await expect(usage.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
+      const [refreshBox, sendBox, historyBox] = await Promise.all([refresh.boundingBox(), send.boundingBox(), history.boundingBox()])
+      expect(refreshBox!.y + refreshBox!.height).toBeLessThanOrEqual(sendBox!.y)
+      expect(historyBox!.x + historyBox!.width).toBeLessThanOrEqual(sendBox!.x)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
 
@@ -225,17 +229,31 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     expect(providerField.y).toBe(modelField.y)
     expect(providerField.height).toBe(modelField.height)
     expect(thoughtField.y).toBeGreaterThan(modelField.y)
-    await panel.getByRole('button', { name: 'Deep model', exact: true }).tap()
+    const allModels = panel.getByRole('region', { name: 'All models' })
+    const favorites = panel.getByRole('region', { name: 'Favorites' })
+    const favoriteDeep = { name: 'Favorite Deep model', exact: true }
+    await expect(allModels.getByRole('button', { name: 'Default', exact: true })).toBeVisible()
+    await allModels.getByRole('button', favoriteDeep).tap()
+    await expect(allModels.getByRole('button', favoriteDeep)).toHaveAttribute('aria-pressed', 'true')
+    await favorites.getByRole('button', { name: 'Deep model', exact: true }).tap()
     await panel.getByRole('button', { name: 'Thinking level', exact: true }).tap()
     await expect(panel.getByRole('button', { name: 'High', exact: true })).toHaveCount(0)
     await panel.getByRole('button', { name: 'Max', exact: true }).tap()
     await expect(panel.getByRole('button', { name: 'Max', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    const confirm = panel.getByRole('button', { name: 'Confirm', exact: true })
-    await expect(confirm).toHaveCSS('height', '44px')
-    await confirm.tap()
+    const close = panel.getByRole('button', { name: 'Close', exact: true })
+    await expect(close).toHaveCSS('height', '44px')
+    await close.tap()
     await expect(panel).toHaveCount(0)
     await expect(trigger).toBeFocused()
     await expect(trigger).toHaveText(`${provider.display_name} · Deep model · Max`)
+
+    await trigger.tap()
+    await expect(favorites.getByRole('button', { name: 'Deep model', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await allModels.getByRole('button', { name: 'Default', exact: true }).tap()
+    await expect(allModels.getByRole('button', { name: 'Quick model', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await favorites.getByRole('button', favoriteDeep).tap()
+    await expect(favorites).toHaveCount(0)
+    await close.tap()
 
     await expect(messageNavigator.locator('span')).toHaveCount(2)
     await messageNavigator.tap()
@@ -360,7 +378,7 @@ for (const outsideHead of [false, true]) {
 }
 
 test('home marks all ended cards as seen and keeps failed confirmations available to retry', async ({ page }) => {
-  await page.setViewportSize({ width: 393, height: 852 })
+  await page.setViewportSize({ width: 1440, height: 852 })
   const [running, queued, ...ended] = messages(1, 9).map((row, index) => ({
     ...row, startedAt: row.timestamp, title: `Conversation ${index + 1}`,
     completionVersion: index >= 2 ? index : undefined,
@@ -392,25 +410,26 @@ test('home marks all ended cards as seen and keeps failed confirmations availabl
 
   await openGroupChat(page)
   const preview = page.getByTestId('running-chat-sessions')
-  const pageCount = runningSessions.length + ended.length
-  const carousel = preview.locator('.running-chat-preview')
-  const dots = preview.locator('.running-chat-pages > span')
-  await expect(carousel).toHaveAccessibleName(`Page 1 of ${pageCount}`)
-  await expect(dots).toHaveCount(pageCount)
-  await expect(dots.nth(0)).toHaveAttribute('data-current', 'true')
-  const [pageWidth, cardWidth] = await carousel.evaluate(element => [
-    element.getBoundingClientRect().width, element.firstElementChild!.getBoundingClientRect().width,
-  ])
-  expect(cardWidth).toBeCloseTo(pageWidth, 1)
-  await carousel.hover()
-  await page.mouse.wheel(pageWidth, 0)
-  await expect(carousel).toHaveAccessibleName(`Page 2 of ${pageCount}`)
-  await expect(dots.nth(1)).toHaveAttribute('data-current', 'true')
-  await page.mouse.wheel(-pageWidth, 0)
-  await expect(carousel).toHaveAccessibleName(`Page 1 of ${pageCount}`)
+  const cards = preview.locator('.running-chat-card')
+  await expect(cards.nth(2)).toBeInViewport({ ratio: 0.95 })
+  await expect(cards.nth(3)).not.toBeInViewport()
+  await page.setViewportSize({ width: 990, height: 852 })
+  await expect(cards.nth(1)).toBeInViewport({ ratio: 0.95 })
+  await expect(cards.nth(2)).not.toBeInViewport()
+  await page.setViewportSize({ width: 393, height: 852 })
+  await expect(cards.first()).toBeInViewport({ ratio: 0.95 })
+  await expect(cards.nth(1)).not.toBeInViewport()
+
+  const previous = preview.getByRole('button', { name: 'Previous conversation' })
+  const next = preview.getByRole('button', { name: 'Next conversation' })
+  await expect(previous).toBeDisabled()
+  await next.click()
+  await expect(cards.nth(1)).toBeInViewport({ ratio: 0.95 })
+  await previous.click()
+  await expect(cards.first()).toBeInViewport({ ratio: 0.95 })
 
   const dialog = page.getByTestId('running-chat-sessions-list-modal')
-  await preview.getByRole('button', { name: 'View all' }).click()
+  await preview.getByRole('button', { name: `View all (${runningSessions.length + ended.length})`, exact: true }).click()
   const confirmAll = dialog.getByRole('button', { name: 'Mark all as seen' })
   await expect(dialog.getByRole('checkbox')).toHaveCount(ended.length)
   try {

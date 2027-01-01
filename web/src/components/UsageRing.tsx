@@ -5,16 +5,15 @@ import { copyToClipboard } from '../utils/clipboard';
 import { showToast } from '../utils/toast';
 import './UsageRing.css';
 
-export function UsageBar({ label, value, percent, caption, compact }: {
+export function UsageBar({ label, value, percent, caption }: {
   label: string;
   value?: string;
   percent?: number;
   caption?: string;
-  compact?: boolean;
 }) {
   const used = percent == null ? undefined : Math.max(0, Math.min(100, percent));
   return (
-    <span className={compact ? 'usage-quota-bar usage-quota-window' : 'usage-quota-bar'}>
+    <span className="usage-quota-bar">
       <span className="usage-quota-caption">
         <span>{label}</span>
         {value && <strong>{value}</strong>}

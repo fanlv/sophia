@@ -158,59 +158,137 @@
   max-height: min(120px, 28dvh);
 }
 
-.chat-composer-toolbar :is(.chat-model-selector, .model-tag) {
-  max-width: min(11rem, 100%);
-}
-
 .chat-input-footer {
   --composer-button-gap: 3px;
+  container-type: inline-size;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
   padding: 5px 8px;
   flex-wrap: wrap;
-  gap: var(--composer-button-gap);
-  overflow: visible;
+  gap: 4px 10px;
 }
 
 .chat-input-options,
+.chat-input-metrics,
 .chat-input-actions {
-  display: contents;
-}
-
-.chat-input-footer:has(.ai-provider-usage-inline) .chat-input-options {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--composer-button-gap);
-  min-width: 0;
-}
-
-.chat-input-footer > .ai-provider-usage-inline {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
-}
-
-.chat-input-footer > .ai-provider-usage-inline > .chat-input-actions {
   display: flex;
   align-items: center;
   gap: var(--composer-button-gap);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-input-actions {
   margin-inline-start: auto;
 }
 
-@media (max-width: 768px) {
-  .chat-input-footer > .ai-provider-usage-inline {
+.chat-input-options > .execution-environment-picker-composer {
+  flex: none;
+  max-width: clamp(90px, 30%, 11rem);
+}
+
+.chat-input-options > .execution-environment-picker-composer > .model-tag {
+  max-width: 100%;
+}
+
+.chat-input-options > .chat-model-selector.chat-model-configuration {
+  max-width: min(32rem, 100%);
+}
+
+.chat-input-options > .chat-model-configuration > .model-tag {
+  max-width: 100%;
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.chat-input-options > .chat-model-configuration > .model-tag > .choice-picker-value {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  line-height: 1.35;
+}
+
+.chat-model-configuration .choice-picker-name {
+  font-weight: 600;
+}
+
+.chat-model-detail {
+  position: relative;
+  max-width: 100%;
+  color: var(--muted);
+}
+
+/* Put the separator in the gap. The label clips it when a field starts a line. */
+.chat-model-separator {
+  position: absolute;
+  inset-inline-start: -1em;
+  width: 1em;
+  text-align: center;
+}
+
+.chat-input-options .system-stats-rings {
+  column-gap: var(--composer-button-gap);
+}
+
+/* Use the composer width so split panes and the sidebar behave like a narrow screen. */
+@container (width > 35rem) {
+  .chat-input-options:has(+ .chat-input-actions) {
+    flex: 1 1 21rem;
+  }
+}
+
+@container (max-width: 35rem) {
+  .chat-input-options {
     flex-basis: 100%;
   }
 
-  .chat-input-footer .system-stats-rings {
+  .chat-input-options .system-stats-rings {
     margin-inline-start: auto;
   }
 
+  .chat-input-actions {
+    flex-grow: 1;
+  }
+
+  .chat-history-trigger {
+    margin-inline-end: auto;
+  }
+
+  .chat-input-footer > .ai-provider-usage-inline {
+    flex: 1 1 16rem;
+    padding-inline: 6px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+  }
+}
+
+@container (max-width: 20rem) {
+  .chat-input-options:has(.chat-model-detail[data-field="device"]) {
+    flex-wrap: wrap;
+  }
+
+  .chat-input-options:has(.chat-model-detail[data-field="device"]) .chat-model-configuration {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+/* Enlarged resource rings can otherwise squeeze a short model name to one letter per line. */
+@container (max-width: 10rem) {
+  .chat-input-options {
+    flex-wrap: wrap;
+  }
+
+  .chat-input-options > .chat-model-configuration {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 768px) {
   .chat-input-wrapper:has(.chat-composer-input) {
     border-radius: 18px;
   }
@@ -220,36 +298,14 @@
     border-top: 1px solid var(--border);
   }
 
-  .chat-composer-toolbar .chat-model-configuration > .model-tag {
-    color: var(--fg);
-    font-weight: 500;
-  }
-
-  .chat-composer-toolbar .chat-model-configuration > .model-tag > span {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: start;
-    line-height: 1.35;
-  }
-
   .chat-composer-toolbar .chat-model-configuration > .model-tag::before {
     height: 100%;
     background: transparent;
   }
 
-  .chat-composer-toolbar > .ai-provider-usage-inline {
-    background: color-mix(in srgb, var(--fg) 4%, transparent);
-    padding-inline: 6px;
-    border-radius: 14px;
-  }
-
   .chat-composer-toolbar .send-btn {
     border-radius: 50%;
   }
-}
-
-.chat-input-footer .system-stats-rings {
-  column-gap: var(--composer-button-gap);
 }
 
 .workdir-row {
@@ -463,6 +519,7 @@
 
 .chat-btn {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: var(--inline-control-height);
@@ -538,9 +595,29 @@
   color: var(--accent-deep);
 }
 
+.chat-history-trigger {
+  min-width: 0;
+}
+
+.history-btn {
+  width: auto;
+  height: auto;
+  min-height: var(--inline-control-height);
+  max-width: 100%;
+  gap: 5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.history-btn > span {
+  padding-inline-end: 9px;
+}
+
 .chat-history-trigger-icon {
+  flex: none;
   width: 16px;
   height: 16px;
+  margin-inline-start: 8px;
 }
 
 .chat-image-preview-row {
@@ -828,16 +905,8 @@
     --chat-action-inset: calc((var(--inline-control-height) - 28px) / 2);
   }
 
-  .chat-input-actions {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--composer-button-gap);
-  }
-
   /* Match the selector pills' painted height inside the full touch target. */
   .chat-input-footer .chat-btn {
-    flex: none;
     padding-block: var(--chat-action-inset);
     border-radius: var(--radius-control) / calc(var(--radius-control) + var(--chat-action-inset));
     background-clip: content-box;

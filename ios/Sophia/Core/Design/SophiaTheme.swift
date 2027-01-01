@@ -1283,12 +1283,13 @@ struct ToolbarActionLabel: View {
     let icon: String
     let caption: LocalizedStringKey?
     var width: CGFloat = 44
+    var iconColor = SophiaTheme.accent
 
     var body: some View {
         VStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.sophia(.regular, weight: .semibold))
-                .foregroundStyle(SophiaTheme.accent)
+                .foregroundStyle(iconColor)
             if showsCaptions, let caption {
                 Text(caption)
                     .font(.sophia(.compact))
@@ -1582,6 +1583,14 @@ struct SophiaChoiceSheet: View {
     struct Section {
         let title: String?
         let choices: [SophiaChoice]
+        var accessibilityPrefix: String? = nil
+    }
+
+    struct RowAction {
+        let icon: String
+        let label: String
+        let identifier: String
+        let perform: () -> Void
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -1596,7 +1605,10 @@ struct SophiaChoiceSheet: View {
     let dismissOnSelection: Bool
     let header: AnyView?
     let choicesDisabled: Bool
-    let confirmationIdentifier: String?
+    let closeIdentifier: String?
+    let footer: String?
+    let showsTrailingSelection: Bool
+    let rowAction: ((SophiaChoice, String) -> RowAction?)?
 
     /// 行内 `footnote` 对应的完整错误。用弹窗内的二级 sheet 展示，
     /// 避免和根视图的错误 sheet 抢同一个 presentation。
@@ -1612,7 +1624,10 @@ struct SophiaChoiceSheet: View {
         dismissOnSelection: Bool = true,
         header: AnyView? = nil,
         choicesDisabled: Bool = false,
-        confirmationIdentifier: String? = nil
+        closeIdentifier: String? = nil,
+        footer: String? = nil,
+        showsTrailingSelection: Bool = false,
+        rowAction: ((SophiaChoice, String) -> RowAction?)? = nil
     ) {
         self.title = title
         self.choices = choices
@@ -1623,7 +1638,10 @@ struct SophiaChoiceSheet: View {
         self.dismissOnSelection = dismissOnSelection
         self.header = header
         self.choicesDisabled = choicesDisabled
-        self.confirmationIdentifier = confirmationIdentifier
+        self.closeIdentifier = closeIdentifier
+        self.footer = footer
+        self.showsTrailingSelection = showsTrailingSelection
+        self.rowAction = rowAction
     }
 
     var body: some View {
@@ -1645,10 +1663,17 @@ struct SophiaChoiceSheet: View {
                             if !sections.isEmpty {
                                 ForEach(sections.indices, id: \.self) { index in
                                     let section = sections[index]
-                                    choiceGroup(section.choices, title: section.title?.localizedForApp)
+                                    choiceGroup(section.choices, title: section.title?.localizedForApp,
+                                                prefix: section.accessibilityPrefix ?? accessibilityPrefix)
                                 }
                             } else if !choices.isEmpty {
                                 choiceGroup(choices)
+                            }
+                            if let footer {
+                                Text(footer.localizedForApp)
+                                    .font(.sophia(.detail))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                                    .padding(.horizontal, 4)
                             }
                         }
                         .padding(.top, 8)
@@ -1661,10 +1686,9 @@ struct SophiaChoiceSheet: View {
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle(title)
             .toolbar {
-                if let confirmationIdentifier {
+                if let closeIdentifier {
                     ToolbarItem(placement: .topBarTrailing) {
-                        toolbarButton("确认", icon: "checkmark", identifier: confirmationIdentifier) { dismiss() }
-                            .disabled(choicesDisabled)
+                        toolbarButton("关闭", icon: "xmark", identifier: closeIdentifier) { dismiss() }
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -1676,7 +1700,7 @@ struct SophiaChoiceSheet: View {
     }
 
     @ViewBuilder
-    private func choiceGroup(_ groupChoices: [SophiaChoice], title: String? = nil) -> some View {
+    private func choiceGroup(_ groupChoices: [SophiaChoice], title: String? = nil, prefix: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let title {
                 Text(title)
@@ -1688,9 +1712,12 @@ struct SophiaChoiceSheet: View {
 
             LazyVStack(spacing: 0) {
                 ForEach(Array(groupChoices.enumerated()), id: \.element.id) { index, choice in
-                    choiceRow(choice)
+                    choiceRow(choice, prefix: prefix ?? accessibilityPrefix)
                     if index < groupChoices.count - 1 {
-                        Divider().overlay(SophiaTheme.divider).padding(.leading, 54)
+                        Divider()
+                            .overlay(SophiaTheme.divider)
+                            .padding(.leading, showsTrailingSelection ? 14 : 54)
+                            .padding(.trailing, showsTrailingSelection ? 14 : 0)
                     }
                 }
             }
@@ -1702,7 +1729,7 @@ struct SophiaChoiceSheet: View {
         }
     }
 
-    private func choiceRow(_ choice: SophiaChoice) -> some View {
+    private func choiceRow(_ choice: SophiaChoice, prefix: String) -> some View {
         let selected = choice.id == selection
         let detail = resolvedDetail(choice)
         let footnote = resolvedFootnote(choice)
@@ -1725,10 +1752,12 @@ struct SophiaChoiceSheet: View {
                                         in: RoundedRectangle(cornerRadius: 8))
                             .accessibilityHidden(true)
                     } else {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        let selectedIcon = showsTrailingSelection ? "checkmark.circle" : "checkmark.circle.fill"
+                        Image(systemName: selected ? selectedIcon : "circle")
                             .font(.sophia(.regular, weight: .semibold))
                             .foregroundStyle(
-                                selected ? SophiaTheme.accent : choice.tint ?? SophiaTheme.secondaryText
+                                showsTrailingSelection ? SophiaTheme.accentDeep
+                                    : selected ? SophiaTheme.accent : choice.tint ?? SophiaTheme.secondaryText
                             )
                             .frame(width: 28)
                             .accessibilityHidden(true)
@@ -1778,13 +1807,13 @@ struct SophiaChoiceSheet: View {
                     // 额度角标可能折成多行，始终按内容的完整高度撑开选项行。
                     .fixedSize(horizontal: false, vertical: true)
 
-                    if choice.systemImage != nil {
+                    if choice.systemImage != nil && !showsTrailingSelection {
                         Image(systemName: "checkmark")
                             .font(.sophia(.detail, weight: .semibold))
                             .foregroundStyle(SophiaTheme.accentDeep)
                             .opacity(selected ? 1 : 0)
                             .accessibilityHidden(true)
-                    } else {
+                    } else if !showsTrailingSelection {
                         Spacer(minLength: 8)
                     }
                 }
@@ -1800,7 +1829,30 @@ struct SophiaChoiceSheet: View {
             .accessibilityLabel(choiceLabel(choice))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityHint(dismissOnSelection ? "选择此项并关闭弹窗".localizedForApp : "")
-            .accessibilityIdentifier("\(accessibilityPrefix)-\(choice.id)")
+            .accessibilityIdentifier("\(prefix)-\(choice.id)")
+
+            if let action = rowAction?(choice, prefix) {
+                Button(action: action.perform) {
+                    Image(systemName: action.icon)
+                        .font(.sophia(.control, weight: .medium))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(choice.disabled || choicesDisabled)
+                .accessibilityLabel(action.label)
+                .accessibilityIdentifier(action.identifier)
+            }
+
+            if showsTrailingSelection {
+                Image(systemName: "checkmark")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+                    .opacity(selected ? 1 : 0)
+                    .padding(.trailing, 14)
+                    .accessibilityHidden(true)
+            }
 
             if let footnoteDetail = choice.footnoteDetail?.trimmingCharacters(in: .whitespacesAndNewlines),
                !footnoteDetail.isEmpty {
@@ -1821,7 +1873,7 @@ struct SophiaChoiceSheet: View {
                 .padding(.trailing, choice.footnoteRetry == nil ? 8 : 0)
                 .accessibilityLabel("查看错误详情".localizedForApp)
                 // 故意不带 accessibilityPrefix：按前缀枚举选项的 UI 测试不该把它当成一行选项。
-                .accessibilityIdentifier("quartet-choice-error-\(accessibilityPrefix)-\(choice.id)")
+                .accessibilityIdentifier("quartet-choice-error-\(prefix)-\(choice.id)")
             }
 
             if let retry = choice.footnoteRetry {
@@ -1837,7 +1889,7 @@ struct SophiaChoiceSheet: View {
                 .buttonStyle(.plain)
                 .padding(.trailing, 8)
                 .accessibilityLabel("重试".localizedForApp)
-                .accessibilityIdentifier("quartet-choice-retry-\(accessibilityPrefix)-\(choice.id)")
+                .accessibilityIdentifier("quartet-choice-retry-\(prefix)-\(choice.id)")
             }
         }
     }

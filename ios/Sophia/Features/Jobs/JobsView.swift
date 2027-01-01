@@ -750,10 +750,6 @@ struct SessionFavoritesSheet: View {
     }
 }
 
-extension EnvironmentValues {
-    @Entry var taskListChatID: Binding<String?>? = nil
-}
-
 struct TaskListToolbarButton: View {
     let action: () -> Void
 

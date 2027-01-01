@@ -111,7 +111,8 @@ final class SophiaUITests: XCTestCase {
             XCTAssertTrue(sheet.waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["Apple M4"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["内存"].exists)
-            XCTAssertTrue(app.staticTexts["磁盘 · /System/Volumes/Data"].exists)
+            XCTAssertTrue(app.staticTexts["磁盘"].exists)
+            XCTAssertTrue(app.staticTexts["/System/Volumes/Data"].isHittable)
 
             let refresh = app.buttons["stats-system-refresh"]
             XCTAssertTrue(refresh.isHittable)
@@ -124,7 +125,7 @@ final class SophiaUITests: XCTestCase {
 
     func testHomeOmitsJobDetails() {
         launchDashboard()
-        let jobDetails = app.buttons["home-job-details"]
+        let jobDetails = app.buttons["job-details-button"]
         XCTAssertFalse(jobDetails.exists)
 
         openStudioConversationHome()
@@ -788,19 +789,28 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(modelOption.waitForExistence(timeout: 3))
         let panel = app.navigationBars["模型配置"]
         XCTAssertTrue(panel.exists)
-        modelOption.tap()
+        let favoriteModel = app.buttons["chat-model-configuration-model-option-favorite-gpt-5.4"]
+        app.buttons["chat-model-configuration-model-option-star-gpt-5.4"].tap()
+        XCTAssertTrue(favoriteModel.waitForExistence(timeout: 2))
+        favoriteModel.tap()
         app.buttons["chat-model-configuration-thoughtLevel-tab"].tap()
         let high = app.buttons["chat-model-configuration-thoughtLevel-option-high"]
         XCTAssertTrue(high.waitForExistence(timeout: 2))
         high.tap()
         XCTAssertTrue(panel.exists)
-        let confirm = panel.buttons["chat-model-configuration-confirm"]
-        XCTAssertTrue(confirm.exists)
-        confirm.tap()
+        let close = panel.buttons["chat-model-configuration-close"]
+        XCTAssertTrue(close.exists)
+        close.tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
         let selected = configuration.value as? String ?? ""
         XCTAssertTrue(selected.contains("GPT-5.4"))
         XCTAssertTrue(selected.contains("深入"))
+
+        configuration.tap()
+        XCTAssertTrue(favoriteModel.waitForExistence(timeout: 3))
+        app.buttons["chat-model-configuration-model-option-favorite-star-gpt-5.4"].tap()
+        XCTAssertTrue(favoriteModel.waitForNonExistence(timeout: 2))
+        close.tap()
 
         app.buttons["chat-message-history"].tap()
         let preset = app.buttons["message-preset-ios-ui-test-review"]
@@ -1182,12 +1192,16 @@ final class SophiaUITests: XCTestCase {
 
         app.openTaskList()
         app.buttons["job-job-graph-waiting"].tap()
-        XCTAssertTrue(app.navigationBars["发布前检查流水线"].waitForExistence(timeout: 5))
+        let graphBar = app.navigationBars["发布前检查流水线"]
+        XCTAssertTrue(graphBar.buttons["job-details-button"].waitForExistence(timeout: 5))
+        for identifier in ["task-list-button", "graph-terminal", "graph-run-files"] {
+            XCTAssertFalse(graphBar.buttons[identifier].exists, identifier)
+        }
         XCTAssertTrue(app.staticTexts["等待人工讨论"].exists)
         XCTAssertTrue(app.staticTexts["2/4"].exists)
         XCTAssertTrue(app.staticTexts["人工确认发布"].exists)
 
-        app.navigationBars["发布前检查流水线"].buttons["返回"].tap()
+        graphBar.buttons["返回"].tap()
         XCTAssertTrue(app.navigationBars["任务列表"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["job-job-graph-waiting"].exists)
 
@@ -1196,13 +1210,25 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(session.waitForExistence(timeout: 5))
         session.tap()
         XCTAssertTrue(app.scrollViews["chat-timeline"].waitForExistence(timeout: 5))
-        app.openTaskList()
+        app.navigationBars.buttons["返回"].tap()
+        XCTAssertTrue(session.waitForExistence(timeout: 5))
+        graphBar.buttons["返回"].tap()
+        XCTAssertTrue(app.navigationBars["任务列表"].waitForExistence(timeout: 5))
         app.buttons["job-job-chat-running"].tap()
         let conversation = app.navigationBars["优化 iOS 交互体验"]
         XCTAssertTrue(conversation.buttons["返回"].waitForExistence(timeout: 5))
-        XCTAssertTrue(conversation.buttons["task-list-button"].exists)
-        XCTAssertTrue(app.textViews["chat-composer"].exists)
+        for identifier in ["task-list-button", "chat-terminal", "chat-agent-files"] {
+            XCTAssertFalse(conversation.buttons[identifier].exists, identifier)
+        }
+        let composer = app.textViews["chat-composer"]
+        XCTAssertTrue(composer.exists)
         XCTAssertFalse(app.buttons["home-settings-button"].exists)
+        let jobDetails = conversation.buttons["job-details-button"]
+        XCTAssertTrue(jobDetails.isHittable)
+        jobDetails.tap()
+        XCTAssertTrue(app.buttons["job-web-link"].waitForExistence(timeout: 5))
+        conversation.buttons["返回"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
         conversation.buttons["返回"].tap()
         XCTAssertTrue(app.navigationBars["任务列表"].waitForExistence(timeout: 5))
 
@@ -1363,7 +1389,7 @@ final class SophiaUITests: XCTestCase {
         let latestJob = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule-latest-job-")).firstMatch
         XCTAssertTrue(latestJob.waitForExistence(timeout: 5))
         latestJob.tap()
-        XCTAssertTrue(app.buttons["graph-run-files"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["job-details-button"].waitForExistence(timeout: 10))
         app.navigationBars.buttons["返回"].tap()
         XCTAssertTrue(latestJob.waitForExistence(timeout: 5))
 
@@ -1399,7 +1425,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertEqual(scheduleFilter.value as? String, "Native timer E2E")
         XCTAssertTrue(openJob.waitForExistence(timeout: 10))
         openJob.tap()
-        XCTAssertTrue(app.buttons["graph-run-files"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["job-details-button"].waitForExistence(timeout: 10))
         let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "graph-session-")).firstMatch
         XCTAssertTrue(session.waitForExistence(timeout: 10))
         if !session.isHittable { app.swipeUp() }

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Circle, CircleCheck, X } from 'lucide-react';
 import { useIsMobile } from '../hooks/useIsMobile';
 
 export interface ChoicePickerProps {
@@ -19,13 +20,22 @@ export interface ChoiceOption {
   trailing?: ReactNode;
   description?: string;
   disabled?: boolean;
+  action?: { label: string; pressed: boolean; icon: ReactNode; run: () => void };
+}
+
+interface ChoiceGroup {
+  id: string;
+  label?: string;
+  options: ChoiceOption[];
 }
 
 export function ChoicePicker({
-  id, label, value, onChange, disabled, options, emptyLabel, valueLabel, valueTitle, leading, trailing, className, preferBelow = false, mobileTitle,
-  iconGrid = false, menuHeader, menuStatus, dismissOnSelection = true, optionsLocked = false, confirmLabel,
+  id, label, value, onChange, disabled, options = [], groups, emptyLabel, valueLabel, valueTitle, leading, trailing,
+  className, preferBelow = false, mobileTitle, iconGrid = false, menuHeader, menuStatus, menuFooter,
+  dismissOnSelection = true, optionsLocked = false, closeLabel, onOpen,
 }: ChoicePickerProps & {
-  options: ChoiceOption[];
+  options?: ChoiceOption[];
+  groups?: ChoiceGroup[];
   leading?: ReactNode;
   trailing?: ReactNode;
   valueTitle?: string;
@@ -35,15 +45,18 @@ export function ChoicePicker({
   iconGrid?: boolean;
   menuHeader?: ReactNode;
   menuStatus?: ReactNode;
+  menuFooter?: ReactNode;
   dismissOnSelection?: boolean;
   optionsLocked?: boolean;
-  confirmLabel?: string;
+  closeLabel?: string;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const selected = options.find(item => item.value === value);
+  const choices = groups?.flatMap(group => group.options) ?? options;
+  const selected = choices.find(item => item.value === value);
   const defaults: ChoiceOption[] = emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : [];
   if (defaults.length && value && !selected) defaults.push({ value, label: valueLabel || value });
-  const canChoose = !disabled && (options.some(option => !option.disabled) || defaults.length > 0 || !!menuHeader);
+  const canChoose = !disabled && (choices.some(option => !option.disabled) || defaults.length > 0 || !!menuHeader);
   if (open && !canChoose) setOpen(false);
   const isOpen = open && canChoose;
   const isMobile = useIsMobile();
@@ -130,7 +143,7 @@ export function ChoicePicker({
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [isOpen, isMobile, preferBelow, options.length, className]);
+  }, [isOpen, isMobile, preferBelow, choices.length, className]);
 
   const moveOptionFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
@@ -154,15 +167,24 @@ export function ChoicePicker({
     items[next]?.focus();
   };
 
-  const renderOption = (option: ChoiceOption) => {
+  const renderOption = (option: ChoiceOption, groupId?: string, index?: number) => {
     const active = value === option.value;
-    return (
+    const descriptionId = groupId && option.description ? `${menuId}-${groupId}-${index}` : undefined;
+    const check = (
+      <span className="choice-picker-check" aria-hidden="true">
+        {active && <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d="M20 6L9 17l-5-5" />
+        </svg>}
+      </span>
+    );
+    const button = (
       <button
         key={option.value}
         type="button"
         className={`model-dropdown-item${active ? ' active' : ''}${option.disabled ? ' disabled' : ''}`}
         title={option.title}
-        aria-label={iconGrid ? option.label : undefined}
+        aria-label={iconGrid || groupId ? option.label : undefined}
+        aria-describedby={descriptionId}
         aria-pressed={active}
         aria-disabled={optionsLocked || undefined}
         disabled={option.disabled}
@@ -172,35 +194,54 @@ export function ChoicePicker({
           if (dismissOnSelection) closeAndFocus();
         }}
       >
+        {groupId && (active
+          ? <CircleCheck className="choice-picker-radio" size={16} aria-hidden="true" />
+          : <Circle className="choice-picker-radio" size={16} aria-hidden="true" />)}
         {option.leading}
         {!iconGrid && <span className="model-dropdown-info">
           <span className="model-dropdown-name">{option.label}</span>
-          {option.description && <span className="model-dropdown-provider">{option.description}</span>}
+          {option.description && <span className="model-dropdown-provider" id={descriptionId}>{option.description}</span>}
         </span>}
         {option.trailing}
-        <span className="choice-picker-check" aria-hidden="true">
-          {active && <svg className="model-dropdown-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M20 6L9 17l-5-5" />
-          </svg>}
-        </span>
+        {!groupId && check}
       </button>
     );
+    return groupId ? (
+      <div key={option.value} className="choice-picker-option-row">
+        {button}
+        {option.action && (
+          <button type="button" className="choice-picker-row-action" aria-label={option.action.label}
+            aria-pressed={option.action.pressed} disabled={option.disabled || optionsLocked} onClick={option.action.run}>
+            {option.action.icon}
+          </button>
+        )}
+        {check}
+      </div>
+    ) : button;
   };
 
-  const items = isOpen && [...defaults, ...options].map(renderOption);
+  const items = isOpen && (groups ? groups.map(group => (
+    <section key={group.id} className="choice-picker-group" aria-label={group.label}>
+      {group.label && <h3 className="choice-picker-group-title">{group.label}</h3>}
+      <div className="choice-picker-group-options">
+        {group.options.map((option, index) => renderOption(option, group.id, index))}
+      </div>
+    </section>
+  )) : [...defaults, ...options].map(option => renderOption(option)));
   const sheetTitle = isMobile ? mobileTitle : undefined;
   const menuItems = <>
-    {confirmLabel ? (
-      <div className="choice-picker-confirmation">
+    {closeLabel ? (
+      <div className="choice-picker-panel-heading">
         <h2 className="choice-picker-sheet-title">{sheetTitle ?? label}</h2>
-        <button type="button" className="choice-picker-confirm" disabled={optionsLocked} onClick={closeAndFocus}>
-          {confirmLabel}
+        <button type="button" className="choice-picker-close" aria-label={closeLabel} onClick={closeAndFocus}>
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
     ) : sheetTitle && <h2 className="choice-picker-sheet-title">{sheetTitle}</h2>}
     {menuHeader}
     {menuStatus}
     {iconGrid ? <div className="choice-picker-icon-options">{items}</div> : items}
+    {menuFooter}
   </>;
 
   return (
@@ -223,7 +264,8 @@ export function ChoicePicker({
         disabled={!canChoose}
         onClick={event => {
           focusMenuOnOpen.current = event.detail === 0;
-          setOpen(current => !current);
+          if (!isOpen) onOpen?.();
+          setOpen(!isOpen);
         }}
         onKeyDown={event => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -232,6 +274,7 @@ export function ChoicePicker({
             menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
           } else {
             focusMenuOnOpen.current = true;
+            onOpen?.();
             setOpen(true);
           }
         }}

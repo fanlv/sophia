@@ -626,44 +626,63 @@ struct ChatComposerReferences: Equatable {
     }
 }
 
-private extension EnvironmentValues {
-    @Entry var showsComposerHistoryLabel = false
+// Keep one instance of each picker as the model, environment and text size change.
+// A two-line summary often fits in the controls' existing touch height.
+private struct ComposerControlsLayout: Layout {
+    private let gap: CGFloat = 6
+
+    private func rows(width: CGFloat, subviews: Subviews) -> (summary: CGSize, controls: CGSize, inline: Bool) {
+        let controls = subviews[1].sizeThatFits(.unspecified)
+        let available = width - controls.width - gap
+        if available > 0 {
+            let summary = subviews[0].sizeThatFits(.init(width: available, height: nil))
+            if summary.width > 0 && summary.width <= available && summary.height <= controls.height {
+                return (summary, controls, true)
+            }
+        }
+        let full = ProposedViewSize(width: width, height: nil)
+        return (subviews[0].sizeThatFits(full), subviews[1].sizeThatFits(full), false)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+            ?? subviews[0].sizeThatFits(.unspecified).width + gap + subviews[1].sizeThatFits(.unspecified).width
+        let row = rows(width: width, subviews: subviews)
+        return CGSize(width: width, height: row.controls.height + (row.inline ? 0 : row.summary.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let row = rows(width: bounds.width, subviews: subviews)
+        // Give ViewThatFits the same width it measured, including fractional space around the text.
+        let summaryWidth = row.inline ? bounds.width - row.controls.width - gap : bounds.width
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: row.inline ? bounds.midY : bounds.minY + row.summary.height / 2),
+                          anchor: .leading, proposal: .init(width: summaryWidth, height: nil))
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY),
+                          anchor: .bottomTrailing, proposal: ProposedViewSize(row.controls))
+    }
 }
 
 struct ChatComposerToolbar<Configuration: View, Machine: View, Actions: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let configuration: Configuration
     @ViewBuilder let machine: Machine
-    @ViewBuilder let usage: AIProviderUsageStrip<Actions>
+    @ViewBuilder let usage: AIProviderUsageStrip
+    @ViewBuilder let actions: Actions
 
     var body: some View {
-        let hasUsage = usage.provider != nil
-        let stackMachine = !hasUsage || typeSize.isAccessibilitySize
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
-            HStack(spacing: 10) {
-                configuration
-                Spacer(minLength: 0)
-                if !stackMachine { machine }
-            }
-            .padding(.horizontal, 12)
-
-            VStack(spacing: 0) {
-                if stackMachine {
-                    HStack(spacing: 8) {
-                        machine
-                        Spacer(minLength: 0)
-                        if !hasUsage {
-                            HStack(spacing: 0) { usage.actions }
-                                .environment(\.showsComposerHistoryLabel, !typeSize.isAccessibilitySize)
-                        }
-                    }
-                    .padding(.leading, 5)
+            ComposerControlsLayout {
+                HStack(spacing: 8) { configuration }
+                WrappingHStack(spacing: 4, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true) {
+                    HStack(spacing: 4) { machine }
+                    HStack(spacing: 0) { actions }
                 }
-                if hasUsage { usage }
             }
-            .padding(.horizontal, 6)
-            .background(SophiaTheme.elevated.opacity(0.48))
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            usage
+                .padding(.horizontal, 6)
+                .background(SophiaTheme.elevated.opacity(0.48))
         }
         .clipShape(.rect(bottomLeadingRadius: 20, bottomTrailingRadius: 20))
     }
@@ -687,26 +706,19 @@ struct ChatComposerActionIcon: View {
 }
 
 struct ChatComposerHistoryButton: View {
-    @Environment(\.showsComposerHistoryLabel) private var showsLabel
     var identifier = "chat-message-history"
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            if showsLabel {
-                ViewThatFits(in: .horizontal) {
-                    Label("预置消息与历史", systemImage: "clock.arrow.circlepath")
-                        .font(.chat(.detail, weight: .medium))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .fixedSize()
-                        .padding(.horizontal, 7)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    ChatComposerActionIcon(icon: "clock.arrow.circlepath")
-                }
-            } else {
-                ChatComposerActionIcon(icon: "clock.arrow.circlepath")
-            }
+            Label("预置消息与历史", systemImage: "clock.arrow.circlepath")
+                .labelStyle(.titleAndIcon)
+                .font(.chat(.detail, weight: .medium))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("预置消息与历史")
@@ -745,6 +757,8 @@ struct ManusDeviceSelection {
 }
 
 struct ChatModelConfigurationPicker: View {
+    private static let providerDefaultOption = "sophia:provider-default"
+
     private enum Field: String, CaseIterable, Identifiable {
         case aiProvider, model, thoughtLevel, manusDevice
 
@@ -767,11 +781,13 @@ struct ChatModelConfigurationPicker: View {
         var allowsSelection = true
         let select: (String) -> Void
         var isLoading = false
+        var providerDefaultModel: String? = nil
 
         var canBrowse: Bool { isLoading || (allowsSelection && choices.contains { !$0.disabled }) }
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var appModel: AppModel
     @State private var field = Field.model
     @Binding var isPresented: Bool
     @Binding var error: PresentedError?
@@ -832,39 +848,29 @@ struct ChatModelConfigurationPicker: View {
         return Field.allCases.first { section($0)?.canBrowse == true }
     }
 
+    private var configurationDetails: [String] {
+        [model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name, device?.name]
+            .compactMap(AIProviderUsageFormat.trimmed)
+    }
+
     private var summary: String {
-        [provider.name, model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name, device?.name]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        ([provider.name].compactMap(AIProviderUsageFormat.trimmed) + configurationDetails).joined(separator: " · ")
     }
 
     var body: some View {
+        trigger.sheet(isPresented: $isPresented) { configurationSheet }
+    }
+
+    private var trigger: some View {
         Button {
             dismissKeyboard()
+            field = .model
             isPresented = true
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 AIProviderIdentityIcon(iconUrl: providerIconURL)
                     .id(providerIconURL)
-                let name = provider.name.flatMap(AIProviderUsageFormat.trimmed)
-                let details = [model.name, thoughtLevel.isLoading ? nil : thoughtLevel.name, device?.name]
-                    .compactMap(AIProviderUsageFormat.trimmed)
-                    .joined(separator: " · ")
-                let primary = Text(verbatim: name ?? (details.isEmpty ? "模型配置".localizedForApp : ""))
-                    .fontWeight(.semibold)
-                let secondary = Text(verbatim: details).foregroundStyle(SophiaTheme.secondaryText)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        primary
-                        if !details.isEmpty { secondary }
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        primary
-                        if !details.isEmpty { secondary }
-                    }
-                }
-                .font(.chat(.detail, weight: .medium))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+                configurationLabel
                 if activeField != nil {
                     Image(systemName: "chevron.down")
                         .font(.chat(.compact, weight: .semibold))
@@ -879,46 +885,131 @@ struct ChatModelConfigurationPicker: View {
         .buttonStyle(.plain)
         .disabled(activeField == nil && error == nil)
         .accessibilityLabel("模型配置")
-        .accessibilityValue(summary)
+        .accessibilityValue(Text(verbatim: summary))
         .accessibilityIdentifier(identifier)
-        .sheet(isPresented: $isPresented) {
-            let current = activeField ?? .aiProvider
-            let active = section(current) ?? provider
-            SophiaChoiceSheet(
-                title: "模型配置",
-                choices: active.isLoading || !active.allowsSelection ? [] : active.choices,
-                selection: Binding(
-                    get: { active.selection },
-                    set: { if $0 != active.selection { active.select($0) } }
-                ),
-                accessibilityPrefix: "\(identifier)-\(current.rawValue)-option",
-                statusMessage: isUpdating ? "正在更新模型配置…" : active.isLoading ? "正在刷新思考等级…" : nil,
-                dismissOnSelection: false,
-                header: AnyView(fields),
-                choicesDisabled: isUpdating,
-                confirmationIdentifier: "\(identifier)-confirm"
-            )
-            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-            .sophiaSheetStyle()
-            .accessibilityAction(.escape) { isPresented = false }
-            .sheet(item: $error) { ErrorDetailView(error: $0) }
-            .task(id: current) {
-                if current == .aiProvider { await loadProviderDetails?() }
+    }
+
+    private var configurationLabel: some View {
+        let details = configurationDetails
+        let name = AIProviderUsageFormat.trimmed(provider.name) ?? (details.isEmpty ? "模型配置".localizedForApp : "")
+        let primary = Text(verbatim: name).fontWeight(.semibold)
+        let secondary = Text(verbatim: details.joined(separator: " · ")).foregroundStyle(SophiaTheme.secondaryText)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+                if !name.isEmpty { primary }
+                if !details.isEmpty { secondary }
             }
+            if let modelName = AIProviderUsageFormat.trimmed(model.name), details.count > 1 {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        if !name.isEmpty { primary }
+                        Text(verbatim: modelName)
+                    }
+                    Text(verbatim: details.dropFirst().joined(separator: " · ")).foregroundStyle(SophiaTheme.secondaryText)
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                if !name.isEmpty { primary }
+                if !details.isEmpty { secondary }
+            }
+        }
+        .font(.chat(.detail, weight: .medium))
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var configurationSheet: some View {
+        let current = activeField ?? .aiProvider
+        let active = section(current) ?? provider
+        let prefix = "\(identifier)-\(current.rawValue)-option"
+        let browsingModels = current == .model
+        let favorites = browsingModels ? appModel.favoriteChatModels(for: provider.selection) : []
+        let selection = Binding<String>(get: { active.selection }, set: { option in
+            let isDefaultShortcut = browsingModels && option == Self.providerDefaultOption
+                && !model.choices.contains(where: { $0.id == option })
+            let value = isDefaultShortcut ? active.providerDefaultModel ?? option : option
+            if value != active.selection { active.select(value) }
+        })
+        return SophiaChoiceSheet(
+            title: "模型配置",
+            choices: browsingModels || active.isLoading || !active.allowsSelection ? [] : active.choices,
+            sections: browsingModels ? modelSections(prefix: prefix, favoriteIDs: favorites) : [],
+            selection: selection,
+            accessibilityPrefix: prefix,
+            statusMessage: isUpdating ? "正在更新模型配置…" : active.isLoading ? "正在刷新思考等级…" : nil,
+            dismissOnSelection: false,
+            header: AnyView(fields),
+            choicesDisabled: isUpdating,
+            closeIdentifier: "\(identifier)-close",
+            footer: browsingModels ? "切换模型后，重新载入该模型支持的思考等级。" : nil,
+            showsTrailingSelection: true,
+            rowAction: browsingModels ? { choice, prefix in
+                favoriteAction(choice, prefix: prefix, favoriteIDs: favorites)
+            } : nil
+        )
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .sophiaSheetStyle()
+        .accessibilityAction(.escape) { isPresented = false }
+        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .task(id: current) {
+            if current == .aiProvider { await loadProviderDetails?() }
         }
     }
 
-    private var fieldColumnCount: Int {
-        if dynamicTypeSize.isAccessibilitySize { return 1 }
-        return dynamicTypeSize >= .xxLarge ? 2 : Field.allCases.count
+    private static func isDefaultModelOption(_ id: String) -> Bool {
+        id.isEmpty || id == "default"
+    }
+
+    private func modelSections(prefix: String, favoriteIDs: [String]) -> [SophiaChoiceSheet.Section] {
+        let models = model.choices.filter { !Self.isDefaultModelOption($0.id) }
+        let favorites = favoriteIDs.compactMap { id in models.first { $0.id == id } }
+        var allModels = models.map { modelChoice($0, secondary: $0.detail) }
+        let nativeDefault = model.choices.first { Self.isDefaultModelOption($0.id) }
+        if let nativeDefault {
+            allModels.insert(SophiaChoice(id: nativeDefault.id, title: "默认", detail: "跟随 AI 提供商",
+                                          disabled: nativeDefault.disabled), at: 0)
+        } else if let id = model.providerDefaultModel, models.contains(where: { $0.id == id && !$0.disabled }),
+                  !models.contains(where: { $0.id == Self.providerDefaultOption }) {
+            let defaultModel = Self.providerDefaultOption
+            allModels.insert(SophiaChoice(id: defaultModel, title: "默认", detail: "跟随 AI 提供商"), at: 0)
+        }
+        var sections: [SophiaChoiceSheet.Section] = []
+        if !favorites.isEmpty {
+            let choices = favorites.map { choice in
+                let level = choice.id == model.selection && !thoughtLevel.isLoading ? thoughtLevel.name : nil
+                return modelChoice(choice, secondary: level)
+            }
+            sections.append(.init(title: "已收藏的模型", choices: choices, accessibilityPrefix: "\(prefix)-favorite"))
+        }
+        sections.append(.init(title: "全部模型", choices: allModels))
+        return sections
+    }
+
+    private func modelChoice(_ choice: SophiaChoice, secondary: String?) -> SophiaChoice {
+        let detail = [provider.name, secondary]
+            .compactMap(AIProviderUsageFormat.trimmed)
+            .map(\.localizedForApp)
+            .joined(separator: " · ")
+        return SophiaChoice(id: choice.id, title: choice.title, detail: detail, disabled: choice.disabled)
+    }
+
+    private func favoriteAction(_ choice: SophiaChoice, prefix: String, favoriteIDs: [String]) -> SophiaChoiceSheet.RowAction? {
+        let providerID = provider.selection
+        guard !providerID.isEmpty, appModel.conversationHomeAccount != nil,
+              !Self.isDefaultModelOption(choice.id),
+              model.choices.contains(where: { $0.id == choice.id }) else { return nil }
+        let saved = favoriteIDs.contains(choice.id)
+        return .init(
+            icon: saved ? "star.fill" : "star",
+            label: AppLanguage.localizedFormat(saved ? "取消收藏 %@" : "收藏 %@", choice.title.localizedForApp),
+            identifier: "\(prefix)-star-\(choice.id)",
+            perform: { appModel.toggleFavoriteChatModel(choice.id, for: providerID) }
+        )
     }
 
     private var fields: some View {
-        let targets = Field.allCases.filter { target in
-            guard let item = section(target) else { return false }
-            return target == .aiProvider || item.name?.isEmpty == false || item.canBrowse
-        }
-        let columns = fieldColumnCount
+        let targets = Field.allCases.filter { section($0) != nil }
+        let columns = dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : targets.count
         let rowStarts = Array(stride(from: 0, to: targets.count, by: columns))
         return Grid(horizontalSpacing: 4, verticalSpacing: 4) {
             ForEach(rowStarts, id: \.self) { start in
@@ -933,37 +1024,30 @@ struct ChatModelConfigurationPicker: View {
                 }
             }
         }
+        .padding(4)
+        .background(SophiaTheme.elevated, in: .rect(cornerRadius: SophiaTheme.formButtonCornerRadius))
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private func fieldButton(_ target: Field, section item: Section) -> some View {
         let selected = activeField == target
         return Button { field = target } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(target.title.localizedForApp)
-                    .font(.sophia(.compact))
-                    .foregroundStyle(selected ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-                Text(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "—")
-                    .font(.sophia(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 44,
-                   maxHeight: dynamicTypeSize.isAccessibilitySize ? nil : .infinity, alignment: .topLeading)
-            .background(selected ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                if selected { RoundedRectangle(cornerRadius: 8).strokeBorder(SophiaTheme.accentDeep, lineWidth: 1) }
-            }
-            .contentShape(Rectangle())
+            Text(target.title.localizedForApp)
+                .font(.sophia(.detail, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? SophiaTheme.surface : .clear, in: .rect(cornerRadius: 9))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opacity(item.canBrowse ? 1 : 0.55)
         .disabled(!item.canBrowse)
         .accessibilityLabel(target.title.localizedForApp)
-        .accessibilityValue(item.isLoading ? "正在刷新…".localizedForApp : item.name ?? "")
+        .accessibilityValue(Text(verbatim: item.isLoading ? "正在刷新…".localizedForApp : item.name ?? ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("\(identifier)-\(target.rawValue)-tab")
     }
@@ -1830,14 +1914,11 @@ final class AIProviderUsageSummaryStore: ObservableObject {
             return badges
         case .codebuddy:
             guard let value = usage.codebuddy else { return [] }
-            let cost = value.cost.map(AIProviderUsageFormat.cny) ?? AIProviderUsageFormat.trimmed(value.costText)
-            let quota = value.quota.map(AIProviderUsageFormat.cny) ?? AIProviderUsageFormat.trimmed(value.quotaText)
-            guard let cost else { return [] }
-            // 额度是 “-” 这类特殊状态时只报已用金额，不拿它做百分比。
+            guard let amount = value.monthlyAmount else { return [] }
             return [SophiaUsageBadge(
                 id: "codebuddy.month",
                 label: "本月".localizedForApp,
-                text: quota.map { "\(cost) / \($0)" } ?? cost,
+                text: amount,
                 percent: value.usedPercent
             )]
         }
@@ -1917,9 +1998,16 @@ private extension CodexSpendDisplay {
     }
 }
 
-struct AIProviderUsageStrip<Actions: View>: View {
+private extension CodeBuddyAIProviderUsage {
+    var monthlyAmount: String? {
+        guard let cost = cost.map(AIProviderUsageFormat.cny) ?? AIProviderUsageFormat.trimmed(costText) else { return nil }
+        let quota = quota.map(AIProviderUsageFormat.cny) ?? AIProviderUsageFormat.trimmed(quotaText)
+        return quota.map { "\(cost) / \($0)" } ?? cost
+    }
+}
+
+struct AIProviderUsageStrip: View {
     @EnvironmentObject private var appModel: AppModel
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
 
     let command: String?
@@ -1928,8 +2016,6 @@ struct AIProviderUsageStrip<Actions: View>: View {
     var allowsCodexAccountSwitch = false
     var environmentID: String? = nil
     var environmentName: String? = nil
-
-    @ViewBuilder let actions: Actions
 
     @State private var showsCodexSheet = false
     @State private var showsUsageError = false
@@ -1940,7 +2026,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
     @State private var requestError: APIError?
     @State private var detail: AIProviderUsageDetail?
 
-    fileprivate var provider: AIProviderUsageProvider? {
+    private var provider: AIProviderUsageProvider? {
         guard let command else { return nil }
         return AIProviderUsageProvider.resolve(command: command, displayName: displayName)
     }
@@ -1952,45 +2038,27 @@ struct AIProviderUsageStrip<Actions: View>: View {
 
     private var identity: String { "\(usageScope):\(refreshKey ?? 0):\(refreshRevision)" }
 
+    // CodeBuddy returns a successful, empty response when its dashboard isn't configured.
+    private var showsUsage: Bool {
+        provider != .codebuddy || usage?.codebuddy?.monthlyAmount != nil
+    }
+
     var body: some View {
         let codex = provider == .codex ? usage?.codex : nil
-        // Spend-only workspaces have no window or reset indicators beside the plan.
-        let inlineSpend = codex?.spendLimit != nil && codex?.showsResetCredits == false
-            && requestError == nil && !dynamicTypeSize.isAccessibilitySize
-        let inlineBalance = inlineSpend || (provider == .codebuddy && requestError == nil && !dynamicTypeSize.isAccessibilitySize)
-        let layout = inlineBalance
-            ? AnyLayout(HStackLayout(spacing: 10))
-            : AnyLayout(WrappingHStack(spacing: 5, rowSpacing: 0, rowAlignment: .center, distributeEvenly: true))
         VStack(spacing: 0) {
-            if let provider {
+            if let provider, loadedScope == usageScope, showsUsage || requestError != nil {
                 HStack(spacing: 0) {
-                    layout {
+                    WrappingHStack(spacing: 10, rowSpacing: 0, rowAlignment: .center) {
                         usageContent(for: provider)
-                        if inlineSpend, let spend = codex?.spendLimit { spendRow(spend) }
                         if let requestError { usageErrorButton(requestError) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 5)
-                    refreshButton(for: provider)
-                    actions
+                    if showsUsage { refreshButton }
                 }
             }
-            if !inlineSpend, let spend = codex?.spendLimit {
-                Divider().overlay(SophiaTheme.divider)
-                spendRow(spend).padding(.horizontal, 6)
-            } else if provider == .claude, let value = usage?.claude {
+            if provider == .claude, let value = usage?.claude {
                 additionalClaudeUsage(value)
-            } else if provider == .cursor, let value = usage?.cursor {
-                let additional = cursorLanes(value).dropFirst(2)
-                if !additional.isEmpty {
-                    Divider().overlay(SophiaTheme.divider)
-                    WrappingHStack(spacing: 12, rowSpacing: 0, rowAlignment: .center) {
-                        ForEach(additional) { lane in
-                            usageRing(label: lane.label, window: lane.window)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
             } else if provider == .antigravity, let value = usage?.antigravity,
                       value.claude5h != nil || value.claudeWeekly != nil,
                       value.gemini5h != nil || value.geminiWeekly != nil {
@@ -1998,6 +2066,22 @@ struct AIProviderUsageStrip<Actions: View>: View {
                 antigravityQuotaGroup(name: "Gemini", windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)])
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .task(id: identity) {
+            requestError = nil
+            loading = false
+            guard let provider else {
+                usage = nil
+                loadedScope = nil
+                return
+            }
+            if loadedScope != usageScope {
+                usage = (environmentID ?? "local") == "local"
+                    ? AIProviderUsageCache.usage(provider: provider, namespace: appModel.serverAddress) : nil
+                loadedScope = usageScope
+            }
+            guard !appModel.isRunningUITests else { return }
+            await refresh(provider)
         }
         .sheet(isPresented: $showsCodexSheet) {
             CodexAccountSwitchSheet(
@@ -2037,7 +2121,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
         .popover(isPresented: $showsUsageError, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("用量暂时不可用").font(.chat(.regular, weight: .semibold))
-                Text(usage == nil ? "未能获取当前账号的用量。" : "当前显示的是上次获取的用量。")
+                Text(usage == nil || !showsUsage ? "未能获取当前账号的用量。" : "当前显示的是上次获取的用量。")
                     .foregroundStyle(SophiaTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -2063,7 +2147,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
         }
     }
 
-    private func refreshButton(for provider: AIProviderUsageProvider) -> some View {
+    private var refreshButton: some View {
         Button { refreshRevision &+= 1 } label: {
             if loading {
                 ProgressView().controlSize(.small).frame(width: 44, height: 44)
@@ -2075,17 +2159,6 @@ struct AIProviderUsageStrip<Actions: View>: View {
         .disabled(loading)
         .accessibilityLabel(loading ? Text("正在获取 AI 提供商用量") : Text("刷新 AI 提供商用量"))
         .accessibilityIdentifier("composer-usage-refresh")
-        .task(id: identity) {
-            requestError = nil
-            loading = false
-            if loadedScope != usageScope {
-                usage = (environmentID ?? "local") == "local"
-                    ? AIProviderUsageCache.usage(provider: provider, namespace: appModel.serverAddress) : nil
-                loadedScope = usageScope
-            }
-            guard !appModel.isRunningUITests else { return }
-            await refresh(provider)
-        }
         .popover(item: $detail, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { value in
             VStack(alignment: .leading, spacing: 6) {
                 Text(value.title)
@@ -2139,24 +2212,14 @@ struct AIProviderUsageStrip<Actions: View>: View {
                         .font(.chat(.compact))
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
-                CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex", onActivate: openCodexSheet)
+                CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex",
+                                     spendIdentifier: "chat-codex-spend-limit", onActivate: openCodexSheet)
             } else if !loading && requestError == nil && usage != nil {
                 Text("暂未提供用量")
                     .font(.chat(.compact))
                     .foregroundStyle(SophiaTheme.secondaryText)
             }
         }
-    }
-
-    private func spendRow(_ spend: CodexAIProviderSpendLimit) -> some View {
-        let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: true)
-        let title = spend.reached == true ? display.title : "个人支出".localized(in: locale)
-        return Button { openCodexSheet() } label: {
-            balance(title: title, amount: display.summary, percent: display.usedPercent)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("切换 Codex 账号")
-        .accessibilityIdentifier("chat-codex-spend-limit")
     }
 
     private func balance(title: String, amount: String, percent: Double?) -> some View {
@@ -2172,12 +2235,12 @@ struct AIProviderUsageStrip<Actions: View>: View {
             .monospacedDigit()
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
-                    if title != amount { titleLabel }
+                    titleLabel
                     Spacer(minLength: 0)
                     numbers
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    if title != amount { titleLabel }
+                    titleLabel
                     numbers
                 }
             }
@@ -2335,11 +2398,10 @@ struct AIProviderUsageStrip<Actions: View>: View {
         ].compactMap { $0 }
     }
 
-    // Keep room for refresh and message history beside the first two available lanes.
     private func cursorContent(_ value: CursorAIProviderUsage) -> some View {
         Group {
             if let plan = AIProviderUsageFormat.plan(value.membershipType) { planLabel(plan) }
-            ForEach(cursorLanes(value).prefix(2)) { lane in
+            ForEach(cursorLanes(value)) { lane in
                 usageRing(label: lane.label, window: lane.window)
             }
         }
@@ -2347,10 +2409,7 @@ struct AIProviderUsageStrip<Actions: View>: View {
 
     @ViewBuilder
     private func codebuddyContent(_ value: CodeBuddyAIProviderUsage) -> some View {
-        let cost = value.cost.map(AIProviderUsageFormat.cny) ?? displayValue(value.costText)
-        let quota = value.quota.map(AIProviderUsageFormat.cny) ?? displayValue(value.quotaText)
-        if let cost {
-            let amount = quota.map { "\(cost) / \($0)" } ?? cost
+        if let amount = value.monthlyAmount {
             Button {
                 var lines = ["\("本月已用".localizedForApp) \(amount)"]
                 if value.quota == nil {
@@ -2366,10 +2425,6 @@ struct AIProviderUsageStrip<Actions: View>: View {
             .accessibilityValue(value.usedPercent.map { AIProviderUsageFormat.percent($0, locale: locale) } ?? "")
             .accessibilityHint("查看用量详情")
             .accessibilityIdentifier("composer-codebuddy-spend")
-        } else {
-            Text("暂未提供用量")
-                .font(.chat(.detail))
-                .foregroundStyle(SophiaTheme.secondaryText)
         }
     }
 

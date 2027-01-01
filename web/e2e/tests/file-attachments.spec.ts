@@ -80,9 +80,9 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     body: JSON.stringify({ sessionId: sessionID, modelId: 'e2e-model', type: aiProviderType, workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
   }))
 
-  const usageAfterResources = '.system-stats-rings + [data-testid="ai-provider-usage-card"]'
-  const attachmentAfterHistory = `${usageAfterResources} > .chat-input-actions > :has(> .history-btn) ~ .upload-btn`
-  const sendAfterActions = `${attachmentAfterHistory} + .refresh-button + .send-btn`
+  const usageAfterResources = '.chat-input-options:has(.system-stats-rings) ~ [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
+  const attachmentAfterHistory = `${usageAfterResources} + .chat-input-actions > :has(> .history-btn) ~ .upload-btn`
+  const sendAfterActions = `${attachmentAfterHistory} + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
   const groupComposer = page.locator('.group-chat-composer')
@@ -102,7 +102,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   const homeModel = homeComposer.getByRole('button', { name: 'Model configuration', exact: true })
   await expect(homeModel).toHaveText('E2E AI Provider · E2E Model')
   await homeModel.click()
-  await expect(homeComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model' })).toBeVisible()
+  await expect(homeComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   const homeUsage = homeComposer.locator(usageAfterResources)
   await expect(homeUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
@@ -138,12 +138,12 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   const chatModel = chatComposer.getByRole('button', { name: 'Model configuration', exact: true })
   await expect(chatModel).toHaveText('E2E AI Provider · E2E Model')
   await chatModel.click()
-  await expect(chatComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model' })).toBeVisible()
+  await expect(chatComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   const chatUsage = chatComposer.locator(usageAfterResources)
   await expect(chatUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(chatUsage).not.toContainText('v1.0.0')
-  await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .refresh-button + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')
+  await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')
 
   const fileLink = page.getByRole('link', { name: /quartet-e2e-notes.txt/i })
   await expect(fileLink).toHaveAttribute('download', 'quartet-e2e-notes.txt')

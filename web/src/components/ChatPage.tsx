@@ -761,7 +761,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
             style={{ display: 'none' }}
             onChange={(e) => { handleImageSelect(e.target.files); e.target.value = ''; }}
           />}
-          <div className="chat-input-footer">
+          <div className="chat-input-footer chat-composer-toolbar">
             <div className="chat-input-options" aria-busy={configurationPending}>
               {canExecuteJobs && <ChatExecutionEnvironmentPicker environments={environments} value={environmentSelection}
                 defaultEnvironmentId={agentEnvironmentId} disabled={isInitializing || applyingConfiguration}
@@ -820,17 +820,20 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                   onSelectThoughtLevel={handleSelectThoughtLevel}
                 />
               )}
+              {canReadStats && <SystemStatsRings environmentId={agentId ? environmentId || 'local' : null} />}
+            </div>
+            <div className="chat-input-metrics">
               <DurationBadge variant="total" showIcon showZero />
               <TokenUsageBadge totalTokens={0} estimated />
             </div>
-            {canReadStats && <SystemStatsRings environmentId={agentId ? environmentId || 'local' : null} />}
             <AIProviderUsageCard
               environmentId={environmentId}
               environmentName={environments.find(environment => environment.id === environmentId)?.name}
               aiProviderType={selectedAIProvider?.type}
               displayName={selectedAIProvider?.display_name}
               canSwitchCodexAccount={principal?.permissions.includes('ai-provider.manage')}
-              actions={<>
+            />
+            <div className="chat-input-actions">
               <MessagePresetHistoryMenu
                 disabled={!jobEnable || isInitializing || !aiProvidersLoaded || configurationPending}
                 isMobile={isMobile}
@@ -862,8 +865,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
               >
                 <AttachmentIcon />
               </button>}
-              </>}
-              send={<button
+              <button
                 className="chat-btn send-btn"
                 onClick={handleSubmit}
                 disabled={(!input.trim() && pendingAttachments.length === 0 && pickedImageUrls.length === 0 && pickedFileAttachments.length === 0) || isInitializing || configurationPending || !selectedAIProvider || !jobEnable || !connected || missingAgentDir || pendingAttachments.some((attachment) => attachment.uploading)}
@@ -871,8 +873,8 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
                 data-testid="home-send-button"
               >
                 <SendIcon />
-              </button>}
-            />
+              </button>
+            </div>
           </div>
           {selectedAIProvider && (
             <div

@@ -16,6 +16,7 @@ interface ResourceMetric {
   label: string;
   icon: LucideIcon;
   usage?: number;
+  path?: string;
   detail?: string;
   trailingDetail?: string;
 }
@@ -63,8 +64,13 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
     const name = volume.path === data?.disk?.path ? diskLabel : volume.name || (
       volume.path === data?.dataDisk?.path ? t('stats.system.dataDisk') : diskLabel
     );
-    const label = name === volume.path ? name : `${name} · ${volume.path}`;
-    return { key: volume.path, metric: capacityMetric(label, HardDrive, volume, volume.usageUnavailable) };
+    return {
+      key: volume.path,
+      metric: {
+        ...capacityMetric(name === volume.path ? diskLabel : name, HardDrive, volume, volume.usageUnavailable),
+        path: volume.path || undefined,
+      },
+    };
   });
   const cards = [
     { key: 'cpu', metric: cpu },
@@ -104,13 +110,18 @@ export function SystemStatsRings({ environmentId, showPercentages = false }: { e
               onClick={() => { if (!loading && environmentId !== null) refresh(); }} />
           </div>
           <div className="system-stats-cards" aria-busy={loading && !data}>
-            {cards.map(({ key, metric: { label, icon: Icon, usage, detail, trailingDetail } }) => (
+            {cards.map(({ key, metric: { label, icon: Icon, usage, path, detail, trailingDetail } }) => (
               <section className="system-stats-metric" key={key}>
                 <div className="system-stats-metric-heading">
-                  <h3><Icon aria-hidden="true" />{label}</h3>
+                  <Icon aria-hidden="true" />
+                  <div className="system-stats-metric-label">
+                    <h3>{label}</h3>
+                    {path && <p className="system-stats-metric-path">{path}</p>}
+                  </div>
                   <strong>{usageLabel(usage) ?? '—'}</strong>
                 </div>
-                {usage != null && <meter aria-label={label} max={100} value={Math.max(0, Math.min(100, usage))} data-tone={usageTone(usage)} />}
+                {usage != null && <meter aria-label={path ? `${label} · ${path}` : label} max={100}
+                  value={Math.max(0, Math.min(100, usage))} data-tone={usageTone(usage)} />}
                 <div className="system-stats-metric-detail">
                   {detail && <span>{detail}</span>}
                   {(trailingDetail || usage == null) && <span>{trailingDetail || unavailable}</span>}

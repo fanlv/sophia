@@ -1824,6 +1824,23 @@ final class AppModel: ObservableObject {
         return ConversationHomeAccount(serverAddress: server, userID: userID)
     }
 
+    func favoriteChatModels(for providerID: String) -> [String] {
+        guard let account = conversationHomeAccount else { return [] }
+        return defaults.stringArray(forKey: StorageKey.chatModelFavorites(for: account, providerID: providerID)) ?? []
+    }
+
+    func toggleFavoriteChatModel(_ modelID: String, for providerID: String) {
+        guard let account = conversationHomeAccount else { return }
+        var favorites = favoriteChatModels(for: providerID)
+        if favorites.contains(modelID) {
+            favorites.removeAll { $0 == modelID }
+        } else {
+            favorites.insert(modelID, at: 0)
+        }
+        objectWillChange.send()
+        defaults.set(favorites, forKey: StorageKey.chatModelFavorites(for: account, providerID: providerID))
+    }
+
     func restoreHomeSessionCards() -> [ChatSessionCard] {
         guard let account = conversationHomeAccount,
               let data = defaults.data(forKey: "\(StorageKey.conversationHome(for: account)).sessionCards"),
@@ -1864,6 +1881,12 @@ final class AppModel: ObservableObject {
         guard let account = conversationHomeAccount else { return }
         let history = [path] + directoryJumpHistory(environmentID: environmentID).filter { $0 != path }
         defaults.set(Array(history.prefix(20)), forKey: StorageKey.directoryJumpHistory(for: account, environmentID: environmentID))
+    }
+
+    func removeDirectoryJump(_ path: String, environmentID: String?) {
+        guard let account = conversationHomeAccount else { return }
+        let history = directoryJumpHistory(environmentID: environmentID).filter { $0 != path }
+        defaults.set(history, forKey: StorageKey.directoryJumpHistory(for: account, environmentID: environmentID))
     }
 
     var importedChatAttachments: [PendingUpload] {
@@ -4099,6 +4122,11 @@ final class AppModel: ObservableObject {
             let scope = "\(account.serverAddress)|\(account.userID)"
             let key = "quartet.lastHomeFileDirectory.\(Data(scope.utf8).base64EncodedString())"
             return fileDirectoryKey(key, environmentID: environmentID)
+        }
+
+        static func chatModelFavorites(for account: ConversationHomeAccount, providerID: String) -> String {
+            let provider = Data(providerID.utf8).base64EncodedString()
+            return "\(conversationHome(for: account)).modelFavorites.\(provider)"
         }
 
         static func directoryJumpHistory(for account: ConversationHomeAccount, environmentID: String?) -> String {

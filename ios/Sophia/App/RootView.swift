@@ -243,7 +243,6 @@ private struct MainView: View {
     @State private var agentPickerRequest: ConversationAgentPickerRequest?
     @State private var returningDirectlyHome = false
     @State private var taskListSelection: (job: JobSummary, connectionRevision: UInt64)?
-    @State private var taskListChatID: String?
     @State private var showsOnlyActiveJobs = false
     @State private var topFavoriteID: String?
     @State private var selectedFavoriteRoute: (route: ChatRoute, connectionGeneration: UInt64)?
@@ -270,11 +269,7 @@ private struct MainView: View {
             homeRestoreAttempt: $homeRestoreAttempt,
             onOpenStatsAgent: openStatsAgent
         )
-        .environment(\.taskListChatID, $taskListChatID)
         .environment(\.conversationAgentPickerRequest, canChooseConversationAgent ? $agentPickerRequest : nil)
-        .onChange(of: taskListChatID) { _, jobID in
-            if jobID != nil { presentsTaskList = true }
-        }
         .sheet(item: $agentPickerRequest) { request in
             AgentLaunchPicker(
                 agents: model.agents,
@@ -291,13 +286,7 @@ private struct MainView: View {
         .sheet(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
             TaskListSheet(
                 showsOnlyActiveJobs: $showsOnlyActiveJobs,
-                onSelectJob: { job in
-                    if job.id == taskListChatID, job.mode != "graph" {
-                        presentsTaskList = false
-                    } else {
-                        selectFromTaskList(job)
-                    }
-                },
+                onSelectJob: selectFromTaskList,
                 onJobDeleted: taskListJobDeleted
             )
         }
@@ -391,7 +380,6 @@ private struct MainView: View {
     private func taskListDismissed() {
         let selection = taskListSelection
         taskListSelection = nil
-        taskListChatID = nil
         guard let selection else {
             Task { await model.reloadJobs() }
             return
@@ -442,13 +430,6 @@ private struct MainView: View {
                 homeSelection = nil
                 homeRestoreAttempt &+= 1
             }
-        }
-        guard taskListChatID == job.id else { return }
-        taskListChatID = nil
-        if jobsPath.first == .scheduledTasks, jobsPath.count > 1 {
-            jobsPath.removeLast()
-        } else {
-            openJobsPath([])
         }
     }
 }

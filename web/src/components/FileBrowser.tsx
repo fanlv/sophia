@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import './FileBrowser.css';
@@ -209,6 +210,7 @@ export function FileBrowser({
   const [showHiddenOverride, setShowHiddenOverride] = useState<boolean>();
   const directoryRequests = useRef<AbortController | null>(null);
   const downloadRequest = useRef<Promise<void> | null>(null);
+  const pathHistoryRef = useRef<string[]>([]);
   const historyStorageFailed = useRef(false);
   const pathFieldRef = useRef<HTMLDivElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
@@ -222,6 +224,11 @@ export function FileBrowser({
   const directoryPrefix = directoryPath.endsWith('/') ? directoryPath : directoryPath + '/';
   const relativeSelection = selectedPath?.startsWith(directoryPrefix) ? selectedPath.slice(directoryPrefix.length) : '';
   const showHidden = showHiddenOverride ?? relativeSelection.split('/').some((name) => name.startsWith('.'));
+
+  const syncPathHistory = useCallback((history: string[]) => {
+    pathHistoryRef.current = history;
+    setPathHistory(history);
+  }, []);
 
   useLayoutEffect(() => {
     if (!previewing) previewTriggerRef.current?.focus({ preventScroll: true });
@@ -273,11 +280,11 @@ export function FileBrowser({
     setHistoryOpen(false);
     const lastHomeDirectory = storedDirectory(homeDirectoryKey);
     historyStorageFailed.current = false;
-    setPathHistory(storedDirectoryHistory(historyKey) ?? (lastHomeDirectory ? [lastHomeDirectory] : []));
+    syncPathHistory(storedDirectoryHistory(historyKey) ?? (lastHomeDirectory ? [lastHomeDirectory] : []));
     const remembered = browseByDirectory ? lastHomeDirectory : undefined;
     void loadTree(remembered ?? rootPath, null, remembered && remembered !== rootPath ? rootPath : undefined);
     return () => directoryRequests.current?.abort();
-  }, [rootPath, browseByDirectory, homeDirectoryKey, historyKey, loadTree]);
+  }, [rootPath, browseByDirectory, homeDirectoryKey, historyKey, loadTree, syncPathHistory]);
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -409,6 +416,28 @@ export function FileBrowser({
     setSelectedEnvironmentId(nextEnvironmentId === sourceEnvironmentId ? undefined : nextEnvironmentId);
   };
 
+  const updatePathHistory = (update: (history: string[]) => string[]) => {
+    const persistedHistory = historyStorageFailed.current ? undefined : storedDirectoryHistory(historyKey);
+    const nextHistory = update(persistedHistory ?? pathHistoryRef.current);
+    syncPathHistory(nextHistory);
+    if (!historyKey) return;
+    try {
+      localStorage.setItem(historyKey, JSON.stringify(nextHistory));
+      historyStorageFailed.current = false;
+    } catch (reason) {
+      historyStorageFailed.current = true;
+      setError(errorDetail(reason));
+    }
+  };
+
+  const removeHistoryEntry = (path: string, trigger: HTMLButtonElement) => {
+    const row = trigger.parentElement;
+    const adjacentRow = row?.nextElementSibling ?? row?.previousElementSibling;
+    const nextButton = adjacentRow?.querySelector<HTMLButtonElement>('.fb-history-remove');
+    (nextButton ?? historyButtonRef.current)?.focus();
+    updatePathHistory((history) => history.filter((item) => item !== path));
+  };
+
   const navigate = async (path: string, { focusList = false, recordJump = false } = {}) => {
     setHistoryOpen(false);
     if (focusList) treeRef.current?.focus({ preventScroll: true });
@@ -418,18 +447,7 @@ export function FileBrowser({
     setPathDraft((current) => current === pathDraft ? null : current);
     if (treeRef.current) treeRef.current.scrollTop = 0;
     if (recordJump) {
-      const persistedHistory = historyStorageFailed.current ? undefined : storedDirectoryHistory(historyKey);
-      const history = persistedHistory ?? pathHistory;
-      const nextHistory = [tree.path, ...history.filter((item) => item !== tree.path)].slice(0, DIRECTORY_HISTORY_LIMIT);
-      setPathHistory(nextHistory);
-      if (historyKey) {
-        try {
-          localStorage.setItem(historyKey, JSON.stringify(nextHistory));
-          historyStorageFailed.current = false;
-        } catch {
-          historyStorageFailed.current = true;
-        }
-      }
+      updatePathHistory((history) => [tree.path, ...history.filter((item) => item !== tree.path)].slice(0, DIRECTORY_HISTORY_LIMIT));
     }
     if (browseByDirectory && homeDirectoryKey) {
       try {
@@ -638,7 +656,7 @@ export function FileBrowser({
                 onClick={() => {
                   if (!historyOpen && !historyStorageFailed.current) {
                     const persistedHistory = storedDirectoryHistory(historyKey);
-                    if (persistedHistory) setPathHistory(persistedHistory);
+                    if (persistedHistory) syncPathHistory(persistedHistory);
                   }
                   setHistoryOpen(!historyOpen);
                 }}
@@ -653,21 +671,33 @@ export function FileBrowser({
                     <p className="fb-history-empty" role="status">{t('fileBrowser.noDirectoryHistory')}</p>
                   ) : (
                     <ul className="fb-entries" role="list" aria-label={t('fileBrowser.directoryHistory')}>
-                      {pathHistory.map((path) => (
-                        <li key={path}>
-                          <button
-                            type="button"
-                            className="fb-history-option"
-                            aria-current={path === directoryPath ? 'location' : undefined}
-                            onClick={() => {
-                              historyButtonRef.current?.focus({ preventScroll: true });
-                              void navigate(path, { recordJump: true });
-                            }}
-                          >
-                            {path}
-                          </button>
-                        </li>
-                      ))}
+                      {pathHistory.map((path) => {
+                        const removeLabel = t('fileBrowser.removeHistoryEntry', { path });
+                        return (
+                          <li className="fb-history-row" key={path}>
+                            <button
+                              type="button"
+                              className="fb-history-option"
+                              aria-current={path === directoryPath ? 'location' : undefined}
+                              onClick={() => {
+                                historyButtonRef.current?.focus({ preventScroll: true });
+                                void navigate(path, { recordJump: true });
+                              }}
+                            >
+                              {path}
+                            </button>
+                            <button
+                              type="button"
+                              className="fb-icon-button fb-history-remove"
+                              aria-label={removeLabel}
+                              title={removeLabel}
+                              onClick={(event) => removeHistoryEntry(path, event.currentTarget)}
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>

@@ -6,6 +6,31 @@
 
 .codex-usage-bars .usage-tip-anchor { align-items: start; text-align: start; }
 
+.codex-spending {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.codex-spending strong {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.codex-spending-details {
+  flex-basis: 100%;
+}
+
+.codex-usage-bars .codex-spending .usage-ring-label {
+  font-size: var(--text-caption);
+}
+
 .codex-composer-credits {
   display: inline-flex;
   align-items: center;

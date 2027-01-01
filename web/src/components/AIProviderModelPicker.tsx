@@ -1,5 +1,7 @@
-import { useId, useState } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Star } from 'lucide-react';
+import { useAuthPrincipal } from '../auth';
 import type { ACPThoughtLevel, AIProviderInfo, ModelInfoACP } from '../types';
 import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { isImageUrl, resolveIconSrc } from '../utils/url';
@@ -68,6 +70,53 @@ interface ConfigurationSection {
   loading?: boolean;
 }
 
+const modelFavoritesChanged = 'sophia:chat-model-favorites-changed';
+const temporaryModelFavorites = new Map<string, string>();
+const providerDefaultOption = 'sophia:provider-default';
+
+function subscribeToModelFavorites(listener: () => void) {
+  window.addEventListener('storage', listener);
+  window.addEventListener(modelFavoritesChanged, listener);
+  return () => {
+    window.removeEventListener('storage', listener);
+    window.removeEventListener(modelFavoritesChanged, listener);
+  };
+}
+
+function modelFavoritesSnapshot(key?: string) {
+  if (!key) return '[]';
+  try {
+    return temporaryModelFavorites.get(key) ?? localStorage.getItem(key) ?? '[]';
+  } catch {
+    return temporaryModelFavorites.get(key) ?? '[]';
+  }
+}
+
+function parseModelFavorites(snapshot: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(snapshot);
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function toggleFavoriteModel(key: string, id: string) {
+  const favorites = parseModelFavorites(modelFavoritesSnapshot(key));
+  const snapshot = JSON.stringify(favorites.includes(id) ? favorites.filter(value => value !== id) : [id, ...favorites]);
+  try {
+    localStorage.setItem(key, snapshot);
+    temporaryModelFavorites.delete(key);
+  } catch {
+    temporaryModelFavorites.set(key, snapshot);
+  }
+  window.dispatchEvent(new Event(modelFavoritesChanged));
+}
+
+function isDefaultModelOption(value: string) {
+  return value === '' || value === 'default';
+}
+
 export function ChatModelConfigurationPicker({
   aiProviders, providerId, providerLabel, modelId = '', thoughtLevelId = '', models = [], levels = [],
   includeDefaultThoughtLevel = false, disabled, updating, loadingThoughtLevels, error,
@@ -91,23 +140,29 @@ export function ChatModelConfigurationPicker({
   onSelectThoughtLevel?: (value: string) => void;
 }) {
   const { t } = useTranslation();
+  const userId = useAuthPrincipal()?.user.id;
   const [field, setField] = useState<ConfigurationField>('model');
   const fieldsId = useId();
   const title = t('chat.modelConfiguration');
   const providers = providerOptions(aiProviders);
   const selectedProvider = aiProviders.find(provider => (provider.ai_provider_id || provider.type) === providerId);
+  const providerName = providerLabel || providers.find(option => option.value === providerId)?.label || providerId;
+  const favoritesKey = userId && providerId ? `sophia:chat-model-favorites:${JSON.stringify([userId, providerId])}` : undefined;
+  const favoritesSnapshot = useSyncExternalStore(subscribeToModelFavorites, () => modelFavoritesSnapshot(favoritesKey));
+  const favoriteIds = parseModelFavorites(favoritesSnapshot);
   const modelChoices = modelOptions(models);
   const thoughtChoices = thoughtOptions(levels);
   if (includeDefaultThoughtLevel && levels.length) thoughtChoices.unshift({ value: '', label: t('common.default') });
+  const thoughtName = loadingThoughtLevels ? undefined : thoughtChoices.find(option => option.value === thoughtLevelId)?.label || thoughtLevelId;
   const sections: ConfigurationSection[] = [{
     id: 'provider', label: t('groupChat.provider'), value: providerId, options: providers, select: onSelectProvider,
-    name: providerLabel || providers.find(option => option.value === providerId)?.label || providerId,
+    name: providerName,
   }, {
     id: 'model', label: t('groupChat.model'), value: modelId, options: modelChoices, select: onSelectModel,
     name: modelChoices.find(option => option.value === modelId)?.label || modelDisplayName(modelId),
   }, {
     id: 'thought', label: t('groupChat.thoughtLevel'), value: thoughtLevelId, options: thoughtChoices, select: onSelectThoughtLevel,
-    name: loadingThoughtLevels ? undefined : thoughtChoices.find(option => option.value === thoughtLevelId)?.label || thoughtLevelId,
+    name: thoughtName,
     loading: loadingThoughtLevels,
   }];
   if (device) {
@@ -118,37 +173,71 @@ export function ChatModelConfigurationPicker({
     });
   }
   const canBrowse = (section: ConfigurationSection) => section.loading || (!!section.select && section.options.length > 0);
-  const visible = sections.filter(section => section.id === 'provider' || section.name || canBrowse(section));
-  const active = visible.find(section => section.id === field && canBrowse(section)) || visible.find(canBrowse);
-  const summary = visible.map(section => section.name).filter(Boolean).join(' · ');
+  const active = sections.find(section => section.id === field && canBrowse(section)) || sections.find(canBrowse);
+  const summary = sections.filter(section => section.name);
+  const modelRows = modelChoices.filter(option => !isDefaultModelOption(option.value));
+  const nativeDefault = modelChoices.find(option => isDefaultModelOption(option.value));
+  const providerDefaultModel = selectedProvider?.providerDefaultModelId;
+  const defaultOption = nativeDefault ?? (providerDefaultModel && modelRows.some(option => option.value === providerDefaultModel)
+    && !modelRows.some(option => option.value === providerDefaultOption) ? { value: providerDefaultOption } : undefined);
+  const modelRow = (option: ChoiceOption, secondary?: string): ChoiceOption => ({
+    ...option,
+    description: [providerName, secondary].filter(Boolean).join(' · '),
+    action: favoritesKey ? {
+      label: t('chat.favoriteModel', { model: option.label }),
+      pressed: favoriteIds.includes(option.value),
+      icon: <Star size={16} aria-hidden="true" />,
+      run: () => toggleFavoriteModel(favoritesKey, option.value),
+    } : undefined,
+  });
+  const allModels = modelRows.map(option => modelRow(option, option.description));
+  if (defaultOption) {
+    allModels.unshift({ value: defaultOption.value, label: t('common.default'), description: t('chat.followProvider') });
+  }
+  const favoriteModels = favoriteIds.flatMap(id => {
+    const option = modelRows.find(row => row.value === id);
+    return option ? [modelRow(option, id === modelId ? thoughtName : undefined)] : [];
+  });
+  const groups = active?.id === 'model' ? [
+    ...(favoriteModels.length ? [{ id: 'favorites', label: t('chat.favoriteModels'), options: favoriteModels }] : []),
+    { id: 'models', label: t('chat.allModels'), options: allModels },
+  ] : active && !active.loading ? [{ id: active.id, options: active.options }] : [];
 
   return (
     <ChoicePicker
       label={title}
       value={active?.value ?? ''}
-      valueLabel={summary || title}
-      valueTitle={visible.map(section => section.fullName ?? section.name).filter(Boolean).join(' · ') || title}
+      valueLabel={summary[0]?.name || title}
+      trailing={summary.slice(1).map(section => (
+        <span className="chat-model-detail" key={section.id} data-field={section.id}>
+          <span className="chat-model-separator"> · </span>{section.name}
+        </span>
+      ))}
+      valueTitle={sections.map(section => section.fullName ?? section.name).filter(Boolean).join(' · ') || title}
       leading={selectedProvider?.icon_url ? <AIProviderIcon url={selectedProvider.icon_url} /> : <ConfigurationIcon kind="model" />}
-      options={active?.loading ? [] : active?.options ?? []}
+      groups={groups}
       disabled={disabled || (!active && !error)}
       optionsLocked={updating}
       className={active?.id === 'device' ? 'chat-model-configuration chat-model-configuration-device' : 'chat-model-configuration'}
       mobileTitle={title}
-      confirmLabel={t('common.confirm')}
+      closeLabel={t('common.close')}
       dismissOnSelection={false}
-      onChange={value => {
+      onOpen={() => setField('model')}
+      onChange={option => {
+        const value = active?.id === 'model' && option === providerDefaultOption && defaultOption?.value === option
+          ? providerDefaultModel ?? option : option;
         if (value !== active?.value) active?.select?.(value);
       }}
       menuHeader={
         <div className="chat-model-configuration-fields" role="group" aria-label={title}>
-          {visible.map(section => {
+          {sections.map(section => {
             const valueId = `${fieldsId}-${section.id}`;
             return (
               <button key={section.id} type="button" className="chat-model-configuration-field"
                 aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={section.name ? valueId : undefined}
                 disabled={!canBrowse(section)} onClick={() => setField(section.id)}>
                 <span>{section.label}</span>
-                {section.name && <strong id={valueId} title={section.fullName ?? section.name}>{section.name}</strong>}
+                {section.name && <span id={valueId} hidden>{section.fullName ?? section.name}</span>}
               </button>
             );
           })}
@@ -160,6 +249,7 @@ export function ChatModelConfigurationPicker({
             {t(updating ? 'chat.updatingModelConfiguration' : 'chat.loadingThoughtLevels')}
           </p>
         ) : undefined}
+      menuFooter={active?.id === 'model' ? <p className="chat-model-configuration-note">{t('chat.modelSwitchHint')}</p> : undefined}
     />
   );
 }

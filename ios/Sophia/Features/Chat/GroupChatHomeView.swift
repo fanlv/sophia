@@ -1565,14 +1565,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 displayName: quotaProvider?.displayName ?? quotaCommand ?? "",
                 refreshKey: lastQuotaTurn, allowsCodexAccountSwitch: true, environmentID: environmentID,
                 environmentName: environments.first { $0.id == environmentID }?.displayName
-            ) {
-                ChatComposerHistoryButton(identifier: "group-chat-message-history") {
-                    composerFocused = false
-                    loadSentMessageHistory()
-                    showsMessageLibrary = true
-                }
-                .disabled(isImportingAttachments || isSending)
+            )
+        } actions: {
+            ChatComposerHistoryButton(identifier: "group-chat-message-history") {
+                composerFocused = false
+                loadSentMessageHistory()
+                showsMessageLibrary = true
             }
+            .disabled(isImportingAttachments || isSending)
         }
     }
 
@@ -1593,7 +1593,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 model: .init(selection: modelID,
                              name: AIProviderConfigurationDisplay.modelName(modelID, aiProviderReference: providerID, aiProviders: providerCatalog),
                              choices: availableModels.map(SophiaChoice.composerModel),
-                             select: { setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID, modelID: $0)) }),
+                             select: { setConfigurationChoices(ConfigurationChoices(primaryID: primaryID, aiProviderID: choices?.aiProviderID, modelID: $0)) },
+                             providerDefaultModel: provider?.models?.currentModelId ?? provider?.modelId),
                 thoughtLevel: .init(selection: thoughtID,
                                     name: thoughtChoices.first { $0.id == thoughtID }?.title.localizedForApp ?? (thoughtID.isEmpty ? nil : thoughtID),
                                     choices: thoughtChoices,

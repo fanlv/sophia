@@ -176,14 +176,26 @@
   box-shadow: var(--shadow-soft);
 }
 
+.fb-history-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  color: var(--fg);
+}
+
+.fb-history-row:has(.fb-history-option[aria-current="location"]) {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+}
+
 .fb-history-option {
-  display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: var(--menu-row-height);
   padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-control);
-  color: var(--fg);
+  color: inherit;
   background: transparent;
   font-family: var(--font-mono);
   font-size: var(--text-compact-input);
@@ -192,16 +204,17 @@
   cursor: pointer;
 }
 
-.fb-history-option[aria-current="location"] {
-  color: var(--accent-deep);
-  background: var(--accent-soft);
-}
-
 .fb-history-option:hover {
   background: var(--surface-hover);
 }
 
-.fb-history-option:focus-visible {
+.fb-history-remove:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.fb-history-option:focus-visible,
+.fb-history-remove:focus-visible {
   outline-offset: -2px;
 }
 

@@ -527,7 +527,14 @@ private struct AgentDirectoryView: View {
             path: currentPath,
             pathInput: Binding(get: { pathDraft ?? currentPath }, set: { pathDraft = $0 }),
             onSubmitPath: submitPath,
-            pathHistory: (read: { model.directoryJumpHistory(environmentID: environmentID) }, onSelect: jumpToPath)
+            pathHistory: (
+                read: { model.directoryJumpHistory(environmentID: environmentID) },
+                onSelect: jumpToPath,
+                onRemove: { path in
+                    guard isCurrentEnvironment() else { return }
+                    model.removeDirectoryJump(path, environmentID: environmentID)
+                }
+            )
         )
         .accessibilityIdentifier("files-location-card")
     }
@@ -749,6 +756,7 @@ private struct AgentDirectoryView: View {
 struct AgentBrowserLocationHeader: View {
     @FocusState private var isPathFocused: Bool
     @State private var showsPathHistory = false
+    @State private var historyDirectories: [String] = []
 
     let path: String
     var agentRoot: String? = nil
@@ -756,7 +764,7 @@ struct AgentBrowserLocationHeader: View {
     var detail: String? = nil
     var pathInput: Binding<String>? = nil
     var onSubmitPath: (() -> Void)? = nil
-    var pathHistory: (read: () -> [String], onSelect: (String) -> Void)? = nil
+    var pathHistory: (read: () -> [String], onSelect: (String) -> Void, onRemove: (String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -870,6 +878,7 @@ struct AgentBrowserLocationHeader: View {
         if let pathHistory {
             Button {
                 isPathFocused = false
+                historyDirectories = pathHistory.read()
                 showsPathHistory = true
             } label: {
                 Image(systemName: "chevron.down")
@@ -882,31 +891,46 @@ struct AgentBrowserLocationHeader: View {
             .accessibilityLabel("目录跳转历史".localizedForApp)
             .accessibilityIdentifier("files-directory-history")
             .popover(isPresented: $showsPathHistory, arrowEdge: .top) {
-                let directories = pathHistory.read()
                 Group {
-                    if directories.isEmpty {
+                    if historyDirectories.isEmpty {
                         Text("暂无跳转记录".localizedForApp)
                             .font(.sophia(.detail))
                             .foregroundStyle(SophiaTheme.secondaryText)
                             .padding(8)
                     } else {
                         let rows = VStack(alignment: .leading, spacing: 0) {
-                            ForEach(directories, id: \.self) { directory in
-                                Button {
-                                    showsPathHistory = false
-                                    pathHistory.onSelect(directory)
-                                } label: {
-                                    Text(verbatim: directory)
-                                        .font(.sophia(.detail, design: .monospaced))
-                                        .foregroundStyle(SophiaTheme.primaryText)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
+                            ForEach(historyDirectories, id: \.self) { directory in
+                                HStack(spacing: 0) {
+                                    Button {
+                                        showsPathHistory = false
+                                        pathHistory.onSelect(directory)
+                                    } label: {
+                                        Text(verbatim: directory)
+                                            .font(.sophia(.detail, design: .monospaced))
+                                            .foregroundStyle(SophiaTheme.primaryText)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("files-directory-history-\(directory)")
+
+                                    Button(role: .destructive) {
+                                        pathHistory.onRemove(directory)
+                                        historyDirectories = pathHistory.read()
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.sophia(.detail, weight: .semibold))
+                                            .foregroundStyle(SophiaTheme.failed)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(AppLanguage.localizedFormat("从跳转历史中删除 %@", directory))
+                                    .accessibilityIdentifier("files-remove-directory-history-\(directory)")
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("files-directory-history-\(directory)")
                             }
                         }
                         ViewThatFits(in: .vertical) {

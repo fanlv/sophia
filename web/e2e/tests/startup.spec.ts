@@ -494,7 +494,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
     primary_window: window(12, 18_000), secondary_window: window(34, 604_800),
     spend_limit: { unit: 'usd', limit: 100, used: 25 },
   }
-  let codeBuddyUsageReady = false
+  let codeBuddyUsageReady = true
   await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => {
     const type = new URL(route.request().url()).searchParams.get('type')
     return route.fulfill({ json: {
@@ -528,6 +528,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   const footer = chat.getByTestId('chat-input-footer')
   const modelPicker = footer.getByRole('button', { name: 'Model configuration', exact: true })
   await expect(modelPicker).toContainText('Codex · Original Model')
+  await expect(footer.locator('.codex-spending .usage-ring')).toHaveText('25%')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
   for (const name of [/5h.*12% used/, /7d.*34% used/, /Banked resets · 0/, /Personal spending limit/]) {
     await footer.getByRole('button', { name }).click()
@@ -555,7 +556,6 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await library.click()
   const preview = page.waitForRequest(request => request.url().endsWith('/ai-provider/config') &&
     request.postDataJSON()?.target === 'thoughtLevel')
-  const emptyUsage = page.waitForResponse(response => response.url().endsWith('/ai-provider/usage?type=codebuddy'))
   await presets.getByRole('option', { name: preset.name }).click()
   const configuration = (await preview).postDataJSON()
   expect(configuration).toMatchObject({ aiProviderType: 'codebuddy', model: 'preset-model', thoughtLevel: 'high' })
@@ -563,12 +563,12 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(modelPicker).toHaveText('CodeBuddy · Preset Model · High')
   const codeBuddyQuota = footer.locator('[data-testid="ai-provider-usage-card"][data-provider="codebuddy"]')
   const refreshUsage = codeBuddyQuota.getByRole('button', { name: 'Refresh', exact: true })
-  await emptyUsage
-  await expect(refreshUsage).toBeEnabled()
-  await expect(codeBuddyQuota.getByText('No usage data', { exact: true })).toHaveCount(0)
-  codeBuddyUsageReady = true
-  await refreshUsage.click()
   await expect(codeBuddyQuota.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
+  codeBuddyUsageReady = false
+  await refreshUsage.click()
+  await expect(codeBuddyQuota).toHaveCount(0)
+  await expect(footer.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0)
+  await expect(library).toHaveText('Presets and history')
   await library.click()
   await presets.getByRole('option', { name: textOnly.name }).click()
   const content = ['Existing draft', preset.content, textOnly.content].join('\n\n')

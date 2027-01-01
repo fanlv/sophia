@@ -2,6 +2,23 @@ import Foundation
 import SwiftUI
 import UIKit
 
+struct JobDetailToolbarLink: View {
+    let summary: JobSummary
+
+    var body: some View {
+        NavigationLink { JobDetailView(summary: summary) } label: {
+            Image(systemName: "info.circle")
+                .font(.sophia(.regular, weight: .semibold))
+                .foregroundStyle(SophiaTheme.accent)
+                .frame(width: 30, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Job 详情")
+        .accessibilityIdentifier("job-details-button")
+    }
+}
+
 struct JobDetailView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openURL) private var openURL
@@ -264,13 +281,14 @@ struct JobDetailView: View {
             if stopping {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(SophiaTheme.accent)
                     .frame(minWidth: 44, minHeight: 44)
             } else {
-                ToolbarActionLabel(icon: "stop.fill", caption: nil)
+                ToolbarActionLabel(icon: "stop.circle.fill", caption: nil, iconColor: SophiaTheme.failed)
+                    .imageScale(.large)
             }
         }
         .buttonStyle(.plain)
+        .tint(SophiaTheme.failed)
         .disabled(loading || stopping)
         .accessibilityLabel(stopping ? "正在停止…" : "停止 Job")
         .accessibilityIdentifier("job-detail-stop-button")

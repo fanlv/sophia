@@ -199,10 +199,10 @@ struct SystemResourcesCard: View {
 
     private var resourcePanel: some View {
         NavigationStack {
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 panelHeader.padding(.horizontal, 16)
                 ScrollView {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 8) {
                         let cpu = report?.cpu
                         let memory = report?.memory
                         panelMetric(
@@ -252,13 +252,13 @@ struct SystemResourcesCard: View {
                 ErrorDetailView(error: error)
             }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.6), .large])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .sophiaSheetStyle()
     }
 
     private func panelDiskMetric(_ disk: SystemDiskStats, in report: SystemStatsReport) -> some View {
-        let name = disk.path == report.disk?.path ? "磁盘".localized(in: locale) : report.diskTitle(disk, locale: locale)
-        let title = name == disk.path ? name : "\(name) · \(disk.path)"
+        let volumeName = report.diskTitle(disk, locale: locale)
+        let title = disk.path == report.disk?.path || volumeName == disk.path ? "磁盘".localized(in: locale) : volumeName
         let usage = disk.usageUnavailable == true ? nil : disk.usagePercent
         let detail: String? = if usage != nil {
             capacity(used: disk.usedBytes, total: disk.totalBytes)
@@ -266,50 +266,58 @@ struct SystemResourcesCard: View {
             disk.totalBytes > 0 ? bytes(disk.totalBytes) : nil
         }
         return panelMetric(title: title, icon: "internaldrive", usage: usage,
+                           path: disk.path.isEmpty ? nil : disk.path,
                            detail: detail, trailingDetail: usage.map { _ in available(disk.availableBytes) })
     }
 
     private var panelHeader: some View {
-        HStack(spacing: 8) {
-            if let environmentID {
-                let environmentLabel: LocalizedStringKey = environmentID == "local" ? "本机" : "执行环境"
-                Text(environmentLabel)
-                    .font(.sophia(.detail, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accentDeep)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(SophiaTheme.planBadgeBackground, in: .rect(cornerRadius: 8))
-                let subtitle = [report?.hostname ?? "", "每 5 秒更新".localized(in: locale)].filter { !$0.isEmpty }
-                Text(verbatim: subtitle.joined(separator: " · "))
-                    .font(.sophia(.detail))
-                    .foregroundStyle(SophiaTheme.secondaryText)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return HStack(spacing: 8) {
+            layout {
+                if let environmentID {
+                    let environmentLabel: LocalizedStringKey = environmentID == "local" ? "本机" : "执行环境"
+                    Text(environmentLabel)
+                        .font(.sophia(.compact, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(SophiaTheme.planBadgeBackground, in: .rect(cornerRadius: 8))
+                    let subtitle = [report?.hostname ?? "", "每 5 秒更新".localized(in: locale)].filter { !$0.isEmpty }
+                    Text(verbatim: subtitle.joined(separator: " · "))
+                        .font(.sophia(.compact))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             refreshButton
         }
     }
 
-    private func panelMetric(title: String, icon: String, usage: Double?, detail: String? = nil, trailingDetail: String? = nil) -> some View {
+    private func panelMetric(title: String, icon: String, usage: Double?, path: String? = nil,
+                             detail: String? = nil, trailingDetail: String? = nil) -> some View {
         let leading = detail.flatMap { $0.isEmpty ? nil : $0 }
         let trailing = trailingDetail ?? (usage == nil ? unavailableText : nil)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Label {
-                    Text(verbatim: title)
-                } icon: {
-                    Image(systemName: icon)
-                        .foregroundStyle(SophiaTheme.accentDeep)
-                }
-                Spacer(minLength: 8)
-                Text(usage.map(percent) ?? "—").monospacedDigit()
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon)
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+                    .accessibilityHidden(true)
+                panelMetricLabel(title, path: path)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(usage.map(percent) ?? "—")
+                    .font(.sophia(.control, weight: .semibold))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .font(.sophia(.headline, weight: .semibold))
             .foregroundStyle(SophiaTheme.primaryText)
 
             if let usage {
                 ProgressView(value: min(100, max(0, usage)), total: 100)
                     .tint(usageColor(usage))
-                    .accessibilityLabel(title)
+                    .accessibilityLabel(path.map { "\(title) · \($0)" } ?? title)
             }
             Group {
                 if let leading, let trailing {
@@ -328,12 +336,33 @@ struct SystemResourcesCard: View {
                     Text(verbatim: detail)
                 }
             }
-            .font(.sophia(.detail))
+            .font(.sophia(.compact))
             .foregroundStyle(SophiaTheme.secondaryText)
             .monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statsCard(stroke: SophiaTheme.fieldBorder, contentPadding: 14)
+        .statsCard(stroke: SophiaTheme.fieldBorder, contentPadding: 12)
+    }
+
+    @ViewBuilder private func panelMetricLabel(_ title: String, path: String?) -> some View {
+        let name = Text(verbatim: title).font(.sophia(.detail, weight: .semibold))
+        if let path {
+            let mountPath = Text(verbatim: path)
+                .font(.sophia(.compact))
+                .foregroundStyle(SophiaTheme.secondaryText)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    name.fixedSize(horizontal: true, vertical: false)
+                    mountPath.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    mountPath.fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            name
+        }
     }
 
     private var summaryMetrics: [SummaryMetric] {

@@ -212,7 +212,7 @@ export function MessagePresetHistoryMenu({
 
   return (
     <div
-      className="chat-model-selector"
+      className="chat-history-trigger"
       ref={rootRef}
       onKeyDown={(event) => {
         if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
@@ -233,6 +233,7 @@ export function MessagePresetHistoryMenu({
         aria-label={label}
       >
         <ClockIcon className="chat-history-trigger-icon" />
+        <span>{label}</span>
       </button>
       {open && (isMobile ? createPortal(
         <div className="mobile-dropdown-overlay" onClick={(event) => {

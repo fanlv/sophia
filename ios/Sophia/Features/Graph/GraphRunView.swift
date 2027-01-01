@@ -3,7 +3,6 @@ import SwiftUI
 struct GraphRunView: View {
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.taskListChatID) private var taskListChatID
     let summary: JobSummary
     var highlightOnOpen = false
 
@@ -26,11 +25,6 @@ struct GraphRunView: View {
         )
     }
     private var refreshPolicy: GraphRefreshPolicy { GraphRefreshPolicy(status: status) }
-    private var runDirectory: String? {
-        let paths = [summary.workdir, run?.effectiveConfig?.workdir]
-        return paths.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-    }
 
     var body: some View {
         ScrollView {
@@ -56,38 +50,7 @@ struct GraphRunView: View {
         .sophiaNavigationTitle(summary.displayTitle)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 0) {
-                    if appModel.can("job.read"), let taskListChatID {
-                        TaskListToolbarButton { taskListChatID.wrappedValue = summary.id }
-                    }
-                    TerminalToolbarButton(
-                        target: .job(id: summary.id, environmentID: run?.environmentId ?? summary.environmentId),
-                        identifier: "graph-terminal"
-                    )
-
-                    if let runDirectory {
-                        AgentDirectoryToolbarButton(
-                            agentTitle: "运行目录".localizedForApp,
-                            agentRoot: runDirectory,
-                            identifier: "graph-run-files",
-                            directoryAccessibilityLabel: "运行目录".localizedForApp,
-                            environmentID: run?.environmentId ?? summary.environmentId,
-                            jobID: summary.id
-                        )
-                    }
-
-                    NavigationLink {
-                        JobDetailView(summary: summary)
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.sophia(.regular, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.accent)
-                            .frame(width: 30, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Job 详情")
-                }
+                JobDetailToolbarLink(summary: summary)
             }
             .sharedBackgroundVisibility(.hidden)
         }

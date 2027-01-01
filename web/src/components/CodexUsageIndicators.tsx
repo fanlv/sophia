@@ -5,7 +5,7 @@ import {
   codexSpendUsed, formatCodexSpendAmount, formatCodexWindowLabel, formatQuotaDate, formatResetAt, formatWindowLabel,
   type CodexSpendLimit, type CodexUsage,
 } from '../utils/aiProviderUsage';
-import { HoverTip, UsageBar, UsageRing } from './UsageRing';
+import { HoverTip, UsageBar, UsageRingGraphic } from './UsageRing';
 import './CodexUsageIndicators.css';
 
 type UsageDisplay = 'bar' | 'account';
@@ -23,21 +23,6 @@ function CodexUsageTrigger({ label, openAccounts, children }: { label: string; o
   return <button type="button" className="usage-tip-anchor" aria-label={label} aria-haspopup="dialog" onClick={openAccounts}>
     {children}
   </button>;
-}
-
-function CodexUsageIndicator({ label, percent, usedLabel, caption, ariaLabel, tip, compact, openAccounts }: {
-  label: string;
-  percent?: number;
-  usedLabel?: string;
-  caption?: string;
-  ariaLabel: string;
-  tip: ReactNode;
-  compact?: boolean;
-  openAccounts?: () => void;
-}) {
-  const bar = <UsageBar label={label} value={usedLabel} percent={percent} caption={caption} compact={compact} />;
-  return openAccounts ? <CodexUsageTrigger label={ariaLabel} openAccounts={openAccounts}>{bar}</CodexUsageTrigger>
-    : <HoverTip tip={tip} ariaLabel={ariaLabel}>{bar}</HoverTip>;
 }
 
 export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
@@ -62,28 +47,19 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
         ? t('aiProviderUsage.resetAt', { time: formatResetAt(window) })
         : undefined;
       const description = [label, used, remaining, reset].filter(Boolean).join(' · ');
-      if (display === 'account') return <UsageRing
-        key={index}
-        percent={window.used_percent}
-        tone={window.used_percent >= 100 ? 'pct-hi' : window.used_percent >= 80 ? 'pct-mid' : 'pct-lo'}
-        label={`${label} ${amount}`}
-        labelOutside
-        title={description}
-      />;
-      return <CodexUsageIndicator
-        key={index}
-        label={label}
-        compact={display === 'composer'}
-        percent={window.used_percent}
-        usedLabel={display === 'composer' ? (props.showPercentages ? amount : undefined) : remaining}
-        caption={display === 'composer' ? undefined : [used, reset].filter(Boolean).join(' · ')}
-        ariaLabel={description}
-        openAccounts={openAccounts}
-        tip={<>
+      if (display === 'bar') return <HoverTip key={index} ariaLabel={description} tip={<>
           <span className="usage-tip-line usage-tip-head">{label} · {used}</span>
           {reset && <span className="usage-tip-line">{reset}</span>}
-        </>}
-      />;
+        </>}>
+        <UsageBar label={label} value={remaining} percent={window.used_percent} caption={[used, reset].filter(Boolean).join(' · ')} />
+      </HoverTip>;
+      const accountTone = window.used_percent >= 100 ? 'pct-hi' : window.used_percent >= 80 ? 'pct-mid' : 'pct-lo';
+      const ring = <UsageRingGraphic percent={window.used_percent} labelOutside
+        tone={display === 'account' ? accountTone : undefined}
+        label={display === 'composer' && !props.showPercentages ? label : `${label} ${amount}`} />;
+      return openAccounts
+        ? <CodexUsageTrigger key={index} label={description} openAccounts={openAccounts}>{ring}</CodexUsageTrigger>
+        : <HoverTip key={index} ariaLabel={description} tip={description}>{ring}</HoverTip>;
     })}
     {showResetCredits && openAccounts && (
       <CodexUsageTrigger label={credits} openAccounts={openAccounts}>
@@ -139,18 +115,19 @@ function CodexSpendIndicator({ spend, openAccounts }: { spend: CodexSpendLimit; 
   const value = [percentLine, usedLine ?? capLine].filter(Boolean).join(' · ') || unavailable;
   const reset = spend.reset_at != null && spend.reset_at > 0
     ? t('aiProviderUsage.resetAt', { time: formatQuotaDate(spend.reset_at) }) : undefined;
-  const summary = spendAmounts(true).caption;
-  const compactUsage = [summary, percentText].filter(Boolean).join(' · ') || remainingLine || unavailable;
-  const caption = [amounts.caption ?? unavailable, remainingLine && percentLine, reset].filter(Boolean).join(' · ');
-
-  return <CodexUsageIndicator
-    label={spend.reached ? title : spending}
-    percent={percent}
-    usedLabel={openAccounts ? compactUsage : remainingLine ?? percentLine}
-    ariaLabel={[title, value, remainingLine, reset].filter(Boolean).join(' · ')}
-    caption={openAccounts ? undefined : caption}
-    openAccounts={openAccounts}
-    tip={<>
+  const summary = (openAccounts ? spendAmounts(true) : amounts).caption || unavailable || (openAccounts && remainingLine);
+  const ariaLabel = [title, value, remainingLine, reset].filter(Boolean).join(' · ');
+  const content = <span className="codex-spending">
+    <span>{spend.reached ? title : spending}</span>
+    {summary && <strong>{summary}</strong>}
+    {percentText && <UsageRingGraphic labelOutside label={percentText} percent={percent} />}
+    {!openAccounts && (remainingLine || reset) && (
+      <span className="codex-spending-details">{[remainingLine, reset].filter(Boolean).join(' · ')}</span>
+    )}
+  </span>;
+  return openAccounts
+    ? <CodexUsageTrigger label={ariaLabel} openAccounts={openAccounts}>{content}</CodexUsageTrigger>
+    : <HoverTip ariaLabel={ariaLabel} tip={<>
       <span className="usage-tip-line usage-tip-head">{title}</span>
       {remainingLine && <span className="usage-tip-line">{remainingLine}</span>}
       {percentLine && <span className="usage-tip-line">{percentLine}</span>}
@@ -158,6 +135,5 @@ function CodexSpendIndicator({ spend, openAccounts }: { spend: CodexSpendLimit; 
       {capLine && <span className="usage-tip-line">{capLine}</span>}
       {unavailable && <span className="usage-tip-line">{unavailable}</span>}
       {reset && <span className="usage-tip-line">{reset}</span>}
-    </>}
-  />;
+    </>}>{content}</HoverTip>;
 }

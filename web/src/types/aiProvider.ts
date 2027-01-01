@@ -27,6 +27,8 @@ export interface AIProviderInfo {
   revision?: string;
   type: string;
   model_id: string;
+  /** Default selection reported by the catalog before the composer applies its overrides. */
+  providerDefaultModelId?: string;
   display_name: string;
   icon_url: string;
   availability?: string;

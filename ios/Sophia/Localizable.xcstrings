@@ -8900,6 +8900,22 @@
         }
       }
     },
+    "从跳转历史中删除 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@ from directory history"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从跳转历史中删除 %@"
+          }
+        }
+      }
+    },
     "从当前Agent选择目录或文件" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10192,6 +10208,13 @@
     "全部任务" : {
 
     },
+    "全部模型" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "All models" }
+        }
+      }
+    },
     "全部项目" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10290,6 +10313,13 @@
             "state" : "translated",
             "value" : "关闭"
           }
+        }
+      }
+    },
+    "切换模型后，重新载入该模型支持的思考等级。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Switching models reloads the available thinking levels." }
         }
       }
     },
@@ -11484,6 +11514,13 @@
             "state" : "translated",
             "value" : "取消收藏"
           }
+        }
+      }
+    },
+    "取消收藏 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Remove %@ from favorites" }
         }
       }
     },
@@ -14169,6 +14206,13 @@
         }
       }
     },
+    "已收藏的模型" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Favorites" }
+        }
+      }
+    },
     "已有安装 / 升级 / 卸载在执行，后端会串行处理，请等它跑完。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -16263,6 +16307,13 @@
         },
         "zh-Hans" : {
           "stringUnit" : { "state" : "translated", "value" : "收藏会话" }
+        }
+      }
+    },
+    "收藏 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Add %@ to favorites" }
         }
       }
     },

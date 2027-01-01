@@ -113,7 +113,6 @@ struct JobChatView<HomeActions: View>: View {
     @State private var draftEnvironment: String?
     @State private var resolvedWorkdirs: [AgentWorkdirLookup: AgentWorkdirResolution] = [:]
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.taskListChatID) private var taskListChatID
     @StateObject private var chat: ChatViewModel
     let route: ChatRoute
     private let homeActions: HomeActions
@@ -213,7 +212,7 @@ struct JobChatView<HomeActions: View>: View {
                     .toolbar {
                         if !appModel.isChatOnly {
                             ToolbarItem(placement: .topBarTrailing) {
-                                HStack(spacing: 0) { jobActions }
+                                JobDetailToolbarLink(summary: currentJobSummary)
                             }
                             .sharedBackgroundVisibility(.hidden)
                         }
@@ -406,7 +405,7 @@ struct JobChatView<HomeActions: View>: View {
             if isHomeConversation {
                 HomeActionBar {
                     homeActions
-                    jobActions
+                    homeJobActions
                 }
             }
             if showsAgentHeader {
@@ -604,29 +603,15 @@ struct JobChatView<HomeActions: View>: View {
     }
 
     @ViewBuilder
-    private var jobActions: some View {
-        if !isHomeConversation, appModel.can("job.read"), let taskListChatID {
-            TaskListToolbarButton { taskListChatID.wrappedValue = route.summary.id }
-        }
+    private var homeJobActions: some View {
         TerminalToolbarButton(target: .job(id: route.summary.id, environmentID: jobEnvironmentID), identifier: "chat-terminal")
         AgentDirectoryToolbarButton(
             agentTitle: agentName ?? route.summary.agentId ?? "Agent",
             agentRoot: agentWorkdir,
             identifier: "chat-agent-files",
-            width: isHomeConversation ? 44 : 30,
+            width: 44,
             environmentID: jobEnvironmentID, jobID: route.summary.id
         )
-        if !isHomeConversation {
-            NavigationLink { JobDetailView(summary: currentJobSummary) } label: {
-                Image(systemName: "info.circle")
-                    .font(.sophia(.regular, weight: .semibold))
-                    .foregroundStyle(SophiaTheme.accent)
-                    .frame(width: 30, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Job 详情")
-        }
     }
 
     private var currentJobSummary: JobSummary {
@@ -1420,30 +1405,30 @@ struct JobChatView<HomeActions: View>: View {
                         allowsCodexAccountSwitch: route.summary.mode != "graph" && appModel.can("job.execute"),
                         environmentID: composerEnvironmentID,
                         environmentName: environments.first { $0.id == composerEnvironmentID }?.displayName
-                    ) {
-                        ChatComposerHistoryButton {
-                            composerFocused = false
-                            loadSentMessageHistory()
-                            showsMessageLibrary = true
-                        }
-                        .disabled(chat.loading || changingACPConfiguration)
+                    )
+                } actions: {
+                    ChatComposerHistoryButton {
+                        composerFocused = false
+                        loadSentMessageHistory()
+                        showsMessageLibrary = true
+                    }
+                    .disabled(chat.loading || changingACPConfiguration)
 
-                        if chat.visibleRunning {
-                            Button(role: .destructive) {
-                                composerFocused = false
-                                confirmsStop = true
-                            } label: {
-                                ChatComposerActionIcon(
-                                    icon: "stop.fill",
-                                    foreground: SophiaTheme.onAccent,
-                                    background: SophiaTheme.chatStop,
-                                    weight: .bold
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("停止生成")
-                            .accessibilityIdentifier("chat-stop")
+                    if chat.visibleRunning {
+                        Button(role: .destructive) {
+                            composerFocused = false
+                            confirmsStop = true
+                        } label: {
+                            ChatComposerActionIcon(
+                                icon: "stop.fill",
+                                foreground: SophiaTheme.onAccent,
+                                background: SophiaTheme.chatStop,
+                                weight: .bold
+                            )
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("停止生成")
+                        .accessibilityIdentifier("chat-stop")
                     }
                 }
                 .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
@@ -1475,7 +1460,8 @@ struct JobChatView<HomeActions: View>: View {
         let modelSection = ChatModelConfigurationPicker.Section(
             selection: composerModelID ?? "", name: modelDisplayLabel,
             choices: availableModels.map(SophiaChoice.composerModel), allowsSelection: !aiProviderSendDisabled,
-            select: { id in Task { await selectModel(id) } }
+            select: { id in Task { await selectModel(id) } },
+            providerDefaultModel: selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId
         )
         let thoughtSection = ChatModelConfigurationPicker.Section(
             selection: composerThoughtLevelID ?? "", name: thoughtLevelDisplayLabel,

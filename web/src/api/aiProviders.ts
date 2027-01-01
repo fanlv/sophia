@@ -22,7 +22,10 @@ export async function fetchAIProviderList(environmentId?: string): Promise<AIPro
     throw new Error('GET /api/v1/ai-provider/list: response is missing ai_provider_list');
   }
   return {
-    aiProviders: data.ai_provider_list,
+    aiProviders: data.ai_provider_list.map(provider => ({
+      ...provider,
+      providerDefaultModelId: provider.models?.currentModelId || provider.model_id,
+    })),
     workdir: data.workdir || '',
     jobEnable: !!data.job_enable,
   };

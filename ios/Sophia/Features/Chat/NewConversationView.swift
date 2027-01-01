@@ -369,13 +369,12 @@ struct NewConversationView: View {
             }
 
             ChatComposerToolbar {
-                VStack(alignment: .leading, spacing: 0) {
+                WrappingHStack(spacing: 10, rowSpacing: 0, rowAlignment: .center) {
                     configurationControls
                     HStack(spacing: 10) {
                         ChatComposerDurationChip(label: "0ms")
                         ChatComposerTokenChip(totalTokens: 0, tokenUsageEstimated: true)
                     }
-                    .padding(.bottom, 6)
                 }
             } machine: {
                 ChatExecutionEnvironmentControls(
@@ -395,12 +394,12 @@ struct NewConversationView: View {
                     command: aiProvider?.type, displayName: aiProviderName,
                     allowsCodexAccountSwitch: true, environmentID: environmentID,
                     environmentName: environments.first { $0.id == environmentID }?.displayName
-                ) {
-                    ChatComposerHistoryButton(identifier: "new-task-message-history") {
-                        composerFocused = false
-                        loadSentMessageHistory()
-                        showsMessageLibrary = true
-                    }
+                )
+            } actions: {
+                ChatComposerHistoryButton(identifier: "new-task-message-history") {
+                    composerFocused = false
+                    loadSentMessageHistory()
+                    showsMessageLibrary = true
                 }
             }
             .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
@@ -429,7 +428,8 @@ struct NewConversationView: View {
                                     choices: providerChoices, select: selectAIProvider),
                     model: .init(selection: modelID,
                                  name: AIProviderConfigurationDisplay.modelName(modelID, aiProviderReference: aiProviderID, aiProviders: aiProviders),
-                                 choices: availableModels.map(SophiaChoice.composerModel), select: selectModel),
+                                 choices: availableModels.map(SophiaChoice.composerModel), select: selectModel,
+                                 providerDefaultModel: aiProvider?.models?.currentModelId ?? aiProvider?.modelId),
                     thoughtLevel: .init(selection: thoughtLevelID,
                                         name: thoughtLevelChoices.first { $0.id == thoughtLevelID }?.title.localizedForApp,
                                         choices: thoughtLevelChoices, select: selectThoughtLevel, isLoading: isLinkingThoughtLevels),

@@ -40,6 +40,10 @@ struct QuotaMeter: View {
 }
 
 struct UsageIndicator: View {
+    enum Kind {
+        case window, resetCredit, spending
+    }
+
     enum Style {
         case composer
         case account
@@ -53,7 +57,7 @@ struct UsageIndicator: View {
     var value: String? = nil
     var caption: String? = nil
     var lines: [String] = []
-    var isResetCredit = false
+    var kind: Kind = .window
     let identifier: String
     var style: Style = .composer
     var onActivate: (() -> Void)? = nil
@@ -78,10 +82,13 @@ struct UsageIndicator: View {
             if let onActivate { onActivate() } else { showsTip = true }
         } label: {
             Group {
-                switch style {
-                case .composer: composer
-                case .account: account
-                case .bar, .detail: bar
+                if kind == .spending {
+                    spending
+                } else {
+                    switch style {
+                    case .composer, .account: compact
+                    case .bar, .detail: bar
+                    }
                 }
             }
             .frame(minWidth: 44, minHeight: 44)
@@ -118,53 +125,58 @@ struct UsageIndicator: View {
         }
     }
 
-    @ViewBuilder
-    private var composer: some View {
-        if isResetCredit {
-            HStack(spacing: 4) {
-                Image(systemName: "ticket")
-                Text("重置卡 \(label)")
-            }
-            .font(.chat(.detail, weight: .medium))
-            .foregroundStyle(SophiaTheme.secondaryText)
-            .fixedSize()
-        } else {
-            HStack(spacing: 4) {
+    private var compact: some View {
+        HStack(spacing: 4) {
+            if kind == .resetCredit {
+                if style == .composer {
+                    Image(systemName: "ticket")
+                    Text("重置卡 \(label)")
+                } else {
+                    Text(title)
+                }
+            } else {
+                let accountColor = used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success
+                UsageRing(percent: used, color: style == .account ? accountColor : fillColor, diameter: 18) { EmptyView() }
                 Text(label).foregroundStyle(SophiaTheme.secondaryText)
                 if let caption {
                     Text(caption)
-                        .fontWeight(.semibold)
+                        .fontWeight(style == .composer ? .semibold : .regular)
                         .monospacedDigit()
-                        .foregroundStyle(used >= 80 ? fillColor : SophiaTheme.primaryText)
+                        .foregroundStyle(style == .composer && used >= 80 ? fillColor : SophiaTheme.primaryText)
                 }
             }
-            .font(.chat(.detail))
-            .fixedSize()
-            .frame(minWidth: 46)
-            .padding(.bottom, 8)
-            .overlay(alignment: .bottom) {
-                QuotaMeter(percent: used)
-            }
         }
+        .font(style == .composer ? .chat(.detail) : .sophia(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var account: some View {
-        HStack(spacing: 4) {
-            if isResetCredit {
-                Text(title).foregroundStyle(SophiaTheme.secondaryText)
-            } else {
-                UsageRing(
-                    percent: used,
-                    color: used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success,
-                    diameter: 18
-                ) { EmptyView() }
-                Text(label)
-                if let caption { Text(caption).monospacedDigit() }
+    private var spending: some View {
+        let amounts = HStack(spacing: 5) {
+            Text(label).foregroundStyle(SophiaTheme.secondaryText)
+            if let caption { Text(caption).fontWeight(.semibold) }
+        }
+        let progress = HStack(spacing: 4) {
+            if let percent {
+                UsageRing(percent: percent, color: fillColor, diameter: 18) { EmptyView() }
+                Text(AIProviderUsageFormat.percent(percent, locale: locale))
+                    .foregroundStyle(used >= 80 ? fillColor : SophiaTheme.primaryText)
             }
         }
-        .font(.sophia(.detail))
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 7) {
+                amounts
+                progress
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                amounts
+                progress
+            }
+        }
+        .font(style == .composer ? .chat(.detail) : .sophia(.compact))
         .foregroundStyle(SophiaTheme.primaryText)
-        .fixedSize()
+        .monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var bar: some View {
@@ -234,7 +246,7 @@ struct CodexUsageIndicators: View {
         } else {
             windows
             if style == .composer, usage.showsResetCredits { resetCreditIndicator }
-            if style != .composer, let spend = usage.spendLimit { spendIndicator(spend) }
+            if let spend = usage.spendLimit { spendIndicator(spend) }
         }
     }
 
@@ -262,7 +274,7 @@ struct CodexUsageIndicators: View {
                 lines: expiries.map {
                     AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate($0, includesDate: true))
                 },
-                isResetCredit: true,
+                kind: .resetCredit,
                 identifier: identifier,
                 style: style,
                 onActivate: onActivate
@@ -294,7 +306,7 @@ struct CodexUsageIndicators: View {
     }
 
     private func spendIndicator(_ spend: CodexAIProviderSpendLimit) -> some View {
-        let display = CodexSpendDisplay(spend, locale: locale)
+        let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: style == .composer)
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
         let hasAmount = AIProviderUsageFormat.codexSpendUsed(spend) != nil
         let unavailable = used == nil && !hasAmount ? "暂未提供用量".localized(in: locale) : nil
@@ -308,8 +320,9 @@ struct CodexUsageIndicators: View {
             value: value,
             caption: style == .detail && !display.lines.isEmpty ? display.lines.joined(separator: " · ") : caption,
             lines: [used, unavailable].compactMap { $0 } + display.lines,
+            kind: .spending,
             identifier: spendIdentifier ?? "\(identifierPrefix)-spend",
-            style: style == .account ? .bar : style
+            style: style, onActivate: onActivate
         )
     }
 }

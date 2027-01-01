@@ -42,7 +42,7 @@
 
 .panel-dialog-overlay > .system-stats-panel .panel-dialog-header {
   display: grid;
-  grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
+  grid-template-columns: minmax(44px, 1fr) minmax(0, auto) minmax(44px, 1fr);
   padding: 4px var(--panel-gutter);
 }
 
@@ -59,16 +59,18 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 2px var(--panel-gutter) 8px;
+  gap: 6px;
+  padding: 0 var(--panel-gutter) 6px;
   color: var(--muted);
-  font-size: var(--text-control);
+  font-size: var(--text-caption);
+  line-height: 1.4;
 }
 
 .system-stats-environment {
-  flex: none;
-  padding: 5px 8px;
-  border-radius: 8px;
+  flex: 0 1 auto;
+  max-inline-size: 45%;
+  padding: 3px 7px;
+  border-radius: var(--radius-menu);
   background: var(--accent-soft);
   color: var(--accent-deep);
   font-weight: 600;
@@ -83,7 +85,7 @@
 .system-stats-cards {
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 8px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -92,56 +94,75 @@
 
 .system-stats-metric {
   display: grid;
-  gap: 11px;
-  padding: 14px;
+  gap: 6px;
+  padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-}
-
-.system-stats-metric-heading,
-.system-stats-metric-detail {
-  display: flex;
-  justify-content: space-between;
-  gap: 4px 12px;
-  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius-card);
+  line-height: 1.4;
 }
 
 .system-stats-metric-heading {
-  align-items: start;
-  font-size: var(--text-heading);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--text-control);
 }
 
 .system-stats-metric-heading h3 {
-  display: flex;
-  align-items: start;
-  gap: 8px;
-  min-width: 0;
   margin: 0;
-  font: inherit;
+  font-size: inherit;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .system-stats-metric-heading svg {
-  flex: none;
+  align-self: start;
   width: 1.2em;
   height: 1.2em;
+  margin-block-start: 0.12em;
   color: var(--accent-deep);
 }
 
-.system-stats-metric-detail {
+.system-stats-metric-heading strong {
+  font-size: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.system-stats-metric-label {
+  display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.system-stats-metric-path,
+.system-stats-metric-detail {
   color: var(--muted);
-  font-size: var(--text-control);
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
+}
+
+.system-stats-metric-path {
+  min-width: 0;
+}
+
+.system-stats-metric-detail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .system-stats-metric meter {
   --meter-fill: var(--success);
   appearance: none;
   width: 100%;
-  height: 6px;
+  height: 4px;
   border: 0;
   border-radius: 999px;
   background: var(--elevated);
