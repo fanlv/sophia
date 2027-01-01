@@ -36,13 +36,13 @@ sophia-cli apns send --title '运行结果' --file report.md
 
 ```sh
 sophia-cli wechat accounts --json
-sophia-cli wechat send --file report.md
-sophia-cli wechat send --user '<ilinkUserId>' --file report.md
+sophia-cli wechat send --user '<ilinkUserId>' --file report.md --wait=false
+sophia-cli wechat status '<task-id>'
 ```
 
 - 省略 `--user` 时发给后端配置的微信管理员白名单。指定收件人时使用 `accounts` 返回的 `ilink_user_id`，`--user` 可以重复。没有 iLink 登录账号时，在 Sophia Web 完成扫码登录。
-- `--file` 省略或设为 `-` 时从 stdin 读正文。后端自动分片长消息。默认等待各分片标记为已发送，`--wait=false` 入队后返回任务 ID。
+- `--file` 省略或设为 `-` 时从 stdin 读正文。后端自动分片长消息。`--wait=false` 返回任务 ID 和当时的投递状态，后续用 `wechat status` 查询。需要等待发送结果时用默认等待或指定 `--timeout 2m` 等时限，默认 5 分钟。到达时限后后端继续处理已受理的任务，沿用已有任务 ID 查询。
 
 ## 定时任务与工作流
 
-未来发送的通知使用 sophia-schedule 设置时间，把所选渠道的命令写进定时 Prompt 或图工作流的 Shell 节点。两个发送命令都支持 `--idempotency-key`。重试同一次通知时复用原 key 和发送参数，每次独立通知使用新的 key。失败时保留 CLI 的完整错误。
+未来发送的通知使用 sophia-schedule 设置时间，把所选渠道的命令写进定时 Prompt 或图工作流的 Shell 节点。执行该节点的环境需要可用的 CLI 和对应后端的登录会话。定时微信通知使用 `--wait=false`，按返回的投递状态汇报。两个发送命令都支持 `--idempotency-key`。用本次运行 ID 和通知用途组成稳定的 key，重试沿用原 key 和发送参数。失败时保留 CLI 的完整错误。

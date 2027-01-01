@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/acp"
@@ -90,7 +91,7 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 		return model.AIProviderVersionCheckResponse{AIProviders: items, CheckedAt: checkedAt}, err
 	case "environment":
 		return s.environmentSettings(), nil
-	case "save-environment", "proxy-binding", "save-proxy-binding":
+	case "save-environment", "patch-environment", "proxy-binding", "save-proxy-binding":
 		return s.providerEnvironmentSettings(req)
 	case "install", "upgrade", "uninstall":
 		var input model.AIProviderUninstallRequest
@@ -207,9 +208,10 @@ func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
 	if req.Query == "proxy-binding" {
 		return s.proxyBinding(req.Provider), nil
 	}
-	var entries []model.ACPEnvVarEntry
+	var update func([]model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error)
 	var bound *bool
-	if req.Query == "save-environment" {
+	switch req.Query {
+	case "save-environment":
 		var input model.AIProviderEnvSaveRequest
 		if err := json.Unmarshal(req.Data, &input); err != nil {
 			return nil, invalidProviderRequest(err)
@@ -217,8 +219,22 @@ func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
 		if input.Entries == nil {
 			return nil, invalidProviderRequest(fmt.Errorf("entries must be an array"))
 		}
-		entries = input.Entries
-	} else {
+		entries := model.NormalizeACPEnvEntries(input.Entries)
+		for _, entry := range entries {
+			if strings.ContainsAny(entry.Key, "=\x00") || strings.ContainsRune(entry.Value, 0) {
+				return nil, invalidProviderRequest(fmt.Errorf("invalid Provider environment variable %q", entry.Key))
+			}
+		}
+		update = func(_ []model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error) { return entries, nil }
+	case "patch-environment":
+		var input model.AIProviderEnvPatchRequest
+		if err := json.Unmarshal(req.Data, &input); err != nil {
+			return nil, invalidProviderRequest(err)
+		}
+		update = func(entries []model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error) {
+			return input.Apply(model.NormalizeACPEnvEntries(entries))
+		}
+	case "save-proxy-binding":
 		var input model.AIProviderProxyBindingRequest
 		if err := json.Unmarshal(req.Data, &input); err != nil {
 			return nil, invalidProviderRequest(err)
@@ -228,7 +244,7 @@ func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
 		}
 		bound = input.Bound
 	}
-	result, err := s.saveEnvironmentSettings(req.Provider, entries, bound)
+	result, err := s.saveEnvironmentSettings(req.Provider, update, bound)
 	if err == nil && result.Changed {
 		s.invalidateProbes(req.Provider)
 		s.versions.Invalidate()

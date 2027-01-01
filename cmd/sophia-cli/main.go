@@ -6,7 +6,8 @@
 //		sophia-cli agent <list> [flags]
 //		sophia-cli job <list|get|start|send|wait|history|stop|queue|delete> [flags]
 //		sophia-cli ai-provider <list> [flags]
-//		sophia-cli wechat <send|accounts> [flags]
+//		sophia-cli settings <list|get|set|patch> [flags]
+//		sophia-cli wechat <send|status|accounts> [flags]
 //		sophia-cli apns send [flags]
 //		sophia-cli ssh <environments|connect|proxy> [flags]
 //
@@ -58,6 +59,7 @@ Groups:
   agent      List Agents and the main Agent
   job        Run and manage Job conversations
   ai-provider  List installed ACP AI providers (read-only)
+  settings   Read and update Sophia settings
   wechat     WeChat helpers (send proactive messages via the backend)
   apns       Send a message to your registered iOS devices
   ssh        Connect to paired execution environments with OpenSSH
@@ -91,6 +93,8 @@ func main() {
 		err = runJobGroup(args)
 	case "ai-provider":
 		err = runAIProviderGroup(args)
+	case "settings":
+		err = runSettingsGroup(args)
 	case "wechat", "wx":
 		err = runWeChatGroup(args)
 	case "apns":

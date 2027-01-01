@@ -68,12 +68,23 @@ func cmdJobSend(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	var message model.JobMessageRequest
 	prompt := addJobMessageFlags(fs, &message)
-	fs.StringVar(&message.SessionID, "session", "", "target Session ID (defaults to the latest Session)")
+	fs.StringVar(&message.SessionID, "session", "", "Session ID for provider selection or a non-interactive Job")
+	resume := fs.String("resume-session", "", "resume this interactive Session with its saved execution settings")
 	fs.Usage = usageFor("job", fs, "send <jobId> --text <text|-> [flags]",
 		"Submit a message to an existing Job.")
 	id, err := parseIDAndFlags(fs, args, "jobId")
 	if err != nil {
 		return err
+	}
+	if setFlags(fs)["resume-session"] {
+		if strings.TrimSpace(*resume) == "" {
+			return fmt.Errorf("--resume-session requires an interactive Session ID")
+		}
+		if message.SessionID != "" || message.AIProviderType != "" || message.ModelID != "" {
+			return fmt.Errorf("--resume-session uses the selected Session's settings; omit --session, --ai-provider, and --model")
+		}
+		message.SessionID = strings.TrimSpace(*resume)
+		message.ResumeSession = true
 	}
 	if err := prepareJobMessage(&message, *prompt); err != nil {
 		return err
@@ -212,13 +223,13 @@ func cmdJobHistory(args []string) error {
 	}
 	sid := strings.TrimSpace(*sessionID)
 	if sid == "" {
-		if len(snapshot.SessionIDs) == 0 {
+		sid = snapshot.LatestSessionID()
+		if sid == "" {
 			if len(snapshot.GraphSessionIDs) > 0 {
 				return fmt.Errorf("specify a Graph node Session from Job %s with --session <id>", id)
 			}
 			return fmt.Errorf("Job %s has no Session yet", id)
 		}
-		sid = snapshot.SessionIDs[len(snapshot.SessionIDs)-1]
 	} else if !slices.Contains(snapshot.SessionIDs, sid) && !slices.Contains(snapshot.GraphSessionIDs, sid) {
 		return fmt.Errorf("Session %s does not belong to Job %s", sid, id)
 	}

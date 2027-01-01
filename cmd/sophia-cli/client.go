@@ -525,7 +525,7 @@ func (c *client) verifyWeChatOutbox(ctx context.Context) error {
 }
 
 func (c *client) getWeChatOutbox(ctx context.Context, taskID string) (*model.WeChatOutboxResultResponse, error) {
-	raw, err := c.do(ctx, http.MethodGet, "/api/v1/wechat/outbox/"+taskID, nil)
+	raw, err := c.do(ctx, http.MethodGet, "/api/v1/wechat/outbox/"+url.PathEscape(taskID), nil)
 	if err != nil {
 		return nil, err
 	}

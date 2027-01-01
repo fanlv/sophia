@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ Usage:
 
 Commands:
   send       Push a text message to WeChat user(s) through the backend
+  status     Show the current delivery status of an outbox task
   accounts   List the logged-in iLink account(s) (IDs for send --user)
 
 Run "sophia-cli wechat <command> -h" for command-specific flags.
@@ -35,6 +37,8 @@ func runWeChatGroup(args []string) error {
 	switch cmd {
 	case "send":
 		return cmdWeChatSend(rest)
+	case "status":
+		return cmdWeChatStatus(rest)
 	case "accounts":
 		return cmdWeChatAccounts(rest)
 	case "-h", "--help", "help":
@@ -44,6 +48,23 @@ func runWeChatGroup(args []string) error {
 		fmt.Fprintf(os.Stderr, "unknown wechat command %q\n\n%s", cmd, wechatUsage)
 		return errUsage
 	}
+}
+
+func cmdWeChatStatus(args []string) error {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs.Usage = usageFor("wechat", fs, "status <taskId>", "Show one outbox task's delivery status as JSON.")
+	id, err := parseIDAndFlags(fs, args, "taskId")
+	if err != nil {
+		return err
+	}
+	if id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
+		return fmt.Errorf("invalid WeChat outbox task ID %q", id)
+	}
+	result, err := getWeChatDelivery(context.Background(), newClient(), id)
+	if err != nil {
+		return err
+	}
+	return printJSON(result)
 }
 
 // wechatAccount is one row of GET /api/v1/wechat/accounts.
@@ -107,13 +128,17 @@ func cmdWeChatSend(args []string) error {
 	fs.Var(&users, "user", "iLink user ID to send to; repeatable. Default: the backend's WeChat admin whitelist")
 	file := fs.String("file", "-", `read message content from this file ("-" or empty means stdin)`)
 	idempotencyKey := fs.String("idempotency-key", "", "stable key used to reuse an existing durable outbox task")
-	wait := fs.Bool("wait", true, "wait until every durable outbox task reaches sent")
+	wait := fs.Bool("wait", true, "wait for the durable outbox tasks to reach sent")
+	timeout := fs.Duration("timeout", 5*time.Minute, "maximum delivery wait after enqueueing")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: sophia-cli wechat send [--user <id>]... [--file <path>]\n\nPush a WeChat message through the backend. Content is read from --file, or stdin when --file is omitted or '-'.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlagsNoArgs(fs, args); err != nil {
 		return err
+	}
+	if *wait && *timeout <= 0 {
+		return fmt.Errorf("--timeout must be positive when waiting for delivery")
 	}
 
 	var content []byte
@@ -143,50 +168,82 @@ func cmdWeChatSend(args []string) error {
 		return err
 	}
 
-	if !*wait {
-		for _, result := range resp.Results {
-			fmt.Printf("%s\tqueued\ttask=%s (%d/%d chunk(s))\n",
-				result.ToUserID, result.TaskID, result.Chunks, result.TotalChunks)
+	if len(resp.Results) == 0 {
+		return fmt.Errorf("backend returned no WeChat outbox tasks")
+	}
+	pending := make(map[string]model.WeChatSendResult, len(resp.Results))
+	for _, result := range resp.Results {
+		if result.TaskID == "" {
+			return fmt.Errorf("backend returned empty outbox task id for %s", result.ToUserID)
 		}
+		printWeChatDelivery(result)
+		if result.Status != model.WeChatOutboxStatusSent {
+			pending[result.TaskID] = result
+		}
+	}
+	if !*wait || len(pending) == 0 {
 		return nil
 	}
 
-	pending := make(map[string]model.WeChatSendResult, len(resp.Results))
-	for _, r := range resp.Results {
-		if r.TaskID == "" {
-			return fmt.Errorf("backend returned empty outbox task id for %s", r.ToUserID)
-		}
-		pending[r.TaskID] = r
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	return waitForWeChatDelivery(ctx, client, pending)
+}
 
-	lastDisplay := make(map[string]string, len(pending))
+func waitForWeChatDelivery(ctx context.Context, client *client, pending map[string]model.WeChatSendResult) error {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
 	for len(pending) > 0 {
-		for taskID := range pending {
-			statusResp, err := client.getWeChatOutbox(context.Background(), taskID)
+		for taskID, previous := range pending {
+			current, err := getWeChatDelivery(ctx, client, taskID)
 			if err != nil {
-				return err
+				return wechatDeliveryWaitError(pending, err)
 			}
-			if statusResp.Result == nil {
-				return fmt.Errorf("backend returned empty outbox result for task %s", taskID)
-			}
-			current := *statusResp.Result
-			display := fmt.Sprintf("%s %d/%d %s", current.Status, current.Chunks, current.TotalChunks, current.Error)
-			if lastDisplay[taskID] != display {
-				fmt.Printf("%s\t%s\ttask=%s (%d/%d chunk(s))",
-					current.ToUserID, current.Status, current.TaskID, current.Chunks, current.TotalChunks)
-				if current.Error != "" {
-					fmt.Printf("\t%s", current.Error)
-				}
-				fmt.Println()
-				lastDisplay[taskID] = display
+			if current != previous {
+				printWeChatDelivery(current)
 			}
 			if current.Status == model.WeChatOutboxStatusSent {
 				delete(pending, taskID)
+			} else {
+				pending[taskID] = current
 			}
 		}
 		if len(pending) > 0 {
-			time.Sleep(5 * time.Second)
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				return wechatDeliveryWaitError(pending, ctx.Err())
+			}
 		}
 	}
 	return nil
+}
+
+func getWeChatDelivery(ctx context.Context, client *client, taskID string) (model.WeChatSendResult, error) {
+	response, err := client.getWeChatOutbox(ctx, taskID)
+	if err != nil {
+		return model.WeChatSendResult{}, err
+	}
+	if response.Result == nil || response.Result.TaskID != taskID {
+		return model.WeChatSendResult{}, fmt.Errorf("backend did not return a delivery result for outbox task %s", taskID)
+	}
+	return *response.Result, nil
+}
+
+func printWeChatDelivery(result model.WeChatSendResult) {
+	fmt.Printf("%s\t%s\ttask=%s (%d/%d chunk(s))",
+		result.ToUserID, result.Status, result.TaskID, result.Chunks, result.TotalChunks)
+	if result.Error != "" {
+		fmt.Printf("\t%s", result.Error)
+	}
+	fmt.Println()
+}
+
+func wechatDeliveryWaitError(pending map[string]model.WeChatSendResult, err error) error {
+	tasks := make([]string, 0, len(pending))
+	for id := range pending {
+		tasks = append(tasks, id)
+	}
+	slices.Sort(tasks)
+	return fmt.Errorf("WeChat delivery wait ended with pending outbox tasks %s: %w", strings.Join(tasks, ", "), err)
 }

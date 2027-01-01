@@ -33,7 +33,7 @@ Sophia 可运行在个人电脑或其他可信主机上。账号通过角色访�
   批注和分享。Web 和 iOS 可查看推送归档，也可接入飞书/Lark、个人微信，或用 Shell 完成 Hook 通知外部系统。
 - **用量与设置**。按时间范围查看 Token、轮次、耗时、工具调用和缓存命中率。支持账号角色、两步验证以及
   Web 界面主题和字体设置。
-- **CLI 与项目 Skill**。通过 `sophia-cli` 管理任务、工作流、定时器和通知，或用 SSH 连接已配对的主机。
+- **CLI 与项目 Skill**。通过 `sophia-cli` 管理任务、工作流、定时器、通知和设置，或用 SSH 连接已配对的主机。
 
 ## 界面预览
 
@@ -449,6 +449,7 @@ make install-project-tools
 - `sophia-notify` 用于推送通知和运行结果，默认发 APNs，用户指定微信时通过 iLink 发送。
 - `sophia-job` 用于新建和继续对话、等待指定轮次、读取 Session 历史，以及管理 Job 和队列。
 - `sophia-ssh` 用于登录 Sophia 的远端执行环境和运行 SSH 命令。
+- `sophia-settings` 用于通过当前登录会话查看和修改 Sophia 设置。
 
 CLI 还可以列出 Agent 和已安装的 AI 提供商。只安装一套项目 Skill 时，显式指定其名称。
 
@@ -456,7 +457,17 @@ CLI 还可以列出 Agent 和已安装的 AI 提供商。只安装一套项目 S
 make install-skill SKILL_NAME=sophia-workflow
 ```
 
-同一命令也接受 `sophia-schedule`、`sophia-notify`、`sophia-job` 和 `sophia-ssh`。
+用 `make check-project-skills` 对比已安装的 Skill 与当前仓库。更新前，安装器会将本地改过的副本备份到 `~/.local/state/sophia/skill-backups`。SSH 机器别名和账号约定可放在 `~/.config/sophia/ssh-hosts.md`。
+
+### 管理设置
+
+```bash
+sophia-cli settings list
+sophia-cli settings get general
+printf '%s\n' '{"file_link_origin":"https://sophia.example.com"}' | sophia-cli settings set general --file -
+```
+
+查看命令覆盖范围、对应接口和 JSON 字段。 [设置接口与写入格式](skill/settings/references/settings.md)
 
 ### 连接远端环境 SSH
 

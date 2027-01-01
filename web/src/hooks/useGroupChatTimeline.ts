@@ -30,6 +30,7 @@ export interface GroupChatReadOptions {
 type ReadPage = (options: GroupChatReadOptions) => Promise<GroupChatPage>;
 type History = { live: GroupChatPage[]; browsing?: GroupChatPage[]; locatedMessage?: GroupMessage; cached?: boolean };
 type WindowStart = { id: string; earlierRows: number };
+type TimelineJump = { id: string; highlight: boolean };
 
 const PAGE_ROWS = 80;
 const MAX_PAGES_AT_EDGE = 3;
@@ -187,7 +188,8 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
   const viewportHeight = useRef(0);
   const edgeSnapshot = useRef(INITIAL_EDGES);
   const pendingAnchor = useRef<TimelineAnchor>(undefined);
-  const pendingJump = useRef<string>(undefined);
+  const pendingJump = useRef<TimelineJump>(undefined);
+  const jumpHighlight = useRef<Animation>(undefined);
   const connection = useRef<AbortController>(null);
   const earlierRequest = useRef<AbortController>(null);
   const polledHead = useRef<GroupChatPage>(undefined);
@@ -255,6 +257,8 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       connection.current = null;
       cancelEarlier();
       pendingJump.current = undefined;
+      jumpHighlight.current?.cancel();
+      jumpHighlight.current = undefined;
     };
   }, [active, canRead, cancelEarlier]);
 
@@ -438,10 +442,21 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     }
   }, [beginBrowsing]);
 
-  const centerRow = useCallback((node: HTMLElement, row: HTMLElement) => {
+  const centerRow = useCallback((node: HTMLElement, row: HTMLElement, highlight = false) => {
     focusTimelineRow(node, row);
     scrollTop.current = node.scrollTop;
     measure(node);
+    jumpHighlight.current?.cancel();
+    const animation = highlight ? row.animate?.([
+      { backgroundColor: 'color-mix(in srgb, var(--accent) 28%, transparent)' },
+      { backgroundColor: 'transparent' },
+    ], 1200) : undefined;
+    jumpHighlight.current = animation;
+    if (animation) {
+      animation.onfinish = () => {
+        if (jumpHighlight.current === animation) jumpHighlight.current = undefined;
+      };
+    }
   }, [measure]);
 
   useLayoutEffect(() => {
@@ -449,11 +464,11 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     if (!active || !node) return;
     const anchor = pendingAnchor.current;
     pendingAnchor.current = undefined;
-    const jumpID = pendingJump.current;
+    const jump = pendingJump.current;
     pendingJump.current = undefined;
-    const jump = jumpID && document.getElementById(jumpID);
-    if (jump) {
-      centerRow(node, jump);
+    const target = jump && document.getElementById(jump.id);
+    if (target) {
+      centerRow(node, target, jump?.highlight);
     } else if (anchor?.element.isConnected) {
       const bounds = anchor.element.getBoundingClientRect();
       const top = anchor.reveal ? Math.max(0, Math.min(anchor.top, node.clientHeight - bounds.height)) : anchor.top;
@@ -500,14 +515,18 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     measure(node, next);
   }, [beginBrowsing, follow, measure, reconcileResize]);
 
-  const jumpToRow = useCallback((row: GroupMessage, snapshot?: GroupChatPage[], locatedMessage?: GroupMessage) => {
+  const jumpToRow = useCallback((row: GroupMessage, options?: {
+    snapshot: GroupChatPage[];
+    locatedMessage?: GroupMessage;
+    highlight: boolean;
+  }) => {
     locateGeneration.current++;
     cancelEarlier();
     const id = groupChatRowID(row);
-    if (snapshot) {
+    if (options) {
       reading.current = true;
-      pendingJump.current = id;
-      setHistory(previous => ({ ...previous, browsing: snapshot, locatedMessage }));
+      pendingJump.current = { id, highlight: options.highlight };
+      setHistory(previous => ({ ...previous, browsing: options.snapshot, locatedMessage: options.locatedMessage }));
       setWindowStart({ id, earlierRows: PAGE_ROWS - 1 });
       return;
     }
@@ -517,7 +536,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     if (node && element) {
       centerRow(node, element);
     } else {
-      pendingJump.current = id;
+      pendingJump.current = { id, highlight: false };
       setWindowStart({ id, earlierRows: 0 });
     }
   }, [beginBrowsing, cancelEarlier, centerRow]);
@@ -526,6 +545,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     const signal = connection.current?.signal;
     if (!signal) return;
     const generation = ++locateGeneration.current;
+    const highlight = session.completionVersion == null;
     const matches = (row: GroupMessage) => row.jobId === session.jobId && row.sessionId === session.sessionId
       && row.role === MessageRoleEnum.ASSISTANT && row.state === 'streaming';
     const liveReply = () => session.completionVersion ? undefined
@@ -534,7 +554,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
     try {
       const row = liveReply();
       if (row) {
-        jumpToRow(row, livePages.current);
+        jumpToRow(row, { snapshot: livePages.current, highlight });
         return true;
       }
       const page = await readPage({ session, signal });
@@ -543,7 +563,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
       const located = session.completionVersion ? page.locatedMessage : page.messages.find(matches);
       const target = latest ?? located;
       if (!target) return false;
-      jumpToRow(target, livePages.current, latest ? undefined : located);
+      jumpToRow(target, { snapshot: livePages.current, locatedMessage: latest ? undefined : located, highlight });
       return true;
     } catch (error) {
       if (!signal.aborted && generation === locateGeneration.current) throw error;

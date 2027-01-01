@@ -269,6 +269,12 @@ for (const outsideHead of [false, true]) {
     const process = card.getByTestId('reply-process-header')
     const stop = card.getByRole('button', { name: 'Stop', exact: true })
     await expect(card).toBeInViewport()
+    await expect(card).toBeFocused()
+    const restingBackground = 'rgba(0, 0, 0, 0)'
+    await expect(card).not.toHaveCSS('background-color', restingBackground)
+    await expect(card).toHaveCSS('background-color', restingBackground)
+    await running.getByRole('button', { name: session.title }).click()
+    await expect(card).not.toHaveCSS('background-color', restingBackground)
     await expect(process).toHaveAttribute('data-active', 'true')
     await process.click()
     await expect(card.locator('[data-tool-status="processing"]')).toHaveCount(1)

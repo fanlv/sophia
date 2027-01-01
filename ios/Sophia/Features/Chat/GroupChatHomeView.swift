@@ -62,6 +62,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var timelineTracking = TimelineTracking()
     @State private var pendingScroll: TimelineScroll?
     @State private var scrollRequests = 0
+    @State private var sessionMessageHighlight: SessionMessageHighlight?
     @State private var navigatorTargetID: String?
     @State private var visibleUserMessageID: String?
     @State private var webDestination: ChatWebDestination?
@@ -94,6 +95,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private static var automaticPageLimit: Int { 3 }
+    private static var sessionHighlightDuration: TimeInterval { 1.2 }
 
     private struct WindowStart {
         let id: String
@@ -109,7 +111,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
 
     private enum TimelineScroll {
         case bottom
-        case row(String, UnitPoint)
+        case row(String, UnitPoint, highlight: Bool = false)
+    }
+
+    private struct SessionMessageHighlight: Equatable {
+        let rowID: String
+        let startedAt = Date()
     }
 
     private struct History {
@@ -816,6 +823,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .onDisappear {
             timelineTracking.locateGeneration &+= 1
             cancelEarlierPage()
+            sessionMessageHighlight = nil
         }
         .onChange(of: model.conversationHomeAccount, initial: true) { _, account in
             guard account != sessionCardsAccount else { return }
@@ -839,6 +847,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             failedHistoryCursor = nil
             timelineTracking.userIsScrolling = false
             timelineTracking.visibleIDs = []
+            sessionMessageHighlight = nil
             navigatorTargetID = nil
             visibleUserMessageID = nil
             updateSessionCards([])
@@ -912,8 +921,18 @@ struct GroupChatHomeView<HomeActions: View>: View {
                             }
                             .equatable()
                             .id(row.id)
-                            .background(navigatorTargetID == row.id ? SophiaTheme.accent.opacity(0.12) : .clear,
-                                        in: .rect(cornerRadius: 8))
+                            .background {
+                                if let sessionMessageHighlight, sessionMessageHighlight.rowID == row.id {
+                                    TimelineView(.animation) { frame in
+                                        let elapsed = frame.date.timeIntervalSince(sessionMessageHighlight.startedAt)
+                                        let progress = min(1, max(0, elapsed / Self.sessionHighlightDuration))
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(SophiaTheme.accent.opacity(0.28 * (1 - progress)))
+                                    }
+                                } else if navigatorTargetID == row.id {
+                                    RoundedRectangle(cornerRadius: 8).fill(SophiaTheme.accent.opacity(0.12))
+                                }
+                            }
                         }
                         ForEach(previews) { message in
                             if compactMessages {
@@ -991,6 +1010,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             .onChange(of: scrollRequests) { _, _ in
                 restoreTimelineScroll(reader)
+            }
+            .task(id: sessionMessageHighlight) { [sessionMessageHighlight] in
+                guard let sessionMessageHighlight else { return }
+                do { try await Task.sleep(for: .seconds(Self.sessionHighlightDuration)) }
+                catch { return }
+                if self.sessionMessageHighlight == sessionMessageHighlight {
+                    self.sessionMessageHighlight = nil
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 guard loadContext.active, isFollowing, !timelineTracking.userIsScrolling, pendingScroll == nil else { return }
@@ -2022,7 +2049,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             isFollowing = false
             history = History(pages: livePages, locatedMessage: latest == nil ? locatedMessage : nil)
             windowStart = WindowStart(id: row.id, earlierRows: groupChatPageRows - 1)
-            requestTimelineScroll(.row(row.id, .top))
+            requestTimelineScroll(.row(row.id, .top, highlight: !ended))
         } catch {
             if !Task.isCancelled, loadContext == context, generation == timelineTracking.locateGeneration {
                 model.present(error)
@@ -2137,7 +2164,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         withTransaction(Transaction(animation: nil)) {
             switch pendingScroll {
             case .bottom: reader.scrollTo("group-chat-bottom", anchor: .bottom)
-            case .row(let id, let alignment): reader.scrollTo(id, anchor: alignment)
+            case .row(let id, let alignment, let highlight):
+                reader.scrollTo(id, anchor: alignment)
+                if highlight { sessionMessageHighlight = SessionMessageHighlight(rowID: id) }
             }
         }
     }

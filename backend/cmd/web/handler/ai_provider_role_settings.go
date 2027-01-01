@@ -86,18 +86,35 @@ func agentRoleSettingsResponse(settings *model.Settings) model.AgentRoleSettings
 }
 
 func (h *Handler) SaveAIProviderEnvVars(ctx context.Context, c *app.RequestContext) {
-	aiProviderID := strings.TrimSpace(c.Param("aiProviderId"))
-	if aiProviderID == "" {
-		httputil.BadRequest(c, "aiProviderId is required")
-		return
-	}
 	var req model.AIProviderEnvSaveRequest
 	if err := c.BindJSON(&req); err != nil {
 		httputil.BadRequest(c, "invalid request: "+err.Error())
 		return
 	}
+	h.updateAIProviderEnvVars(ctx, c, "save-environment", req, func(id string) (int64, bool, error) {
+		return h.settingsService.SaveACPEnvVars(id, req.Entries)
+	})
+}
+
+func (h *Handler) PatchAIProviderEnvVar(ctx context.Context, c *app.RequestContext) {
+	var req model.AIProviderEnvPatchRequest
+	if err := c.BindJSON(&req); err != nil {
+		httputil.BadRequest(c, "invalid request: "+err.Error())
+		return
+	}
+	h.updateAIProviderEnvVars(ctx, c, "patch-environment", req, func(id string) (int64, bool, error) {
+		return h.settingsService.PatchACPEnvVar(id, req)
+	})
+}
+
+func (h *Handler) updateAIProviderEnvVars(ctx context.Context, c *app.RequestContext, query string, input any, save func(string) (int64, bool, error)) {
+	aiProviderID := strings.TrimSpace(c.Param("aiProviderId"))
+	if aiProviderID == "" {
+		httputil.BadRequest(c, "aiProviderId is required")
+		return
+	}
 	if env := remoteProviderEnvironment(c); env != "" {
-		h.saveRemoteProviderEnvironment(ctx, c, env, aiProviderID, "save-environment", req)
+		h.saveRemoteProviderEnvironment(ctx, c, env, aiProviderID, query, input)
 		return
 	}
 	releaseManagement, err := customAIProviderManagement.reserve("save-environment", aiProviderID, nil)
@@ -111,7 +128,7 @@ func (h *Handler) SaveAIProviderEnvVars(ctx context.Context, c *app.RequestConte
 		return
 	}
 	defer release()
-	version, changed, err := h.settingsService.SaveACPEnvVars(aiProviderID, req.Entries)
+	version, changed, err := save(aiProviderID)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
 		return

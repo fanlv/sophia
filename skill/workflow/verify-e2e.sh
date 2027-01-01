@@ -1,57 +1,57 @@
 #!/usr/bin/env bash
-# End-to-end verification for the sophia-workflow skill.
-#
-# PREREQUISITE: the backend must be running the FRESHLY BUILT binary (the one
-# with the `type` field). Restart it first:  make web
-#
-# Usage:
-#   sophia-cli auth login --username <user>
-#   bash skill/workflow/verify-e2e.sh
-set -uo pipefail
+# Check Graph workflow validation and CRUD against a disposable Sophia backend.
+# Set SOPHIA_BASE_URL and log in to that test instance before running this script.
+set -euo pipefail
 
+: "${SOPHIA_BASE_URL:?Set SOPHIA_BASE_URL to an isolated test backend}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The CLI is `sophia-cli`; all workflow operations live under its `workflow`
-# command group. qwf() invokes that group with the locally built binary.
 CLI="$SCRIPT_DIR/bin/sophia-cli"
-qwf() { "$CLI" workflow "$@"; }
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+if [[ ! -x "$CLI" ]]; then
+    CLI=sophia-cli
+fi
+workflow() { "$CLI" workflow "$@"; }
 
-pass() { echo "  PASS: $1"; }
-fail() { echo "  FAIL: $1"; exit 1; }
+workflow_id=""
+cleanup() {
+    if [[ -n "$workflow_id" ]]; then
+        workflow delete "$workflow_id" || true
+    fi
+}
+trap cleanup EXIT
 
-MINIMAL='{"nodes":[{"id":"start_1","type":"start"},{"id":"shell_1","type":"shell","config":{"script":"echo hi"}},{"id":"end_1","type":"end"}],"edges":[{"id":"e1","sourceNodeId":"start_1","targetNodeId":"shell_1","sourcePort":"default"},{"id":"e2","sourceNodeId":"shell_1","targetNodeId":"end_1","sourcePort":"default"}]}'
-BAD='{"nodes":[{"id":"start_1","type":"start"},{"id":"end_1","type":"end"}],"edges":[{"id":"e1","sourceNodeId":"start_1","targetNodeId":"end_1","sourcePort":"default"}]}'
+minimal='{"nodes":[{"id":"start","type":"start"},{"id":"shell","type":"shell","config":{"script":"echo hi"}},{"id":"end","type":"end"}],"edges":[{"id":"e1","sourceNodeId":"start","targetNodeId":"shell"},{"id":"e2","sourceNodeId":"shell","targetNodeId":"end"}]}'
+invalid='{"nodes":[{"id":"start","type":"start"},{"id":"end","type":"end"}],"edges":[{"id":"e1","sourceNodeId":"start","targetNodeId":"end"}]}'
 
-echo "[1] validate: minimal config should be valid"
-echo "$MINIMAL" | qwf validate >/dev/null 2>&1 && pass "minimal valid" || fail "minimal should validate"
+printf '%s\n' "$minimal" | workflow validate
+if validation_error="$(printf '%s\n' "$invalid" | workflow validate 2>&1)"; then
+    echo "Expected the graph with no business nodes to fail validation" >&2
+    exit 1
+fi
+printf '%s\n' "$validation_error" >&2
+[[ "$validation_error" == 'error: invalid config:'* ]] || exit 1
 
-echo "[2] validate: pure start->end should be invalid"
-echo "$BAD" | qwf validate >/dev/null 2>&1 && fail "pure start->end should be rejected" || pass "invalid config rejected"
+created="$(printf '%s\n' "$minimal" | workflow create --name "Workflow CLI smoke test $$")"
+workflow_id="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])' <<< "$created")"
+python3 -c 'import json, sys; assert json.load(sys.stdin)["type"] == "cli"' <<< "$created"
 
-echo "[3] create: makes a type=cli workflow"
-OUT="$(echo "$MINIMAL" | qwf create --name "ZZ-e2e-$$" 2>/dev/null)"
-ID="$(echo "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")"
-TYPE="$(echo "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin)['type'])")"
-[ -n "$ID" ] || fail "create returned no id"
-[ "$TYPE" = "cli" ] && pass "created $ID type=cli" || fail "expected type=cli, got '$TYPE'"
+check_library() {
+    workflow list --type "$1" --json | python3 -c '
+import json, sys
+found = any(workflow["id"] == sys.argv[1] for workflow in json.load(sys.stdin))
+if found != (sys.argv[2] == "present"):
+    sys.exit(f"Workflow {sys.argv[1]} was expected to be {sys.argv[2]} in the {sys.argv[3]} library")
+' "$workflow_id" "$2" "$1"
+}
+check_library cli present
+check_library user absent
 
-echo "[4] list --type cli: includes the new workflow"
-qwf list --type cli 2>/dev/null | grep -q "$ID" && pass "appears in CLI-managed list" || fail "missing from AI Provider list"
+renamed="Workflow CLI smoke test $$ renamed"
+workflow update "$workflow_id" --name "$renamed" | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["name"] == sys.argv[1]
+' "$renamed"
 
-echo "[5] list --type user: must NOT include it"
-qwf list --type user 2>/dev/null | grep -q "$ID" && fail "CLI-managed workflow appeared into user list" || pass "not in user list"
-
-echo "[6] update: rename succeeds on AI Provider workflow"
-qwf update "$ID" --name "ZZ-e2e-$$-renamed" >/dev/null 2>&1 && pass "update accepted" || fail "update should succeed"
-
-echo "[7] delete: removes the AI Provider workflow"
-qwf delete "$ID" >/dev/null 2>&1 && pass "delete accepted" || fail "delete should succeed"
-qwf list --type all 2>/dev/null | grep -q "$ID" && fail "still listed after delete" || pass "gone after delete"
-
-echo
-echo "ALL CHECKS PASSED"
-echo
-echo "NOTE: the user-library read-only guard is best checked manually:"
-echo "  1) create a workflow in the Web UI (it will be type=user)"
-echo "  2) run: $CLI workflow delete <that-id>   ->  must refuse with a 'user library' error"
+workflow delete "$workflow_id"
+check_library all absent
+workflow_id=""
+echo "Workflow CLI validation and CRUD passed."

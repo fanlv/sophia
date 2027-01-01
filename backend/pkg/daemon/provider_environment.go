@@ -61,7 +61,7 @@ func (s *providerState) proxyBinding(id string) model.AIProviderProxyBinding {
 	return binding
 }
 
-func (s *providerState) saveEnvironmentSettings(id string, entries []model.ACPEnvVarEntry, bound *bool) (model.AIProviderEnvSaveResponse, error) {
+func (s *providerState) saveEnvironmentSettings(id string, update func([]model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error), bound *bool) (model.AIProviderEnvSaveResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current := s.config[id]
@@ -80,11 +80,10 @@ func (s *providerState) saveEnvironmentSettings(id string, entries []model.ACPEn
 		}
 		next.ManagedProxy = *bound
 	} else {
-		nextEntries = model.NormalizeACPEnvEntries(entries)
-		for _, entry := range nextEntries {
-			if strings.ContainsAny(entry.Key, "=\x00") || strings.ContainsRune(entry.Value, 0) {
-				return model.AIProviderEnvSaveResponse{}, invalidProviderRequest(fmt.Errorf("invalid Provider environment variable %q", entry.Key))
-			}
+		var err error
+		nextEntries, err = update(currentEntries)
+		if err != nil {
+			return model.AIProviderEnvSaveResponse{}, invalidProviderRequest(err)
 		}
 		next.EnvironmentEntries, next.Environment, next.Proxy = nextEntries, nil, ""
 	}

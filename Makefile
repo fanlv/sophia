@@ -3,7 +3,7 @@
 .PHONY: test test-go test-web lint-web e2e test-ios e2e-ios frontend-test-ready test-web-run lint-web-run e2e-run
 .PHONY: run-cli run-frontend run-backend web web-logs web-stop web-status backend-stop web-watch web-watch-stop web-watch-logs
 .PHONY: autostart-install autostart-uninstall autostart-status
-.PHONY: install-project-tools install-skill install-skill-copy install-skill-list clean
+.PHONY: install-project-tools install-skill install-skill-copy install-skill-list check-project-skills clean
 .PHONY: stage-web activate-web-stage install-skill-cli install-skill-run
 
 # The service scripts derive the default port from the HTTPS opt-in and certificate settings.
@@ -57,11 +57,13 @@ SKILL_NAME ?= sophia-workflow
 SKILL_SOURCE ?= $(CURDIR)/skill
 SKILLS_CLI ?= npx --yes skills
 SKILL_AI_PROVIDERS ?= claude-code codex opencode trae trae-cn
-PROJECT_SKILL_NAMES := sophia-workflow sophia-schedule sophia-notify sophia-job sophia-ssh
+PROJECT_SKILL_NAMES := sophia-workflow sophia-schedule sophia-notify sophia-job sophia-ssh sophia-settings
 # Map legacy Quartet names and the former WeChat skill to their current names.
 INSTALL_SKILL_NAME = $(patsubst sophia-wechat,sophia-notify,$(patsubst quartet-%,sophia-%,$(SKILL_NAME)))
 SKILL_AI_PROVIDER_FLAGS = $(foreach aiProvider,$(SKILL_AI_PROVIDERS),--agent "$(aiProvider)")
 SKILL_COPY_FLAG ?=
+SKILL_BACKUP_DIR ?= $(HOME)/.local/state/sophia/skill-backups
+CHECK_PROJECT_SKILLS = python3 "$(CURDIR)/scripts/check-project-skills.py" --source "$(SKILL_SOURCE)"
 
 help:
 	@printf 'Usage: make <target>\n\n'
@@ -102,6 +104,7 @@ help:
 	@printf '  %-24s %s\n' 'install-skill' 'Build/install sophia-cli and register the skill'
 	@printf '  %-24s %s\n' 'install-skill-copy' 'Install skill files by copying instead of symlinking'
 	@printf '  %-24s %s\n' 'install-skill-cli' 'Build and install sophia-cli to INSTALL_BIN_DIR'
+	@printf '  %-24s %s\n' 'check-project-skills' 'Compare installed project skills with this checkout'
 	@printf '  %-24s %s\n\n' 'install-skill-list' 'List skills under SKILL_SOURCE without installing'
 	@printf 'Cleanup targets:\n'
 	@printf '  %-24s %s\n' 'clean' 'Remove bin/ and static/'
@@ -395,9 +398,10 @@ install-skill: install-skill-cli
 
 # install-project-tools is the one-click setup used by the Web skill settings
 # page. It builds/installs sophia-cli, installs every skill currently shipped
-# under SKILL_SOURCE for every supported AI Provider, then verifies the known Sophia
-# skills are visible in the global skill list.
+# under SKILL_SOURCE for every supported AI Provider, then compares installed
+# skill files with this checkout.
 install-project-tools: install-skill-cli
+	@$(SKILLS_CLI) ls -g --json | $(CHECK_PROJECT_SKILLS) --backup-modified "$(SKILL_BACKUP_DIR)" $(PROJECT_SKILL_NAMES)
 	@printf '==> Installing all Sophia project skills\n'
 	@log="$$(mktemp "$${TMPDIR:-/tmp}/quartet-project-skills-add.XXXXXX")"; \
 	if $(SKILLS_CLI) add "$(SKILL_SOURCE)" -g --all --full-depth >"$$log" 2>&1; then \
@@ -410,7 +414,10 @@ install-project-tools: install-skill-cli
 		rm -f "$$log"; \
 		exit "$$status"; \
 	fi
-	@$(SKILLS_CLI) ls -g --json | python3 -c "import json, sys; expected = set(sys.argv[1:]); items = json.load(sys.stdin); installed = {item.get('name') for item in items}; missing = sorted(expected - installed); sys.exit('error: missing installed project skills: {}'.format(', '.join(missing))) if missing else None; print('[ok] Project skills installed: {}'.format(', '.join(sorted(expected))))" $(PROJECT_SKILL_NAMES)
+	@$(MAKE) --no-print-directory check-project-skills
+
+check-project-skills:
+	@$(SKILLS_CLI) ls -g --json | $(CHECK_PROJECT_SKILLS) $(PROJECT_SKILL_NAMES)
 
 # install-skill-copy installs the skill files by copying them (--copy) instead
 # of symlinking, after installing the CLI.
@@ -437,8 +444,9 @@ install-skill-cli: build-cli
 
 # install-skill-run registers the skill directory with the `skills` CLI for each
 # AI Provider in SKILL_AI_PROVIDERS. On failure the full skills-add log is printed; on
-# success it verifies the skill is listed by `skills ls -g`.
+# success it compares the installed skill files with the source.
 install-skill-run:
+	@$(SKILLS_CLI) ls -g --json | $(CHECK_PROJECT_SKILLS) --backup-modified "$(SKILL_BACKUP_DIR)" "$(INSTALL_SKILL_NAME)"
 	@printf '==> Installing skill %s for AI Providers: %s\n' "$(INSTALL_SKILL_NAME)" "$(SKILL_AI_PROVIDERS)"
 	@log="$$(mktemp "$${TMPDIR:-/tmp}/quartet-skills-add.XXXXXX")"; \
 	if $(SKILLS_CLI) add "$(SKILL_SOURCE)" -g --skill "$(INSTALL_SKILL_NAME)" $(SKILL_AI_PROVIDER_FLAGS) -y --full-depth $(SKILL_COPY_FLAG) >"$$log" 2>&1; then \
@@ -450,9 +458,7 @@ install-skill-run:
 		rm -f "$$log"; \
 		exit "$$status"; \
 	fi
-	@$(SKILLS_CLI) ls -g --json | python3 -c "import json, sys; name = sys.argv[1]; items = json.load(sys.stdin); matches = [item for item in items if item.get('name') == name]; \
-sys.exit('error: {} is not listed by skills ls -g'.format(name)) if not matches else None; \
-item = matches[0]; print('[ok] Skill installed: {}'.format(item.get('path', '(unknown)'))); aiProviders = ', '.join(item.get('aiProviders') or []); print('  AI Providers: {}'.format(aiProviders or '(none)'))" "$(INSTALL_SKILL_NAME)"
+	@$(SKILLS_CLI) ls -g --json | $(CHECK_PROJECT_SKILLS) "$(INSTALL_SKILL_NAME)"
 
 # install-skill-list lists the skills discoverable under SKILL_SOURCE without
 # installing anything (useful to confirm the skill is detected).

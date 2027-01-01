@@ -17,14 +17,16 @@ metadata:
 
 ```sh
 sophia-cli job start --agent '<agent-id>' --ai-provider codex --request-id '<uuid>' --text '说明订单导出的实现'
-sophia-cli job send '<job-id>' --session '<session-id>' --request-id '<uuid>' --text '把涉及的入口列出来'
+sophia-cli job send '<job-id>' --request-id '<uuid>' --text '把涉及的入口列出来'
+sophia-cli job send '<job-id>' --resume-session '<session-id>' --request-id '<uuid>' --text '继续这段对话'
 sophia-cli job wait '<job-id>' --message-id '<client-message-id>' --timeout 30m
 sophia-cli job history '<job-id>' --session '<session-id>' --limit 80
 ```
 
-- `start` 会创建 Job 并发出首条消息。普通 Job 的 `send` 默认使用最新 Session，传入更早的 Session 可提供该次回复的 AI 提供商默认值。给尚无 Session 的 Job 发首条消息时可用 `--ai-provider` 指定提供商。发送多行文本时可把正文传给 stdin 并用 `--text -`。
+- `start` 会创建 Job 并发出首条消息。普通 Job 的 `send` 默认从会话时间线里最近使用的 Session 继续。用 `--resume-session` 继续指定的交互 Session，并采用该 Session 的提供商、模型、执行环境和目录。`--session` 可为普通回复提供 AI 提供商默认值。
+- 给尚无 Session 的 Job 发首条消息时可用 `--ai-provider` 指定提供商。发送多行文本时可把正文传给 stdin 并用 `--text -`。
 - 每次新提交用新的请求 ID。同一次提交的结果未知时，用相同参数和 `--request-id` 重试。受理后保留返回的 `jobId` 和 `clientMessageId`。
-- 用户要求等回复时，用 `wait` 跟踪该 `clientMessageId`。完成后用回执的 `sessionId` 读取历史，定位对应 ID 的用户消息，再取本轮的助手回复。用 `--before` 传入 `page.beforeCursor` 可继续查较早的消息。老回执缺少 Session ID 时可从 `job get` 的会话 ID 查找。
+- 用户要求等回复时，用 `wait` 跟踪该 `clientMessageId`。完成后用回执的 `sessionId` 读取历史，定位对应 ID 的用户消息，再取本轮的助手回复。用 `--before` 传入 `page.beforeCursor` 可继续查较早的消息。`history` 省略 `--session` 时读取时间线中最近使用的对话 Session。图节点历史用 `--session` 指定节点的 Session ID。
 - 等待超时后可以沿用相同的 Job ID 和消息 ID 继续等。若给当前正在执行的 Job 发消息，该消息会在当前轮结束后才有机会出队，此时返回排队状态。
 
 ## 查找和控制 Job

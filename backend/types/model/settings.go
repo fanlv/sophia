@@ -2,6 +2,8 @@ package model
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -39,6 +41,52 @@ func EnabledACPEnvVars(entries []ACPEnvVarEntry) map[string]string {
 
 type AIProviderEnvSaveRequest struct {
 	Entries []ACPEnvVarEntry `json:"entries"`
+}
+
+type AIProviderEnvPatchRequest struct {
+	Key     string  `json:"key"`
+	Value   *string `json:"value,omitempty"`
+	Enabled *bool   `json:"enabled,omitempty"`
+	Remove  bool    `json:"remove,omitempty"`
+}
+
+// Apply edits one variable in a normalized list without changing the input slice.
+func (p AIProviderEnvPatchRequest) Apply(entries []ACPEnvVarEntry) ([]ACPEnvVarEntry, error) {
+	key := strings.TrimSpace(p.Key)
+	if key == "" || strings.ContainsAny(key, "=\x00") {
+		return nil, fmt.Errorf("key must be a valid environment variable name")
+	}
+	index := slices.IndexFunc(entries, func(entry ACPEnvVarEntry) bool { return entry.Key == key })
+	if p.Remove {
+		if p.Value != nil || p.Enabled != nil {
+			return nil, fmt.Errorf("remove cannot be combined with value or enabled")
+		}
+		if index < 0 {
+			return entries, nil
+		}
+		return slices.Delete(slices.Clone(entries), index, index+1), nil
+	}
+	if p.Value == nil && p.Enabled == nil {
+		return nil, fmt.Errorf("provide value, enabled, or remove")
+	}
+	if p.Value != nil && strings.ContainsRune(*p.Value, 0) {
+		return nil, fmt.Errorf("environment variable %q contains a null byte", key)
+	}
+	if index < 0 && p.Value == nil {
+		return nil, fmt.Errorf("value is required to create environment variable %q", key)
+	}
+	next := slices.Clone(entries)
+	if index < 0 {
+		index = len(next)
+		next = append(next, ACPEnvVarEntry{Key: key, Enabled: true})
+	}
+	if p.Value != nil {
+		next[index].Value = *p.Value
+	}
+	if p.Enabled != nil {
+		next[index].Enabled = *p.Enabled
+	}
+	return next, nil
 }
 
 type AIProviderEnvSaveResponse struct {

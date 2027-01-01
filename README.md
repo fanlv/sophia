@@ -51,7 +51,7 @@ under active development, and APIs and local data formats may change.
   cache hit rates by time range. Configure account roles and two-step
   verification, and choose a Web theme and interface font.
 - **CLI and project skills.** Use `sophia-cli` to manage jobs, workflows,
-  schedules, and notifications, or open an SSH session to a paired host.
+  schedules, notifications, and settings, or open an SSH session to a paired host.
 
 ## Screenshots
 
@@ -566,6 +566,7 @@ The command installs `sophia-cli` to `~/.local/bin` by default and registers:
 - `sophia-job` for starting and continuing conversations, waiting for a specific
   reply, reading Session history, and managing Jobs and their queues.
 - `sophia-ssh` for logging into paired execution environments and running SSH commands.
+- `sophia-settings` for reading and updating Sophia settings through the signed-in session.
 
 The CLI also lists Agents and installed AI Providers.
 To install only one project skill, set its name explicitly:
@@ -574,7 +575,17 @@ To install only one project skill, set its name explicitly:
 make install-skill SKILL_NAME=sophia-workflow
 ```
 
-The same command accepts `sophia-schedule`, `sophia-notify`, `sophia-job`, or `sophia-ssh`.
+Run `make check-project-skills` to compare the installed copies against the checkout. The installer backs up local changes to `~/.local/state/sophia/skill-backups` before updating. Keep machine-specific SSH notes in `~/.config/sophia/ssh-hosts.md`.
+
+### Manage settings
+
+```bash
+sophia-cli settings list
+sophia-cli settings get general
+printf '%s\n' '{"file_link_origin":"https://sophia.example.com"}' | sophia-cli settings set general --file -
+```
+
+See the supported settings, API mapping, and JSON fields. [Settings reference](skill/settings/references/settings.md)
 
 ### SSH to an execution environment
 

@@ -83,6 +83,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	registerAIProviderSettingsRoutes(environmentAIProvider, h, permit)
 	environmentAIProvider.GET("/env", permit(auth.PermissionConfigRead), h.GetExecutionEnvironmentAIProviderEnvVars)
 	environmentAIProvider.PUT("/:aiProviderId/env", permit(auth.PermissionConfigWrite), h.SaveAIProviderEnvVars)
+	environmentAIProvider.PATCH("/:aiProviderId/env", permit(auth.PermissionConfigWrite), h.PatchAIProviderEnvVar)
 	environmentAIProvider.GET("/:aiProviderId/proxy", permit(auth.PermissionConfigRead), h.GetAIProviderProxyBinding)
 	environmentAIProvider.PUT("/:aiProviderId/proxy", permit(auth.PermissionConfigWrite), h.SaveAIProviderProxyBinding)
 	conventionDirectories := api.Group("/project-conventions/directories", permit(auth.PermissionFileRead))
@@ -197,6 +198,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	settings.GET("/agent-roles", permit(auth.PermissionConfigRead), h.GetAgentRoles)
 	settings.PUT("/agent-roles", permit(auth.PermissionConfigWrite), h.SaveAgentRoles)
 	settings.PUT("/ai-provider/:aiProviderId/env", permit(auth.PermissionConfigWrite), h.SaveAIProviderEnvVars)
+	settings.PATCH("/ai-provider/:aiProviderId/env", permit(auth.PermissionConfigWrite), h.PatchAIProviderEnvVar)
 	settings.GET("/ai-provider/:aiProviderId/proxy", permit(auth.PermissionConfigRead), h.GetAIProviderProxyBinding)
 	settings.PUT("/ai-provider/:aiProviderId/proxy", permit(auth.PermissionConfigWrite), h.SaveAIProviderProxyBinding)
 

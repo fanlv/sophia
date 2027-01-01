@@ -46,7 +46,7 @@ func readRawInput(path string) ([]byte, error) {
 			return nil, fmt.Errorf("read stdin: %w", err)
 		}
 		if len(strings.TrimSpace(string(raw))) == 0 {
-			return nil, fmt.Errorf("no input on stdin; pass --config-file or pipe JSON")
+			return nil, fmt.Errorf("no input on stdin; pass a file or pipe JSON")
 		}
 		return raw, nil
 	}

@@ -27,6 +27,7 @@ type SettingsService interface {
 	SaveLanguage(language string) error
 	SaveAgentRoles(updates model.AgentRoles) (*model.Settings, error)
 	SaveACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (version int64, changed bool, err error)
+	PatchACPEnvVar(aiProviderID string, patch model.AIProviderEnvPatchRequest) (version int64, changed bool, err error)
 	SaveACPProxyBinding(aiProviderID string, bound bool) (version int64, changed bool, err error)
 	StageACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (int64, error)
 	RestoreACPEnvState(aiProviderID string, expectedVersion int64, entries []model.ACPEnvVarEntry, version int64) error
@@ -205,11 +206,23 @@ func (s *settingsServiceImpl) SaveACPEnvVars(
 	aiProviderID string,
 	entries []model.ACPEnvVarEntry,
 ) (int64, bool, error) {
+	return s.updateACPEnvVars(aiProviderID, func(_ []model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error) {
+		return model.NormalizeACPEnvEntries(entries), nil
+	})
+}
+
+func (s *settingsServiceImpl) PatchACPEnvVar(aiProviderID string, patch model.AIProviderEnvPatchRequest) (int64, bool, error) {
+	return s.updateACPEnvVars(aiProviderID, patch.Apply)
+}
+
+func (s *settingsServiceImpl) updateACPEnvVars(
+	aiProviderID string,
+	update func([]model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error),
+) (int64, bool, error) {
 	aiProviderID = strings.TrimSpace(aiProviderID)
 	if err := s.validateEnvironmentAIProvider(aiProviderID); err != nil {
 		return 0, false, err
 	}
-	next := model.NormalizeACPEnvEntries(entries)
 
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
@@ -225,6 +238,10 @@ func (s *settingsServiceImpl) SaveACPEnvVars(
 		settings.ACPEnvVersions = make(map[string]int64)
 	}
 	current := model.NormalizeACPEnvEntries(settings.ACPEnvVars[aiProviderID])
+	next, err := update(current)
+	if err != nil {
+		return 0, false, err
+	}
 	if slices.Equal(current, next) {
 		return settings.ACPEnvVersions[aiProviderID], false, nil
 	}
