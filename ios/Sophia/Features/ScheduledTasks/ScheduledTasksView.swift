@@ -77,13 +77,11 @@ struct ScheduledTasksView: View {
         .task(id: selection.tab) {
             if selection.tab == .plans { await load() }
         }
-        .sheet(isPresented: $isCreating) {
+        .navigationDestination(isPresented: $isCreating) {
             editor(schedule: nil)
-                .presentationDetents([.large])
-                .sophiaSheetStyle()
         }
-        .sheet(item: $editingSchedule) {
-            editor(schedule: $0)
+        .sheet(item: $editingSchedule) { schedule in
+            NavigationStack { editor(schedule: schedule) }
                 .presentationDetents([.large])
                 .sophiaSheetStyle()
         }
@@ -238,7 +236,9 @@ struct ScheduledTasksView: View {
             warnings: warnings,
             environments: environments,
             agents: model.agents,
+            canReadWorkflows: model.can("workflow.read"),
             canExecute: canExecute,
+            onPlanPreview: { plan in try await model.apiClient().previewSchedulePlan(plan) },
             onPreview: { request in try await model.apiClient().previewSchedule(id: schedule?.id, body: request) },
             onSave: { request in try await save(schedule, request: request) }
         )
@@ -496,20 +496,27 @@ private struct TimerJobButton: View {
     let isOpening: Bool
     let label: Text
     let identifier: String
+    var showsTitle = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Group {
-                if isOpening {
-                    ProgressView().controlSize(.small).tint(SophiaTheme.accentDeep)
+                if showsTitle {
+                    label
                 } else {
                     Image(systemName: "arrow.up.right")
-                        .font(.sophia(.detail, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.accentDeep)
                 }
             }
-            .frame(width: 44, height: 44)
+            .font(.sophia(.detail, weight: showsTitle ? .regular : .semibold))
+            .foregroundStyle(SophiaTheme.accentDeep)
+            .opacity(isOpening ? 0 : 1)
+            .overlay {
+                if isOpening {
+                    ProgressView().controlSize(.small).tint(SophiaTheme.accentDeep)
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44, alignment: showsTitle ? .leading : .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -745,12 +752,23 @@ private struct ScheduleActionsSheet: View {
 
 private struct ScheduleEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
+    private static let frequencies = [
+        SophiaChoice(id: "0 * * * *", title: "每小时"),
+        SophiaChoice(id: "0 9 * * *", title: "每天 09:00"),
+        SophiaChoice(id: "0 9 * * 1", title: "每周一 09:00"),
+        SophiaChoice(id: "", title: "自定义 Cron"),
+    ]
+
     let schedule: ScheduleInfo?
     let workflows: [GraphWorkflowSummary]
     let warnings: [GraphWorkflowWarning]
     let environments: [ExecutionEnvironmentInfo]
     let agents: [AgentSummary]
+    let canReadWorkflows: Bool
     let canExecute: (String?) -> Bool
+    let onPlanPreview: (SchedulePlanQuery) async throws -> SchedulePlanPreview
     let onPreview: (ScheduleMutationRequest) async throws -> ScheduleInfo
     let onSave: (ScheduleMutationRequest) async throws -> Void
 
@@ -774,6 +792,9 @@ private struct ScheduleEditorView: View {
     @State private var isSaving = false
     @State private var error: PresentedError?
     @State private var picker: SchedulePickerTarget?
+    @State private var backendTimeZone: String?
+    @State private var planPreview: (query: SchedulePlanQuery, value: SchedulePlanPreview)?
+    @State private var planError: (query: SchedulePlanQuery, error: PresentedError)?
 
     init(
         schedule: ScheduleInfo?,
@@ -781,7 +802,9 @@ private struct ScheduleEditorView: View {
         warnings: [GraphWorkflowWarning],
         environments: [ExecutionEnvironmentInfo],
         agents: [AgentSummary],
+        canReadWorkflows: Bool,
         canExecute: @escaping (String?) -> Bool,
+        onPlanPreview: @escaping (SchedulePlanQuery) async throws -> SchedulePlanPreview,
         onPreview: @escaping (ScheduleMutationRequest) async throws -> ScheduleInfo,
         onSave: @escaping (ScheduleMutationRequest) async throws -> Void
     ) {
@@ -790,14 +813,16 @@ private struct ScheduleEditorView: View {
         self.warnings = warnings
         self.environments = environments
         self.agents = agents
+        self.canReadWorkflows = canReadWorkflows
         self.canExecute = canExecute
+        self.onPlanPreview = onPlanPreview
         self.onPreview = onPreview
         self.onSave = onSave
         _name = State(initialValue: schedule?.name ?? "")
         let initialCron = schedule?.cronExpr.isEmpty == false ? schedule?.cronExpr ?? "0 9 * * *" : "0 9 * * *"
         _cronExpr = State(initialValue: initialCron)
-        _frequency = State(initialValue: ["0 * * * *", "0 9 * * *", "0 9 * * 1"].contains(initialCron) ? initialCron : "")
-        _enabled = State(initialValue: schedule?.enabled ?? true)
+        _frequency = State(initialValue: Self.frequencies.contains { $0.id == initialCron } ? initialCron : "")
+        _enabled = State(initialValue: schedule?.enabled ?? canExecute("graph"))
         _graphWorkflowId = State(initialValue: schedule?.graphWorkflowId ?? "")
         _kind = State(initialValue: schedule?.kind ?? "graph")
         _prompt = State(initialValue: schedule?.prompt ?? "")
@@ -812,165 +837,346 @@ private struct ScheduleEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    if let preview {
-                        editorCard("确认执行配置", systemImage: "checkmark.circle") {
-                            Text(preview.name)
-                            Text(preview.prompt ?? [selectedWorkflow?.name ?? preview.graphWorkflowId, preview.workflowVersion].compactMap { $0 }.joined(separator: " · "))
-                            Text([
-                                environmentName(preview.environmentId), agentName(preview.agentId), preview.workdir, preview.aiProviderId,
-                                AIProviderConfigurationDisplay.modelLabel(preview.modelId)
-                            ].compactMap { $0 }.joined(separator: " · "))
-                            if let revision = preview.providerRevision { Text(revision) }
-                            Text([timerPlan(preview), preview.timeZone, preview.endDate].compactMap { $0 }.joined(separator: " · "))
-                            LabeledContent("最大并发", value: String(preview.maxConcurrent ?? 1))
-                            LabeledContent("最大执行次数", value: String(preview.maxRuns ?? 0))
-                            if preview.kind == "prompt" { LabeledContent("运行超时", value: String(preview.timeout ?? 0)) }
-                            Button("返回编辑") { self.preview = nil; pendingRequest = nil }
-                                .accessibilityIdentifier("schedule-back-to-edit")
-                        }
-                    } else {
-                        editorCard("任务", systemImage: "calendar.badge.clock") {
-                            editorTextField("任务名称", text: $name, identifier: "schedule-name")
-                            SophiaSegmentedPicker(title: Text("执行类型"), selection: $kind, options: [
-                                .init("graph", Text("Graph Workflow"), identifier: "schedule-kind-graph"),
-                                .init("prompt", Text("Prompt"), identifier: "schedule-kind-prompt"),
-                            ])
-                            .accessibilityIdentifier("schedule-kind")
-                            if kind == "graph" {
-                                selectionField(title: "Graph Workflow", value: workflows.first { $0.id == graphWorkflowId }?.name ?? graphWorkflowId,
-                                               identifier: "schedule-workflow-picker") { picker = .workflow }
-                            } else {
-                                selectionField(title: "Agent", value: agentName(agentId) ?? agentId,
-                                               identifier: "schedule-agent-picker") { picker = .agent }
-                                TextField("Prompt", text: $prompt, axis: .vertical)
-                                    .font(.sophia(.control))
-                                    .padding(12)
-                                    .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
-                                    .accessibilityIdentifier("schedule-prompt")
-                            }
-                            cardDivider
-                            Toggle("在本机启用", isOn: $enabled)
-                                .font(.sophia(.control, weight: .medium))
-                                .foregroundStyle(SophiaTheme.primaryText)
-                                .toggleStyle(SophiaCheckmarkToggleStyle())
-                                .disabled(!canExecute(kind) && schedule?.enabled != true)
-                                .accessibilityIdentifier("schedule-enabled")
-                        }
-
-                        editorCard("执行计划", systemImage: "clock") {
-                            SophiaSegmentedPicker(title: Text("执行计划"), selection: $single, options: [
-                                .init(false, Text("重复"), identifier: "schedule-timing-repeat"),
-                                .init(true, Text("单次"), identifier: "schedule-timing-single"),
-                            ])
-                            .accessibilityIdentifier("schedule-timing")
-                            editorTextField("时区（留空使用后端默认）", text: $timeZone, identifier: "schedule-time-zone")
-                            if single {
-                                SophiaDateFieldPair {
-                                    SophiaCalendarDateField(
-                                        title: "计划日期",
-                                        selection: $runAt,
-                                        identifier: "schedule-once",
-                                        timeZone: scheduleTimeZone
-                                    )
-                                    SophiaTimeField(title: "计划时间", selection: $runAt, identifier: "schedule-once-time")
-                                        .environment(\.timeZone, scheduleTimeZone)
-                                }
-                            } else {
-                                Picker("重复频率", selection: $frequency) {
-                                    Text("每小时").tag("0 * * * *")
-                                    Text("每天 09:00").tag("0 9 * * *")
-                                    Text("每周一 09:00").tag("0 9 * * 1")
-                                    Text("自定义 Cron").tag("")
-                                }
-                                .font(.sophia(.control))
-                                .accessibilityIdentifier("schedule-frequency")
-                                if frequency.isEmpty {
-                                    editorTextField("Cron 表达式", text: $cronExpr, identifier: "schedule-cron", monospaced: true)
-                                }
-                                SophiaCalendarDateField(
-                                    title: "结束日期",
-                                    value: $endDate,
-                                    identifier: "schedule-end-date",
-                                    timeZone: scheduleTimeZone
-                                )
-                                editorTextField("最大执行次数", text: $maxRuns, identifier: "schedule-max-runs")
-                            }
-                        }
-
-                        editorCard("执行策略", systemImage: "slider.horizontal.3") {
-                            strategyControl(title: "最大并发", detail: "允许同时运行的任务数",
-                                            valueText: "\(maxConcurrent)", value: $maxConcurrent, range: 1...32,
-                                            identifier: "schedule-max-concurrent")
-                            if kind == "prompt" {
-                                cardDivider
-                                strategyControl(title: "运行超时", detail: "设为 0 时不限制运行时间",
-                                                valueText: timeout == 0 ? "不限制" : "\(timeout) 分钟",
-                                                value: $timeout, range: 0...525600, identifier: "schedule-timeout")
-                            }
-                        }
-                    }
-                    if !warnings.isEmpty { warningsCard }
+        let plan = currentPlan
+        ScrollView {
+            VStack(spacing: 12) {
+                if let preview {
+                    confirmation(preview)
+                } else {
+                    form(plan: plan)
+                    saveButton
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 18)
+                if !warnings.isEmpty { warningsCard }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle(schedule == nil ? "新增定时任务" : "编辑定时任务")
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button { save() } label: {
-                    HStack(spacing: 8) {
-                        if isSaving { ProgressView().tint(SophiaTheme.onAccent) }
-                        Text(isSaving ? "正在保存…" : preview != nil && schedule?.enabled != true ? "确认并启用" : "保存定时任务")
-                            .font(.sophia(.control, weight: .semibold))
-                    }
-                    .foregroundStyle(SophiaTheme.onAccent)
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(SophiaTheme.canvas)
+        .sophiaNavigationTitle(schedule == nil ? "新增定时任务" : "编辑定时任务")
+        .modifier(ScheduleEditorBackButton(isPushed: schedule == nil, isSaving: isSaving))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if preview != nil {
+                saveButton
+                    .frame(maxWidth: 560)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(SophiaTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(!isValid || isSaving)
-                .opacity(!isValid || isSaving ? 0.45 : 1)
-                .accessibilityIdentifier("schedule-save")
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial)
+                    .background(SophiaTheme.canvas)
             }
-            .interactiveDismissDisabled(isSaving)
         }
-        .sheet(item: $error) {
-            ErrorDetailView(error: $0)
+        .toolbar {
+            if preview == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    toolbarButton("执行策略", icon: "slider.horizontal.3", identifier: "schedule-advanced") {
+                        showPicker(.advanced)
+                    }
+                    .disabled(isSaving)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
         }
+        .interactiveDismissDisabled(isSaving)
+        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .sheet(item: $picker) { target in
+            pickerContent(target)
+                .presentationDetents([.medium, .large])
+                .sophiaSheetStyle()
+        }
+        .task(id: plan) { await loadPlanPreview(plan) }
         .onChange(of: kind) { _, newKind in
             if schedule == nil { enabled = canExecute(newKind) }
         }
-        .onChange(of: frequency) { _, rule in if !rule.isEmpty { cronExpr = rule } }
-        .onAppear { if schedule == nil { enabled = canExecute(kind) } }
-        .sheet(item: $picker) { target in
-            switch target {
-            case .workflow:
-                SophiaChoiceSheet(
-                    title: "选择 Graph Workflow",
-                    choices: workflows.map { SophiaChoice(id: $0.id, title: $0.name) },
-                    selection: $graphWorkflowId,
-                    accessibilityPrefix: "schedule-workflow-option"
-                )
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
-            case .agent:
-                SophiaChoiceSheet(
-                    title: "选择 Agent",
-                    choices: agents.map { SophiaChoice(id: $0.id, title: $0.displayName) },
-                    selection: $agentId,
-                    accessibilityPrefix: "schedule-agent-option"
-                )
-                .presentationDetents([.medium, .large])
-                .sophiaSheetStyle()
+        .onChange(of: frequency) { _, rule in
+            if !rule.isEmpty { cronExpr = rule }
+        }
+    }
+
+    private func form(plan: SchedulePlanQuery) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                formIcon("pencil")
+                TextField("任务名称", text: $name)
+                    .font(.sophia(.control))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                    .accessibilityIdentifier("schedule-name")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 50)
+            .sophiaRecordListStyle()
+
+            SophiaSegmentedPicker(title: Text("执行类型"), selection: $kind, options: [
+                .init("graph", Text("Graph Workflow"), identifier: "schedule-kind-graph"),
+                .init("prompt", Text("Prompt"), identifier: "schedule-kind-prompt"),
+            ])
+            .accessibilityIdentifier("schedule-kind")
+
+            VStack(spacing: 0) {
+                if kind == "graph" {
+                    selectionRow("工作流模板", icon: "point.3.connected.trianglepath.dotted", value: selectedWorkflow?.name ?? graphWorkflowId,
+                                 identifier: "schedule-workflow-picker", target: .workflow)
+                    rowDivider
+                    selectionRow("工作流配置", icon: "slider.horizontal.3",
+                                 value: selectedWorkflow.map { AppLanguage.localizedFormat("%lld 个节点", $0.nodeCount) } ?? "—",
+                                 identifier: "schedule-workflow-configuration", target: .workflowConfiguration)
+                        .disabled(graphWorkflowId.isEmpty || !canReadWorkflows)
+                } else {
+                    selectionRow("Agent", icon: "person.crop.circle", value: agentName(agentId) ?? "",
+                                 identifier: "schedule-agent-picker", target: .agent)
+                    rowDivider
+                    TextField("Prompt", text: $prompt, axis: .vertical)
+                        .font(.sophia(.control))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .lineLimit(2...6)
+                        .padding(14)
+                        .accessibilityIdentifier("schedule-prompt")
+                }
+            }
+            .sophiaRecordListStyle(cornerRadius: 18)
+            .padding(.top, 3)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("执行计划")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 6)
+
+                SophiaSegmentedPicker(title: Text("执行计划"), selection: $single, options: [
+                    .init(false, Text("重复"), identifier: "schedule-timing-repeat"),
+                    .init(true, Text("单次"), identifier: "schedule-timing-single"),
+                ])
+                .accessibilityIdentifier("schedule-timing")
+
+                VStack(spacing: 0) {
+                    if single {
+                        SophiaDateFieldPair {
+                            SophiaCalendarDateField(
+                                title: "计划日期", selection: $runAt, identifier: "schedule-once",
+                                timeZone: scheduleTimeZone
+                            )
+                            SophiaTimeField(title: "计划时间", selection: $runAt, identifier: "schedule-once-time")
+                                .environment(\.timeZone, scheduleTimeZone)
+                        }
+                        .padding(14)
+                    } else {
+                        let title = Self.frequencies.first { $0.id == frequency }?.title ?? "自定义 Cron"
+                        selectionRow("计划", icon: "calendar.badge.clock", value: title.localizedForApp,
+                                     identifier: "schedule-frequency", target: .frequency)
+                        if frequency.isEmpty {
+                            rowDivider
+                            formRow("Cron", icon: "chevron.left.forwardslash.chevron.right") {
+                                TextField("Cron 表达式", text: $cronExpr)
+                                    .font(.sophia(.detail, design: .monospaced))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                                    .accessibilityIdentifier("schedule-cron")
+                            }
+                        }
+                    }
+                    rowDivider
+                    selectionRow("时区", icon: "globe", value: timeZoneLabel,
+                                 identifier: "schedule-time-zone", target: .timeZone)
+                }
+                .sophiaRecordListStyle(cornerRadius: 18)
+                .padding(.top, 3)
+            }
+            .padding(.top, 4)
+
+            planNotice(plan)
+        }
+        .disabled(isSaving)
+    }
+
+    private func confirmation(_ preview: ScheduleInfo) -> some View {
+        editorCard("确认执行配置", systemImage: "checkmark.circle", titleIdentifier: "schedule-confirmation-heading") {
+            Text(preview.name)
+            Text(preview.prompt ?? [selectedWorkflow?.name ?? preview.graphWorkflowId, preview.workflowVersion].compactMap { $0 }.joined(separator: " · "))
+            Text([
+                environmentName(preview.environmentId), agentName(preview.agentId), preview.workdir, preview.aiProviderId,
+                AIProviderConfigurationDisplay.modelLabel(preview.modelId)
+            ].compactMap { $0 }.joined(separator: " · "))
+            if let revision = preview.providerRevision { Text(revision) }
+            Text([timerPlan(preview), preview.timeZone, preview.endDate].compactMap { $0 }.joined(separator: " · "))
+            LabeledContent("最大并发", value: String(preview.maxConcurrent ?? 1))
+            LabeledContent("最大执行次数", value: String(preview.maxRuns ?? 0))
+            if preview.kind == "prompt" { LabeledContent("运行超时", value: String(preview.timeout ?? 0)) }
+            Button("返回编辑") {
+                self.preview = nil
+                pendingRequest = nil
+            }
+            .disabled(isSaving)
+            .accessibilityIdentifier("schedule-back-to-edit")
+        }
+    }
+
+    private var saveButton: some View {
+        Button { save() } label: {
+            HStack(spacing: 8) {
+                if isSaving { ProgressView().tint(SophiaTheme.onAccent) }
+                Text(LocalizedStringKey(saveTitle))
+                    .font(.sophia(.control, weight: .semibold))
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(SophiaTheme.onAccent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(SophiaTheme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isValid || isSaving)
+        .opacity(isSaving || !isValid ? 0.45 : 1)
+        .accessibilityIdentifier("schedule-save")
+    }
+
+    private var saveTitle: String {
+        if isSaving { return "正在保存…" }
+        if preview != nil { return schedule?.enabled == true ? "保存定时任务" : "确认并启用" }
+        return enabled && canExecute(kind) ? "确认执行配置" : "保存定时任务"
+    }
+
+    @ViewBuilder
+    private func planNotice(_ plan: SchedulePlanQuery) -> some View {
+        if let planError, planError.query == plan {
+            SophiaErrorRow(title: planError.error.title, preview: planError.error.detail, identifier: "schedule-plan-error") {
+                error = planError.error
+            }
+        } else if let planPreview, planPreview.query == plan {
+            let reachedLimit = !single && (Int(maxRuns) ?? 0) > 0 && (schedule?.runCount ?? 0) >= (Int(maxRuns) ?? 0)
+            let label = reachedLimit ? nil : planPreview.value.nextRunAt.map {
+                nextRunLabel($0, zone: planPreview.value.timeZone)
+            }
+            Text(label ?? "没有后续执行时间。".localizedForApp)
+                .font(.sophia(.detail))
+                .foregroundStyle(label == nil ? SophiaTheme.secondaryText : SophiaTheme.accentDeep)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(SophiaTheme.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
+                .accessibilityIdentifier("schedule-next-run")
+        }
+    }
+
+    private func nextRunLabel(_ timestamp: Int64, zone: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = TimeZone(identifier: zone) ?? scheduleTimeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        let date = Date(timeIntervalSince1970: Double(timestamp) / 1000)
+        let template = enabled ? "下次执行时间为%@。" : "启用后将于%@执行。"
+        return AppLanguage.localizedFormat(template, formatter.string(from: date))
+    }
+
+    private func loadPlanPreview(_ query: SchedulePlanQuery) async {
+        guard !query.cronExpr.isEmpty || !query.runAt.isEmpty else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            while !Task.isCancelled {
+                let value = try await onPlanPreview(query)
+                guard !Task.isCancelled else { return }
+                if query.timeZone.isEmpty { backendTimeZone = value.timeZone }
+                planError = nil
+                planPreview = (query, value)
+                guard let nextRunAt = value.nextRunAt else { return }
+                let remaining = Double(nextRunAt) / 1000 - Date.now.timeIntervalSince1970
+                try await Task.sleep(for: .seconds(max(1, remaining)))
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            planError = (query, presented(error, summary: "执行计划预览失败"))
+        }
+    }
+
+    private func showPicker(_ target: SchedulePickerTarget) {
+        sophiaDismissKeyboard()
+        picker = target
+    }
+
+    @ViewBuilder
+    private func pickerContent(_ target: SchedulePickerTarget) -> some View {
+        switch target {
+        case .workflow:
+            SophiaChoiceSheet(
+                title: "选择 Graph Workflow",
+                choices: workflows.map {
+                    SophiaChoice(id: $0.id, title: $0.name, detail: AppLanguage.localizedFormat("%lld 个节点", $0.nodeCount))
+                },
+                selection: $graphWorkflowId,
+                accessibilityPrefix: "schedule-workflow-option",
+                statusMessage: workflows.isEmpty ? "暂无工作流" : nil
+            )
+        case .workflowConfiguration:
+            ScheduleWorkflowConfiguration(workflowID: graphWorkflowId)
+        case .agent:
+            SophiaChoiceSheet(
+                title: "选择 Agent",
+                choices: agents.map { SophiaChoice(id: $0.id, title: $0.displayName) },
+                selection: $agentId,
+                accessibilityPrefix: "schedule-agent-option"
+            )
+        case .frequency:
+            SophiaChoiceSheet(
+                title: "选择计划", choices: Self.frequencies, selection: $frequency,
+                accessibilityPrefix: "schedule-frequency-option"
+            )
+        case .timeZone:
+            ScheduleTimeZonePicker(selection: $timeZone, backendTimeZone: backendTimeZone)
+        case .advanced:
+            advancedSettings
+        }
+    }
+
+    private var advancedSettings: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("在本机启用", isOn: $enabled)
+                            .font(.sophia(.control, weight: .medium))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                            .toggleStyle(SophiaCheckmarkToggleStyle())
+                            .disabled(!canExecute(kind) && schedule?.enabled != true)
+                            .accessibilityIdentifier("schedule-enabled")
+                        if !single {
+                            cardDivider
+                            SophiaCalendarDateField(
+                                title: "结束日期", value: $endDate, identifier: "schedule-end-date", timeZone: scheduleTimeZone
+                            )
+                            editorTextField("最大执行次数", text: $maxRuns, identifier: "schedule-max-runs")
+                        }
+                        cardDivider
+                        strategyControl(title: "最大并发", detail: "允许同时运行的任务数",
+                                        valueText: "\(maxConcurrent)", value: $maxConcurrent, range: 1...32,
+                                        identifier: "schedule-max-concurrent")
+                        if kind == "prompt" {
+                            cardDivider
+                            strategyControl(title: "运行超时", detail: "设为 0 时不限制运行时间",
+                                            valueText: timeout == 0 ? "不限制" : "\(timeout) 分钟",
+                                            value: $timeout, range: 0...525600, identifier: "schedule-timeout")
+                        }
+                    }
+                    .padding(14)
+                    .sophiaRecordListStyle(cornerRadius: 18)
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("执行策略")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    toolbarButton("完成", icon: "checkmark", identifier: "schedule-advanced-done") { picker = nil }
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
     }
@@ -981,7 +1187,35 @@ private struct ScheduleEditorView: View {
     }
 
     private var selectedWorkflow: GraphWorkflowSummary? { workflows.first { $0.id == graphWorkflowId } }
-    private var scheduleTimeZone: TimeZone { TimeZone(identifier: timeZone) ?? .current }
+    private var timeZoneLabel: String {
+        if !timeZone.isEmpty { return timeZone }
+        return backendTimeZone ?? "后端默认".localizedForApp
+    }
+
+    private var scheduleTimeZone: TimeZone {
+        TimeZone(identifier: timeZone.isEmpty ? backendTimeZone ?? "" : timeZone) ?? .current
+    }
+
+    private var currentPlan: SchedulePlanQuery {
+        SchedulePlanQuery(
+            cronExpr: single ? "" : (frequency.isEmpty ? cronExpr : frequency).trimmingCharacters(in: .whitespacesAndNewlines),
+            runAt: single ? formattedRunAt : "",
+            timeZone: timeZone,
+            endDate: single ? "" : endDate
+        )
+    }
+
+    private var formattedRunAt: String {
+        if let saved = schedule?.runAt, (schedule?.timeZone ?? "") == timeZone, timerDateValue(saved) == runAt {
+            return saved
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = scheduleTimeZone
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return formatter.string(from: runAt)
+    }
 
     private func agentName(_ id: String?) -> String? {
         agents.first { $0.id == id }?.displayName ?? id
@@ -989,73 +1223,103 @@ private struct ScheduleEditorView: View {
 
     private var isValid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (single || !cronExpr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
+        (single || !currentPlan.cronExpr.isEmpty) &&
         (kind == "graph" ? !graphWorkflowId.isEmpty : (!agentId.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) &&
         (single || maxRuns.isEmpty || Int(maxRuns).map { $0 >= 0 } == true)
-
     }
 
-    private func editorCard<Content: View>(_ title: String, systemImage: String, @ViewBuilder content: () -> Content) -> some View {
+    private func editorCard<Content: View>(
+        _ title: String, systemImage: String, titleIdentifier: String = "", @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(title.localizedForApp, systemImage: systemImage)
+            Label(LocalizedStringKey(title), systemImage: systemImage)
                 .font(.sophia(.regular, weight: .semibold))
                 .foregroundStyle(SophiaTheme.primaryText)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(titleIdentifier)
             content()
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(SophiaTheme.divider.opacity(0.8)))
+        .sophiaRecordListStyle(cornerRadius: 18)
     }
 
-    private func editorTextField(_ title: String, text: Binding<String>, identifier: String, monospaced: Bool = false) -> some View {
-        let localizedTitle = title.localizedForApp
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(localizedTitle)
+    private func editorTextField(_ title: String, text: Binding<String>, identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(LocalizedStringKey(title))
                 .font(.sophia(.detail, weight: .semibold))
                 .foregroundStyle(SophiaTheme.secondaryText)
-            TextField(localizedTitle, text: text, prompt: Text(localizedTitle).foregroundColor(SophiaTheme.secondaryText))
-                .font(monospaced ? .sophia(.control, weight: .medium, design: .monospaced) : .sophia(.control, weight: .medium))
+            TextField(LocalizedStringKey(title), text: text)
+                .font(.sophia(.control))
                 .foregroundStyle(SophiaTheme.primaryText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+                .keyboardType(.numberPad)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
                 .frame(minHeight: 48)
-                .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .sophiaFieldSurface()
                 .accessibilityIdentifier(identifier)
         }
     }
 
-    private func selectionField(
-        title: String,
-        value: String,
-        identifier: String,
-        action: @escaping () -> Void
+    private var rowDivider: some View {
+        cardDivider.padding(.horizontal, 14)
+    }
+
+    private func formIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.sophia(.headline, weight: .medium))
+            .foregroundStyle(SophiaTheme.accentDeep)
+            .frame(width: 24)
+            .accessibilityHidden(true)
+    }
+
+    private func formRow<Value: View>(
+        _ title: LocalizedStringKey, icon: String, @ViewBuilder value: () -> Value
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.localizedForApp)
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.secondaryText)
-            Button(action: action) {
-                HStack {
-                    Text(value.isEmpty ? "请选择".localizedForApp : value)
-                        .font(.sophia(.control, weight: .medium))
-                        .foregroundStyle(value.isEmpty ? SophiaTheme.secondaryText : SophiaTheme.primaryText)
-                        .lineLimit(2)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.sophia(.compact, weight: .bold))
-                        .foregroundStyle(SophiaTheme.secondaryText)
+        HStack(spacing: 10) {
+            formIcon(icon)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title)
+                    value()
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(minHeight: 48)
-                .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(title)
+                    .layoutPriority(1)
+                Spacer(minLength: 2)
+                value()
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier(identifier)
         }
+        .font(.sophia(.control))
+        .foregroundStyle(SophiaTheme.primaryText)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 54)
+        .contentShape(Rectangle())
+    }
+
+    private func selectionRow(
+        _ title: LocalizedStringKey, icon: String, value: String, identifier: String, target: SchedulePickerTarget
+    ) -> some View {
+        let displayValue = value.isEmpty ? "请选择".localizedForApp : value
+        return Button { showPicker(target) } label: {
+            formRow(title, icon: icon) {
+                HStack(spacing: 8) {
+                    Text(verbatim: displayValue)
+                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.right")
+                        .font(.sophia(.compact, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .font(.sophia(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(verbatim: displayValue))
+        .accessibilityIdentifier(identifier)
     }
 
     private func strategyControl(
@@ -1159,19 +1423,17 @@ private struct ScheduleEditorView: View {
     private var cardDivider: some View { Divider().overlay(SophiaTheme.divider) }
 
     private func save() {
+        guard isValid, !isSaving else { return }
+        sophiaDismissKeyboard()
         isSaving = true
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = scheduleTimeZone
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        let plan = currentPlan
         let isPrompt = kind == "prompt"
         let sameWorkflow = schedule != nil && schedule?.kind != "prompt" && schedule?.graphWorkflowId == graphWorkflowId
         // Empty strings clear old overrides on edit. A legacy workflow may still use its saved binding.
         let clearsOverrides = schedule != nil && (isPrompt || !sameWorkflow)
         let request = ScheduleMutationRequest(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            cronExpr: single ? "" : cronExpr.trimmingCharacters(in: .whitespacesAndNewlines),
+            cronExpr: plan.cronExpr,
             enabled: enabled,
             graphWorkflowId: isPrompt ? "" : graphWorkflowId,
             agentId: isPrompt ? agentId : clearsOverrides ? "" : nil,
@@ -1180,8 +1442,8 @@ private struct ScheduleEditorView: View {
             timeout: isPrompt ? timeout : 0,
             kind: kind, prompt: isPrompt ? prompt : "",
             aiProviderId: clearsOverrides ? "" : nil, modelId: clearsOverrides ? "" : nil,
-            runAt: single ? formatter.string(from: runAt) : "", timeZone: timeZone,
-            endDate: single ? "" : endDate, maxRuns: single ? 0 : Int(maxRuns) ?? 0
+            runAt: plan.runAt, timeZone: plan.timeZone,
+            endDate: plan.endDate, maxRuns: single ? 0 : Int(maxRuns) ?? 0
         )
         Task { @MainActor in
             defer { isSaving = false }
@@ -1211,10 +1473,146 @@ private struct ScheduleEditorView: View {
     }
 }
 
+private struct ScheduleEditorBackButton: ViewModifier {
+    let isPushed: Bool
+    let isSaving: Bool
+
+    func body(content: Content) -> some View {
+        if isPushed {
+            content.sophiaPlainNavigationBackButton(isEnabled: !isSaving)
+        } else {
+            content
+        }
+    }
+}
+
 private enum SchedulePickerTarget: String, Identifiable {
     case workflow
+    case workflowConfiguration
     case agent
+    case frequency
+    case timeZone
+    case advanced
+
     var id: String { rawValue }
+}
+
+private struct ScheduleTimeZonePicker: View {
+    @Binding var selection: String
+    let backendTimeZone: String?
+    @State private var search = ""
+
+    var body: some View {
+        SophiaChoiceSheet(
+            title: "选择时区",
+            choices: choices,
+            selection: $selection,
+            accessibilityPrefix: "schedule-zone-option",
+            statusMessage: choices.isEmpty ? "未找到匹配的时区" : nil,
+            header: AnyView(
+                TextField("搜索时区", text: $search)
+                    .font(.sophia(.control))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .sophiaFieldSurface()
+                    .accessibilityIdentifier("schedule-zone-search")
+            )
+        )
+    }
+
+    private var choices: [SophiaChoice] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let zones = TimeZone.knownTimeZoneIdentifiers.sorted()
+        if query.isEmpty {
+            let preferred = Array(Set([selection, TimeZone.current.identifier, "UTC"]).subtracting([""])).sorted()
+            let defaultChoice = SophiaChoice(id: "", title: "后端默认", detail: backendTimeZone)
+            return [defaultChoice] + (preferred + zones.filter { !preferred.contains($0) }).map { SophiaChoice(id: $0, title: $0) }
+        }
+        let matches = zones.filter { $0.localizedCaseInsensitiveContains(query) }
+        let exact = TimeZone(identifier: query) != nil && !matches.contains(query) ? [query] : []
+        return (exact + matches).map { SophiaChoice(id: $0, title: $0) }
+    }
+}
+
+private struct ScheduleWorkflowConfiguration: View {
+    @EnvironmentObject private var model: AppModel
+    let workflowID: String
+    @State private var workflow: GraphWorkflow?
+    @State private var loadError: PresentedError?
+    @State private var error: PresentedError?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let workflow {
+                        Text(workflow.name)
+                            .font(.sophia(.regular, weight: .semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        if workflow.config.nodes.isEmpty {
+                            Text("暂无节点")
+                                .font(.sophia(.detail))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(workflow.config.nodes) { node in
+                                    nodeRow(node)
+                                    if node.id != workflow.config.nodes.last?.id {
+                                        Divider().overlay(SophiaTheme.divider).padding(.horizontal, 14)
+                                    }
+                                }
+                            }
+                            .sophiaRecordListStyle(cornerRadius: 18)
+                        }
+                    } else if let loadError {
+                        SophiaErrorRow(title: loadError.title, preview: loadError.detail,
+                                       identifier: "schedule-workflow-configuration-error") { error = loadError }
+                    } else {
+                        ProgressView("正在读取工作流配置…")
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(16)
+            }
+            .foregroundStyle(SophiaTheme.primaryText)
+            .background(SophiaTheme.canvas)
+            .sophiaNavigationTitle("工作流配置")
+        }
+        .task(id: workflowID) {
+            do {
+                let loaded = try await model.apiClient().graphWorkflow(id: workflowID)
+                guard !Task.isCancelled else { return }
+                workflow = loaded
+            } catch {
+                guard !Task.isCancelled else { return }
+                let detail = (error as? APIError)?.detail ?? String(describing: error)
+                loadError = PresentedError(title: "读取工作流配置失败", detail: detail)
+            }
+        }
+        .sheet(item: $error) { ErrorDetailView(error: $0) }
+    }
+
+    private func nodeRow(_ node: GraphNode) -> some View {
+        let detail = node.config?.prompt ?? node.config?.script ?? node.config?.condition ?? node.config?.untilCondition
+        return HStack(alignment: .top, spacing: 10) {
+            GraphNodeBadge(type: node.type)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(node.displayName)
+                    .font(.sophia(.control, weight: .semibold))
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
 }
 
 @MainActor
@@ -1258,7 +1656,6 @@ private struct TimerHistoryQuery: Equatable {
 private struct TimerHistoryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.locale) private var locale
     let schedules: [ScheduleInfo]
     @Binding var scheduleID: String
     let openingJobID: String?
@@ -1271,6 +1668,7 @@ private struct TimerHistoryView: View {
     @State private var isLoading = true
     @State private var error: PresentedError?
     @State private var isChoosingSchedule = false
+    @State private var selectedExecution: TimerExecution?
 
     private var query: TimerHistoryQuery {
         TimerHistoryQuery(scheduleID: scheduleID, connectionRevision: model.connectionRevision)
@@ -1282,7 +1680,7 @@ private struct TimerHistoryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 scheduleFilterButton
                 if !visibleExecutions.isEmpty {
                     executionList
@@ -1319,8 +1717,19 @@ private struct TimerHistoryView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .padding(.top, 8)
             .padding(.bottom, 12)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                SophiaRefreshButton(
+                    systemImage: "arrow.triangle.2.circlepath", isLoading: isLoading, showsBackground: false
+                ) {
+                    Task { await load(reset: true) }
+                }
+                .accessibilityIdentifier("timer-history-refresh")
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
         .refreshable { await load(reset: true) }
         .task(id: query) {
@@ -1334,42 +1743,43 @@ private struct TimerHistoryView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
+        .sheet(item: $selectedExecution) { execution in
+            TimerExecutionDetailSheet(execution: execution, calendar: executionCalendar(for: execution))
+        }
         .sheet(item: $error) {
             ErrorDetailView(error: $0)
         }
     }
 
     private var scheduleFilterButton: some View {
-        let isActive = !scheduleID.isEmpty
-        let title = isActive
+        let title = !scheduleID.isEmpty
             ? schedules.first { $0.id == scheduleID }?.name ?? scheduleID
             : "全部定时器".localizedForApp
         return Button { isChoosingSchedule = true } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 10) {
                 Image(systemName: "line.3.horizontal.decrease")
+                    .foregroundStyle(SophiaTheme.accentDeep)
                     .accessibilityHidden(true)
                 Text(title)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.down")
                     .font(.sophia(.compact, weight: .semibold))
+                    .accessibilityHidden(true)
             }
-            .font(.sophia(.detail, weight: .medium))
-            .foregroundStyle(isActive ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(isActive ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.surface, in: .rect(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isActive ? SophiaTheme.accent.opacity(0.3) : SophiaTheme.divider)
-            }
-            .frame(minHeight: 44)
+            .font(.sophia(.regular))
+            .foregroundStyle(SophiaTheme.primaryText)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .sophiaRecordListStyle()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("选择定时器")
         .accessibilityValue(Text(title))
         .accessibilityIdentifier("timer-filter-schedule")
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var scheduleChoices: [SophiaChoice] {
@@ -1378,56 +1788,24 @@ private struct TimerHistoryView: View {
     }
 
     private var executionList: some View {
-        let zones = Dictionary(schedules.compactMap { schedule in schedule.timeZone.map { (schedule.id, $0) } },
-                               uniquingKeysWith: { first, _ in first })
-        let rows = visibleExecutions.map { execution in
-            let zone = execution.configuration?.timeZone ?? zones[execution.scheduleId]
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
-            let day = execution.triggeredAt.flatMap(timerDateValue).map {
-                calendar.dateComponents([.year, .month, .day], from: $0)
-            }
-            return (execution: execution, calendar: calendar, day: day)
-        }
-        return LazyVStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.execution.id) { index, row in
-                if index > 0 {
-                    Divider().overlay(SophiaTheme.divider)
-                }
-                if let day = row.day, index == 0 || rows[index - 1].day != day {
-                    dayHeader(day)
-                    Divider().overlay(SophiaTheme.divider)
-                }
-                TimerExecutionRow(
-                    execution: row.execution,
-                    calendar: row.calendar,
-                    day: row.day,
-                    isOpeningJob: openingJobID != nil && openingJobID == row.execution.linkedJobID,
+        LazyVStack(spacing: 12) {
+            ForEach(visibleExecutions) { execution in
+                TimerExecutionCard(
+                    execution: execution,
+                    calendar: executionCalendar(for: execution),
+                    isOpeningJob: openingJobID != nil && openingJobID == execution.linkedJobID,
                     openJob: openJob,
-                    showError: { error = $0 }
+                    showDetails: { selectedExecution = execution }
                 )
             }
         }
-        .sophiaRecordListStyle()
     }
 
-    private func dayHeader(_ day: DateComponents) -> some View {
+    private func executionCalendar(for execution: TimerExecution) -> Calendar {
+        let zone = execution.configuration?.timeZone ?? schedules.first { $0.id == execution.scheduleId }?.timeZone
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let date = calendar.date(from: day)
-        let format = Date.FormatStyle(date: .complete, time: .omitted, locale: locale, calendar: calendar, timeZone: .gmt)
-        return Label {
-            Text(date?.formatted(format) ?? "")
-        } icon: {
-            Image(systemName: "calendar").accessibilityHidden(true)
-        }
-        .font(.sophia(.compact, weight: .semibold))
-        .foregroundStyle(SophiaTheme.accentDeep)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(SophiaTheme.planBadgeBackground)
-        .accessibilityAddTraits(.isHeader)
+        calendar.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
+        return calendar
     }
 
     @MainActor
@@ -1463,95 +1841,214 @@ private struct TimerHistoryView: View {
     }
 }
 
-private struct TimerExecutionRow: View {
+private struct TimerExecutionCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
     let execution: TimerExecution
     let calendar: Calendar
-    let day: DateComponents?
     let isOpeningJob: Bool
     let openJob: (String) -> Void
-    let showError: (PresentedError) -> Void
+    let showDetails: () -> Void
 
     var body: some View {
-        let titleLayout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 8) {
-                TimerRecordIcon(kind: execution.kind)
-                VStack(alignment: .leading, spacing: 3) {
-                    titleLayout {
-                        Text(execution.name)
-                            .font(.sophia(.control, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        TimerExecutionBadge(status: execution.status)
-                    }
-                    Text(execution.metadata(agents: model.agents))
-                        .font(.sophia(.compact))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                }
-                if model.can("job.read"), let jobID = execution.linkedJobID {
-                    TimerJobButton(isOpening: isOpeningJob, label: Text("打开 Job"), identifier: "timer-open-job-\(execution.id)") {
-                        openJob(jobID)
-                    }
-                }
-            }
+        let started = timerExecutionDate(execution.startedAt, calendar: calendar, summaryLocale: locale)
+        VStack(alignment: .leading, spacing: 0) {
+            TimerExecutionHeader(execution: execution)
+                .padding(.bottom, 15)
 
-            executionTimes
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(SophiaTheme.elevated.opacity(0.45), in: .rect(cornerRadius: 7))
-
-            let errors = [execution.error, execution.detailsError].compactMap { $0 }.filter { !$0.isEmpty }
-            if let preview = errors.first {
-                let title = execution.error?.isEmpty == false ? "定时任务执行错误" : "执行记录异常"
-                SophiaErrorRow(title: title, preview: preview, identifier: "timer-execution-error-\(execution.id)") {
-                    showError(PresentedError(title: title, detail: errors.joined(separator: "\n\n")))
-                }
+            VStack(spacing: 6) {
+                TimerExecutionField(title: "触发方式", value: execution.triggerTitle)
+                TimerExecutionField(title: "开始时间", value: Text(started.display), spokenValue: Text(started.full))
             }
+            .padding(.bottom, 15)
+
+            Divider().overlay(SophiaTheme.divider)
+            actions
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .sophiaRecordListStyle(cornerRadius: 18)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("timer-execution-\(execution.id)")
     }
 
-    private var executionTimes: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) {
-                timeFields
+    private var actions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 12))
+        let showsError = execution.hasError || (execution.graphErrorJobID != nil && model.can("job.read"))
+        let title: LocalizedStringKey = showsError ? "查看完整错误" : "查看任务详情"
+        return layout {
+            if model.can("job.read"), let jobID = execution.linkedJobID {
+                TimerJobButton(
+                    isOpening: isOpeningJob, label: Text("打开 Job"), identifier: "timer-open-job-\(execution.id)", showsTitle: true
+                ) { openJob(jobID) }
             }
-            .fixedSize(horizontal: true, vertical: false)
 
-            VStack(alignment: .leading, spacing: 6) {
-                timeFields
+            Button(action: showDetails) {
+                HStack(spacing: 10) {
+                    Text(title)
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                    Image(systemName: "chevron.right")
+                        .font(.sophia(.compact, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(showsError ? "timer-execution-error-\(execution.id)" : "timer-execution-details-\(execution.id)")
         }
     }
+}
 
-    @ViewBuilder
-    private var timeFields: some View {
-        timeField("触发时间", timestamp: execution.triggeredAt, emphasized: true)
-        timeField("开始时间", timestamp: execution.startedAt)
-        timeField("结束时间", timestamp: execution.finishedAt)
-    }
+private struct TimerExecutionHeader: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let execution: TimerExecution
 
-    private func timeField(_ title: LocalizedStringKey, timestamp: String?, emphasized: Bool = false) -> some View {
-        let time = timerExecutionDate(timestamp, calendar: calendar, compactOn: day)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.sophia(.compact))
-                .foregroundStyle(SophiaTheme.secondaryText)
-            Text(time.display)
-                .font(.sophia(.compact, weight: emphasized ? .semibold : .regular).monospacedDigit())
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        let isRunning = execution.status == "running"
+        let tint = isRunning || execution.status == "completed"
+            ? SophiaTheme.accentDeep : SophiaTheme.statusColor(execution.status)
+        layout {
+            Text(execution.name)
+                .font(.sophia(.regular, weight: .semibold))
                 .foregroundStyle(SophiaTheme.primaryText)
-                .accessibilityLabel(Text(time.full))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+
+            HStack(spacing: 4) {
+                if isRunning { RunningBreathDot(color: tint, diameter: 5) }
+                Text(timerExecutionStatus(execution.status))
+                    .font(.sophia(.detail, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.10), in: .rect(cornerRadius: 8))
+            .layoutPriority(1)
         }
+    }
+}
+
+private struct TimerExecutionField: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let title: LocalizedStringKey
+    let value: Text
+    var spokenValue: Text? = nil
+
+    var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(title)
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .layoutPriority(1)
+            value
+                .foregroundStyle(SophiaTheme.primaryText)
+                .multilineTextAlignment(stacked ? .leading : .trailing)
+                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+                .accessibilityLabel(spokenValue ?? value)
+        }
+        .font(.sophia(.detail))
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TimerExecutionDetailSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var graphError: PresentedError?
+    @State private var isLoadingGraphError = true
+    let execution: TimerExecution
+    let calendar: Calendar
+
+    private var graphErrorJobID: String? {
+        model.can("job.read") ? execution.graphErrorJobID : nil
+    }
+
+    var body: some View {
+        if let error = execution.presentedError ?? graphError {
+            ErrorDetailView(error: error, footer: AnyView(details))
+        } else {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if graphErrorJobID != nil {
+                            if isLoadingGraphError {
+                                ProgressView().tint(SophiaTheme.accentDeep)
+                            } else {
+                                Text("暂无错误详情")
+                                    .font(.sophia(.detail))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                            }
+                        }
+                        details
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+                .sophiaSheetRoot(Text("执行详情")) { dismiss() }
+            }
+            .sophiaResizableSheetStyle { dismiss() }
+            .task(id: model.connectionRevision) { await loadGraphError() }
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TimerExecutionHeader(execution: execution)
+                .padding(.bottom, 4)
+            TimerExecutionField(title: "执行类型", value: execution.kind == "prompt" ? Text("Prompt") : Text("图工作流"))
+            if let agentID = execution.agentId, !agentID.isEmpty {
+                let agentName = model.agents.first { $0.id == agentID }?.displayName ?? agentID
+                TimerExecutionField(title: "Agent", value: Text(verbatim: agentName))
+            }
+            TimerExecutionField(title: "触发方式", value: execution.triggerTitle)
+            timeField("触发时间", timestamp: execution.triggeredAt)
+            timeField("开始时间", timestamp: execution.startedAt)
+            timeField("结束时间", timestamp: execution.finishedAt)
+        }
+        .padding(14)
+        .sophiaRecordListStyle()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timer-history-detail")
+    }
+
+    private func timeField(_ title: LocalizedStringKey, timestamp: String?) -> some View {
+        TimerExecutionField(title: title, value: Text(timerExecutionDate(timestamp, calendar: calendar).full))
+    }
+
+    private func loadGraphError() async {
+        guard let jobID = graphErrorJobID else { return }
+        let revision = model.connectionRevision
+        isLoadingGraphError = true
+        defer {
+            if !Task.isCancelled, model.connectionRevision == revision { isLoadingGraphError = false }
+        }
+        do {
+            let response = try await model.graphRunStatus(jobID: jobID)
+            guard !Task.isCancelled, model.connectionRevision == revision else { return }
+            let detail = [response.run?.lastError?.fullDetail, response.progress?.lastError, response.run?.progress?.lastError]
+                .compactMap { $0 }.first { !$0.isEmpty }
+            if let detail { graphError = PresentedError(title: "定时任务执行错误", detail: detail) }
+        } catch {
+            guard !Task.isCancelled, model.connectionRevision == revision else { return }
+            if let apiError = error as? APIError {
+                graphError = PresentedError(title: apiError.summary, detail: apiError.detail)
+            } else {
+                graphError = PresentedError(title: "定时任务执行错误", detail: String(describing: error))
+            }
+        }
     }
 }
 
@@ -1575,20 +2072,33 @@ private extension TimerExecution {
         return jobId
     }
 
-    func metadata(agents: [AgentSummary]) -> String {
-        let kindTitle = kind == "prompt" ? "Prompt" : "Graph Workflow"
-        let triggerTitle: String
+    var triggerTitle: Text {
         switch trigger {
-        case "manual": triggerTitle = "立即运行".localizedForApp
-        case "legacy": triggerTitle = "存量记录".localizedForApp
-        default: triggerTitle = "自动运行".localizedForApp
+        case "automatic": Text("定时触发")
+        case "manual": Text("手动触发")
+        case "legacy": Text("存量记录")
+        default: Text(verbatim: trigger.isEmpty ? "—" : trigger)
         }
-        let agentName = agents.first { $0.id == agentId }?.displayName ?? agentId
-        return [kindTitle, triggerTitle, agentName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var hasError: Bool { error?.isEmpty == false || detailsError?.isEmpty == false }
+
+    var graphErrorJobID: String? {
+        guard !hasError, kind == "graph", status == "failed" || status == "timedOut" else { return nil }
+        return linkedJobID
+    }
+
+    var presentedError: PresentedError? {
+        guard hasError else { return nil }
+        let title = error?.isEmpty == false ? "定时任务执行错误" : "执行记录异常"
+        let detail = [error, detailsError].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return PresentedError(title: title, detail: detail)
     }
 }
 
-private func timerExecutionDate(_ value: String?, calendar: Calendar, compactOn day: DateComponents?) -> (display: String, full: String) {
+private func timerExecutionDate(
+    _ value: String?, calendar: Calendar, summaryLocale: Locale? = nil
+) -> (display: String, full: String) {
     guard let value, !value.isEmpty else { return ("—", "—") }
     guard let date = timerDateValue(value) else { return (value, value) }
     let formatter = DateFormatter()
@@ -1599,8 +2109,19 @@ private func timerExecutionDate(_ value: String?, calendar: Calendar, compactOn 
         ? "MM-dd HH:mm:ss"
         : "yyyy-MM-dd HH:mm:ss"
     let full = formatter.string(from: date)
-    let sameDay = day == calendar.dateComponents([.year, .month, .day], from: date)
-    return (sameDay ? String(full.suffix(8)) : full, full)
+    guard let locale = summaryLocale else { return (full, full) }
+
+    formatter.dateFormat = "HH:mm"
+    let time = formatter.string(from: date)
+    if calendar.isDateInToday(date) {
+        return (String(format: "今天 %@".localized(in: locale), time), full)
+    }
+    if calendar.isDateInYesterday(date) {
+        return (String(format: "昨天 %@".localized(in: locale), time), full)
+    }
+    let dayFormat = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        .month(.abbreviated).day()
+    return ("\(date.formatted(dayFormat)) \(time)", full)
 }
 
 private func timerExecutionStatus(_ status: String) -> String {

@@ -1307,6 +1307,15 @@ struct APIClient: @unchecked Sendable {
         return try await request(path: path, method: "POST", body: body)
     }
 
+    func previewSchedulePlan(_ plan: SchedulePlanQuery) async throws -> SchedulePlanPreview {
+        try await request(path: "api/v1/schedule/plan-preview", query: [
+            URLQueryItem(name: "cronExpr", value: plan.cronExpr),
+            URLQueryItem(name: "runAt", value: plan.runAt),
+            URLQueryItem(name: "timeZone", value: plan.timeZone),
+            URLQueryItem(name: "endDate", value: plan.endDate),
+        ])
+    }
+
     func setTimerEnabled(id: String, enabled: Bool, approval: String?) async throws -> ScheduleInfo {
         let body = TimerActivationRequest(enabled: enabled, expectedApproval: approval)
         return try await request(path: "api/v1/schedule/\(id)", method: "PUT", body: body)

@@ -162,6 +162,7 @@ struct JobChatView<HomeActions: View>: View {
     @State private var changingACPConfiguration = false
     @State private var showsConfiguration = false
     @State private var configurationError: PresentedError?
+    @State private var manusDevice = ManusDeviceSelection()
     @State private var gitBranch = ""
     @State private var linkOpener = ChatLinkOpener()
     @State private var webDestination: ChatWebDestination?
@@ -476,12 +477,11 @@ struct JobChatView<HomeActions: View>: View {
     private var sessionBar: some View {
         let ids = chat.interactiveSessionIDs
         if ids.count > 1 {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 sessionButton(nil)
-                Divider().frame(height: 22)
                 ScrollViewReader { reader in
                     ScrollView(.horizontal) {
-                        LazyHStack(spacing: 4) {
+                        LazyHStack(spacing: 0) {
                             ForEach(ids, id: \.self) { id in
                                 sessionButton(id)
                                     .id(id)
@@ -496,6 +496,7 @@ struct JobChatView<HomeActions: View>: View {
                     }
                 }
             }
+            .sophiaSegmentedTrack()
             .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
             .disabled(isImportingAttachments || changingACPConfiguration)
             .overlay(alignment: .bottom) { Divider() }
@@ -520,17 +521,8 @@ struct JobChatView<HomeActions: View>: View {
                 }
             }
             .font(.chat(.control, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .background(active ? SophiaTheme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                if active { RoundedRectangle(cornerRadius: 8).strokeBorder(SophiaTheme.accentDeep, lineWidth: 1) }
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SophiaSegmentButtonStyle(isSelected: active))
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityValue(running ? "运行中".localizedForApp : "")
         .accessibilityIdentifier("chat-session-\(id ?? "all")")
@@ -1161,7 +1153,7 @@ struct JobChatView<HomeActions: View>: View {
     @ViewBuilder
     private var serverQueuePanel: some View {
         if !chat.serverQueue.items.isEmpty || chat.serverQueue.paused {
-            VStack(spacing: 0) {
+            ServerQueuePanel {
                 if chat.serverQueue.paused {
                     HStack {
                         Text(queuePauseTitle)
@@ -1177,35 +1169,26 @@ struct JobChatView<HomeActions: View>: View {
                     .padding(.vertical, 9)
                 } else if let wait = chat.serverQueue.items.first?.wait {
                     queueWaitHeader(wait)
+                } else if chat.serverQueue.items.first?.waitForIdle == true {
+                    Label("等待所有 Job 结束", systemImage: "clock")
+                        .font(.chat(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
                 }
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(chat.serverQueue.items.enumerated()), id: \.element.id) { index, item in
-                            ServerQueueRow(
-                                index: index + 1, item: item,
-                                providerName: item.sessionId.map { "sid: " + String($0.suffix(6)) }
-                                    ?? (appModel.isChatOnly ? nil : queueProviderName(item.aiProviderId ?? item.aiProviderType)),
-                                showsDivider: index < chat.serverQueue.items.count - 1,
-                                deleting: chat.deletingQueueIDs.contains(item.id),
-                                onShowError: { chat.showQueueError(item) },
-                                onDelete: { Task { await chat.deleteQueuedMessage(id: item.id) } }
-                            )
-                            .background { homeSessionBackground(for: .queuedMessage(item.id)) }
-                        }
-                    }
+            } rows: {
+                ForEach(Array(chat.serverQueue.items.enumerated()), id: \.element.id) { index, item in
+                    ServerQueueRow(
+                        index: index + 1, item: item, aiProviders: providerCatalog, showsConfiguration: !appModel.isChatOnly,
+                        showsDivider: index < chat.serverQueue.items.count - 1,
+                        deleting: chat.deletingQueueIDs.contains(item.id),
+                        onShowError: { chat.showQueueError(item) },
+                        onDelete: { Task { await chat.deleteQueuedMessage(id: item.id) } }
+                    )
+                    .background { homeSessionBackground(for: .queuedMessage(item.id)) }
                 }
-                // 队列面板必须按行数收缩：ScrollView 在竖直方向是贪心的，只写 maxHeight
-                // 会让一条排队消息也撑满上限，在输入框上方留出一大片空白。fixedSize 让它
-                // 先取内容理想高度，再由 maxHeight 截断成可滚动列表。
-                .frame(maxHeight: 156)
-                .fixedSize(horizontal: false, vertical: true)
-                .scrollBounceBehavior(.basedOnSize)
             }
-            .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(SophiaTheme.divider, lineWidth: 1)
-            )
         }
     }
 
@@ -1441,6 +1424,13 @@ struct JobChatView<HomeActions: View>: View {
             allowsSelection: !aiProviderSendDisabled, select: { id in Task { await selectThoughtLevel(id) } },
             isLoading: isRefreshingThoughtLevels
         )
+        let usesSessionDevice = !changesEnvironment && chat.draftAIProvider == nil
+        let device = route.summary.mode != "graph" && appModel.can("job.execute") && !aiProviderSendDisabled
+            ? ChatModelConfigurationPicker.manusDevice(
+                selectedAIProvider, selection: $manusDevice, scope: manusDeviceScope,
+                currentID: usesSessionDevice ? chat.manusDeviceID : nil,
+                currentName: usesSessionDevice ? chat.replyIdentity.manusEnvironment : nil
+            ) : nil
         return Group {
             if providerCatalogRequest != nil, !aiProviderCatalogLoaded {
                 ChatProviderCatalogStatus(error: currentProviderCatalog?.error, identifier: "chat-provider-catalog") {
@@ -1452,7 +1442,8 @@ struct JobChatView<HomeActions: View>: View {
                     identifier: "chat-model-configuration",
                     providerIconURL: selectedAIProvider?.iconUrl ?? (chat.draftAIProvider == nil ? chat.aiProviderDisplayIconUrl : nil),
                     provider: providerSection, model: modelSection, thoughtLevel: thoughtSection,
-                    manusEnvironment: !changesEnvironment && chat.draftAIProvider == nil ? chat.replyIdentity.manusEnvironment : nil,
+                    device: device,
+                    manusEnvironment: usesSessionDevice ? chat.replyIdentity.manusEnvironment : nil,
                     isUpdating: changingACPConfiguration, dismissKeyboard: { composerFocused = false }
                 )
             }
@@ -1750,6 +1741,11 @@ struct JobChatView<HomeActions: View>: View {
 
     private var composerEnvironmentID: String {
         draftEnvironment ?? jobEnvironmentID ?? "local"
+    }
+
+    private var manusDeviceScope: ManusDeviceSelection.Scope {
+        .init(connectionGeneration: appModel.currentConnectionGeneration, environmentID: composerEnvironmentID,
+              agentID: route.summary.agentId, jobID: route.summary.id)
     }
 
     private var composerWorkdir: String? {
@@ -2086,8 +2082,10 @@ struct JobChatView<HomeActions: View>: View {
         let configuration = changesEnvironment ? selectedAIProvider.map {
             DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
         } : nil
+        let deviceID = manusDevice.selectedID(in: manusDeviceScope)
+        let acpMode = !deviceID.isEmpty && selectedAIProvider?.manusDeviceID(deviceID) == deviceID ? deviceID : nil
         guard chat.enqueueDraft(text: text, attachments: attachments, executionTarget: execution,
-                                providerConfiguration: configuration, reply: reply) != nil else { return }
+                                providerConfiguration: configuration, acpMode: acpMode, reply: reply) != nil else { return }
         appModel.consumeImportedChatAttachments(submittedImports)
         appModel.beginOptimisticJobExecution(id: route.summary.id, fallback: route.summary)
         appModel.clearJobConversationDraft(jobID: draftScope)

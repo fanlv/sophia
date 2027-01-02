@@ -1427,13 +1427,31 @@ final class SophiaUITests: XCTestCase {
         let record = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-execution-")).firstMatch
         XCTAssertTrue(record.waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars["定时任务"].exists)
+        app.buttons["timer-history-refresh"].tap()
+
+        let failure = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-execution-error-")).firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 5))
+        failure.tap()
+        let diagnostics = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "native-timer-failure")).firstMatch
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+        let copy = app.buttons["error-detail-copy"]
+        copy.tap()
+        XCTAssertEqual(copy.label, "已复制")
+        app.dismissSheet(using: app.navigationBars["定时任务执行错误"])
+
+        XCTAssertTrue(record.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "手动触发")).firstMatch.exists)
+        let executionID = String(record.identifier.dropFirst("timer-execution-".count))
+        record.buttons["timer-execution-details-\(executionID)"].tap()
+        let detailNavigation = app.navigationBars["执行详情"]
+        let details = app.otherElements["timer-history-detail"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
         for label in ["触发时间", "开始时间", "结束时间"] {
-            let time = record.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+            let time = details.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
             XCTAssertTrue(time.exists)
             XCTAssertNotNil(time.label.range(of: #"\b\d{2}-\d{2} \d{2}:\d{2}:\d{2}\b"#, options: .regularExpression))
         }
+        app.dismissSheet(using: detailNavigation)
 
-        let executionID = String(record.identifier.dropFirst("timer-execution-".count))
         let openJob = app.buttons["timer-open-job-\(executionID)"]
         let scheduleFilter = app.buttons["timer-filter-schedule"]
         let filters = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timer-filter-"))
@@ -1507,7 +1525,7 @@ final class SophiaUITests: XCTestCase {
         let save = app.buttons["schedule-save"]
         XCTAssertTrue(save.isEnabled)
         save.tap()
-        XCTAssertTrue(app.staticTexts["确认执行配置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["schedule-confirmation-heading"].firstMatch.waitForExistence(timeout: 10))
         save.tap()
         XCTAssertTrue(app.staticTexts[originalName].waitForExistence(timeout: 20))
 
@@ -1518,7 +1536,7 @@ final class SophiaUITests: XCTestCase {
         let editName = app.textFields["schedule-name"]
         editName.clearAndTypeText(updatedName)
         app.buttons["schedule-save"].tap()
-        XCTAssertTrue(app.staticTexts["确认执行配置"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["schedule-confirmation-heading"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["schedule-save"].tap()
         XCTAssertTrue(app.staticTexts[updatedName].waitForExistence(timeout: 20))
 

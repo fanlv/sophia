@@ -49,36 +49,39 @@ def seed_timer(address, backend):
     csrf = call("auth/init", {
         "username": "timer-admin", "password": test_password, "confirmPassword": test_password,
     })["csrfToken"]
-    workflow = call("graph/workflow", {
-        "name": "Native workflow",
-        "config": {
-            "nodes": [
-                {"id": "start", "type": "start"},
-                {"id": "shell", "type": "shell", "title": "Native timer shell",
-                 "config": {"script": "echo native-timer-marker"}},
-                {"id": "end", "type": "end"},
-            ],
-            "edges": [
-                {"id": "start-shell", "sourceNodeId": "start", "targetNodeId": "shell"},
-                {"id": "shell-end", "sourceNodeId": "shell", "targetNodeId": "end"},
-            ],
-        },
-    })["workflow"]["id"]
-    plan = {
-        "name": "Native timer E2E", "kind": "graph", "cronExpr": "0 0 1 1 *",
-        "graphWorkflowId": workflow, "enabled": True,
-    }
-    preview = call("schedule/preview", plan)
-    timer = call("schedule/create", {**plan, "expectedApproval": preview["approvalPreview"]})["schedule"]["id"]
-    call(f"schedule/{timer}/run", {"clientRequestId": "native-timer-run"})
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        records = call(f"schedule/executions?scheduleId={timer}")["executions"]
-        if records and records[0]["status"] == "completed":
-            assert records[0].get("jobId"), records[0]
-            return
-        time.sleep(0.25)
-    raise RuntimeError(f"Timer failed to complete: {records!r}")
+    def run_timer(name, script, status):
+        workflow = call("graph/workflow", {
+            "name": f"{name} workflow",
+            "config": {
+                "nodes": [
+                    {"id": "start", "type": "start"},
+                    {"id": "shell", "type": "shell", "title": "Native timer shell", "config": {"script": script}},
+                    {"id": "end", "type": "end"},
+                ],
+                "edges": [
+                    {"id": "start-shell", "sourceNodeId": "start", "targetNodeId": "shell"},
+                    {"id": "shell-end", "sourceNodeId": "shell", "targetNodeId": "end"},
+                ],
+            },
+        })["workflow"]["id"]
+        plan = {
+            "name": name, "kind": "graph", "cronExpr": "0 0 1 1 *",
+            "graphWorkflowId": workflow, "enabled": True,
+        }
+        preview = call("schedule/preview", plan)
+        timer = call("schedule/create", {**plan, "expectedApproval": preview["approvalPreview"]})["schedule"]["id"]
+        call(f"schedule/{timer}/run", {"clientRequestId": "native-timer-run"})
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            records = call(f"schedule/executions?scheduleId={timer}")["executions"]
+            if records and records[0]["status"] == status:
+                assert records[0].get("jobId"), records[0]
+                return
+            time.sleep(0.25)
+        raise RuntimeError(f"Timer did not reach {status}: {records!r}")
+
+    run_timer("Native failed timer E2E", "echo native-timer-failure >&2; exit 17", "failed")
+    run_timer("Native timer E2E", "echo native-timer-marker", "completed")
 
 
 def main():

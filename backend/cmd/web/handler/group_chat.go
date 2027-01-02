@@ -18,6 +18,8 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/repository"
+	"github.com/fanlv/sophia/backend/services/auth"
+	"github.com/fanlv/sophia/backend/services/job"
 	"github.com/fanlv/sophia/backend/services/session"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
 	"github.com/fanlv/sophia/backend/types/model"
@@ -60,6 +62,7 @@ type groupChatPage struct {
 	Unchanged       bool                       `json:"unchanged,omitempty"`
 	RunningSessions []model.RunningChatSession `json:"runningSessions,omitempty"`
 	EndedSessions   []model.RunningChatSession `json:"endedSessions,omitempty"`
+	HomeQueue       *[]model.HomeQueuedMessage `json:"homeQueue,omitempty"`
 	ServerTime      int64                      `json:"serverTime"`
 	JobVersions     map[string]string          `json:"jobVersions,omitempty"`
 	JobChanges      map[string]groupChatChange `json:"jobChanges,omitempty"`
@@ -197,6 +200,15 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 			httputil.InternalError(c, err.Error())
 			return
 		}
+		principal, _ := CurrentPrincipal(c)
+		if queue, ok := h.jobService.(job.MessageQueueService); ok && h.authService.HasPermission(principal, auth.PermissionJobExecute) {
+			items := queue.ListHomeQueuedMessages(scope)
+			page.HomeQueue = &items
+			if err := json.NewEncoder(revision).Encode(items); err != nil {
+				httputil.InternalError(c, err.Error())
+				return
+			}
+		}
 	}
 	agentDeleted := make(map[string]bool)
 	for i, job := range jobs {
@@ -228,6 +240,7 @@ func (h *Handler) GroupChat(ctx context.Context, c *app.RequestContext) {
 		page.Unchanged = true
 		page.RunningSessions = nil
 		page.EndedSessions = nil
+		page.HomeQueue = nil
 		page.JobVersions = nil
 		page.ServerTime = time.Now().UnixMilli()
 		c.JSON(http.StatusOK, page)
@@ -522,6 +535,9 @@ func (h *Handler) groupChatJobMessages(ctx context.Context, job *model.Job, run 
 
 	activeQuestion := ""
 	for _, item := range job.MessageQueue {
+		if item.WaitForIdle && item.State != model.QueuedMessageStateProcessing {
+			continue
+		}
 		targetEnvironment := model.QueuedMessageEnvironment(job, item)
 		targetWorkdir := firstNonEmptyString(item.TargetWorkdir, base.Workdir)
 		sessionID := job.ClientMessageReceipts[item.ID].SessionID

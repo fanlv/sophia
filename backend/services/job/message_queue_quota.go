@@ -109,6 +109,7 @@ func (s *serviceImpl) queueQuotaContinuationLocked(ctx context.Context, job *mod
 	item.SessionID = sessionID
 	item.Source = model.MessageQueueQuotaContinuation
 	item.BypassCommand = true
+	item.WaitForIdle = false
 	item.State = model.QueuedMessageStateQueued
 	item.CreatedAt = now
 	setQueuedMessageWait(&item, &MessageQueueWaitError{

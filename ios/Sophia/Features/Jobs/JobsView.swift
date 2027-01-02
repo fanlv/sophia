@@ -580,6 +580,7 @@ struct JobsView: View {
 struct SessionFavoritesSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @State private var opening: SessionFavorite?
     @Binding var topFavoriteID: String?
@@ -602,43 +603,64 @@ struct SessionFavoritesSheet: View {
 
     private var favoritesPage: some View {
         let state = model.sessionFavorites
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let error = state.loadError {
-                    loadFailure(error, state: state)
-                }
-                if let items = state.items, !items.isEmpty {
-                    LazyVStack(spacing: 0) {
-                        ForEach(items) { favorite in
-                            VStack(spacing: 0) {
-                                favoriteRow(favorite)
-                                if favorite.id != items.last?.id {
-                                    Rectangle()
-                                        .fill(SophiaTheme.divider)
-                                        .frame(height: 1)
+        return VStack(spacing: 0) {
+            summaryBar(state)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let error = state.loadError {
+                        SophiaErrorRow(title: "无法加载收藏的会话", identifier: "session-favorites-error") {
+                            model.present(error)
+                        }
+                    }
+                    if let items = state.items, !items.isEmpty {
+                        LazyVStack(spacing: 0) {
+                            ForEach(items) { favorite in
+                                VStack(spacing: 0) {
+                                    favoriteRow(favorite)
+                                    if favorite.id != items.last?.id {
+                                        Rectangle()
+                                            .fill(SophiaTheme.divider)
+                                            .frame(height: 1)
+                                            .padding(.horizontal, 14)
+                                    }
                                 }
                             }
                         }
+                        .scrollTargetLayout()
+                        .sophiaRecordListStyle(cornerRadius: 18)
+                    } else if state.loadError == nil {
+                        if state.items == nil {
+                            ProgressView("正在加载收藏…")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                        } else {
+                            ContentUnavailableView("暂无收藏的会话", systemImage: "star")
+                        }
                     }
-                    .scrollTargetLayout()
-                    .sophiaRecordListStyle()
-                } else if state.loadError == nil {
-                    if state.items == nil {
-                        ProgressView("正在加载收藏…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 28)
-                    } else {
-                        ContentUnavailableView("暂无收藏的会话", systemImage: "star")
+                    if state.items != nil {
+                        Text("收藏的会话与当前账号同步。")
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .padding(.horizontal, 6)
+                            .padding(.top, 10)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .accessibilityIdentifier("session-favorites-list")
+            .scrollPosition(id: $topFavoriteID, anchor: .top)
+            .refreshable { await model.refreshSessionFavorites() }
         }
-        .accessibilityIdentifier("session-favorites-list")
-        .scrollPosition(id: $topFavoriteID, anchor: .top)
         .sophiaSheetRoot(Text("收藏的会话")) { dismiss() }
-        .refreshable { await model.refreshSessionFavorites() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                toolbarButton("关闭", icon: "xmark", identifier: "session-favorites-close",
+                              iconColor: SophiaTheme.secondaryText) { dismiss() }
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .task(id: refreshRevision) {
             guard refreshRevision != nil else { return }
             await model.refreshSessionFavorites()
@@ -648,61 +670,97 @@ struct SessionFavoritesSheet: View {
         }
     }
 
-    private func loadFailure(_ error: Error, state: AppModel.SessionFavoritesState) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SophiaErrorRow(title: "无法加载收藏的会话", identifier: "session-favorites-error") {
-                model.present(error)
+    private func summaryBar(_ state: AppModel.SessionFavoritesState) -> some View {
+        let failed = state.loadError != nil
+        return HStack(spacing: 8) {
+            if let count = state.items?.count {
+                Text(verbatim: String(format: "%lld 个会话".localized(in: locale), locale: locale, Int64(count)))
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
             }
-            SophiaRefreshButton(title: "重试", isLoading: state.isRefreshing, showsTitle: true) {
+            Spacer(minLength: 0)
+            SophiaRefreshButton(title: failed ? "重试" : "刷新", systemImage: "arrow.triangle.2.circlepath",
+                                isLoading: state.isRefreshing, showsTitle: failed, showsBackground: false) {
                 Task { await model.refreshSessionFavorites() }
             }
             .disabled(state.isSaving || !model.connectionState.isConnected)
-            .accessibilityIdentifier("session-favorites-retry")
+            .accessibilityIdentifier(failed ? "session-favorites-retry" : "session-favorites-refresh")
         }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
     }
 
     private func favoriteRow(_ favorite: SessionFavorite) -> some View {
         let title = favorite.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let metadata = favoriteMetadata(favorite)
         return HStack(spacing: 0) {
             Button {
                 opening = favorite
             } label: {
                 HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: title.isEmpty ? "未命名会话".localizedForApp : title)
-                            .font(.sophia(.regular, weight: .semibold))
+                    Image(systemName: "bubble.left")
+                        .font(.sophia(.headline))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .frame(minWidth: 22)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: title.isEmpty ? "未命名会话".localized(in: locale) : title)
+                            .font(.sophia(.regular))
                             .foregroundStyle(SophiaTheme.primaryText)
-                        if !favorite.agentName.isEmpty {
-                            Text(verbatim: favorite.agentName)
-                                .font(.sophia(.compact))
+                        if !metadata.isEmpty {
+                            Text(verbatim: metadata)
+                                .font(.sophia(.detail))
                                 .foregroundStyle(SophiaTheme.secondaryText)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if opening == favorite {
+                    .fixedSize(horizontal: false, vertical: true)
+                    if opening?.id == favorite.id {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .font(.sophia(.compact, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .accessibilityHidden(true)
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
+                .padding(.leading, 16)
+                .padding(.vertical, 12)
+                .frame(minHeight: 68)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(opening != nil)
             .accessibilityIdentifier("session-favorite-item-\(favorite.jobId)-\(favorite.sessionId)")
 
-            toolbarButton("取消收藏", icon: "star.fill",
-                          identifier: "session-favorite-remove-\(favorite.jobId)-\(favorite.sessionId)") {
+            Button {
                 Task { await model.setSessionFavorite(favorite, saved: false) }
+            } label: {
+                Image(systemName: "star")
+                    .font(.sophia(.headline))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .disabled(model.sessionFavorites.isSaving || !model.connectionState.isConnected)
+            .accessibilityLabel("取消收藏")
+            .accessibilityIdentifier("session-favorite-remove-\(favorite.jobId)-\(favorite.sessionId)")
         }
+        .padding(.trailing, 2)
+    }
+
+    private func favoriteMetadata(_ favorite: SessionFavorite) -> String {
+        let agent = favorite.agentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let updatedAt = favorite.updatedAt ?? model.jobSummary(id: favorite.jobId)?.updatedAt
+        guard let updatedAt, updatedAt > 0 else { return agent }
+        let date = updatedAt.sophiaDate
+        let calendar = Calendar.autoupdatingCurrent
+        let time = date.formatted(.dateTime.hour().minute().locale(locale))
+        let timestamp: String
+        if calendar.isDateInToday(date) {
+            timestamp = String(format: "今天 %@".localized(in: locale), time)
+        } else if calendar.isDateInYesterday(date) {
+            timestamp = String(format: "昨天 %@".localized(in: locale), time)
+        } else {
+            timestamp = date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
+        }
+        return agent.isEmpty ? timestamp : "\(agent) · \(timestamp)"
     }
 
     private func openConversation(_ favorite: SessionFavorite) async {

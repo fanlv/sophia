@@ -1,16 +1,16 @@
 import { Pause } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, KeyboardEvent } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AIProviderInfo, FileAttachment } from '../types';
 import type { MessageReplyTarget } from '../types/message';
 import { ChatComposerEditor, ChatComposerToolbar } from './ChatComposer';
+import { ChatMessageQueue } from './ChatMessageQueue';
 import { FileMention } from './FileMention';
 import { SlashFloater } from './SlashCompletion';
 import { fileMentionPrompt } from '../utils/fileMentions';
 import { slashCompletionKeyDown, useSlashCompletion } from '../utils/slashCompletion';
 import { isKnownCommand, isReadOnlyCommand } from '../utils/commands';
-import { copyToClipboard } from '../utils/clipboard';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { uploadChatAttachment, usePendingAttachments, type UploadedAttachment } from '../hooks/usePendingAttachments';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
@@ -19,14 +19,12 @@ import { showToast } from '../utils/toast';
 import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
 import type { MessagePreset } from '../utils/messagePresets';
 import { DurationBadge } from './DurationBadge';
-import { ClockIcon } from './ComposerIcons';
 import { appendLocalSentMessage, composerDraftFromHistory, type SentMessageHistoryItem } from '../utils/sentMessageHistory';
 import { useLocalComposerDraft } from '../hooks/useLocalComposerDraft';
 import { useComposerMention } from '../hooks/useComposerMention';
 import { useAttachmentDrop } from '../hooks/useAttachmentDrop';
 import { useSentMessageHistoryNavigation } from '../hooks/useSentMessageHistoryNavigation';
 import type { QueuedMessage } from '../hooks/useJobChat';
-import { formatMessageTime } from '../utils/time';
 
 interface ChatInputProps {
   onSend: (message: string, imageUrls?: string[], fileAttachments?: FileAttachment[]) => void;
@@ -52,6 +50,7 @@ interface ChatInputProps {
   onSelectAIProvider?: (index: number) => void;
   onSelectModel?: (modelId: string) => void;
   onSelectThoughtLevel?: (thoughtLevelId: string) => void;
+  manusDevice?: ComponentProps<typeof ChatModelConfigurationPicker>['device'];
   onApplyPreset?: (preset: MessagePreset) => void;
   /** Override model ID display (per-session, takes priority over AI Provider.models.currentModelId) */
   overrideModelId?: string | null;
@@ -114,6 +113,7 @@ export function ChatInput({
   onSelectAIProvider,
   onSelectModel,
   onSelectThoughtLevel,
+  manusDevice,
   onApplyPreset,
   overrideModelId,
   overrideThoughtLevelId,
@@ -195,7 +195,6 @@ export function ChatInput({
     onRecall: applyHistoryItem,
     onRestore: clearComposerDraft,
   });
-  const [deletingQueuedIds, setDeletingQueuedIds] = useState<Set<string>>(new Set());
 
   // Slash ("/") completion: grouped floater of built-in commands + installed
   // skills (chat page only). Shared implementation with the home-page input —
@@ -425,97 +424,16 @@ export function ChatInput({
       {...attachmentDropHandlers}
     >
       {hasQueued && (
-        <div className="chat-queued-panel" data-testid="chat-queued-list">
-          <div className={`chat-queued-header${messageQueuePaused && queueBlocked ? ' blocked' : ''}`}>
-            <div className={`chat-queued-status${queueWait ? ' waiting' : ''}`}>
-              <ClockIcon className="chat-queued-clock" />
-              <span>{messageQueuePaused
-                ? t(queuePauseLabel)
-                : queueWait ? t(queueWaitLabel) : t('chat.queuedCount', { count: queuedCount })}</span>
-              {queueWait && queueWait.reason !== 'quota_dispatch_waiting' && (
-                <div className="chat-queued-times">
-                  <span aria-hidden="true">·</span>
-                  <span>{t('chat.queueNextCheck', { time: formatMessageTime(queueWait.nextCheckAt) })}</span>
-                  {!!queueWait.resetAt && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{t('chat.queueQuotaResetAt', { time: formatMessageTime(queueWait.resetAt) })}</span>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-            {messageQueuePaused && !queueBlocked && !environmentWaiting && onContinueMessageQueue && (
-              <button
-                type="button"
-                onClick={() => { void Promise.resolve(onContinueMessageQueue()).catch(() => {}); }}
-              >{t('chat.continueQueue')}</button>
-            )}
-          </div>
-          {queuedCount > 0 && (
-            <ol className="chat-queued-list" role="list" aria-label={t('chat.waitingToSend')}>
-              {queuedMessages?.map(({ id, content, imageUrls, fileAttachments, aiProviderType, resumeSessionId, state, error }, index) => {
-                const imageCount = imageUrls?.length ?? 0;
-                const fileCount = fileAttachments?.length ?? 0;
-                const attachments = [
-                  imageCount > 0 ? t('chat.imagesCount', { count: imageCount }) : '',
-                  fileCount > 0 ? t('chat.filesCount', { count: fileCount }) : '',
-                ].filter(Boolean).join(' · ');
-                const text = content.trim();
-                const preview = attachments && (text === '[image]' || text === '[file]') ? '' : text;
-                const label = preview || attachments || t('chat.waitingToSend');
-                const providerName = aiProviderType && (aiProviders?.find((provider) =>
-                  provider.ai_provider_id === aiProviderType || provider.type === aiProviderType
-                )?.display_name || aiProviderType);
-                const details = [providerName, resumeSessionId && `sid: ${resumeSessionId.slice(-6)}`, preview && attachments].filter(Boolean).join(' · ');
-                const deleting = deletingQueuedIds.has(id);
-                return (
-                  <li
-                    key={id}
-                    className={`chat-queued-item${state === 'blocked' ? ' blocked' : ''}`}
-                    title={error || label}
-                    data-testid="chat-queued-item"
-                    data-queued-id={id}
-                  >
-                    <span className="chat-queued-index" aria-hidden="true">{index + 1}</span>
-                    <div className="chat-queued-preview">
-                      <span className="chat-queued-text">{label}</span>
-                      {details && <span className="chat-queued-attachments">{details}</span>}
-                    </div>
-                    {error && (
-                      <button
-                        type="button"
-                        className="chat-queued-action chat-queued-error"
-                        title={error}
-                        aria-label={error}
-                        onClick={() => { void copyToClipboard(error); showToast(t('common.copySuccess')); }}
-                      >!</button>
-                    )}
-                    {onCancelQueuedMessage && (
-                      <button
-                        type="button"
-                        className="chat-queued-action"
-                        disabled={deleting}
-                        onClick={() => {
-                          setDeletingQueuedIds((prev) => new Set(prev).add(id));
-                          void Promise.resolve(onCancelQueuedMessage(id)).catch(() => {
-                            // The owner surfaces the full server error. Consume the
-                            // rejection here so a failed delete is not reported as an
-                            // unhandled browser promise.
-                          }).finally(() => {
-                            setDeletingQueuedIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
-                          });
-                        }}
-                        title={t('chat.cancelQueue')}
-                        aria-label={t('chat.cancelQueue')}
-                      >{deleting ? '…' : '×'}</button>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </div>
+        <ChatMessageQueue
+          messages={queuedMessages}
+          label={messageQueuePaused ? t(queuePauseLabel) : queueWait ? t(queueWaitLabel)
+            : queuedMessages?.[0]?.waitForIdle ? t('chat.queueWaitingForIdle') : t('chat.queuedCount', { count: queuedCount })}
+          blocked={messageQueuePaused && queueBlocked}
+          wait={queueWait}
+          providerFor={message => aiProviders?.find(provider => provider.ai_provider_id === message.aiProviderType || provider.type === message.aiProviderType)}
+          onContinue={messageQueuePaused && !queueBlocked && !environmentWaiting ? onContinueMessageQueue : undefined}
+          onCancel={onCancelQueuedMessage && (message => onCancelQueuedMessage(message.id))}
+        />
       )}
       <div
         className={`chat-input-wrapper${isDraggingAttachment ? ' attachment-drag-active' : ''}`}
@@ -576,6 +494,7 @@ export function ChatInput({
             {sessionDestination}
             {providerCatalogStatus ?? (aiProviders && (
               <ChatModelConfigurationPicker
+                device={manusDevice}
                 providerId={selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || ''}
                 providerLabel={aiProviderLabel}
                 modelId={effectiveModelId ?? undefined}

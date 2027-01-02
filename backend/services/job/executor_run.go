@@ -118,6 +118,11 @@ func (s *serviceImpl) SendMessage(ctx context.Context, jobID string, runner JobR
 				s.mu.Unlock()
 				return result, ErrMessageQueueBlocked
 			}
+			item := &job.MessageQueue[queueIndex]
+			if item.WaitForIdle && !s.canStartIdleMessageLocked(job, item, s.nowMillis()) {
+				s.mu.Unlock()
+				return result, ErrJobRunning
+			}
 			job.MessageQueue[queueIndex].State = model.QueuedMessageStateProcessing
 			job.MessageQueue[queueIndex].UpdatedAt = s.nowMillis()
 			job.MessageQueue[queueIndex].Wait = nil
@@ -247,6 +252,7 @@ func clientMessagePayloadHash(opts *SendMessageOptions) (string, error) {
 		ACPThoughtLevel string                     `json:"acpThoughtLevel,omitempty"`
 		EnvironmentID   string                     `json:"environmentId,omitempty"`
 		Workdir         string                     `json:"workdir,omitempty"`
+		WaitForIdle     bool                       `json:"waitForIdle,omitempty"`
 	}{
 		SessionID:       opts.IdempotencySessionID,
 		ResumeSession:   opts.ResumeSession,
@@ -256,6 +262,7 @@ func clientMessagePayloadHash(opts *SendMessageOptions) (string, error) {
 		ACPThoughtLevel: opts.ACPThoughtLevel,
 		EnvironmentID:   opts.EnvironmentID,
 		Workdir:         opts.Workdir,
+		WaitForIdle:     opts.WaitForIdle,
 	}
 	for _, message := range opts.Messages {
 		if message == nil {

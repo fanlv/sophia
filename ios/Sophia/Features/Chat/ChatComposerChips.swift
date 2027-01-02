@@ -853,6 +853,7 @@ struct ManusDeviceSelection {
         let connectionGeneration: UInt64
         let environmentID: String
         let agentID: String?
+        var jobID: String? = nil
     }
 
     var scope: Scope? = nil
@@ -910,9 +911,9 @@ struct ChatModelConfigurationPicker: View {
     var loadProviderDetails: (() async -> Void)?
 
     static func manusDevice(_ provider: AIProviderSummary?, selection: Binding<ManusDeviceSelection>,
-                            scope: ManusDeviceSelection.Scope) -> Section? {
-        guard let provider, let id = provider.manusDeviceID(selection.wrappedValue.selectedID(in: scope)),
-              let modes = provider.modes?.availableModes else { return nil }
+                            scope: ManusDeviceSelection.Scope, currentID: String? = nil,
+                            currentName: String? = nil) -> Section? {
+        guard let defaultID = provider?.manusDeviceID(""), let modes = provider?.modes?.availableModes else { return nil }
         let separator = " · "
         let desktopPrefix = "Desktop\(separator)"
         let cloudPrefix = "Cloud Computer\(separator)"
@@ -934,9 +935,17 @@ struct ChatModelConfigurationPicker: View {
             }
             return SophiaChoice(id: mode.id, title: name)
         }
+        let draftID = selection.wrappedValue.selectedID(in: scope)
+        let name = AIProviderUsageFormat.trimmed(currentName)
+        var currentID = AIProviderUsageFormat.trimmed(currentID)
+        if currentID == nil, let name {
+            let matches = choices.filter { $0.title == name }
+            currentID = matches.count == 1 ? matches[0].id : ""
+        }
+        let id = choices.contains { $0.id == draftID } ? draftID : currentID ?? defaultID
         return Section(
             selection: id,
-            name: choices.first { $0.id == id }?.title,
+            name: choices.first { $0.id == id }?.title ?? name,
             choices: choices,
             select: { selection.wrappedValue = ManusDeviceSelection(scope: scope, deviceID: $0) }
         )
@@ -960,7 +969,7 @@ struct ChatModelConfigurationPicker: View {
         [
             model.name,
             thoughtLevel.isLoading ? nil : thoughtLevel.name ?? thoughtLevel.selection,
-            device?.name ?? device?.selection ?? manusEnvironment
+            device?.name ?? manusEnvironment
         ].compactMap(AIProviderUsageFormat.trimmed)
     }
 

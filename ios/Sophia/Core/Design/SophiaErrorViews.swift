@@ -71,21 +71,25 @@ struct ErrorDetailView: View {
     @Environment(\.locale) private var locale
     @State private var copied = false
     let error: PresentedError
+    var footer: AnyView? = nil
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                Text(verbatim: error.detail)
-                    .font(.sophia(.detail, design: .monospaced))
-                    .foregroundStyle(SophiaTheme.primaryText)
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .sophiaRecordListStyle()
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .accessibilityIdentifier("error-detail-text")
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: error.detail)
+                        .font(.sophia(.detail, design: .monospaced))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .sophiaRecordListStyle()
+                        .accessibilityIdentifier("error-detail-text")
+                    footer
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
             .sophiaSheetRoot(Text(verbatim: error.title.localized(in: locale))) { dismiss() }
             .toolbar {

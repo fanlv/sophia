@@ -2,7 +2,10 @@ package model
 
 import "strings"
 
-const ManusSandboxName = "Manus Sandbox"
+const (
+	ManusSandboxMode = "sandbox"
+	ManusSandboxName = "Manus Sandbox"
+)
 
 // ManusEnvironmentName shortens device names advertised by manus-acp.
 func ManusEnvironmentName(name string) string {

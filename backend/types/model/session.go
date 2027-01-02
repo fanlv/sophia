@@ -71,6 +71,7 @@ type SessionFavorite struct {
 	AgentID       string  `json:"agentId"`
 	AgentName     string  `json:"agentName"`
 	Mode          JobMode `json:"mode"`
+	UpdatedAt     int64   `json:"updatedAt,omitempty"` // job update time in Unix milliseconds
 }
 
 type SessionFavoritesResponse struct {

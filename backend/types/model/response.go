@@ -438,6 +438,11 @@ type AgentSummary struct {
 
 // ---- Scheduled Task responses ----
 
+type SchedulePlanPreview struct {
+	TimeZone  string `json:"timeZone"`
+	NextRunAt *int64 `json:"nextRunAt,omitempty"`
+}
+
 type ScheduleInfo struct {
 	PlanState       string `json:"planState,omitempty"`
 	StateReason     string `json:"stateReason,omitempty"`

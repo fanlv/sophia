@@ -11,6 +11,9 @@ enum SophiaTheme {
     static let divider = dynamic(light: 0xCDD9D0, dark: 0x2C3A30)
     static let fieldFill = dynamic(light: 0xF1F5F2, dark: 0x18221B)
     static let fieldBorder = dynamic(light: 0xE0E7E1, dark: 0x2C3A30)
+    static let segmentedTrack = dynamic(light: 0xEBF1ED, dark: 0x18221B)
+    static let segmentedSelection = dynamic(light: 0xFFFFFF, dark: 0x2A382E)
+    static let segmentedSelectionShadow = Color.black.opacity(0.12)
     static let dialogBackdrop = Color.black.opacity(0.24)
     static let formButtonCornerRadius: CGFloat = 12
 
@@ -216,6 +219,7 @@ struct SophiaRefreshButton: View {
     var isLoading = false
     var compact = false
     var showsTitle = false
+    var showsBackground = true
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
@@ -239,7 +243,8 @@ struct SophiaRefreshButton: View {
             .foregroundStyle(SophiaTheme.accentDeep)
             .padding(.horizontal, showsTitle ? 10 : 0)
             .frame(minWidth: compact ? 30 : 34, minHeight: compact ? 30 : 34)
-            .background(SophiaTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
+            .background(showsBackground ? SophiaTheme.accent.opacity(0.11) : .clear,
+                        in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
             .opacity(isEnabled ? 1 : 0.55)
             .frame(minWidth: compact ? 30 : 44, minHeight: compact ? 30 : 44)
             .contentShape(.interaction, Rectangle().inset(by: compact ? -7 : 0))
@@ -858,12 +863,12 @@ extension View {
         modifier(SophiaNavigationTitleModifier(title: title, accessibilityIdentifier: accessibilityIdentifier, label: label()))
     }
 
-    func sophiaPlainNavigationBackButton(usesSystemSwipeBack: Bool = true) -> some View {
-        modifier(SophiaPlainNavigationBackButtonModifier(usesSystemSwipeBack: usesSystemSwipeBack))
+    func sophiaPlainNavigationBackButton(usesSystemSwipeBack: Bool = true, isEnabled: Bool = true) -> some View {
+        modifier(SophiaPlainNavigationBackButtonModifier(usesSystemSwipeBack: usesSystemSwipeBack, isEnabled: isEnabled))
     }
 
-    func sophiaRecordListStyle() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    func sophiaRecordListStyle(cornerRadius: CGFloat = 14) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(SophiaTheme.surface, in: shape)
             .clipShape(shape)
             .overlay { shape.strokeBorder(SophiaTheme.divider).allowsHitTesting(false) }
@@ -916,13 +921,14 @@ private struct SophiaNavigationTitleModifier<Label: View>: ViewModifier {
 private struct SophiaPlainNavigationBackButtonModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     let usesSystemSwipeBack: Bool
+    let isEnabled: Bool
 
     func body(content: Content) -> some View {
         content
             .navigationBarBackButtonHidden(true)
             .background {
                 if usesSystemSwipeBack {
-                    SophiaNavigationSwipeBackEnabler()
+                    SophiaNavigationSwipeBackEnabler(isEnabled: isEnabled)
                 }
             }
             .toolbar {
@@ -931,6 +937,7 @@ private struct SophiaPlainNavigationBackButtonModifier: ViewModifier {
                         Image(systemName: "chevron.left")
                             .font(.sophia(.regular, weight: .semibold))
                     }
+                    .disabled(!isEnabled)
                     .accessibilityLabel("返回")
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -1207,15 +1214,22 @@ private struct SophiaSheetSwipeBackInstaller: UIViewControllerRepresentable {
 }
 
 private struct SophiaNavigationSwipeBackEnabler: UIViewControllerRepresentable {
+    let isEnabled: Bool
+
     func makeUIViewController(context: Context) -> ResolverViewController {
-        ResolverViewController()
+        let controller = ResolverViewController()
+        controller.isEnabled = isEnabled
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: ResolverViewController, context: Context) {
+        uiViewController.isEnabled = isEnabled
         uiViewController.enableSwipeBackIfPossible()
     }
 
     final class ResolverViewController: UIViewController {
+        var isEnabled = true
+
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
             enableSwipeBackIfPossible()
@@ -1232,7 +1246,7 @@ private struct SophiaNavigationSwipeBackEnabler: UIViewControllerRepresentable {
                 return
             }
             gestureRecognizer.delegate = SophiaNavigationSwipeBackGestureDelegate.shared
-            gestureRecognizer.isEnabled = navigationController.viewControllers.count > 1
+            gestureRecognizer.isEnabled = isEnabled && navigationController.viewControllers.count > 1
         }
     }
 }
@@ -1289,10 +1303,11 @@ func toolbarButton(
     icon: String,
     identifier: String,
     caption: LocalizedStringKey? = nil,
+    iconColor: Color = SophiaTheme.accent,
     action: @escaping () -> Void
 ) -> some View {
     Button(action: action) {
-        ToolbarActionLabel(icon: icon, caption: caption)
+        ToolbarActionLabel(icon: icon, caption: caption, iconColor: iconColor)
     }
     .buttonStyle(.plain)
     .accessibilityLabel(Text(title))

@@ -28,10 +28,6 @@ struct SophiaSegmentedPicker<Selection: Hashable>: View {
     let options: [Option]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.isEnabled) private var isEnabled
-
-    private let touchInset: CGFloat = 6
-    private let outline = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
     var body: some View {
         Group {
@@ -54,27 +50,9 @@ struct SophiaSegmentedPicker<Selection: Hashable>: View {
         return layout {
             ForEach(options) { option in
                 button(for: option, stacked: stacked)
-                    .overlay(alignment: stacked ? .top : .leading) {
-                        if option.id != options.first?.id {
-                            Rectangle()
-                                .fill(SophiaTheme.divider)
-                                .frame(width: stacked ? nil : 1, height: stacked ? 1 : 16)
-                                .padding(.horizontal, stacked ? 8 : 0)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
             }
         }
-        .background {
-            outline.fill(SophiaTheme.canvas)
-                .padding(.vertical, touchInset)
-        }
-        .overlay {
-            outline.strokeBorder(SophiaTheme.divider)
-                .padding(.vertical, touchInset)
-                .allowsHitTesting(false)
-        }
+        .sophiaSegmentedTrack()
     }
 
     private func button(for option: Option, stacked: Bool) -> some View {
@@ -84,28 +62,50 @@ struct SophiaSegmentedPicker<Selection: Hashable>: View {
         } label: {
             option.title
                 .font(.sophia(.detail, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: !stacked, vertical: true)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .frame(minWidth: 44, minHeight: 32)
                 .frame(maxWidth: .infinity)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(SophiaTheme.elevated)
-                            .padding(1)
-                    }
-                }
-                .opacity(isEnabled && !option.isDisabled ? 1 : 0.55)
-                .padding(.vertical, touchInset)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SophiaSegmentButtonStyle(isSelected: selected))
         .disabled(option.isDisabled)
         .accessibilityValue(option.accessibilityValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(option.identifier)
+    }
+}
+
+struct SophiaSegmentButtonStyle: ButtonStyle {
+    let isSelected: Bool
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isSelected ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minWidth: 44, minHeight: 44)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(SophiaTheme.segmentedSelection)
+                        .shadow(color: SophiaTheme.segmentedSelectionShadow, radius: 2, y: 1)
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 5)
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.55)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    func sophiaSegmentedTrack() -> some View {
+        background {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(SophiaTheme.segmentedTrack)
+                .padding(.vertical, 2)
+        }
     }
 }

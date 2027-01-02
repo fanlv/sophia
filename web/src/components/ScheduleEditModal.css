@@ -24,6 +24,153 @@
   gap: 12px;
 }
 
+.timer-editor-dialog:not([data-confirmation]) {
+  background: var(--canvas);
+}
+
+.timer-editor-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.timer-editor-name,
+.timer-editor-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.timer-editor-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.timer-editor-tabs {
+  width: 100%;
+}
+
+.timer-editor-tabs .segmented-control-option {
+  flex: 1;
+}
+
+.timer-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: var(--text-control);
+}
+
+.timer-editor-row > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.timer-editor-row > span > svg,
+.timer-editor-name > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-deep);
+}
+
+.timer-workflow-toggle {
+  width: 100%;
+  color: var(--fg);
+  text-align: start;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.timer-workflow-toggle:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.timer-workflow-toggle:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.timer-workflow-toggle .timer-workflow-count {
+  justify-content: flex-end;
+  color: var(--muted);
+  text-align: end;
+}
+
+.timer-workflow-count svg {
+  transition: transform var(--motion-fast);
+}
+
+.timer-workflow-toggle[aria-expanded='true'] .timer-workflow-count svg {
+  transform: rotate(90deg);
+}
+
+.timer-editor-card > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.timer-editor-prompt,
+.timer-editor-datetime {
+  display: block;
+  padding: 8px 10px;
+}
+
+.timer-workflow-status,
+.timer-workflow-nodes {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--fg);
+  font-size: var(--text-control);
+  overflow-wrap: anywhere;
+}
+
+.timer-workflow-nodes {
+  list-style-position: inside;
+}
+
+.timer-workflow-nodes li + li {
+  margin-top: 8px;
+}
+
+.timer-workflow-nodes p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.timer-plan-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: var(--text-control);
+}
+
+.timer-editor-advanced > summary {
+  padding: 6px 0;
+  color: var(--muted);
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+
+.timer-editor-advanced[open] > summary {
+  margin-bottom: 4px;
+}
+
 .timer-limit-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
 }
@@ -59,4 +206,16 @@
 .timer-enable input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@media (max-width: 440px) {
+  .timer-editor-dialog .form-dialog-footer:has(.timer-enable) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .timer-editor-dialog .timer-enable + .timer-editor-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    margin-inline-start: 0;
+  }
 }

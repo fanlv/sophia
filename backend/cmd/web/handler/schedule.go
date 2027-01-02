@@ -62,6 +62,16 @@ func writeTimerError(c *app.RequestContext, err error) {
 	}
 }
 
+func (h *Handler) SchedulePlanPreview(_ context.Context, c *app.RequestContext) {
+	c.Header("Cache-Control", "no-store")
+	preview, err := schedule.PreviewPlan(c.Query("cronExpr"), c.Query("runAt"), c.Query("timeZone"), c.Query("endDate"))
+	if err != nil {
+		writeTimerError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, preview)
+}
+
 func (h *Handler) SchedulePreview(ctx context.Context, c *app.RequestContext) {
 	var task *model.ScheduledTask
 	var err error

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Paperclip, Play, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ListEnd, Paperclip, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -35,6 +35,7 @@ import { ChatModelConfigurationPicker } from './AIProviderModelPicker';
 import { useManusDevice } from '../hooks/useManusDevice';
 import { PendingAttachmentPreviews, UploadedFilePreviews, UploadedImagePreviews } from './AttachmentPreviews';
 import { ChatComposerEditor, ChatComposerToolbar, ChatProviderCatalogStatus } from './ChatComposer';
+import { ChatMessageQueue, type ChatQueuedRow } from './ChatMessageQueue';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { DeleteJobDialog } from './DeleteJobDialog';
 import { ErrorDisclosure } from './ErrorDisclosure';
@@ -214,6 +215,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
     jumpToRow, jumpToSessionMessage, loadEarlier, cached, sessionCards, removeSessionCards,
   } = useGroupChatTimeline(active, canRead, groupPage, compactMessages ? 'compact:' + (expandedMessage ?? '') : 'full',
     principal?.user.id, forgetRemovedMessages);
+  const homeQueue = head?.homeQueue;
   const toggleMessageDetails = useCallback((turnId: string, id: string) => {
     const expanding = expandedMessage !== turnId;
     preserveLayoutPosition({ id, reveal: expanding });
@@ -497,8 +499,21 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
     return attachments.addAttachments(files);
   }
 
-  async function send() {
+  async function cancelHomeQueueMessage({ id, jobId }: ChatQueuedRow) {
+    if (!jobId) return;
+    setError('');
+    try {
+      await requestJSON(`/api/v1/job/${encodeURIComponent(jobId)}/message-queue/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      await refresh();
+    }
+  }
+
+  async function send(waitForIdle = false) {
     if (submitting.current || !canExecute || linked.loading || unresolvedWorkdir || attachments.pendingAttachments.some(item => item.uploading || item.error)) return;
+    if (waitForIdle && !homeQueue) return;
     if (awaitingProviderCatalog) return;
     if (!messageContent && !hasAttachments) return;
     if (replyProviderOverride && (!quotaProvider || quotaProvider.available === false)) {
@@ -594,7 +609,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
         const address = JSON.stringify([destination.id, existingJob, sessionId]);
         const copied = fileReferences.filter(file => requiresCopy(file, destination));
         const content = fileMentionPrompt(withoutAgents, fileReferences, file => requiresCopy(file, destination)).trim();
-        const key = JSON.stringify([create, message, execution, copied.map(item => [item.environmentId, item.path])]);
+        const key = JSON.stringify([create, message, execution, copied.map(item => [item.environmentId, item.path]), waitForIdle]);
         let intent = intents.current.get(address);
         if (intent?.key !== key) {
           const timestamp = Date.now();
@@ -605,16 +620,18 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
         return { destination, create, existingJob, execution, intent, copied, content };
       });
       const pending = deliveries.filter(({ intent }) => !intent.accepted);
-      const previews: LocalMessage[] = pending.map(({ destination, existingJob, execution, intent, content }) => ({
-        ...message, content, role: MessageRoleEnum.USER, deliveryStatus: 'sending',
-        id: intent.id, timestamp: intent.timestamp, jobId: existingJob ?? '', sessionId: reply?.sessionId ?? '',
-        agent: destination.agent, agentId: destination.id, workdir: destination.workdir, environmentId: destination.environmentId, title: reply?.title ?? '',
-        aiProviderId: execution.aiProviderType ?? reply?.aiProviderId,
-        modelId: execution.modelId ?? reply?.modelId,
-        thoughtLevel: execution.acpThoughtLevel ?? reply?.thoughtLevel,
-      }));
-      follow();
-      setLocalMessages(current => [...current, ...previews.filter(row => !confirmedIds.has(row.id))]);
+      if (!waitForIdle) {
+        const previews: LocalMessage[] = pending.map(({ destination, existingJob, execution, intent, content }) => ({
+          ...message, content, role: MessageRoleEnum.USER, deliveryStatus: 'sending',
+          id: intent.id, timestamp: intent.timestamp, jobId: existingJob ?? '', sessionId: reply?.sessionId ?? '',
+          agent: destination.agent, agentId: destination.id, workdir: destination.workdir, environmentId: destination.environmentId, title: reply?.title ?? '',
+          aiProviderId: execution.aiProviderType ?? reply?.aiProviderId,
+          modelId: execution.modelId ?? reply?.modelId,
+          thoughtLevel: execution.acpThoughtLevel ?? reply?.thoughtLevel,
+        }));
+        follow();
+        setLocalMessages(current => [...current, ...previews.filter(row => !confirmedIds.has(row.id))]);
+      }
 
       const results = await Promise.allSettled(pending.map(async ({ create, existingJob, execution, intent, copied, content }) => {
         const { id, timestamp } = intent;
@@ -642,15 +659,16 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
           }
           const endpoint = '/api/v1/job/' + encodeURIComponent(jobId) + '/message';
           const receipt = await sendPost<{ clientMessageId?: string; messageState?: string }>(endpoint, {
-            ...execution, messages: [{ ...message, content, fileAttachments: files, id, timestamp }], clientMessageId: id, bypassCommand: true,
+            ...execution, messages: [{ ...message, content, fileAttachments: files, id, timestamp }],
+            clientMessageId: id, bypassCommand: true, waitForIdle: waitForIdle || undefined,
           });
           if (receipt?.clientMessageId !== id || receipt.messageState === 'deleted') {
             throw new Error('POST ' + endpoint + '\n' + JSON.stringify(receipt));
           }
           intent.accepted = true;
-          setLocalMessages(current => current.map(row => row.id === id ? { ...row, deliveryStatus: 'sent' } : row));
+          if (!waitForIdle) setLocalMessages(current => current.map(row => row.id === id ? { ...row, deliveryStatus: 'sent' } : row));
         } catch (error) {
-          setLocalMessages(current => current.filter(row => row.id !== id));
+          if (!waitForIdle) setLocalMessages(current => current.filter(row => row.id !== id));
           throw error;
         }
       }));
@@ -1001,6 +1019,23 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
             <pre className="group-chat-error-detail">{error}</pre>
             <button className="chat-btn upload-btn" type="button" aria-label={t('common.close')} onClick={() => setError('')}>×</button>
           </div>}
+          {canExecute && !!homeQueue?.length && <ChatMessageQueue
+            testId="group-chat-queued-list"
+            label={t('chat.queuedCount', { count: homeQueue.length })}
+            messages={homeQueue.map(({ jobId, message, paused, pauseReason }) => ({
+              id: message.id, jobId, state: message.state, error: message.error, targetEnvironmentId: message.targetEnvironmentId,
+              content: message.messages?.map(input => input.content).filter(Boolean).join('\n') ?? '',
+              imageUrls: message.messages?.flatMap(input => input.imageUrls ?? []),
+              fileAttachments: message.messages?.flatMap(input => input.fileAttachments ?? []),
+              aiProviderType: message.aiProviderId || message.aiProviderType,
+              modelId: message.modelId, acpThoughtLevel: message.acpThoughtLevel,
+              statusLabel: t(paused ? (pauseReason === 'environment_waiting' ? 'chat.queueWaitEnvironment' : 'chat.queuePaused')
+                : queueWaitLabels[message.wait?.reason ?? ''] || 'chat.queueWaitingForIdle'),
+            }))}
+            providerFor={message => (providerLists[message.targetEnvironmentId ?? 'local']?.aiProviders ?? providerCatalog)
+              .find(provider => providerID(provider) === message.aiProviderType || provider.type === message.aiProviderType)}
+            onCancel={cancelHomeQueueMessage}
+          />}
           {canExecute && <form
             className={`group-chat-composer chat-input-wrapper${isDraggingAttachment ? ' attachment-drag-active' : ''}`}
             onSubmit={event => { event.preventDefault(); void send(); }}
@@ -1130,6 +1165,9 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
                 refreshKey: usageRefreshKey,
                 canSwitchCodexAccount: principal?.permissions.includes('ai-provider.manage'),
               }}
+              actions={homeQueue && <button type="button" className="chat-btn" disabled={sendDisabled}
+                aria-label={t('chat.sendWhenIdle')} title={t('chat.sendWhenIdle')} data-testid="group-chat-send-when-idle"
+                onClick={() => void send(true)}><ListEnd size={18} aria-hidden="true" /></button>}
               send={{ label: t('groupChat.send'), disabled: sendDisabled }}
             />
           </form>}

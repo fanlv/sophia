@@ -44,6 +44,7 @@ import {
 } from './graph/graphFlowAdapter';
 import { createEditorNode, filterNodeRemoveChanges, markEditableNodes } from './graph/editorModel';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { formatGraphRunError } from '../utils/graphRunError';
 import { locateGraphSessionProgress } from '../utils/graphSessionProgress';
 import {
   ensureAIProviderDisplays,
@@ -853,18 +854,7 @@ export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapsh
   );
 
   const runtimeError = run?.lastError;
-  const errorMessages = [...new Set([runtimeError?.message, progress?.lastError, error, streamError]
-    .filter((message): message is string => !!message))];
-  const lastError = [
-    ...errorMessages,
-    runtimeError?.nodeTitle && `Node: ${runtimeError.nodeTitle}`,
-    runtimeError?.nodeId && `Node ID: ${runtimeError.nodeId}`,
-    runtimeError?.exitCode != null ? `Exit code: ${runtimeError.exitCode}` : undefined,
-    runtimeError?.stdout && `stdout:\n${runtimeError.stdout}`,
-    runtimeError?.stderr && `stderr:\n${runtimeError.stderr}`,
-    runtimeError?.modelOutput && `model output:\n${runtimeError.modelOutput}`,
-    ...Object.entries(runtimeError?.details ?? {}).map(([key, value]) => `${key}: ${value}`),
-  ].filter(Boolean).join('\n\n');
+  const { detail: lastError, preview: errorPreview } = formatGraphRunError(runtimeError, progress?.lastError, error, streamError);
   const sessionProgress = run
     ? locateGraphSessionProgress(runConfigSnapshot(run), instances, run.status)
     : null;
@@ -1150,7 +1140,7 @@ export function GraphRunProgress({ jobId, runId, snapshot, streamError, onSnapsh
       {lastError && (
         <ErrorDisclosure className="graph-run-error" testId="graph-run-error"
           title={t(runtimeError?.nodeId ? 'graph.runPanel.nodeError' : 'graph.runPanel.runError')}
-          detail={lastError} preview={errorMessages[0]} />
+          detail={lastError} preview={errorPreview} />
       )}
     </div>
   );

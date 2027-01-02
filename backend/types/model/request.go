@@ -135,6 +135,7 @@ type JobMessageRequest struct {
 	ACPThoughtLevel string           `json:"acpThoughtLevel,omitempty"`
 	EnvironmentID   string           `json:"environmentId,omitempty"`
 	Workdir         string           `json:"workdir,omitempty"`
+	WaitForIdle     bool             `json:"waitForIdle,omitempty"`
 	// BypassCommand forces the message to go through the regular Job message
 	// flow even when the text starts with a known slash command. Set by the
 	// Web home page when it builds a new Job from the user's first input:

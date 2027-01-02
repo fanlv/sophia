@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useJobChat, type JobSnapshotIdentity } from '../hooks/useJobChat';
 import { useChatExecutionEnvironments } from '../hooks/useChatExecutionEnvironments';
 import { useAgentWorkdirs } from '../hooks/useAgentWorkdirs';
+import { useManusDevice } from '../hooks/useManusDevice';
 import { useTaskList } from '../hooks/useTaskList';
 import type { RunningChatSession } from '../hooks/useChatSessionCards';
 import { MessageList, type MessageListHandle, type TimelineViewState } from './MessageList';
@@ -157,6 +158,7 @@ export function JobChat(props: JobChatProps) {
     sessionModelId: latestSessionModelId,
     sessionType,
     jobInitialAIProviderId,
+    jobInitialACPMode,
     sessionACPThoughtLevel: latestSessionACPThoughtLevel,
     roundStartedAt,
     roundFinishedAt,
@@ -271,6 +273,16 @@ export function JobChat(props: JobChatProps) {
   const usesSessionConfiguration = !changingEnvironment && (!draftAIProvider || (!!selectedAIProvider && !!activeAIProviderReference
     && matchesAIProviderReference(selectedAIProvider, activeAIProviderReference)));
   const aiProviderSendDisabled = !selectedAIProvider || selectedAIProvider.available === false;
+  const latestSessionMeta = latestSessionId ? getSessionMeta(latestSessionId) : null;
+  const manusDevice = useManusDevice(
+    canChooseAIProvider && !aiProviderSendDisabled ? selectedAIProvider : null,
+    JSON.stringify([existingJobId, providerEnvironment]),
+    usesSessionConfiguration ? {
+      modeId: latestSessionId ? latestSessionMeta?.acpMode : jobInitialACPMode,
+      name: latestSessionMeta?.manusEnvironment,
+    } : undefined,
+  );
+  const draftManusMode = manusDevice?.draftModeId;
   const usageAIProviderType = canReadAIProviders && aiProviderListLoaded
     ? selectedAIProvider?.type ?? activeAIProviderReference ?? undefined : undefined;
   const aiProviderEffectiveModelId = selectedAIProvider ? (selectedAIProvider.models?.currentModelId || selectedAIProvider.model_id) : null;
@@ -899,16 +911,19 @@ export function JobChat(props: JobChatProps) {
           fileAttachments,
           modelId: effectiveModelId,
           aiProviderType,
+          acpMode: draftManusMode,
           acpThoughtLevel: effectiveThoughtLevelId,
           executionTarget,
         });
         return;
       }
-      sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId, { executionTarget });
+      sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId, {
+        executionTarget, acpMode: draftManusMode,
+      });
     },
     [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage,
       isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId,
-      composerWorkdir, reply, setReply, resumeSessionId, sessionPending]
+      composerWorkdir, draftManusMode, reply, setReply, resumeSessionId, sessionPending]
   );
 
   // Send initial message — only after SSE connection is ready
@@ -1572,6 +1587,7 @@ export function JobChat(props: JobChatProps) {
             totalDurationBaseMs={graphAggregateDuration?.baseMs}
             totalDurationRunningStartedAts={graphAggregateDuration?.runningStartedAts}
             aiProviders={resumeSessionId ? undefined : aiProviders}
+            manusDevice={manusDevice}
             providerCatalogStatus={!resumeSessionId && providerCatalogUnavailable ? (
               <ChatProviderCatalogStatus error={providerCatalogError} onRetry={() => retryProviderCatalog(attempt => attempt + 1)} />
             ) : undefined}

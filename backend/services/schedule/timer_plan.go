@@ -13,13 +13,11 @@ import (
 
 func normalizeTimer(t *model.ScheduledTask) error {
 	t.Name = strings.TrimSpace(t.Name)
-	t.CronExpr = strings.Join(strings.Fields(t.CronExpr), " ")
 	t.GraphWorkflowID = strings.TrimSpace(t.GraphWorkflowID)
 	t.AIProviderID = strings.TrimSpace(t.AIProviderID)
 	t.ModelID = strings.TrimSpace(t.ModelID)
 	t.Workdir = strings.TrimSpace(t.Workdir)
 	t.AgentID = strings.TrimSpace(t.AgentID)
-	t.TimeZone = strings.TrimSpace(t.TimeZone)
 	if t.Name == "" {
 		return fmt.Errorf("timer name is required")
 	}
@@ -47,6 +45,28 @@ func normalizeTimer(t *model.ScheduledTask) error {
 	if t.MaxConcurrent == 0 {
 		t.MaxConcurrent = 1
 	}
+	return normalizeTimerPlan(t)
+}
+
+func PreviewPlan(cronExpr, runAt, timeZone, endDate string) (model.SchedulePlanPreview, error) {
+	task := model.ScheduledTask{
+		CronExpr:  cronExpr,
+		TimerSpec: model.TimerSpec{RunAt: runAt, TimeZone: timeZone, EndDate: endDate},
+	}
+	if err := normalizeTimerPlan(&task); err != nil {
+		return model.SchedulePlanPreview{}, fmt.Errorf("%w: %w", ErrTimerInvalid, err)
+	}
+	preview := model.SchedulePlanPreview{TimeZone: task.TimeZone}
+	if next := nextTimerTime(&task, time.Now()); next != nil {
+		ms := next.UnixMilli()
+		preview.NextRunAt = &ms
+	}
+	return preview, nil
+}
+
+func normalizeTimerPlan(t *model.ScheduledTask) error {
+	t.CronExpr = strings.Join(strings.Fields(t.CronExpr), " ")
+	t.TimeZone = strings.TrimSpace(t.TimeZone)
 	if t.TimeZone == "" {
 		t.TimeZone = defaultTimerZone()
 	}

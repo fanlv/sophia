@@ -103,6 +103,7 @@ type QueuedJobMessage struct {
 	TargetEnvironmentID string             `json:"targetEnvironmentId,omitempty"`
 	TargetWorkdir       string             `json:"targetWorkdir,omitempty"`
 	BypassCommand       bool               `json:"bypassCommand,omitempty"`
+	WaitForIdle         bool               `json:"waitForIdle,omitempty"`
 	Source              string             `json:"source,omitempty"`
 	ActorID             string             `json:"actorId,omitempty"`
 	State               QueuedMessageState `json:"state"`
@@ -111,6 +112,27 @@ type QueuedJobMessage struct {
 	QuotaAccountKey     string             `json:"quotaAccountKey,omitempty"`
 	CreatedAt           int64              `json:"createdAt"`
 	UpdatedAt           int64              `json:"updatedAt"`
+}
+
+func (message QueuedJobMessage) DeepCopy() QueuedJobMessage {
+	copyMessage := message
+	if message.Wait != nil {
+		wait := *message.Wait
+		copyMessage.Wait = &wait
+	}
+	copyMessage.Messages = slices.Clone(message.Messages)
+	for i := range copyMessage.Messages {
+		copyMessage.Messages[i].ImageUrls = slices.Clone(message.Messages[i].ImageUrls)
+		copyMessage.Messages[i].FileAttachments = slices.Clone(message.Messages[i].FileAttachments)
+	}
+	return copyMessage
+}
+
+type HomeQueuedMessage struct {
+	JobID       string           `json:"jobId"`
+	Message     QueuedJobMessage `json:"message"`
+	Paused      bool             `json:"paused,omitempty"`
+	PauseReason string           `json:"pauseReason,omitempty"`
 }
 
 type MessageQueueSnapshot struct {
@@ -407,19 +429,7 @@ func (j *Job) DeepCopy() *Job {
 	if len(j.MessageQueue) > 0 {
 		cp.MessageQueue = make([]QueuedJobMessage, len(j.MessageQueue))
 		for i := range j.MessageQueue {
-			cp.MessageQueue[i] = j.MessageQueue[i]
-			if wait := j.MessageQueue[i].Wait; wait != nil {
-				copied := *wait
-				cp.MessageQueue[i].Wait = &copied
-			}
-			if len(j.MessageQueue[i].Messages) > 0 {
-				cp.MessageQueue[i].Messages = make([]RequestMessage, len(j.MessageQueue[i].Messages))
-				copy(cp.MessageQueue[i].Messages, j.MessageQueue[i].Messages)
-				for k := range cp.MessageQueue[i].Messages {
-					cp.MessageQueue[i].Messages[k].ImageUrls = append([]string(nil), j.MessageQueue[i].Messages[k].ImageUrls...)
-					cp.MessageQueue[i].Messages[k].FileAttachments = append([]FileAttachment(nil), j.MessageQueue[i].Messages[k].FileAttachments...)
-				}
-			}
+			cp.MessageQueue[i] = j.MessageQueue[i].DeepCopy()
 		}
 	}
 

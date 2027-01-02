@@ -990,9 +990,8 @@
 }
 
 .chat-queued-preview {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  gap: 2px;
   flex: 1;
   min-width: 0;
 }
@@ -1006,8 +1005,6 @@
 }
 
 .chat-queued-attachments {
-  flex-shrink: 0;
-  max-width: 54%;
   color: var(--muted);
   font-size: 11px;
 }
@@ -1051,15 +1048,6 @@
 @media (max-width: 768px) {
   .chat-queued-list {
     max-height: min(144px, 25dvh);
-  }
-
-  .chat-queued-preview {
-    display: grid;
-    gap: 2px;
-  }
-
-  .chat-queued-attachments {
-    max-width: none;
   }
 
   .chat-queued-action {

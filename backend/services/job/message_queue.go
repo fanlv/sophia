@@ -1,9 +1,11 @@
 package job
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/logger"
@@ -200,6 +202,32 @@ func (s *serviceImpl) MessageQueue(jobID string) (model.MessageQueueSnapshot, er
 		return model.MessageQueueSnapshot{}, ErrJobDeleted
 	}
 	return messageQueueSnapshotLocked(job), nil
+}
+
+func (s *serviceImpl) ListHomeQueuedMessages(scope ViewScope) []model.HomeQueuedMessage {
+	items := make([]model.HomeQueuedMessage, 0)
+	s.mu.RLock()
+	for _, current := range s.jobs {
+		if current.Deleted || !scope.Allows(current) {
+			continue
+		}
+		for _, item := range current.MessageQueue {
+			if !item.WaitForIdle || item.State == model.QueuedMessageStateProcessing {
+				continue
+			}
+			message := item.DeepCopy()
+			message.QuotaAccountKey = ""
+			items = append(items, model.HomeQueuedMessage{
+				JobID: current.ID, Message: message,
+				Paused: current.MessageQueuePaused, PauseReason: current.MessageQueuePauseReason,
+			})
+		}
+	}
+	s.mu.RUnlock()
+	slices.SortFunc(items, func(a, b model.HomeQueuedMessage) int {
+		return cmp.Or(cmp.Compare(a.Message.CreatedAt, b.Message.CreatedAt), cmp.Compare(a.JobID, b.JobID), cmp.Compare(a.Message.ID, b.Message.ID))
+	})
+	return items
 }
 
 func (s *serviceImpl) DeleteQueuedMessage(ctx context.Context, jobID, clientMessageID string) (model.MessageQueueSnapshot, error) {
@@ -461,7 +489,7 @@ func (s *serviceImpl) finishMessageQueueDispatch(jobID string) {
 		return
 	}
 	s.mu.RLock()
-	ready := s.readyMessageQueueHead(s.jobs[jobID], s.nowMillis()) >= 0
+	ready := s.dispatchableMessageQueueHeadLocked(s.jobs[jobID], s.nowMillis()) >= 0
 	s.mu.RUnlock()
 	s.doneMu.Lock()
 	_, previousRunStillExiting := s.dones[jobID]
@@ -482,12 +510,12 @@ func (s *serviceImpl) dispatchMessageQueueHead(jobID string) bool {
 
 	s.mu.RLock()
 	job := s.jobs[jobID]
-	firstWaiting := s.readyMessageQueueHead(job, s.nowMillis())
+	firstWaiting := s.dispatchableMessageQueueHeadLocked(job, s.nowMillis())
 	if firstWaiting < 0 {
 		s.mu.RUnlock()
 		return false
 	}
-	item := job.DeepCopy().MessageQueue[firstWaiting]
+	item := job.MessageQueue[firstWaiting].DeepCopy()
 	s.mu.RUnlock()
 	s.doneMu.Lock()
 	_, previousRunStillExiting := s.dones[jobID]
@@ -546,6 +574,46 @@ func (s *serviceImpl) readyMessageQueueHead(job *model.Job, now int64) int {
 	return index
 }
 
+func (s *serviceImpl) dispatchableMessageQueueHeadLocked(current *model.Job, now int64) int {
+	index := s.readyMessageQueueHead(current, now)
+	if index >= 0 {
+		item := &current.MessageQueue[index]
+		if item.WaitForIdle && !s.canStartIdleMessageLocked(current, item, now) {
+			return -1
+		}
+	}
+	return index
+}
+
+// Call with s.mu held, including when the queue item is claimed. The owner
+// must be idle at the point the new run becomes visible to other dispatchers.
+func (s *serviceImpl) canStartIdleMessageLocked(current *model.Job, item *model.QueuedJobMessage, now int64) bool {
+	s.doneMu.Lock()
+	for id := range s.dones {
+		if running := s.jobs[id]; running != nil && running.OwnerID == current.OwnerID {
+			s.doneMu.Unlock()
+			return false
+		}
+	}
+	s.doneMu.Unlock()
+
+	for _, other := range s.jobs {
+		if other == current || other.Deleted || other.OwnerID != current.OwnerID {
+			continue
+		}
+		if other.Status == model.JobStatusRunning || other.Status == model.JobStatusPending && other.GraphRunID != "" {
+			return false
+		}
+		if index := s.readyMessageQueueHead(other, now); index >= 0 {
+			head := other.MessageQueue[index]
+			if !head.WaitForIdle || head.CreatedAt < item.CreatedAt || head.CreatedAt == item.CreatedAt && other.ID < current.ID {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *serviceImpl) ResumeWaitingMessageQueues(ctx context.Context, ready func(string) bool) {
 	s.mu.RLock()
 	targets := make(map[string]string)
@@ -559,8 +627,11 @@ func (s *serviceImpl) ResumeWaitingMessageQueues(ctx context.Context, ready func
 			if index := firstWaitingQueueIndex(current.MessageQueue); index >= 0 {
 				targets[current.ID] = model.QueuedMessageEnvironment(current, current.MessageQueue[index])
 			}
-		} else if index := s.readyMessageQueueHead(current, now); index >= 0 && current.MessageQueue[index].Wait != nil {
-			due = append(due, current.ID)
+		} else if index := s.dispatchableMessageQueueHeadLocked(current, now); index >= 0 {
+			item := current.MessageQueue[index]
+			if item.Wait != nil || item.WaitForIdle {
+				due = append(due, current.ID)
+			}
 		}
 	}
 	s.mu.RUnlock()
@@ -690,7 +761,7 @@ func queuedMessageOptions(message model.QueuedJobMessage) *SendMessageOptions {
 		ResumeSession: message.ResumeSession,
 		Messages:      messages, AIProviderType: message.AIProviderType, AIProviderBinding: binding, ModelID: message.ModelID,
 		EnvironmentID: message.EnvironmentID, Workdir: message.Workdir,
-		ACPMode: message.ACPMode, ACPThoughtLevel: message.ACPThoughtLevel, FromMessageQueue: true,
+		ACPMode: message.ACPMode, ACPThoughtLevel: message.ACPThoughtLevel, FromMessageQueue: true, WaitForIdle: message.WaitForIdle,
 	}
 }
 
@@ -738,7 +809,7 @@ func messageQueueSnapshotLocked(job *model.Job) model.MessageQueueSnapshot {
 	}
 	return model.MessageQueueSnapshot{
 		JobID: job.ID, Version: job.MessageQueueVersion, Paused: job.MessageQueuePaused, PauseReason: job.MessageQueuePauseReason,
-		WillContinue: job.Status == model.JobStatusRunning || (!job.MessageQueuePaused && len(items) > 0 && items[0].Wait == nil), Active: active, Items: items,
+		WillContinue: job.Status == model.JobStatusRunning || (!job.MessageQueuePaused && len(items) > 0 && items[0].Wait == nil && !items[0].WaitForIdle), Active: active, Items: items,
 		ActiveStartedAt: activeStartedAt,
 	}
 }

@@ -139,6 +139,7 @@ func (h *Handler) prepareQueuedJobDispatch(ctx context.Context, jobID string, it
 		SessionID: item.SessionID, ClientMessageID: item.ID, ACPMode: item.ACPMode,
 		ResumeSession:   item.ResumeSession,
 		ACPThoughtLevel: item.ACPThoughtLevel, BypassCommand: item.BypassCommand,
+		WaitForIdle:   item.WaitForIdle,
 		EnvironmentID: item.EnvironmentID, Workdir: item.Workdir,
 	}
 	if !h.canSendAttachments(ctx, j, req.Messages) {

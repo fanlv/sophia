@@ -1,6 +1,58 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "计划" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Schedule" } } }
+    },
+    "后端默认" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Server default" } } }
+    },
+    "工作流配置" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workflow configuration" } } }
+    },
+    "执行策略" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Execution settings" } } }
+    },
+    "下次执行时间为%@。" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Next run is %@." } } }
+    },
+    "启用后将于%@执行。" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "If enabled, the next run is %@." } } }
+    },
+    "没有后续执行时间。" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No future runs are scheduled." } } }
+    },
+    "执行计划预览失败" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Could not preview the schedule" } } }
+    },
+    "选择计划" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose a schedule" } } }
+    },
+    "选择时区" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose a time zone" } } }
+    },
+    "搜索时区" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Search time zones" } } }
+    },
+    "未找到匹配的时区" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No matching time zones" } } }
+    },
+    "读取工作流配置失败" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Could not load workflow configuration" } } }
+    },
     "用量暂时不可用" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Usage temporarily unavailable" } }
@@ -5972,6 +6024,36 @@
             "state" : "translated",
             "value" : "Triggered"
           }
+        }
+      }
+    },
+    "触发方式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Trigger" }
+        }
+      }
+    },
+    "定时触发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Scheduled" }
+        }
+      }
+    },
+    "手动触发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Manual" }
+        }
+      }
+    },
+    "查看任务详情" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "View execution details" }
         }
       }
     },
@@ -15529,6 +15611,16 @@
         }
       }
     },
+    "所有 Job 结束后发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send after all jobs finish"
+          }
+        }
+      }
+    },
     "所有技能已更新到最新版本" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -16361,6 +16453,27 @@
         },
         "zh-Hans" : {
           "stringUnit" : { "state" : "translated", "value" : "收藏的会话" }
+        }
+      }
+    },
+    "收藏的会话与当前账号同步。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Favorite conversations sync with your account." }
+        }
+      }
+    },
+    "今天 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Today %@" }
+        }
+      }
+    },
+    "昨天 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Yesterday %@" }
         }
       }
     },
@@ -21245,6 +21358,16 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Est. reset %@" } }
       }
     },
+    "等待所有 Job 结束" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for all jobs to finish"
+          }
+        }
+      }
+    },
     "等待发送" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -25081,6 +25204,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认循环上限"
+          }
+        }
+      }
+    },
+    "默认思考等级" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default thinking level"
           }
         }
       }

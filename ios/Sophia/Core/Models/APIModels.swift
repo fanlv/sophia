@@ -1106,6 +1106,18 @@ struct ScheduleCreateResponse: Decodable, Sendable {
     let schedule: ScheduleInfo
 }
 
+struct SchedulePlanQuery: Equatable, Sendable {
+    let cronExpr: String
+    let runAt: String
+    let timeZone: String
+    let endDate: String
+}
+
+struct SchedulePlanPreview: Decodable, Sendable {
+    let timeZone: String
+    let nextRunAt: Int64?
+}
+
 struct ScheduleMutationRequest: Encodable, Sendable {
     let name: String
     let cronExpr: String
@@ -2579,6 +2591,7 @@ struct ServerEventValue: Decodable, Sendable {
     let roundUsage: RoundUsage?
     let handoffPrompt: HandoffPromptReference?
     let manusEnvironment: String?
+    let acpMode: String?
 }
 
 struct CreateJobResponse: Decodable, Sendable {
@@ -2665,10 +2678,12 @@ struct SendMessageRequest: Encodable, Sendable {
     let sessionId: String?
     let clientMessageId: String
     let acpThoughtLevel: String?
+    let acpMode: String?
     let bypassCommand: Bool
     let resumeSession: Bool?
     let environmentId: String?
     let workdir: String?
+    let waitForIdle: Bool?
 
     init(
         messages: [Message],
@@ -2677,9 +2692,11 @@ struct SendMessageRequest: Encodable, Sendable {
         sessionId: String?,
         clientMessageId: String,
         acpThoughtLevel: String?,
+        acpMode: String? = nil,
         bypassCommand: Bool = false,
         resumeSession: Bool? = nil,
-        executionTarget: ChatExecutionTarget? = nil
+        executionTarget: ChatExecutionTarget? = nil,
+        waitForIdle: Bool? = nil
     ) {
         self.messages = messages
         self.modelId = modelId
@@ -2687,10 +2704,12 @@ struct SendMessageRequest: Encodable, Sendable {
         self.sessionId = sessionId
         self.clientMessageId = clientMessageId
         self.acpThoughtLevel = acpThoughtLevel
+        self.acpMode = acpMode
         self.bypassCommand = bypassCommand
         self.resumeSession = resumeSession
         self.environmentId = executionTarget?.environmentID
         self.workdir = executionTarget?.workdir
+        self.waitForIdle = waitForIdle
     }
 }
 
@@ -2710,6 +2729,7 @@ struct SessionFavorite: Decodable, Equatable, Identifiable, Sendable {
     let sessionId: String
     let title: String
     let agentName: String
+    let updatedAt: Int64?
 
     var id: String { "\(jobId)/\(sessionId)" }
 }
@@ -2748,6 +2768,7 @@ struct GroupChatPage: Decodable, Sendable {
     var jobChanges: [String: Change]? = nil
     var deletedJobs: [String]? = nil
     var locatedMessage: GroupChatMessage? = nil
+    var homeQueue: [HomeQueuedMessage]? = nil
 }
 
 struct RunningChatSession: Codable, Equatable, Identifiable, Sendable {
@@ -2893,6 +2914,15 @@ struct QueuedMessageWait: Decodable, Hashable, Sendable {
     let resetAt: Int64?
 }
 
+struct HomeQueuedMessage: Decodable, Identifiable, Sendable {
+    let jobId: String
+    let message: QueuedJobMessage
+    let paused: Bool?
+    let pauseReason: String?
+
+    var id: String { "\(jobId):\(message.id)" }
+}
+
 struct QueuedJobMessage: Decodable, Identifiable, Hashable, Sendable {
     struct Message: Decodable, Hashable, Sendable {
         let content: String
@@ -2907,10 +2937,14 @@ struct QueuedJobMessage: Decodable, Identifiable, Hashable, Sendable {
     let sessionId: String?
     var aiProviderType: String? = nil
     var aiProviderId: String? = nil
+    var modelId: String? = nil
+    var acpThoughtLevel: String? = nil
+    var targetEnvironmentId: String? = nil
     let messages: [Message]
     let state: String
     let error: String?
     var wait: QueuedMessageWait? = nil
+    var waitForIdle: Bool? = nil
     let createdAt: Int64
 
     var summaryLine: String {

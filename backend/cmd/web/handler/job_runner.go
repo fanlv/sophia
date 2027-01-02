@@ -76,6 +76,16 @@ func (r *jobRunnerImpl) ResolveInteractiveSession(ctx context.Context, jobID, la
 	if environmentID != r.environmentID || workdir != r.workdir {
 		return "", nil
 	}
+	if req := r.messageRequest; req != nil && req.ACPMode != "" && firstNonEmptyString(session.AIProviderID, session.Type) == "manus" {
+		currentMode := session.ACPMode
+		if currentMode == "" && session.ManusEnvironment == model.ManusSandboxName {
+			currentMode = model.ManusSandboxMode
+		}
+		// Manus binds the execution device when the task starts.
+		if req.ACPMode != currentMode {
+			return "", nil
+		}
+	}
 	if binding == nil {
 		return latestSessionID, nil
 	}

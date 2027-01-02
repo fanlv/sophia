@@ -107,6 +107,7 @@ test('edits one-time timer dates and times from the desktop calendar', async ({ 
 
   await modal.locator('input[type="time"]').fill('10:25')
   await expect(scheduledTime).toHaveValue('2032-03-16T10:25')
+  await expect(modal.getByRole('status')).toContainText('10:25')
   await page.keyboard.press('Escape')
   await expect(grid).toHaveCount(0)
   await expect(modal).toBeVisible()
@@ -153,8 +154,9 @@ test('creates and runs a Prompt timer in Web and opens its archived Job from the
   await expect(modal.getByLabel('Working directory', { exact: true })).toHaveCount(0)
   await modal.getByRole('combobox', { name: 'Frequency' }).selectOption('')
   await modal.getByLabel('Cron expression').fill('0 0 1 1 *')
+  await modal.getByText('Execution limits', { exact: true }).click()
   await modal.getByLabel('Execution limit').fill('2')
-  await modal.getByRole('button', { name: 'Save', exact: true }).click()
+  await modal.getByRole('button', { name: 'Confirm execution settings' }).click()
   await expect(modal).toContainText('Confirm execution settings')
   await expect(modal).toContainText('Summarize the timer test')
   const creation = page.waitForResponse(response => response.url().endsWith('/schedule/create') && response.ok())
@@ -359,6 +361,36 @@ test('checks timer permissions, freezes the version, and deduplicates concurrent
   } finally {
     await limited.dispose()
   }
+})
+
+test('opens the full Graph failure from the timer execution list', async ({ page, request }) => {
+  const config = graph('timer-graph-error')
+  const shell = config.nodes.find(node => node.type === 'shell')!
+  shell.config = { script: 'echo timer-graph-error >&2\nexit 17' }
+  const { workflow } = await json<{ workflow: Workflow }>(request.post('/api/v1/graph/workflow', {
+    data: { name: `Failing timer ${randomUUID()}`, config },
+  }))
+  const timer = await newTimer(request, { graphWorkflowId: workflow.id })
+  const execution = await json<Execution>(request.post(`${endpoint}/${timer.id}/run`, {
+    data: { clientRequestId: 'fail-timer' },
+  }))
+  await expect.poll(async () => (await executions(request, timer.id, execution.id))[0]?.status).toBe('failed')
+  const [record] = await executions(request, timer.id, execution.id)
+  expect(record.jobId).toBeTruthy()
+
+  await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
+  await page.route(url => url.pathname === `${endpoint}/executions`, async route => {
+    const response = await route.fetch()
+    const data = await response.json() as { executions: Execution[]; nextCursor: string }
+    return route.fulfill({ response, json: {
+      ...data, executions: data.executions.map(entry => entry.id === record.id ? { ...entry, error: undefined } : entry),
+    } })
+  })
+  await page.goto(`/?view=timers&timerTab=executions&timerScheduleId=${timer.id}`)
+  const row = page.getByTestId(`timer-execution-${execution.id}`)
+  await expect(row.getByRole('link', { name: 'Job', exact: true })).toBeVisible()
+  await row.getByText('View full error', { exact: true }).click()
+  await expect(row.locator('.error-disclosure pre')).toContainText('timer-graph-error')
 })
 
 test('uses updated Agent defaults on the next automatic workflow run', async ({ request }) => {

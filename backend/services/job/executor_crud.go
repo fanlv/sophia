@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -326,8 +327,12 @@ func (s *serviceImpl) ListGroupChatJobs(before string, limit int, scope ViewScop
 	jobs := make([]*model.Job, 0, min(limit, len(s.jobs)))
 	for _, job := range s.jobs {
 		if job.Deleted || !scope.Allows(job) || !job.AppearsInGroupChat() ||
-			(len(job.SessionIDs) == 0 && len(job.MessageQueue) == 0 && job.Status == model.JobStatusPending) ||
 			(before != "" && job.GroupChatCursor() >= before) {
+			continue
+		}
+		if len(job.SessionIDs) == 0 && job.Status == model.JobStatusPending && !slices.ContainsFunc(job.MessageQueue, func(item model.QueuedJobMessage) bool {
+			return !item.WaitForIdle || item.State == model.QueuedMessageStateProcessing
+		}) {
 			continue
 		}
 		index := sort.Search(len(jobs), func(i int) bool {
@@ -405,7 +410,7 @@ func (s *serviceImpl) activeHomeChatSession(job *model.Job, session *model.Runni
 		return false
 	}
 	item := &job.MessageQueue[index]
-	if item.State != model.QueuedMessageStateQueued || item.Wait == nil {
+	if item.State != model.QueuedMessageStateQueued || item.Wait == nil || item.WaitForIdle {
 		return false
 	}
 	switch item.Wait.Reason {

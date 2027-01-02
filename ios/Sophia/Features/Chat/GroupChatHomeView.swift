@@ -25,6 +25,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var providerCatalogAttempt: UInt = 0
     @State private var confirmsCopy = false
     @State private var copyRecipients = ""
+    @State private var copyWaitsForIdle = false
     @State private var jobToDelete: GroupChatMessage?
     @State private var isDeletingJob = false
     @State private var attachmentCopies = GroupChatAttachmentCopies()
@@ -49,6 +50,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     @State private var localMessages: [LocalMessage] = []
     @State private var expandedMessageID: String?
     @State private var sendError: APIError?
+    @State private var deletingHomeQueueIDs: Set<String> = []
     @State private var isLoadingOlder = false
     @State private var isFollowing = true
     @State private var timelineEdges = TimelineEdges()
@@ -212,7 +214,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             return GroupChatPage(messages: retained + update.messages, nextCursor: update.nextCursor,
                                  revision: update.revision, unchanged: nil, runningSessions: update.runningSessions,
-                                 serverTime: update.serverTime, endedSessions: update.endedSessions, jobVersions: versions)
+                                 serverTime: update.serverTime, endedSessions: update.endedSessions,
+                                 jobVersions: versions, homeQueue: update.homeQueue)
         }
 
         private static func updatedRowIDs(_ update: GroupChatPage) -> Set<String> {
@@ -232,7 +235,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                           revision: page.revision, unchanged: page.unchanged,
                           runningSessions: page.runningSessions?.filter { !jobIDs.contains($0.jobId) }, serverTime: page.serverTime,
                           endedSessions: page.endedSessions?.filter { !jobIDs.contains($0.jobId) },
-                          jobVersions: page.jobVersions?.filter { !jobIDs.contains($0.key) })
+                          jobVersions: page.jobVersions?.filter { !jobIDs.contains($0.key) },
+                          homeQueue: page.homeQueue?.filter { !jobIDs.contains($0.jobId) })
         }
     }
 
@@ -381,6 +385,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var agentID: String? { reply?.agentId ?? target?.id }
     private var canSend: Bool { model.connectionState.isConnected && model.can("job.execute") }
     private var showsComposer: Bool { canSend || model.groupChatScope?.canCompose == true }
+    private var homeQueue: [HomeQueuedMessage]? { livePages.first?.homeQueue }
     private var canRead: Bool { model.can("job.read") }
     private var canManageJobs: Bool { model.can("job.manage") }
     private var canFetchTimeline: Bool { canRead && (!model.isRunningUITests || model.seedsGroupChatUITestTimeline) }
@@ -746,7 +751,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
                         .padding(.vertical, 4)
                     }
-                    composer
+                    VStack(spacing: 8) {
+                        homeQueuePanel
+                        composer
+                    }
                         .tracksChatComposerVisibility()
                         .chatComposerDock()
                 }
@@ -817,7 +825,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
         }
         .confirmationDialog("复制文件为附件".localizedForApp, isPresented: $confirmsCopy, titleVisibility: .visible) {
-            Button("复制并发送".localizedForApp) { Task { await send(confirmedCopy: true) } }
+            Button("复制并发送".localizedForApp) { Task { await send(confirmedCopy: true, waitForIdle: copyWaitsForIdle) } }
         } message: {
             Text(copyRecipients)
         }
@@ -1468,6 +1476,54 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
+    @ViewBuilder
+    private var homeQueuePanel: some View {
+        if let homeQueue, !homeQueue.isEmpty {
+            ServerQueuePanel {
+                Label("等待发送", systemImage: "clock")
+                    .font(.chat(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            } rows: {
+                ForEach(Array(homeQueue.enumerated()), id: \.element.id) { index, entry in
+                    let item = entry.message
+                    let providers = providerLists[item.targetEnvironmentId ?? "local"]?.aiProviderList ?? providerCatalog
+                    ServerQueueRow(
+                        index: index + 1, item: item, aiProviders: providers, statusLabel: homeQueueStatus(entry),
+                        showsDivider: index < homeQueue.count - 1, deleting: deletingHomeQueueIDs.contains(entry.id),
+                        allowsDelete: canSend, deleteIdentifier: "group-chat-queue-delete-\(entry.id)",
+                        onShowError: { model.present(APIError(summary: "发送失败", detail: item.error ?? "")) },
+                        onDelete: { Task { await cancelHomeQueueMessage(entry) } }
+                    )
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("group-chat-queued-list")
+        }
+    }
+
+    private func homeQueueStatus(_ entry: HomeQueuedMessage) -> String {
+        if entry.paused == true {
+            return statusLabel(entry.pauseReason == "environment_waiting" ? "environment_waiting" : "paused")
+        }
+        if let wait = entry.message.wait { return statusLabel(wait.reason) }
+        return "等待所有 Job 结束".localizedForApp
+    }
+
+    private func cancelHomeQueueMessage(_ entry: HomeQueuedMessage) async {
+        guard canSend, deletingHomeQueueIDs.insert(entry.id).inserted else { return }
+        let context = loadContext
+        defer { deletingHomeQueueIDs.remove(entry.id) }
+        do {
+            _ = try await model.apiClient().deleteQueuedMessage(jobID: entry.jobId, messageID: entry.message.id)
+        } catch {
+            if loadContext == context { model.present(error) }
+        }
+        if loadContext == context { await refresh(context) }
+    }
+
     private var composer: some View {
         ChatComposerCard {
             ForEach(workdirErrors, id: \.self) { detail in
@@ -1560,6 +1616,18 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 identifier: "group-chat-attachment"
             )
             .disabled(isSending)
+            if homeQueue != nil {
+                Button {
+                    composerFocused = false
+                    Task { await send(waitForIdle: true) }
+                } label: {
+                    ChatComposerActionIcon(icon: "clock.badge.checkmark")
+                }
+                .buttonStyle(.plain)
+                .disabled(sendDisabled)
+                .accessibilityLabel("所有 Job 结束后发送")
+                .accessibilityIdentifier("group-chat-send-when-idle")
+            }
         } send: {
             Button {
                 composerFocused = false
@@ -2179,7 +2247,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let generation = timelineTracking.refreshGeneration
         do {
             let head = livePages.first
-            let revision = head?.revision
+            let revision = showingCachedHead ? nil : head?.revision
             let page = try await model.groupChat(revision: revision == "" ? nil : revision, knownJobs: head?.jobVersions ?? [:])
             guard !Task.isCancelled, loadContext == context, generation == timelineTracking.refreshGeneration else { return }
             serverClock.update(page.serverTime)
@@ -2465,8 +2533,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func send(confirmedCopy: Bool = false) async {
-        guard canSend, !sendDisabled else { return }
+    private func send(confirmedCopy: Bool = false, waitForIdle: Bool = false) async {
+        guard canSend, !sendDisabled, !waitForIdle || homeQueue != nil else { return }
         let currentReply = reply
         let replyTarget = ChatExecutionTarget(environmentID: environmentID, workdir: workdir)
         let replyProviderID = replyProviderOverride
@@ -2528,6 +2596,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
             if !confirmedCopy {
                 copyRecipients = copyingTo.joined(separator: ", ")
+                copyWaitsForIdle = waitForIdle
                 confirmsCopy = true
                 return
             }
@@ -2569,7 +2638,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     content: references.prompt(asAttachments: Set(copies)).trimmingCharacters(in: .whitespacesAndNewlines),
                     imagePaths: images, files: files, replyTo: currentReply.referenceID,
                     replyToSessionID: replyProviderID == nil ? nil : currentReply.sessionId, quote: quote,
-                    executionTarget: replyTarget, fileCopies: copies
+                    executionTarget: replyTarget, fileCopies: copies, waitForIdle: waitForIdle
                 ))]
             } else {
                 deliveries = recipients.map { recipient in
@@ -2585,7 +2654,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
                         executionTarget: homeEnvironment.isEmpty ? nil : ChatExecutionTarget(
                             environmentID: recipient.environmentID, workdir: recipient.overrideDirectory ? recipient.directory : nil
                         ),
-                        fileCopies: copies
+                        fileCopies: copies, waitForIdle: waitForIdle
                     ))
                 }
             }
@@ -2602,8 +2671,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 let preview = LocalMessage(intent: intent, agent: delivery.agent, jobTitle: currentReply?.title ?? "")
                 return intent.accepted ? nil : (delivery.address, preview)
             }
-            followLatest()
-            localMessages.append(contentsOf: pending.map { $0.preview })
+            if !waitForIdle {
+                followLatest()
+                localMessages.append(contentsOf: pending.map { $0.preview })
+            }
 
             let alreadyAccepted = pending.count < deliveries.count
             let results = await withTaskGroup(of: (String, Result<Void, Error>).self) { group in
@@ -2886,7 +2957,8 @@ private struct GroupChatFavoriteButton: View {
     let row: GroupChatMessage
 
     var body: some View {
-        let favorite = SessionFavorite(jobId: row.jobId, sessionId: row.sessionId, title: row.title, agentName: row.agent.name)
+        let favorite = SessionFavorite(jobId: row.jobId, sessionId: row.sessionId, title: row.title,
+                                       agentName: row.agent.name, updatedAt: row.timestamp)
         let state = model.sessionFavorites
         let isFavorite = state.items?.contains { $0.id == favorite.id } == true
         let label = isFavorite ? "取消收藏" : "收藏会话"
@@ -2923,6 +2995,7 @@ private struct GroupChatSendPayload: Equatable, Sendable {
     var bindingVersion: UInt64? = nil
     var executionTarget: ChatExecutionTarget? = nil
     var fileCopies: [ChatComposerReferences.ScopedFile] = []
+    var waitForIdle = false
 }
 
 @MainActor
@@ -2976,7 +3049,8 @@ private struct GroupChatSendIntent: Sendable {
                              replyTo: payload.replyTo, replyToSessionId: payload.replyToSessionID, quote: payload.quote)],
             modelId: payload.model, aiProviderType: payload.provider, sessionId: payload.sessionID,
             clientMessageId: id, acpThoughtLevel: payload.thought, bypassCommand: true,
-            executionTarget: payload.jobID == nil ? nil : payload.executionTarget
+            executionTarget: payload.jobID == nil ? nil : payload.executionTarget,
+            waitForIdle: payload.waitForIdle ? true : nil
         ))
         guard response.clientMessageId == id, response.messageState != "deleted" else {
             throw APIError(summary: "发送失败", detail: "POST /api/v1/job/\(jobID)/message\n\(String(reflecting: response))")

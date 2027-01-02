@@ -194,6 +194,7 @@ type Service interface {
 type MessageQueueService interface {
 	SubmitMessage(ctx context.Context, jobID string, message model.QueuedJobMessage) (SubmitMessageResult, error)
 	MessageQueue(jobID string) (model.MessageQueueSnapshot, error)
+	ListHomeQueuedMessages(scope ViewScope) []model.HomeQueuedMessage
 	DeleteQueuedMessage(ctx context.Context, jobID, clientMessageID string) (model.MessageQueueSnapshot, error)
 	ContinueMessageQueue(ctx context.Context, jobID string) (model.MessageQueueSnapshot, error)
 	PauseMessageQueueForStop(ctx context.Context, jobID string) (bool, error)
@@ -223,6 +224,7 @@ type SendMessageOptions struct {
 
 	ACPThoughtLevel   string
 	FromMessageQueue  bool
+	WaitForIdle       bool
 	QuotaAccountKey   string
 	QuotaContinuation bool
 }

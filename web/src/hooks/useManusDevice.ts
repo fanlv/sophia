@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import type { AIProviderInfo } from '../types';
 
-// A Manus device belongs to a new task and is independent of the host
-// running the ACP adapter. Keep the selection scoped to that host.
-export function useManusDevice(provider: AIProviderInfo | null | undefined, scope: string) {
+// Keep the selection scoped to the composer and the host running the ACP adapter.
+export function useManusDevice(
+  provider: AIProviderInfo | null | undefined,
+  scope: string,
+  current?: { modeId?: string; name?: string },
+) {
   const [selection, setSelection] = useState<{ scope: string; value: string }>();
   const modes = provider?.modes;
   if ((provider?.ai_provider_id || provider?.type) !== 'manus' || !modes?.availableModes?.length) return;
@@ -21,7 +24,18 @@ export function useManusDevice(provider: AIProviderInfo | null | undefined, scop
     }
     return { value: id, label: name.startsWith(cloudPrefix) ? name.slice(cloudPrefix.length) : name, title: name };
   });
-  const value = selection?.scope === scope && options.some(option => option.value === selection.value)
-    ? selection.value : modes.currentModeId;
-  return { value, options, select: (value: string) => setSelection({ scope, value }) };
+  const draftModeId = selection?.scope === scope && options.some(option => option.value === selection.value)
+    ? selection.value : undefined;
+  let currentModeId = current?.modeId || undefined;
+  if (!currentModeId && current?.name) {
+    const matchingOptions = options.filter(option => option.label === current.name);
+    currentModeId = matchingOptions.length === 1 ? matchingOptions[0].value : '';
+  }
+  const value = draftModeId ?? currentModeId ?? modes.currentModeId;
+  return {
+    value, options, currentName: current?.name, draftModeId,
+    select: (nextModeId: string) => {
+      if (nextModeId !== value) setSelection({ scope, value: nextModeId });
+    },
+  };
 }

@@ -169,7 +169,7 @@ export function ChatModelConfigurationPicker({
     const selected = device.options.find(option => option.value === device.value);
     sections.push({
       id: 'device', label: t('chat.manusDevice'), ...device,
-      name: selected?.label, fullName: selected?.title,
+      name: selected?.label ?? device.currentName, fullName: selected?.title,
     });
   }
   const canBrowse = (section: ConfigurationSection) => section.loading || (!!section.select && section.options.length > 0);

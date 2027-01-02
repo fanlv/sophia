@@ -65,6 +65,14 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
+	queueService, supportsQueue := h.jobService.(job.MessageQueueService)
+	if req.WaitForIdle {
+		if !supportsQueue || j.Mode != model.JobModeInteractive || !j.AppearsInGroupChat() {
+			httputil.BadRequest(c, "waiting for all jobs is available for home chat messages")
+			return
+		}
+		req.BypassCommand = true
+	}
 	if req.SessionID != "" && !j.HasSession(req.SessionID) {
 		httputil.NotFound(c, "session not found for job")
 		return
@@ -187,7 +195,6 @@ func (h *Handler) JobMessage(ctx context.Context, c *app.RequestContext) {
 		}
 	}
 
-	queueService, supportsQueue := h.jobService.(job.MessageQueueService)
 	if !supportsQueue || j.Mode != model.JobModeInteractive {
 		h.sendJobMessageDirect(ctx, c, j, &req, receivedAt)
 		return
@@ -373,7 +380,7 @@ func (h *Handler) prepareQueuedJobMessage(ctx context.Context, j *model.Job, req
 		EnvironmentID:  req.EnvironmentID, Workdir: req.Workdir,
 		TargetEnvironmentID: target.environmentID, TargetWorkdir: target.workdir,
 		ModelID: req.ModelID, ACPMode: req.ACPMode, ACPThoughtLevel: req.ACPThoughtLevel,
-		BypassCommand: req.BypassCommand, Source: "web", CreatedAt: time.Now().UnixMilli(),
+		BypassCommand: req.BypassCommand, WaitForIdle: req.WaitForIdle, Source: "web", CreatedAt: time.Now().UnixMilli(),
 	}
 	if binding != nil {
 		queued.AIProviderID, queued.AIProviderRevision = binding.AIProviderID, binding.Revision
@@ -747,6 +754,7 @@ func (h *Handler) prepareIdempotencyOptions(req *model.JobMessageRequest) *job.S
 		ModelID:              req.ModelID,
 		ACPMode:              req.ACPMode,
 		ACPThoughtLevel:      req.ACPThoughtLevel,
+		WaitForIdle:          req.WaitForIdle,
 	}
 }
 

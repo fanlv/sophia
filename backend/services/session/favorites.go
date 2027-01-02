@@ -64,6 +64,7 @@ func (s *Favorites) resolve(refs []model.SessionFavoriteRef) []model.SessionFavo
 				AgentID:            j.AgentID,
 				AgentName:          j.Agent.Name,
 				Mode:               j.Mode,
+				UpdatedAt:          j.UpdatedAt.UnixMilli(),
 			})
 		}
 	}

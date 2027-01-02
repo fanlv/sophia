@@ -1936,31 +1936,74 @@ struct OutboxRow: View {
     }
 }
 
+struct ServerQueuePanel<Header: View, Rows: View>: View {
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let rows: () -> Rows
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        VStack(spacing: 0) {
+            header()
+            ScrollView {
+                VStack(spacing: 0, content: rows)
+            }
+            .frame(maxHeight: 156)
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(SophiaTheme.surface, in: shape)
+        .overlay { shape.strokeBorder(SophiaTheme.divider, lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+
 struct ServerQueueRow: View {
     let index: Int
     let item: QueuedJobMessage
-    let providerName: String?
+    let aiProviders: [AIProviderSummary]
+    var showsConfiguration = true
+    var statusLabel: String? = nil
     let showsDivider: Bool
     let deleting: Bool
+    var allowsDelete = true
+    var deleteIdentifier: String? = nil
     let onShowError: () -> Void
     let onDelete: () -> Void
+
+    private var details: String {
+        var labels: [String] = []
+        if showsConfiguration {
+            let provider = item.aiProviderId ?? item.aiProviderType
+            if let provider {
+                labels.append(aiProviders.first { $0.aiProviderId == provider || $0.type == provider }?.displayName ?? provider)
+            }
+            labels.append(AIProviderConfigurationDisplay.modelName(item.modelId, aiProviderReference: provider, aiProviders: aiProviders)
+                          ?? "默认模型".localizedForApp)
+            labels.append(AIProviderConfigurationDisplay.thoughtLevelName(item.acpThoughtLevel, aiProviderReference: provider, aiProviders: aiProviders)
+                          ?? "默认思考等级".localizedForApp)
+        }
+        if let sessionID = item.sessionId { labels.append("sid: " + String(sessionID.suffix(6))) }
+        if let statusLabel { labels.append(statusLabel) }
+        return labels.joined(separator: " · ")
+    }
 
     var body: some View {
         HStack(spacing: 9) {
             Text("\(index)")
                 .font(.chat(.compact, design: .monospaced))
                 .foregroundStyle(SophiaTheme.secondaryText)
-            Text(item.summaryLine)
-                .font(.chat(.detail))
-                .foregroundStyle(item.state == "blocked" ? SophiaTheme.failed : SophiaTheme.primaryText)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            if let providerName {
-                Text(providerName)
-                    .font(.chat(.compact))
-                    .foregroundStyle(SophiaTheme.secondaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ChatComposerReferences(item.summaryLine).display)
+                    .font(.chat(.detail))
+                    .foregroundStyle(item.state == "blocked" ? SophiaTheme.failed : SophiaTheme.primaryText)
                     .lineLimit(1)
+                if !details.isEmpty {
+                    Text(details)
+                        .font(.chat(.compact))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .lineLimit(2)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !item.imagePaths.isEmpty {
                 Image(systemName: "photo")
                     .font(.chat(.compact))
@@ -1987,8 +2030,9 @@ struct ServerQueueRow: View {
                 }.frame(width: 30, height: 30)
             }
             .buttonStyle(.plain)
-            .disabled(deleting)
+            .disabled(deleting || !allowsDelete)
             .accessibilityLabel("删除排队消息")
+            .accessibilityIdentifier(deleteIdentifier ?? "chat-queue-delete-\(item.id)")
         }
         .padding(.leading, 12)
         .padding(.trailing, 8)

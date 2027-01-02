@@ -1,7 +1,8 @@
-import { Fragment, useId, type ReactNode } from 'react';
+import { Fragment, useCallback, useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ScheduleInfo, TimerJobReference } from '../types';
-import { timerExecutionTimestamp } from '../utils/timers';
+import type { GraphRunStatusResponse, ScheduleInfo, TimerJobReference } from '../types';
+import { formatGraphRunError } from '../utils/graphRunError';
+import { timerExecutionTimestamp, timerFetch } from '../utils/timers';
 import { ErrorDisclosure } from './ErrorDisclosure';
 import { TimerField, TimerIcon, TimerSchedule, TimerStatus, TimerTime } from './TimerPresentation';
 import './RecordList.css';
@@ -205,6 +206,18 @@ function ExecutionTime({ value, timestamp, day }: { value?: string; timestamp: E
   );
 }
 
+function TimerGraphError({ jobId }: { jobId: string }) {
+  const { t } = useTranslation();
+  const loadDetail = useCallback(async (signal: AbortSignal) => {
+    const { run, progress } = await timerFetch<GraphRunStatusResponse>(
+      `/api/v1/job/${encodeURIComponent(jobId)}/graph-run`, 'GET', undefined, signal,
+    );
+    const { detail } = formatGraphRunError(run?.lastError, progress?.lastError, run?.progress?.lastError);
+    return detail || t('timers.noErrorDetails');
+  }, [jobId, t]);
+  return <ErrorDisclosure className="timer-execution-error" title={t('timers.viewError')} loadDetail={loadDetail} />;
+}
+
 function TimerExecutionRow({ record, agentName, zone, trigger, canReadJobs }: {
   record: TimerExecution;
   agentName?: string;
@@ -239,9 +252,12 @@ function TimerExecutionRow({ record, agentName, zone, trigger, canReadJobs }: {
           <RecordCell label={t('timers.state')}><TimerStatus value={record.status} /></RecordCell>
           {canReadJobs && <TimerJobAction record={record} />}
         </div>
-        {errors && (
+        {errors ? (
           <ErrorDisclosure className="timer-execution-error" title={t(record.error ? 'timers.executionError' : 'timers.detailsError')}
             detail={errors} preview={record.error || record.detailsError} />
+        ) : (
+          canReadJobs && record.jobId && record.kind === 'graph' && (record.status === 'failed' || record.status === 'timedOut')
+            && <TimerGraphError key={record.jobId} jobId={record.jobId} />
         )}
       </div>
     </article>

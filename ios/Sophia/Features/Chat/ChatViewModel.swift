@@ -16,6 +16,7 @@ struct OutboxRequestContext: Hashable, Sendable {
     let bypassCommand: Bool
     var executionTarget: ChatExecutionTarget? = nil
     var resumeSession: Bool = false
+    var acpMode: String? = nil
 }
 
 struct DraftAIProviderConfiguration {
@@ -260,7 +261,8 @@ final class ChatViewModel: ObservableObject {
     private var preferredSessionID: String?
     @Published private var modelID: String?
     @Published private(set) var manusRevision: UInt64 = 0
-    @Published private var manusEnvironment: (sessionID: String, name: String)?
+    @Published private var manusEnvironment: (sessionID: String, name: String?, modeID: String?)?
+    @Published private var initialACPMode: String?
     @Published private var aiProviderType: String?
     @Published private var aiProviderDisplayName: String?
     @Published private var aiProviderIconUrl: String?
@@ -374,6 +376,10 @@ final class ChatViewModel: ObservableObject {
         aiProviderDisplayInfoByReference[reference]
     }
     var thoughtLevelIDForDisplay: String? { displayValue(thoughtLevelID) }
+    var manusDeviceID: String? {
+        guard let sessionID else { return initialACPMode }
+        return manusEnvironment?.sessionID == sessionID ? manusEnvironment?.modeID : nil
+    }
     var replyIdentity: ChatReplyIdentity {
         ChatReplyIdentity(
             aiProviderReference: aiProviderDisplayInfo?.aiProviderId ?? aiProviderReferenceForDisplay,
@@ -469,6 +475,7 @@ final class ChatViewModel: ObservableObject {
         loadedConnectionRevision = nil
         historyGeneration &+= 1
         manusEnvironment = nil
+        initialACPMode = nil
         historyPrefetchTask?.cancel()
         historyPrefetchTask = nil
         prefetchedHistoryPage = nil
@@ -586,6 +593,7 @@ final class ChatViewModel: ObservableObject {
             if interactiveSessions.isEmpty && requestedSession?.isEmpty != false {
                 modelID = detail.firstModelId ?? modelID
                 thoughtLevelID = detail.initialAcpThoughtLevel ?? thoughtLevelID
+                initialACPMode = detail.initialAcpMode
             }
             if requestedSession?.isEmpty == false, let sessionID {
                 historySessionIDs = [sessionID]
@@ -698,6 +706,7 @@ final class ChatViewModel: ObservableObject {
         clientMessageID: String? = nil,
         executionTarget: ChatExecutionTarget? = nil,
         providerConfiguration: DraftAIProviderConfiguration? = nil,
+        acpMode: String? = nil,
         reply: ChatMessageReply? = nil
     ) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -709,6 +718,7 @@ final class ChatViewModel: ObservableObject {
             isInitialDraft: isInitialDraft,
             requestContext: currentRequestContext(
                 bypassCommand: isInitialDraft, executionTarget: executionTarget, providerConfiguration: providerConfiguration,
+                acpMode: acpMode,
                 resumeSessionID: reply?.sessionID ?? sessionView?.id
             ),
             remoteImagePaths: remoteImagePaths,
@@ -785,6 +795,7 @@ final class ChatViewModel: ObservableObject {
     private func currentRequestContext(
         bypassCommand: Bool, executionTarget: ChatExecutionTarget? = nil,
         providerConfiguration: DraftAIProviderConfiguration? = nil,
+        acpMode: String? = nil,
         resumeSessionID: String? = nil
     ) -> OutboxRequestContext {
         if let resumeSessionID {
@@ -802,7 +813,8 @@ final class ChatViewModel: ObservableObject {
                 aiProviderType: draftAIProvider.id,
                 thoughtLevelID: displayValue(draftAIProvider.thoughtLevelID),
                 bypassCommand: false,
-                executionTarget: executionTarget
+                executionTarget: executionTarget,
+                acpMode: acpMode
             )
         }
         return OutboxRequestContext(
@@ -811,7 +823,8 @@ final class ChatViewModel: ObservableObject {
             aiProviderType: aiProviderType,
             thoughtLevelID: thoughtLevelID,
             bypassCommand: bypassCommand,
-            executionTarget: executionTarget
+            executionTarget: executionTarget,
+            acpMode: acpMode
         )
     }
 
@@ -1529,6 +1542,7 @@ final class ChatViewModel: ObservableObject {
                     sessionId: item.requestContext.targetSessionID,
                     clientMessageId: item.id,
                     acpThoughtLevel: item.requestContext.thoughtLevelID,
+                    acpMode: item.requestContext.acpMode,
                     bypassCommand: item.requestContext.bypassCommand,
                     resumeSession: item.requestContext.resumeSession ? true : nil,
                     executionTarget: item.requestContext.executionTarget
@@ -1784,6 +1798,7 @@ final class ChatViewModel: ObservableObject {
             aiProviderType = snapshot.initialAIProviderId ?? aiProviderType
             modelID = snapshot.firstModelId ?? modelID
             thoughtLevelID = snapshot.initialAcpThoughtLevel ?? thoughtLevelID
+            initialACPMode = snapshot.initialAcpMode
         }
         if needsHistory {
             if preferredSessionID != nil, let sessionID {
@@ -2319,7 +2334,8 @@ final class ChatViewModel: ObservableObject {
         switch event.name {
         case "manus_environment":
             if let sessionID = event.sessionId, let name = event.value?.manusEnvironment {
-                manusEnvironment = (sessionID, name)
+                let previousModeID = manusEnvironment?.sessionID == sessionID ? manusEnvironment?.modeID : nil
+                manusEnvironment = (sessionID, name, event.value?.acpMode ?? previousModeID)
             }
         case "manus_changed":
             manusRevision &+= 1
@@ -2783,7 +2799,7 @@ final class ChatViewModel: ObservableObject {
         thoughtLevelID = response.acpThoughtLevel
         sessionWorkdir = response.workdir
         if let sessionID = response.sessionId ?? sessionID, let name = response.manusEnvironment {
-            manusEnvironment = (sessionID, name)
+            manusEnvironment = (sessionID, name, response.acpMode)
         }
         if let reference = displayValue(response.type) {
             aiProviderType = reference

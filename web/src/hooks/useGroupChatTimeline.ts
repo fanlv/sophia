@@ -4,6 +4,14 @@ import { MessageRoleEnum } from '../types';
 import { flashChatBackground, focusTimelineRow } from '../utils/chatTimelineScroll';
 import { readGroupChatCache, subscribeToChatDeletions, writeGroupChatCache } from '../utils/groupChatCache';
 import { useChatSessionCards, type RunningChatSession } from './useChatSessionCards';
+import type { MessageQueueItem } from './useJobChat';
+
+export interface HomeQueuedMessage {
+  jobId: string;
+  message: MessageQueueItem;
+  paused?: boolean;
+  pauseReason?: string;
+}
 
 export interface GroupChatPage {
   messages: GroupMessage[];
@@ -13,6 +21,7 @@ export interface GroupChatPage {
   unchanged?: boolean;
   runningSessions?: RunningChatSession[];
   endedSessions?: RunningChatSession[];
+  homeQueue?: HomeQueuedMessage[];
   serverTime?: number;
   jobVersions?: Record<string, string>;
   jobChanges?: Record<string, { replace?: boolean; removed?: Array<{ sessionId: string; id: string }> }>;
@@ -307,7 +316,7 @@ export function useGroupChatTimeline(active: boolean, canRead: boolean, readPage
         const cached = await readGroupChatCache(userId);
         if (signal.aborted || generation !== refreshGeneration.current) return;
         if (cached) {
-          polledHead.current = cached;
+          polledHead.current = { ...cached, revision: '' };
           setHistory({ live: [cached], cached: true });
         }
       }

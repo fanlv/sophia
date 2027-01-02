@@ -336,6 +336,7 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 	schGroup := api.Group("/schedule")
 	schGroup.POST("/create", permit(auth.PermissionScheduleWrite), h.ScheduleCreate)
 	schGroup.POST("/preview", permit(auth.PermissionScheduleWrite), h.SchedulePreview)
+	schGroup.GET("/plan-preview", permit(auth.PermissionScheduleWrite), h.SchedulePlanPreview)
 	schGroup.GET("/executions", permit(auth.PermissionScheduleRead), h.ScheduleExecutions)
 	schGroup.GET("/sessions", permit(auth.PermissionScheduleRead), permit(auth.PermissionJobRead), h.ScheduleSessions)
 	schGroup.POST("/:scheduleId/preview", permit(auth.PermissionScheduleWrite), h.SchedulePreview)

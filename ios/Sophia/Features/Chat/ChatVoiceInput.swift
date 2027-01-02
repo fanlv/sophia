@@ -27,8 +27,6 @@ struct ChatVoiceInputButton: View {
                 let separator = draft.last.map { $0.isWhitespace ? "" : "\n" } ?? ""
                 draft += separator + transcript
             }
-            .presentationDetents([.medium, .large])
-            .sophiaSheetStyle()
         }
     }
 }
@@ -36,6 +34,7 @@ struct ChatVoiceInputButton: View {
 private struct ChatVoiceRecordingSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var recording = ChatVoiceRecording()
@@ -49,27 +48,33 @@ private struct ChatVoiceRecordingSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     recordingControls
+                    Button("取消", role: .cancel, action: close)
+                        .buttonStyle(ChatVoiceActionStyle())
+                        .accessibilityIdentifier("voice-recording-cancel")
                 }
-                .frame(maxWidth: .infinity)
-                .padding(20)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 20)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .background(SophiaTheme.canvas)
-            .sophiaNavigationTitle("语音输入")
+            .sophiaSheetRoot(Text("语音输入"), onDismiss: close)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") {
-                        recording.discard()
-                        dismiss()
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: close) {
+                        ToolbarActionLabel(icon: "xmark", caption: nil, iconColor: SophiaTheme.secondaryText)
                     }
-                    .accessibilityIdentifier("voice-recording-cancel")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                    .accessibilityIdentifier("voice-recording-close")
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
             .sheet(item: $errorDetails) { ErrorDetailView(error: $0) }
         }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(468), .large])
+        .sophiaSheetStyle(onSwipeBack: close)
         .task(id: recordingAttempt) {
 #if DEBUG
             if let transcript = model.voiceInputUITestTranscript {
@@ -96,40 +101,47 @@ private struct ChatVoiceRecordingSheet: View {
         .onDisappear { recording.discard() }
     }
 
+    private func close() {
+        recording.discard()
+        dismiss()
+    }
+
     @ViewBuilder
     private var recordingControls: some View {
         switch recording.state {
         case .preparing:
-            ProgressView("正在准备录音…")
+            statusCard { ProgressView("正在准备录音…") }
         case .recording(let start):
-            Label("正在录音", systemImage: "mic.fill")
-                .font(.sophia(.regular, weight: .semibold))
-                .foregroundStyle(SophiaTheme.failed)
-            Text(start, style: .timer)
-                .font(.sophia(.large, design: .monospaced))
-                .foregroundStyle(SophiaTheme.primaryText)
-                .accessibilityIdentifier("voice-recording-timer")
-            actionButton("结束并转写", icon: "stop.fill", identifier: "voice-recording-stop") {
+            statusCard { recordingStatus(startedAt: start) }
+            actionButton("结束并转写", icon: "stop", identifier: "voice-recording-stop") {
                 recording.stop()
                 transcriptionRequest = UUID()
             }
         case .recorded:
-            Text("录音已结束")
-                .font(.sophia(.regular))
+            statusCard {
+                Text("录音已结束")
+                    .font(.sophia(.headline, weight: .semibold))
+            }
             actionButton("转写录音", icon: "text.alignleft", identifier: "voice-transcription-start") {
                 transcriptionRequest = UUID()
             }
         case .downloading:
-            ProgressView("正在下载语音模型…")
+            statusCard { ProgressView("正在下载语音模型…") }
         case .transcribing:
-            ProgressView("正在转写录音…")
+            statusCard { ProgressView("正在转写录音…") }
         case .failed(let error, let recovery):
-            Label(error.title.localizedForApp, systemImage: "exclamationmark.circle")
-                .font(.sophia(.regular, weight: .semibold))
-                .foregroundStyle(SophiaTheme.failed)
-            Button("详情") { errorDetails = error }
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("voice-recording-error")
+            statusCard {
+                VStack(spacing: 8) {
+                    Label(error.title.localizedForApp, systemImage: "exclamationmark.circle")
+                        .font(.sophia(.regular, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.failed)
+                    Button { errorDetails = error } label: {
+                        Text("详情")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("voice-recording-error")
+                }
+            }
             switch recovery {
             case .openSettings:
                 if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -149,6 +161,43 @@ private struct ChatVoiceRecordingSheet: View {
         }
     }
 
+    private func recordingStatus(startedAt start: Date) -> some View {
+        VStack(spacing: 0) {
+            Image(systemName: "mic")
+                .font(.sophia(.display))
+                .foregroundStyle(SophiaTheme.accentDeep)
+                .accessibilityHidden(true)
+                .padding(.bottom, 12)
+            Text("正在录音")
+                .font(.sophia(.headline, weight: .bold))
+                .padding(.bottom, 4)
+            TimelineView(.periodic(from: start, by: 1)) { context in
+                let seconds = max(0, Int(context.date.timeIntervalSince(start)))
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond(padMinuteToLength: 2)))
+                    .font(.sophia(.display, weight: .bold))
+                    .monospacedDigit()
+                    .accessibilityIdentifier("voice-recording-timer")
+            }
+            Divider()
+                .overlay(SophiaTheme.divider)
+                .padding(.top, 20)
+                .padding(.bottom, 13)
+            ChatVoiceWaveform(readLevel: recording.meterLevel)
+        }
+    }
+
+    private func statusCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 17)
+        return content()
+            .multilineTextAlignment(.center)
+            .foregroundStyle(SophiaTheme.primaryText)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity, minHeight: 264)
+            .background(SophiaTheme.surface, in: shape)
+            .overlay { shape.strokeBorder(SophiaTheme.fieldBorder).allowsHitTesting(false) }
+    }
+
     private func actionButton(
         _ title: LocalizedStringKey,
         icon: String,
@@ -157,11 +206,61 @@ private struct ChatVoiceRecordingSheet: View {
     ) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.sophia(.control, weight: .semibold))
-                .frame(minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(ChatVoiceActionStyle())
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct ChatVoiceActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let isCancel = configuration.role == .cancel
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return configuration.label
+            .font(.sophia(.control, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(isCancel ? SophiaTheme.accentDeep : SophiaTheme.onAccent)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(isCancel ? SophiaTheme.surface : SophiaTheme.accent, in: shape)
+            .overlay {
+                if isCancel {
+                    shape.strokeBorder(SophiaTheme.divider).allowsHitTesting(false)
+                }
+            }
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(shape)
+    }
+}
+
+private struct ChatVoiceWaveform: View {
+    @State private var levels = Array(repeating: CGFloat.zero, count: 29)
+    let readLevel: () -> CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            let step = size.width / CGFloat(levels.count)
+            let barWidth = min(3, step)
+            var bars = Path()
+            for (index, level) in levels.enumerated() {
+                let height = 5 + level * (size.height - 5)
+                let x = (CGFloat(index) + 0.5) * step - barWidth / 2
+                let rect = CGRect(x: x, y: (size.height - height) / 2, width: barWidth, height: height)
+                bars.addRoundedRect(in: rect, cornerSize: CGSize(width: barWidth / 2, height: barWidth / 2))
+            }
+            context.fill(bars, with: .color(SophiaTheme.accent))
+        }
+        .frame(maxWidth: 200)
+        .frame(height: 62)
+        .accessibilityHidden(true)
+        .task {
+            while !Task.isCancelled {
+                levels.removeFirst()
+                levels.append(readLevel())
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+        }
     }
 }
 
@@ -238,6 +337,7 @@ private final class ChatVoiceRecording: NSObject, ObservableObject, AVAudioRecor
             self.recorder = recorder
             self.transcriber = transcriber
             recorder.delegate = self
+            recorder.isMeteringEnabled = true
             guard recorder.record() else {
                 throw APIError(
                     summary: "无法开始录音",
@@ -249,6 +349,13 @@ private final class ChatVoiceRecording: NSObject, ObservableObject, AVAudioRecor
             discard()
             fail(error, title: "无法开始录音", recovery: .recordAgain)
         }
+    }
+
+    func meterLevel() -> CGFloat {
+        guard let recorder else { return 0 }
+        recorder.updateMeters()
+        let decibels = recorder.averagePower(forChannel: 0)
+        return CGFloat(min(1, max(0, (decibels + 50) / 45)))
     }
 
     func stop() {

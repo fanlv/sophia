@@ -35,7 +35,7 @@ func (h *Handler) manusEnvironmentName(s *model.Session) string {
 		return s.ManusEnvironment
 	}
 	// Older sessions saved only the adapter's opaque mode ID.
-	if s.ACPMode == "sandbox" {
+	if s.ACPMode == model.ManusSandboxMode {
 		return model.ManusSandboxName
 	}
 	if s.ACPMode == "" || h.settingsService == nil || h.sessionEnvironment(s) != model.LocalEnvironmentID {
@@ -65,7 +65,7 @@ func (h *Handler) reportManusEnvironment(ctx context.Context, s *model.Session, 
 	h.jobService.Publish(s.JobID, &model.CustomEvent{
 		BaseEvent: model.BaseEvent{Type: model.EventTypeCustom, JobID: s.JobID, SessionID: s.ID, Timestamp: time.Now().UnixMilli()},
 		Name:      model.CustomNameManusEnvironment,
-		Value:     map[string]string{"manusEnvironment": name},
+		Value:     map[string]string{"manusEnvironment": name, "acpMode": s.ACPMode},
 	})
 }
 
