@@ -55,16 +55,9 @@ private enum AIProviderCLISource: String {
     }
 }
 
-/// 与 Web 端一致的占位默认值：默认关闭，只是把常用变量和 CLI 来源变量先摆出来。
 private func aiProviderEnvDefaultRows(for target: AIProviderEnvTarget) -> [AIProviderEnvRow] {
-    var rows = [
-        AIProviderEnvRow(key: "http_proxy", value: "http://127.0.0.1:8890", enabled: false),
-        AIProviderEnvRow(key: "https_proxy", value: "http://127.0.0.1:8890", enabled: false),
-    ]
-    if !target.cliExecutableEnv.isEmpty {
-        rows.insert(AIProviderEnvRow(key: target.cliExecutableEnv, value: "", enabled: false), at: 0)
-    }
-    return rows
+    guard !target.cliExecutableEnv.isEmpty else { return [] }
+    return [AIProviderEnvRow(key: target.cliExecutableEnv, value: "", enabled: false)]
 }
 
 private func mergeCLISourceRow(_ saved: [AIProviderEnvRow], for target: AIProviderEnvTarget) -> [AIProviderEnvRow] {
@@ -183,10 +176,6 @@ struct AIProviderEnvSettingsView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 targetCard
-                if let target = activeTarget, !target.aiProviderId.isEmpty, !model.can("system.manage") {
-                    AIProviderProxyBindingView(aiProviderID: target.aiProviderId, canWrite: canWrite, environmentID: environmentID)
-                        .id(target.id)
-                }
                 if activeTarget?.cliExecutableEnv.isEmpty == false {
                     cliSourceCard
                 }

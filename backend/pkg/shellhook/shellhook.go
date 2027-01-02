@@ -25,7 +25,6 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/strutil"
-	"github.com/fanlv/sophia/backend/types/model"
 	typepath "github.com/fanlv/sophia/backend/types/path"
 
 	"github.com/fanlv/sophia/backend/types/consts"
@@ -65,8 +64,7 @@ type Outcome struct {
 // own goroutine (snapshotting any owned state) so Run can execute off-thread
 // without touching shared state.
 type Request struct {
-	ProxyMode model.ProxyMode   `json:"proxyMode,omitempty"`
-	ProxyEnv  map[string]string `json:"-"`
+	ProxyEnv map[string]string `json:"-"`
 	// Script is the resolved script body. Blank (or whitespace-only) is a
 	// deliberate no-op: nothing runs and nothing is emitted.
 	Script string

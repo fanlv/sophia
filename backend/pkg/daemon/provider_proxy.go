@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
-	"github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
@@ -20,7 +19,7 @@ func (r Runner) manageProxy(ctx context.Context, req Request, conn *websocket.Co
 	proxy := r.providersState.proxy
 	var err error
 	switch req.Query {
-	case "routing", "save-routing":
+	case "routing", "save-routing", ProxyRoutingQuery, SaveProxyRoutingQuery:
 		routes, err := r.providersState.proxyRouting(ctx, req)
 		return WriteReply(conn, routes, err)
 	case "status":
@@ -43,25 +42,18 @@ func (r Runner) manageProxy(ctx context.Context, req Request, conn *websocket.Co
 
 func (s *providerState) proxyRouting(ctx context.Context, req Request) ([]model.ProxyRoute, error) {
 	provider := req.Provider
-	var inherited func(model.ProxyPurpose) map[string]string
 	if provider != "" {
 		if _, ok := catalog.FindBuiltinByID(provider); !ok {
 			return nil, invalidProviderRequest(fmt.Errorf("AI Provider %q is unavailable", provider))
 		}
-		inherited = func(purpose model.ProxyPurpose) map[string]string {
-			if purpose == model.ProxyRelease {
-				return install.ReleaseEnv(s.environment, s.proxy.Summary)(provider)
-			}
-			return s.environment(provider)
-		}
 	}
-	if req.Query == "save-routing" {
+	if req.Query == SaveProxyRoutingQuery || req.Query == "save-routing" {
 		var input model.ProxyRoutingRequest
 		if err := json.Unmarshal(req.Data, &input); err != nil {
 			return nil, invalidProviderRequest(err)
 		}
-		if input.Mode == "" || !input.Mode.Valid() {
-			return nil, invalidProviderRequest(errors.New("proxy mode must be inherit, sophia, or direct"))
+		if !input.Mode.Valid() {
+			return nil, invalidProviderRequest(errors.New("proxy mode must be sophia or direct"))
 		}
 		if provider != "" && input.Purpose == model.ProxyModel {
 			release, err := s.beginMaintenance(ctx, provider, false)
@@ -83,5 +75,5 @@ func (s *providerState) proxyRouting(ctx context.Context, req Request) ([]model.
 			}
 		}
 	}
-	return s.proxy.Routing(provider, false, inherited), nil
+	return s.proxy.Routing(provider, false), nil
 }

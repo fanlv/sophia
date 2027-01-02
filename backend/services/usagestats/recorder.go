@@ -3,6 +3,7 @@ package usagestats
 import (
 	"context"
 	"maps"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -135,9 +136,12 @@ type service struct {
 // NewService constructs a usage-stats service with the default disk-backed
 // store and a 1s debounce. agentName is optional; when present, its result
 // is persisted with each daily agent bucket.
-func NewService(rootCtx context.Context, agentName func(agentID string) string) (Service, error) {
+func NewService(rootCtx context.Context, agentName func(agentID string) string, pricingClient *http.Client) (Service, error) {
 	if rootCtx == nil {
 		rootCtx = context.Background()
+	}
+	if pricingClient == nil {
+		pricingClient = http.DefaultClient
 	}
 	st := newStore()
 	s := &service{
@@ -145,6 +149,7 @@ func NewService(rootCtx context.Context, agentName func(agentID string) string) 
 		rootCtx:   rootCtx,
 		agentName: agentName,
 		nowFn:     time.Now,
+		pricing:   pricingCatalog{client: pricingClient},
 	}
 	st.onDirty = func() {
 		// Sleep then flush. The flag is reset inside flushNow via

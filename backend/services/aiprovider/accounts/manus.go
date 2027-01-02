@@ -88,7 +88,7 @@ func redactSecret(text, secret string) string {
 func newManusHTTPClient(env map[string]string) (*http.Client, httputil.AIProviderProxyConfig, error) {
 	proxy := httputil.AIProviderProxyFromEnv(env)
 	if proxy.HTTPS == "http://127.0.0.1:0" || proxy.HTTP == "http://127.0.0.1:0" {
-		return nil, proxy, errors.New("Sophia proxy is bound to Manus but is not running; start Sophia proxy in Proxy settings or uncheck Use Sophia proxy")
+		return nil, proxy, errors.New("Sophia proxy is unavailable for Manus usage. Start it in Proxy or select direct in Proxy configuration.")
 	}
 	client := proxy.Client()
 	client.Timeout = 15 * time.Second
@@ -98,7 +98,7 @@ func newManusHTTPClient(env map[string]string) (*http.Client, httputil.AIProvide
 
 func formatManusGatewayConflict(action string, proxy httputil.AIProviderProxyConfig) error {
 	if proxy.HTTPS == "" && proxy.HTTP == "" {
-		return fmt.Errorf("%s returned HTTP 409 (blocked by Manus gateway; enable Use Sophia proxy or configure a proxy in a supported region)", action)
+		return fmt.Errorf("%s returned HTTP 409 (blocked by Manus gateway). Enable the usage proxy in Proxy configuration and select a supported node in Proxy.", action)
 	}
 	return fmt.Errorf("%s returned HTTP 409 (blocked by Manus gateway; switch to a proxy node in a supported region)", action)
 }

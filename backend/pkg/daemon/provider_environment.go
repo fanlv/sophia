@@ -1,13 +1,10 @@
 package daemon
 
 import (
-	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/fanlv/sophia/backend/repository"
-	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -49,53 +46,34 @@ func (s *providerState) environmentSettings() model.AIProviderEnvironmentSetting
 	return response
 }
 
-func (s *providerState) proxyBinding(id string) model.AIProviderProxyBinding {
-	s.mu.RLock()
-	config := s.config[id]
-	s.mu.RUnlock()
-	binding := model.AIProviderProxyBinding{AIProviderProxySummary: s.proxy.Summary(), Bound: config.ManagedProxy}
-	if binding.Bound {
-		bypass := aiproviderproxy.BypassList(model.EnabledACPEnvVars(providerEnvEntries(config)))
-		binding.BypassAll = slices.Contains(strings.Split(bypass, ","), "*")
-	}
-	return binding
-}
-
 func (s *providerState) saveEnvironmentSettings(id string, update func([]model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error), bound *bool) (model.AIProviderEnvSaveResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	result := model.AIProviderEnvSaveResponse{Version: s.generation[id]}
+	if bound != nil {
+		changed, err := s.proxy.SetProviderProxy(id, *bound)
+		if changed {
+			s.generation[id]++
+			result.Version = s.generation[id]
+			result.Changed = true
+		}
+		return result, err
+	}
 	current := s.config[id]
 	next := current
 	currentEntries := providerEnvEntries(current)
-	nextEntries := currentEntries
-	if bound != nil {
-		if *bound && !current.ManagedProxy {
-			if summary := s.proxy.Summary(); summary.Status != "ready" {
-				message := "start the Sophia proxy before applying it to an AI Provider"
-				if summary.Error != "" {
-					message += ": " + summary.Error
-				}
-				return model.AIProviderEnvSaveResponse{}, fmt.Errorf("%w: %s", ErrFileConflict, message)
-			}
-		}
-		next.ManagedProxy = *bound
-	} else {
-		var err error
-		nextEntries, err = update(currentEntries)
-		if err != nil {
-			return model.AIProviderEnvSaveResponse{}, invalidProviderRequest(err)
-		}
-		next.EnvironmentEntries, next.Environment, next.Proxy = nextEntries, nil, ""
+	nextEntries, err := update(currentEntries)
+	if err != nil {
+		return model.AIProviderEnvSaveResponse{}, invalidProviderRequest(err)
 	}
-	result := model.AIProviderEnvSaveResponse{Version: s.generation[id]}
-	proxyChanged := current.ManagedProxy != next.ManagedProxy
-	if !proxyChanged && slices.Equal(currentEntries, nextEntries) {
+	next.EnvironmentEntries, next.Environment, next.Proxy = nextEntries, nil, ""
+	if slices.Equal(currentEntries, nextEntries) {
 		return result, nil
 	}
 	if err := s.persistProviderConfigLocked(id, next); err != nil {
 		return result, err
 	}
-	result.Changed = proxyChanged || !maps.Equal(model.EnabledACPEnvVars(currentEntries), model.EnabledACPEnvVars(nextEntries))
+	result.Changed = !maps.Equal(model.EnabledACPEnvVars(currentEntries), model.EnabledACPEnvVars(nextEntries))
 	if result.Changed {
 		s.generation[id]++
 		result.Version = s.generation[id]

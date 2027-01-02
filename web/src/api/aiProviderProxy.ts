@@ -1,14 +1,14 @@
 import { readAPIResponse } from './response';
-import { aiProviderEnvironmentPath, aiProviderSettingsPath } from './executionEnvironments';
+import { aiProviderSettingsPath } from './executionEnvironments';
 
-export const proxyModes = ['inherit', 'sophia', 'direct'] as const;
-export type ProxyMode = typeof proxyModes[number];
-export type ProxyPurpose = 'model' | 'login' | 'usage' | 'release' | 'apns' | 'lark' | 'wechat' | 'shell' | 'hook';
+export type ProxyMode = 'sophia' | 'direct';
+export type ProxyPurpose =
+  | 'model' | 'login' | 'usage' | 'release'
+  | 'apns' | 'lark' | 'wechat' | 'icons' | 'pricing' | 'skills' | 'shell' | 'hook';
 
 export interface ProxyRoute {
   purpose: ProxyPurpose;
   mode: ProxyMode;
-  effective: 'sophia' | 'direct' | 'environment';
   error?: string;
 }
 
@@ -25,11 +25,6 @@ export interface AIProviderProxySummary {
   address?: string;
   node_name?: string;
   error?: string;
-}
-
-export interface AIProviderProxyBinding extends AIProviderProxySummary {
-  bound: boolean;
-  bypass_all: boolean;
 }
 
 export interface ProxyNode {
@@ -77,8 +72,6 @@ export interface ProxyAction {
 
 const systemProxyPath = (id?: string) => id && id !== 'local'
   ? `/api/v1/execution-environments/${encodeURIComponent(id)}/proxy` : '/api/v1/system/ai-provider-proxy';
-const bindingPath = (aiProviderID: string, environmentId?: string) =>
-  aiProviderEnvironmentPath(`/${encodeURIComponent(aiProviderID)}/proxy`, environmentId);
 
 function routingPath(environmentId?: string, provider?: string) {
   const query = provider ? `?provider=${encodeURIComponent(provider)}` : '';
@@ -88,7 +81,7 @@ function routingPath(environmentId?: string, provider?: string) {
 export async function fetchProxyCatalog(signal: AbortSignal, environmentId?: string) {
   const response = await fetch(aiProviderSettingsPath('/api/v1/ai-provider/catalog', environmentId), { signal });
   const catalog = await readAPIResponse<{ aiProviders: ProxyCatalogItem[] }>(response);
-  return catalog.aiProviders.filter(provider => provider.lifecycle !== 'deleted');
+  return catalog.aiProviders.filter(provider => provider.installed && provider.lifecycle !== 'deleted');
 }
 
 export async function fetchProxyRoutes(signal: AbortSignal, environmentId?: string, provider?: string) {
@@ -116,15 +109,5 @@ export async function startProxyOperation(action: ProxyAction, signal: AbortSign
 export async function deleteProxySubscription(id: string, signal: AbortSignal, environmentId?: string) {
   return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath(environmentId) + '/subscriptions/' + encodeURIComponent(id), {
     method: 'DELETE', signal,
-  }));
-}
-
-export async function fetchProxyBinding(aiProviderID: string, signal: AbortSignal, environmentId?: string) {
-  return readAPIResponse<AIProviderProxyBinding>(await fetch(bindingPath(aiProviderID, environmentId), { signal, cache: 'no-store' }));
-}
-
-export async function saveProxyBinding(aiProviderID: string, bound: boolean, signal: AbortSignal, environmentId?: string) {
-  return readAPIResponse<{ warning?: string }>(await fetch(bindingPath(aiProviderID, environmentId), {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bound }), signal,
   }));
 }

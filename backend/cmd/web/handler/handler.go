@@ -21,7 +21,6 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/authentication"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
-	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
 	aiProviderversion "github.com/fanlv/sophia/backend/services/aiprovider/versioncheck"
@@ -134,6 +133,7 @@ type Handler struct {
 	aiProviderProxy          *aiproviderproxy.Service
 	larkTransport            *http.Transport
 	wechatTransport          *http.Transport
+	iconTransport            *http.Transport
 	promptService            prompt.Service
 	graphService             graph.Service
 	jobService               job.Service
@@ -327,9 +327,14 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 
 	proxySvc := aiproviderproxy.New(ctx, !startupCheck)
 	environmentService.SetScriptProxyRouting(proxySvc.ScriptEnv)
-	ss, err := config.NewSettingsService(proxySvc.EnvAddress)
+	ss, err := config.NewSettingsService()
 	if err != nil {
 		return nil, err
+	}
+	if !startupCheck {
+		if err := migrateProxyRouting(ss, proxySvc); err != nil {
+			return nil, fmt.Errorf("migrate Sophia proxy routing: %w", err)
+		}
 	}
 	accountService, err := accounts.NewService(ss.GetACPEnvVars)
 	if err != nil {
@@ -363,19 +368,19 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	}
 
 	// Keep saved account credentials out of downloaded installation scripts.
-	acpProbeCache, err := probe.NewCacheService(proxySvc.ProviderEnv(model.ProxyRelease,
-		aiproviderinstall.ReleaseEnv(ss.GetACPEnvVars, proxySvc.Summary)))
+	acpProbeCache, err := probe.NewCacheService(proxySvc.ProviderEnv(model.ProxyRelease, ss.GetACPEnvVars))
 	if err != nil {
 		return nil, err
 	}
 
+	pricingClient := &http.Client{Transport: proxySvc.HTTPTransport(model.ProxyPricing)}
 	usageStats, err := usagestats.NewService(ctx, func(agentID string) string {
 		ws, ok := agents.Find(agentID)
 		if !ok || ws == nil {
 			return ""
 		}
 		return ws.Title
-	})
+	}, pricingClient)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +389,9 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		if err := usageStats.MigrateStoredUsage(ctx); err != nil {
 			logger.Warnf(ctx, "[usagestats] %v", err)
 		}
-		skillsSvc = skills.NewService(ctx)
+		skillsSvc = skills.NewService(ctx, func() (map[string]string, error) {
+			return proxySvc.ScriptEnv(model.ProxySkills)
+		})
 	}
 	h = &Handler{
 		rootCtx:               ctx,
@@ -397,6 +404,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		aiProviderProxy:       proxySvc,
 		larkTransport:         proxySvc.HTTPTransport(model.ProxyLark),
 		wechatTransport:       proxySvc.HTTPTransport(model.ProxyWeChat),
+		iconTransport:         proxySvc.HTTPTransport(model.ProxyIcons),
 		promptService:         ps,
 		graphService:          gs,
 		jobService:            js,
@@ -416,11 +424,10 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		usageStats:            usageStats,
 		systemStats:           systemstats.NewService(ctx, ""),
 		usageService:          usage.NewService(proxySvc.ProviderEnv(model.ProxyUsage, accountService.Environment), aiProviderCatalog),
-		aiProviderVersions: aiProviderversion.NewService(aiProviderCatalog, proxySvc.ProviderEnv(model.ProxyRelease,
-			aiproviderinstall.ReleaseEnv(accountService.Environment, proxySvc.Summary))),
-		acpProbeCache: acpProbeCache,
-		skillsService: skillsSvc,
-		authService:   authSvc,
+		aiProviderVersions:    aiProviderversion.NewService(aiProviderCatalog, proxySvc.ProviderEnv(model.ProxyRelease, accountService.Environment)),
+		acpProbeCache:         acpProbeCache,
+		skillsService:         skillsSvc,
+		authService:           authSvc,
 	}
 	h.aiProviderAuthentication = authentication.NewService(ctx, aiProviderCatalog, ss, acpProbeCache,
 		h.aiProviderExecutions.acquireExecution, proxySvc.ProviderEnv(model.ProxyLogin, accountService.Environment))

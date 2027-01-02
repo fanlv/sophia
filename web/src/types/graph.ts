@@ -1,5 +1,4 @@
 import type { AIProviderDisplayInfo } from '../utils/aiProviderDisplay';
-import type { ProxyMode } from '../api/aiProviderProxy';
 
 export type GraphNodeType = 'start' | 'end' | 'shell' | 'prompt' | 'clarify' | 'ifElse' | 'loop';
 export type GraphEdgePort = 'default' | 'yes' | 'no';
@@ -57,7 +56,6 @@ export interface GraphNode {
 
 export interface GraphNodeConfig {
   script?: string;
-  shellProxyMode?: ProxyMode;
   prompt?: string;
   agentId?: string;
   aiProviderType?: string;
@@ -76,7 +74,6 @@ export interface GraphNodeConfig {
   // Post-completion side-effect shell script. Prompt nodes run it when
   // non-empty; End nodes run it when endHookMode is 'custom'.
   hookScript?: string;
-  hookProxyMode?: ProxyMode;
   // End nodes only: which hook to run (default global script / custom / off).
   endHookMode?: GraphEndHookMode;
 }

@@ -141,22 +141,6 @@ struct AIProviderAccountsView: View {
                     manusJwtForm(configured: snapshot.sessionJwtConfigured == true)
                 }
             }
-            if model.can("config.read") && !model.can("system.manage") {
-                AIProviderProxyToggleCard(
-                    aiProviderID: "manus",
-                    canWrite: model.can("config.write"),
-                    environmentID: environment?.id,
-                    readyHint: "勾选后，Manus 运行时、「查看用量」与「获取模型列表」请求将通过 Sophia 代理发送。",
-                    enabledHint: "已启用：Manus 运行时、「查看用量」与「获取模型列表」请求将通过 Sophia 代理发送。",
-                    unavailableHint: "需先在「代理」设置中启用 Sophia 代理，就绪后即可勾选。",
-                    stoppedHint: "已勾选，但 Sophia 代理当前未运行；请在「代理」设置中启动，或取消勾选以恢复直连。"
-                ) { _ in
-                    usageError = ""
-                    if usage?.manus?.warning != nil { usage = nil }
-                    manusModelsError = ""
-                    Task { await onChanged() }
-                }
-            }
             if let snapshot {
                 AIProviderSettingsCard {
                     manusModelsSection(snapshot: snapshot)

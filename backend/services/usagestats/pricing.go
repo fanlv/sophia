@@ -36,6 +36,7 @@ type modelRate struct {
 type modelRates map[string]modelRate
 
 type pricingCatalog struct {
+	client     *http.Client
 	mu         sync.Mutex
 	rates      modelRates
 	retryAfter time.Time
@@ -67,7 +68,7 @@ func (s *pricingCatalog) load(ctx context.Context) (modelRates, bool, error) {
 }
 
 func (s *pricingCatalog) refresh(ctx context.Context) {
-	rates, err := downloadModelRates(ctx)
+	rates, err := downloadModelRates(ctx, s.client)
 	if err == nil {
 		if cacheErr := saveModelPricingCache(rates); cacheErr != nil {
 			logger.Warnf(ctx, "[usagestats] save model pricing cache: %v", cacheErr)
@@ -118,7 +119,7 @@ func saveModelPricingCache(rates modelRates) error {
 	return repository.AtomicWriteFile(file, data, 0o600)
 }
 
-func downloadModelRates(ctx context.Context) (modelRates, error) {
+func downloadModelRates(ctx context.Context, client *http.Client) (modelRates, error) {
 	ctx, cancel := context.WithTimeout(ctx, modelPricingTimeout)
 	defer cancel()
 	type result struct {
@@ -127,7 +128,7 @@ func downloadModelRates(ctx context.Context) (modelRates, error) {
 	}
 	results := make(chan result, 2)
 	fetch := func(url, accept string) {
-		rates, err := fetchModelRates(ctx, url, accept)
+		rates, err := fetchModelRates(ctx, client, url, accept)
 		results <- result{rates, err}
 	}
 	go fetch(modelPricingURL, "application/json")
@@ -155,13 +156,13 @@ func downloadModelRates(ctx context.Context) (modelRates, error) {
 	return nil, err
 }
 
-func fetchModelRates(ctx context.Context, url, accept string) (modelRates, error) {
+func fetchModelRates(ctx context.Context, client *http.Client, url, accept string) (modelRates, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", accept)
-	reply, err := http.DefaultClient.Do(req)
+	reply, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

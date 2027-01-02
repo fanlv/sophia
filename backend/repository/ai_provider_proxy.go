@@ -15,12 +15,13 @@ import (
 // AIProviderProxyState is private to the backend. The settings API uses the
 // redacted status types in model instead of serializing this state.
 type AIProviderProxyState struct {
-	Version       string                                            `json:"version,omitempty"`
-	Port          int                                               `json:"port,omitempty"`
-	Enabled       bool                                              `json:"enabled,omitempty"`
-	Selection     *AIProviderProxySelection                         `json:"selection,omitempty"`
-	Subscriptions []AIProviderProxySubscription                     `json:"subscriptions,omitempty"`
-	Routing       map[string]map[model.ProxyPurpose]model.ProxyMode `json:"routing,omitempty"`
+	Version         string                                            `json:"version,omitempty"`
+	Port            int                                               `json:"port,omitempty"`
+	Enabled         bool                                              `json:"enabled,omitempty"`
+	Selection       *AIProviderProxySelection                         `json:"selection,omitempty"`
+	Subscriptions   []AIProviderProxySubscription                     `json:"subscriptions,omitempty"`
+	Routing         map[string]map[model.ProxyPurpose]model.ProxyMode `json:"routing,omitempty"`
+	RoutingMigrated bool                                              `json:"routing_migrated,omitempty"`
 }
 
 type AIProviderProxySelection struct {

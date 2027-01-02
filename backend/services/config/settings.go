@@ -16,7 +16,6 @@ import (
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
-	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
@@ -28,7 +27,6 @@ type SettingsService interface {
 	SaveAgentRoles(updates model.AgentRoles) (*model.Settings, error)
 	SaveACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (version int64, changed bool, err error)
 	PatchACPEnvVar(aiProviderID string, patch model.AIProviderEnvPatchRequest) (version int64, changed bool, err error)
-	SaveACPProxyBinding(aiProviderID string, bound bool) (version int64, changed bool, err error)
 	StageACPEnvVars(aiProviderID string, entries []model.ACPEnvVarEntry) (int64, error)
 	RestoreACPEnvState(aiProviderID string, expectedVersion int64, entries []model.ACPEnvVarEntry, version int64) error
 	ClearAIProviderSettings(aiProviderID string) error
@@ -50,14 +48,13 @@ type SettingsService interface {
 type settingsServiceImpl struct {
 	repo              repository.SettingsRepo
 	aiProviderCatalog *catalog.Service
-	proxyAddress      func() string
 	// settingsMu serialises read-modify-write sequences across settings editors.
 	// The repo has its own RWMutex that makes each Get/Save atomic, but
 	// that is not enough for compound operations.
 	settingsMu sync.Mutex
 }
 
-func NewSettingsService(proxyAddress func() string) (SettingsService, error) {
+func NewSettingsService() (SettingsService, error) {
 	repo, err := repository.NewSettingsRepo()
 	if err != nil {
 		return nil, err
@@ -66,7 +63,7 @@ func NewSettingsService(proxyAddress func() string) (SettingsService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &settingsServiceImpl{repo: repo, aiProviderCatalog: aiProviderCatalog, proxyAddress: proxyAddress}, nil
+	return &settingsServiceImpl{repo: repo, aiProviderCatalog: aiProviderCatalog}, nil
 }
 
 func (s *settingsServiceImpl) GetSettings() (*model.Settings, error) {
@@ -260,38 +257,6 @@ func (s *settingsServiceImpl) updateACPEnvVars(
 	return settings.ACPEnvVersions[aiProviderID], effectiveChanged, nil
 }
 
-func (s *settingsServiceImpl) SaveACPProxyBinding(aiProviderID string, bound bool) (int64, bool, error) {
-	aiProviderID = strings.TrimSpace(aiProviderID)
-	if err := s.validateEnvironmentAIProvider(aiProviderID); err != nil {
-		return 0, false, err
-	}
-	s.settingsMu.Lock()
-	defer s.settingsMu.Unlock()
-	settings, err := s.repo.Get()
-	if err != nil {
-		return 0, false, err
-	}
-	if settings.ACPProxyBindings[aiProviderID] == bound {
-		return settings.ACPEnvVersions[aiProviderID], false, nil
-	}
-	if bound {
-		if settings.ACPProxyBindings == nil {
-			settings.ACPProxyBindings = make(map[string]bool)
-		}
-		settings.ACPProxyBindings[aiProviderID] = true
-	} else {
-		delete(settings.ACPProxyBindings, aiProviderID)
-	}
-	if settings.ACPEnvVersions == nil {
-		settings.ACPEnvVersions = make(map[string]int64)
-	}
-	settings.ACPEnvVersions[aiProviderID]++
-	if err := s.repo.Save(settings); err != nil {
-		return 0, false, err
-	}
-	return settings.ACPEnvVersions[aiProviderID], true, nil
-}
-
 // StageACPEnvVars persists environment settings for an identity that is being
 // created or restored but is not active in the catalog yet. The management
 // transaction either publishes the catalog record immediately afterwards or
@@ -440,9 +405,6 @@ func (s *settingsServiceImpl) GetACPEnvVars(aiProviderType string) map[string]st
 	}
 	normalizeACPEnvVars(settings)
 	result := model.EnabledACPEnvVars(envVarsForAIProvider(settings.ACPEnvVars, aiProviderType))
-	if settings.ACPProxyBindings[probe.ACPAIProviderEnvKey(aiProviderType)] && s.proxyAddress != nil {
-		return aiproviderproxy.ApplyEnv(result, s.proxyAddress())
-	}
 	if len(result) == 0 {
 		return nil
 	}

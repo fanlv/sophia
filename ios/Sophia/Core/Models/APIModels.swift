@@ -3077,8 +3077,6 @@ struct GraphNode: Codable, Identifiable, Hashable, Sendable {
 }
 
 struct GraphNodeConfiguration: Codable, Hashable, Sendable {
-    var shellProxyMode: String? = nil
-    var hookProxyMode: String? = nil
     var script: String? = nil
     var prompt: String? = nil
     var agentId: String? = nil
@@ -4176,22 +4174,13 @@ enum AIProviderProxyState: String, Decodable, Sendable {
     case uninstalled, disabled, starting, ready, maintenance, error
 }
 
-enum ProxyRouteMode: String, Codable, CaseIterable, Sendable {
-    case inherit, sophia, direct
-
-    var label: String {
-        switch self {
-        case .inherit: "继承"
-        case .sophia: "Sophia 代理"
-        case .direct: "直连"
-        }
-    }
+enum ProxyRouteMode: String, Codable, Sendable {
+    case sophia, direct
 }
 
 struct ProxyRoute: Decodable, Identifiable, Sendable {
     let purpose: String
     let mode: ProxyRouteMode
-    let effective: String
     let error: String?
 
     var id: String { purpose }
@@ -4205,14 +4194,13 @@ struct ProxyRoute: Decodable, Identifiable, Sendable {
         case "apns": "APNs"
         case "lark": "飞书 / Lark"
         case "wechat": "微信"
+        case "icons": "远程图标下载"
+        case "pricing": "模型价格更新"
+        case "skills": "Skill 管理"
         case "shell": "工作流 Shell"
         case "hook": "通知 Hook"
         default: purpose
         }
-    }
-
-    var effectiveLabel: String {
-        ProxyRouteMode(rawValue: effective)?.label ?? "环境变量中的代理"
     }
 }
 
@@ -4224,21 +4212,6 @@ struct ProxyRoutingRequest: Encodable, Sendable {
 struct ProxyRoutingResponse: Decodable, Sendable {
     let code: Int
     let routes: [ProxyRoute]
-}
-
-struct AIProviderProxyBindingStatus: Decodable, Equatable, Sendable {
-    let status: AIProviderProxyState
-    let address: String?
-    let nodeName: String?
-    let error: String?
-    let bound: Bool
-    let bypassAll: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case status, address, error, bound
-        case nodeName = "node_name"
-        case bypassAll = "bypass_all"
-    }
 }
 
 struct AIProviderProxyStatus: Decodable, Equatable, Sendable {
@@ -4338,10 +4311,6 @@ struct AIProviderProxyAction: Encodable, Sendable {
         case subscriptionID = "subscription_id"
         case nodeID = "node_id"
     }
-}
-
-struct AIProviderProxyBindingRequest: Encodable, Sendable {
-    let bound: Bool
 }
 
 struct AIProviderCodeResponse: Decodable, Sendable {

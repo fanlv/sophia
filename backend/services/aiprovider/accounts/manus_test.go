@@ -125,9 +125,9 @@ func TestFetchManusInternalCostStoppedSophiaProxyError(t *testing.T) {
 	env := aiproviderproxy.ApplyEnv(nil, "http://127.0.0.1:0")
 	_, err := fetchManusInternalCost(context.Background(), env, "hdr.payload.sig", manusJWTClaims{})
 	if err == nil {
-		t.Fatal("expected error when Sophia proxy is bound but stopped")
+		t.Fatal("expected error when the Manus usage proxy is enabled but stopped")
 	}
-	if !strings.Contains(err.Error(), "Sophia proxy is bound to Manus but is not running") {
+	if !strings.Contains(err.Error(), "Sophia proxy is unavailable for Manus usage") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestFetchManusInternalCostHTTP409Hints(t *testing.T) {
 	// Direct (no proxy)
 	manusInternalCostEndpoint = conflictServer.URL
 	_, err := fetchManusInternalCost(context.Background(), nil, "hdr.payload.sig", manusJWTClaims{})
-	if err == nil || !strings.Contains(err.Error(), "enable Use Sophia proxy") {
+	if err == nil || !strings.Contains(err.Error(), "Enable the usage proxy in Proxy configuration") {
 		t.Fatalf("expected direct 409 hint mentioning Sophia proxy, got: %v", err)
 	}
 

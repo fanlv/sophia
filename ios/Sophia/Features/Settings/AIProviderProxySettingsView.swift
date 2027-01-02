@@ -43,7 +43,7 @@ private extension AIProviderProxyNode {
 
 @MainActor
 struct AIProviderProxySettingsView: View {
-    var environmentID: String? = nil
+    let environmentID: String?
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
@@ -84,8 +84,6 @@ struct AIProviderProxySettingsView: View {
             LazyVStack(spacing: 12) {
                 if let status {
                     coreCard(status)
-                    ProxyRoutingSettingsView(environmentID: environmentID,
-                                             statusKey: status.status.rawValue + (status.address ?? ""))
                     if !busy, let operation { operationProgress(operation) }
                     subscriptionsCard(status)
                     ForEach(status.subscriptions) { subscription in
@@ -125,7 +123,7 @@ struct AIProviderProxySettingsView: View {
         .sophiaConfirmation("卸载 Mihomo？", isPresented: $confirmsUninstall, confirmTitle: "卸载 Mihomo",
                             tone: .uninstall, identifier: "proxy-uninstall",
                             onConfirm: { perform(.init(kind: "uninstall")) }) {
-            Text("订阅和 AI 提供商绑定会保留。")
+            Text("订阅和代理配置会保留。")
         }
         .sophiaConfirmation("删除订阅？", isPresented: Binding(
             get: { deletion != nil },
@@ -568,16 +566,30 @@ struct AIProviderProxySettingsView: View {
 }
 
 @MainActor
-private struct ProxyRoutingSettingsView: View {
+struct ProxyRoutingSettingsView: View {
     let environmentID: String?
-    let statusKey: String
     @EnvironmentObject private var model: AppModel
     @State private var catalog: [AIProviderCatalogItem]?
     @State private var provider = ""
     @State private var catalogFailure: String?
-    @State private var refresh = 0
 
     var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                aiProviderSettingsHint("勾选的功能使用 Sophia 代理，其余功能直连。")
+                providerSettings
+                AIProviderSettingsCard("系统功能") {
+                    ProxyRouteRows(environmentID: environmentID, provider: nil)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+        .background(SophiaTheme.canvas)
+    }
+
+    @ViewBuilder
+    private var providerSettings: some View {
         if model.can("ai-provider.read") {
             AIProviderSettingsCard("出网设置", systemImage: "network") {
                 if let catalog, !catalog.isEmpty {
@@ -588,29 +600,21 @@ private struct ProxyRoutingSettingsView: View {
                     }
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("proxy-route-provider")
+                    if !provider.isEmpty {
+                        aiProviderSettingsDivider()
+                        ProxyRouteRows(environmentID: environmentID, provider: provider)
+                            .id(provider)
+                    }
                 } else if let catalogFailure {
                     AIProviderSettingsLoadFailure(detail: catalogFailure) { Task { await loadCatalog() } }
                 } else if catalog == nil {
                     AIProviderSettingsLoadingView(title: "正在加载代理设置…")
+                } else {
+                    aiProviderSettingsHint("当前没有可配置的 AI 提供商。请在「设置 → AI 提供商 → AI 提供商账户」中安装或新增。")
                 }
             }
             .task(id: model.currentConnectionGeneration) { await loadCatalog() }
-
-            if !provider.isEmpty {
-                if model.can("config.read") {
-                    AIProviderProxyBindingView(aiProviderID: provider, canWrite: model.can("config.write"),
-                                               environmentID: environmentID, title: "提供商默认代理") {
-                        refresh += 1
-                    }
-                    .id(provider)
-                }
-                ProxyRouteRows(title: "出网设置", environmentID: environmentID, provider: provider,
-                               refreshKey: "\(statusKey)/\(refresh)")
-                    .id(provider)
-            }
         }
-        ProxyRouteRows(title: environmentID == nil || environmentID == "local" ? "通知和脚本" : "脚本默认设置",
-                       environmentID: environmentID, provider: nil, refreshKey: statusKey)
     }
 
     private func loadCatalog() async {
@@ -619,10 +623,10 @@ private struct ProxyRoutingSettingsView: View {
             let client = try model.apiClient().forAIProviderSettings(in: environmentID)
             let response = try await client.aiProviderCatalogItems()
             guard !Task.isCancelled, generation == model.currentConnectionGeneration else { return }
-            let items = (response.aiProviders ?? []).filter { $0.lifecycle != "deleted" }
+            let items = (response.aiProviders ?? []).filter { $0.installed && $0.lifecycle != "deleted" }
             catalog = items
             if !items.contains(where: { $0.aiProviderId == provider }) {
-                provider = (items.first(where: { $0.installed }) ?? items.first)?.aiProviderId ?? ""
+                provider = items.first?.aiProviderId ?? ""
             }
             catalogFailure = nil
         } catch {
@@ -634,10 +638,8 @@ private struct ProxyRoutingSettingsView: View {
 
 @MainActor
 private struct ProxyRouteRows: View {
-    let title: String
     let environmentID: String?
     let provider: String?
-    let refreshKey: String
     @EnvironmentObject private var model: AppModel
     @State private var routes: [ProxyRoute]?
     @State private var failure: String?
@@ -645,23 +647,24 @@ private struct ProxyRouteRows: View {
     @State private var revision = 0
 
     var body: some View {
-        AIProviderSettingsCard(title) {
+        VStack(alignment: .leading, spacing: 12) {
             if let routes {
                 ForEach(routes) { route in
                     if route.id != routes.first?.id { aiProviderSettingsDivider() }
                     VStack(alignment: .leading, spacing: 4) {
-                        Picker(route.title.localizedForApp, selection: Binding(
-                            get: { route.mode },
-                            set: { save(route, mode: $0) }
+                        Toggle(isOn: Binding(
+                            get: { route.mode == .sophia },
+                            set: { checked in save(route, mode: checked ? .sophia : .direct) }
                         )) {
-                            ForEach(ProxyRouteMode.allCases, id: \.self) { mode in
-                                Text(mode.label.localizedForApp).tag(mode)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(route.title.localizedForApp)
+                                    .font(.sophia(.control, weight: .medium))
+                                aiProviderSettingsHint(route.mode == .sophia ? "代理" : "直连")
                             }
                         }
-                        .pickerStyle(.menu)
+                        .toggleStyle(SophiaCheckmarkToggleStyle())
                         .disabled(saving)
                         .accessibilityIdentifier("proxy-route-\(route.purpose)")
-                        aiProviderSettingsHint(AppLanguage.localizedFormat("当前使用 %@", route.effectiveLabel.localizedForApp))
                         if let error = route.error { proxyError(error, model: model) }
                     }
                 }
@@ -672,7 +675,7 @@ private struct ProxyRouteRows: View {
                 AIProviderSettingsLoadFailure(detail: failure) { Task { await load() } }
             }
         }
-        .task(id: "\(model.currentConnectionGeneration)/\(refreshKey)") { await load() }
+        .task(id: model.currentConnectionGeneration) { await load() }
     }
 
     private func load() async {
@@ -706,243 +709,6 @@ private struct ProxyRouteRows: View {
             } catch {
                 guard !Task.isCancelled, generation == model.currentConnectionGeneration else { return }
                 model.present(error)
-            }
-        }
-    }
-}
-
-@MainActor
-struct AIProviderProxyBindingView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.scenePhase) private var scenePhase
-    let aiProviderID: String
-    let canWrite: Bool
-    let environmentID: String?
-    var title = "Sophia 代理"
-    var onChanged: (() -> Void)? = nil
-    @State private var binding: AIProviderProxyBindingStatus?
-    @State private var saving = false
-    @State private var failure: String?
-    @State private var warning: String?
-
-    var body: some View {
-        let state = binding?.status ?? (failure == nil ? nil : AIProviderProxyState.error)
-        AIProviderSettingsCard {
-            proxyHeader(
-                proxyHeading(title, systemImage: "network", status: state?.label ?? "正在加载代理设置…",
-                             color: state?.color ?? SophiaTheme.secondaryText, version: nil),
-                action: bindingAction
-            ) { EmptyView() }
-            if let binding {
-                if let name = binding.nodeName { aiProviderSettingsHint(name) }
-                if binding.bound, let address = binding.address {
-                    Text(verbatim: "http_proxy=\(address)\nhttps_proxy=\(address)")
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                }
-                if binding.bound { aiProviderSettingsHint("取消使用后恢复下方的手工代理设置。") }
-                if binding.bypassAll { aiProviderSettingsHint("当前 NO_PROXY 包含 *，支持该规则的请求会直连。") }
-                if let error = binding.error { proxyError(error, model: model) }
-            }
-            if let warning { proxyError(warning, model: model) }
-            if let failure { proxyError(failure, model: model) }
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            let connection = model.currentConnectionGeneration
-            while !Task.isCancelled && connection == model.currentConnectionGeneration {
-                if !saving {
-                    do {
-                        let next = try await model.aiProviderProxyBinding(aiProviderID: aiProviderID, environmentID: environmentID)
-                        if !Task.isCancelled, !saving, connection == model.currentConnectionGeneration {
-                            if next != binding { binding = next }
-                            failure = nil
-                        }
-                    } catch {
-                        if !Task.isCancelled, !saving, connection == model.currentConnectionGeneration {
-                            failure = (error as? APIError)?.detail ?? String(describing: error)
-                        }
-                    }
-                }
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var bindingAction: some View {
-        if canWrite, let binding {
-            proxyButton(binding.bound ? "取消使用代理" : "使用 Sophia 代理",
-                        id: "ai-provider-env-quartet-proxy", disabled: saving || (!binding.bound && binding.status != .ready)) {
-                save(!binding.bound)
-            }
-        }
-    }
-
-    private func save(_ enabled: Bool) {
-        saving = true
-        let connection = model.currentConnectionGeneration
-        Task {
-            defer { saving = false }
-            do {
-                let client = try model.apiClient().forAIProviderSettings(in: environmentID)
-                let result = try await client.saveAIProviderProxyBinding(aiProviderID: aiProviderID, bound: enabled)
-                let next = try await client.aiProviderProxyBinding(aiProviderID: aiProviderID)
-                guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
-                binding = next
-                warning = result.warning
-                failure = nil
-                onChanged?()
-            } catch {
-                if !Task.isCancelled, connection == model.currentConnectionGeneration { model.present(error) }
-            }
-        }
-    }
-}
-
-@MainActor
-struct AIProviderProxyToggleCard: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.scenePhase) private var scenePhase
-    let aiProviderID: String
-    let canWrite: Bool
-    let environmentID: String?
-    let readyHint: String
-    let enabledHint: String
-    let unavailableHint: String
-    let stoppedHint: String
-    var onChanged: (Bool) -> Void = { _ in }
-    @State private var binding: AIProviderProxyBindingStatus?
-    @State private var saving = false
-    @State private var failure: String?
-    @State private var warning: String?
-
-    var body: some View {
-        let bound = binding?.bound == true
-        let ready = binding?.status == .ready
-        let state = binding?.status ?? (failure == nil ? nil : AIProviderProxyState.error)
-        let toggleDisabled = !canWrite || saving || binding == nil || (!bound && !ready)
-        let statusSubtitle: String = {
-            let base = (state?.label ?? "正在加载代理设置…").localizedForApp
-            if let name = binding?.nodeName, !name.isEmpty {
-                return "\(base) · \(name)"
-            }
-            return base
-        }()
-        let hint: String? = binding.map { current in
-            if current.bound {
-                return current.status == .ready ? enabledHint : stoppedHint
-            }
-            return current.status == .ready ? readyHint : unavailableHint
-        }
-        let isOnBinding = Binding<Bool>(
-            get: { binding?.bound == true },
-            set: { next in
-                guard next != (binding?.bound == true), !toggleDisabled else { return }
-                save(next)
-            }
-        )
-
-        AIProviderSettingsCard {
-            HStack(spacing: 10) {
-                Image(systemName: "network")
-                    .font(.sophia(.headline, weight: .semibold))
-                    .foregroundStyle(bound ? (ready ? SophiaTheme.accentDeep : SophiaTheme.failed) : SophiaTheme.secondaryText)
-                    .frame(width: 40, height: 40)
-                    .background(
-                        bound
-                            ? (ready ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.failed.opacity(0.12))
-                            : SophiaTheme.elevated,
-                        in: .rect(cornerRadius: 12)
-                    )
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Sophia 代理".localizedForApp)
-                        .font(.sophia(.control, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.primaryText)
-                    Text(statusSubtitle)
-                        .font(.sophia(.detail))
-                        .foregroundStyle(bound && !ready ? SophiaTheme.failed : SophiaTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if saving {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-            aiProviderSettingsDivider()
-            Toggle(isOn: isOnBinding) {
-                Text("使用 Sophia 代理".localizedForApp)
-                    .font(.sophia(.control, weight: .medium))
-                    .foregroundStyle(SophiaTheme.primaryText)
-            }
-            .tint(SophiaTheme.accentDeep)
-            .disabled(toggleDisabled)
-            .accessibilityIdentifier("manus-use-sophia-proxy-toggle")
-            if let binding {
-                if binding.bound, let address = binding.address {
-                    Text(verbatim: "http_proxy=\(address)\nhttps_proxy=\(address)")
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                }
-                if let hint { aiProviderSettingsHint(hint) }
-                if binding.bypassAll { aiProviderSettingsHint("当前 NO_PROXY 包含 *，支持该规则的请求会直连。") }
-                if let error = binding.error { proxyError(error, model: model) }
-            }
-            if let warning { proxyError(warning, model: model) }
-            if let failure { proxyError(failure, model: model) }
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            let connection = model.currentConnectionGeneration
-            while !Task.isCancelled && connection == model.currentConnectionGeneration {
-                if !saving {
-                    do {
-                        let next = try await model.aiProviderProxyBinding(aiProviderID: aiProviderID, environmentID: environmentID)
-                        if !Task.isCancelled, !saving, connection == model.currentConnectionGeneration {
-                            if next != binding { binding = next }
-                            failure = nil
-                        }
-                    } catch {
-                        if !Task.isCancelled, !saving, connection == model.currentConnectionGeneration {
-                            failure = (error as? APIError)?.detail ?? String(describing: error)
-                        }
-                    }
-                }
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            }
-        }
-    }
-
-    private func save(_ enabled: Bool) {
-        saving = true
-        failure = nil
-        warning = nil
-        let connection = model.currentConnectionGeneration
-        Task {
-            defer { saving = false }
-            do {
-                let client = try model.apiClient().forAIProviderSettings(in: environmentID)
-                let result = try await client.saveAIProviderProxyBinding(aiProviderID: aiProviderID, bound: enabled)
-                let next = try await client.aiProviderProxyBinding(aiProviderID: aiProviderID)
-                guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
-                binding = next
-                warning = result.warning
-                failure = nil
-                onChanged(next.bound)
-            } catch {
-                if !Task.isCancelled, connection == model.currentConnectionGeneration {
-                    failure = (error as? APIError)?.detail ?? String(describing: error)
-                }
             }
         }
     }

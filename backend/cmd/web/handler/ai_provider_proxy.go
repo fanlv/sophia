@@ -13,12 +13,33 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
-	"github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
+	"github.com/fanlv/sophia/backend/services/config"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
+
+func migrateProxyRouting(settings config.SettingsService, proxy *aiproviderproxy.Service) error {
+	current, err := settings.GetSettings()
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return proxy.MigrateRouting(nil, true)
+	}
+	legacy := make(map[string]aiproviderproxy.LegacyProviderProxy, len(current.ACPEnvVars)+len(current.ACPProxyBindings))
+	for provider, entries := range current.ACPEnvVars {
+		legacy[provider] = aiproviderproxy.LegacyProviderProxy{Env: model.EnabledACPEnvVars(entries)}
+	}
+	for provider, bound := range current.ACPProxyBindings {
+		id := probe.ACPAIProviderEnvKey(provider)
+		item := legacy[id]
+		item.Bound = bound
+		legacy[id] = item
+	}
+	return proxy.MigrateRouting(legacy, true)
+}
 
 func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestContext) {
 	environmentID := model.ExecutionEnvironmentID(c.Param("id"))
@@ -34,8 +55,8 @@ func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestCont
 			httputil.BadRequest(c, "invalid proxy routing request: "+err.Error())
 			return
 		}
-		if input.Mode == "" || !input.Mode.Valid() {
-			httputil.BadRequest(c, "proxy mode must be inherit, sophia, or direct")
+		if !input.Mode.Valid() {
+			httputil.BadRequest(c, "proxy mode must be sophia or direct")
 			return
 		}
 		if provider != "" && input.Purpose == model.ProxyModel {
@@ -49,15 +70,23 @@ func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestCont
 	}
 	c.Header("Cache-Control", "no-store")
 	if remote {
-		req := daemon.Request{Operation: daemon.OpProviderProxy, Query: "routing", Provider: provider}
+		req := daemon.Request{Operation: daemon.OpProviderProxy, Query: daemon.ProxyRoutingQuery, Provider: provider}
 		if saving {
-			req.Query = "save-routing"
+			req.Query = daemon.SaveProxyRoutingQuery
 			req.Data, _ = json.Marshal(input)
 		}
 		var routes []model.ProxyRoute
 		if err := h.environments.Call(ctx, environmentID, req, &routes); err != nil {
+			if strings.Contains(err.Error(), "unknown managed proxy operation") {
+				httputil.Conflict(c, "update this execution environment's Sophia daemon to use proxy or direct routing: "+err.Error())
+				return
+			}
 			httputil.MapError(c, err, append(slices.Clone(environmentErrors),
 				httputil.ErrorMapping{Err: daemon.ErrFileConflict, Status: http.StatusConflict}))
+			return
+		}
+		if slices.ContainsFunc(routes, func(route model.ProxyRoute) bool { return !route.Mode.Valid() }) {
+			httputil.Conflict(c, "update this execution environment's Sophia daemon to use proxy or direct routing")
 			return
 		}
 		if saving && input.Purpose == model.ProxyModel {
@@ -97,16 +126,7 @@ func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestCont
 			}
 		}
 	}
-	var inherited func(model.ProxyPurpose) map[string]string
-	if provider != "" {
-		inherited = func(purpose model.ProxyPurpose) map[string]string {
-			if purpose == model.ProxyRelease {
-				return install.ReleaseEnv(h.settingsService.GetACPEnvVars, h.aiProviderProxy.Summary)(provider)
-			}
-			return h.settingsService.GetACPEnvVars(provider)
-		}
-	}
-	c.JSON(http.StatusOK, model.ProxyRoutingResponse{Routes: h.aiProviderProxy.Routing(provider, true, inherited)})
+	c.JSON(http.StatusOK, model.ProxyRoutingResponse{Routes: h.aiProviderProxy.Routing(provider, true)})
 }
 
 func (h *Handler) AIProviderProxyStatus(_ context.Context, c *app.RequestContext) {
@@ -160,21 +180,8 @@ func (h *Handler) GetAIProviderProxyBinding(ctx context.Context, c *app.RequestC
 		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage, daemon.Request{Provider: aiProviderID, Query: "proxy-binding"}, nil)
 		return
 	}
-	settings, err := h.settingsService.GetSettings()
-	if err != nil {
-		httputil.InternalError(c, err.Error())
-		return
-	}
-	binding := model.AIProviderProxyBinding{
-		AIProviderProxySummary: h.aiProviderProxy.Summary(),
-		Bound:                  settings.ACPProxyBindings[aiProviderID],
-	}
-	if binding.Bound {
-		env := h.settingsService.GetACPEnvVars(aiProviderID)
-		binding.BypassAll = slices.Contains(strings.Split(env["NO_PROXY"], ","), "*")
-	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, binding)
+	c.JSON(http.StatusOK, h.aiProviderProxy.ProviderBinding(aiProviderID))
 }
 
 func (h *Handler) SaveAIProviderProxyBinding(ctx context.Context, c *app.RequestContext) {
@@ -210,10 +217,22 @@ func (h *Handler) SaveAIProviderProxyBinding(ctx context.Context, c *app.Request
 		return
 	}
 	defer release()
-	version, changed, err := h.settingsService.SaveACPProxyBinding(aiProviderID, *request.Bound)
+	_, found, err := h.aiProviderCatalog.ResolveBinding(ctx, aiProviderID, "")
+	if err != nil {
+		httputil.InternalError(c, err.Error())
+		return
+	}
+	if !found {
+		httputil.NotFound(c, "AI provider does not exist")
+		return
+	}
+	changed, err := h.aiProviderProxy.SetProviderProxy(aiProviderID, *request.Bound)
 	if err != nil {
 		httputil.BadRequest(c, err.Error())
 		return
 	}
-	h.writeAIProviderEnvSaveResult(ctx, c, aiProviderID, version, changed)
+	if changed {
+		h.aiProviderVersions.Invalidate()
+	}
+	h.writeAIProviderEnvSaveResult(ctx, c, aiProviderID, h.settingsService.GetACPEnvVersion(aiProviderID), changed)
 }

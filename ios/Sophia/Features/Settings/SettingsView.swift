@@ -279,6 +279,12 @@ struct SettingsView: View {
                 }
             }
             settingsDivider
+            settingsLink(title: "代理配置", icon: "slider.horizontal.3", identifier: "settings-proxy-routing") {
+                ProviderEnvironmentPicker { environment in
+                    ProxyRoutingSettingsView(environmentID: environment?.id)
+                }
+            }
+            settingsDivider
             settingsLink(
                 title: "数据管理",
                 icon: "internaldrive",

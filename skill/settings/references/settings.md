@@ -16,14 +16,14 @@
 | `prompt --key <key>` | 群聊 Prompt、`SOUL`、`USER` 和 `MEMORY` | `POST /prompt/get` → `POST /prompt/save` | `{"prompt":"完整文本"}`。`--key` 接受 `group_chat_prompt`、`SOUL`、`USER` 或 `MEMORY` |
 | `environment --id <environment-id>` | 执行环境的名称、图标、启停状态、授权目录和用户授权 | `GET /execution-environments/:id` → `PATCH /execution-environments/:id` | `name`、`icon`、`disabled`、`roots`、`grants` 中要改的字段。`local` 只接受 `icon` |
 | `provider-env --provider <provider-id> [--env <environment-id>]` | AI 提供商的环境变量 | 本机 `GET /config/settings/get` → `PUT /config/settings/ai-provider/:provider/env`。远端 `GET /execution-environments/:id/ai-provider/env` → `PUT /execution-environments/:id/ai-provider/:provider/env` | `{"entries":[{"key":"EXAMPLE_SETTING","value":"example","enabled":true}]}` |
-| `provider-proxy --provider <provider-id> [--env <environment-id>]` | AI 提供商默认绑定 Sophia 代理 | `GET`、`PUT /config/settings/ai-provider/:provider/proxy`，远端为 `GET`、`PUT /execution-environments/:id/ai-provider/:provider/proxy` | `{"bound":true}` 或 `{"bound":false}` |
+| `provider-proxy --provider <provider-id> [--env <environment-id>]` | 批量设置 AI 提供商的四项代理开关 | `GET`、`PUT /config/settings/ai-provider/:provider/proxy`，远端为 `GET`、`PUT /execution-environments/:id/ai-provider/:provider/proxy` | `{"bound":true}` 全部使用 Sophia 代理，`{"bound":false}` 全部直连 |
 | `log-level` | 当前进程的日志等级 | `GET /logs/list?limit=1` → `POST /logs/level` | `{"level":"info"}`，也支持 `debug`、`warn`、`error` |
 
 - `general`、`shell-notifications` 和 `agent-roles` 可只提交需要修改的字段或分工。空字符串会清除可选配置。文件链接入口只接受 HTTP 或 HTTPS origin，例如 `https://sophia.example.com`。
 - `agent` 的 `expectedVersion` 取自 `get agent` 返回的 `version`。修改绑定时，`environmentId` 使用目标环境 ID，`workdir` 以目标环境为准。设置新的默认 AI 提供商时，可以同时指定其模型。
 - `message-presets` 用完整数组替换预设。保留要继续使用的记录和 `id`，数组顺序决定显示顺序。记录支持 `id`、`name`、`content`、`aiProviderId`、`modelId`、`thoughtLevel`。空数组会清空列表。
 - `environment` 的 `roots` 和 `grants` 各自替换对应的完整集合。`grants` 为对象，键是 Sophia 用户 ID，值是该用户的授权列表。先从目标环境详情读取现有授权，再编辑所需部分。
-- `provider-env` 和 `provider-proxy` 默认操作 `local`。`set provider-env` 替换目标提供商的完整列表，`{"entries":[]}` 会清空。代理需要在目标环境启动后才能绑定。远端设置还需要该环境的提供商管理授权和支持此操作的 daemon。
+- `provider-env` 和 `provider-proxy` 默认操作 `local`。`set provider-env` 替换目标提供商的完整列表，`{"entries":[]}` 会清空。`get provider-proxy` 的 `bound:true` 表示四项用途都使用 Sophia 代理。远端设置需要该环境的提供商管理授权和支持此操作的 daemon。
 
 ## 修改单个环境变量
 
@@ -59,7 +59,7 @@ printf '%s\n' '{"key":"EXAMPLE_SETTING","enabled":false}' | sophia-cli settings 
 | APNs 密钥上传、启用、禁用、测试和删除 | `/system/apns/keys` 及其子路由。已登记设备对应 `/push/registrations/:installationId` |
 | 环境配对、撤销、删除登记 | `POST /execution-environments/pairing-code`，`DELETE /execution-environments/:id`，`DELETE /execution-environments/:id/registration` |
 | Sophia 代理运行和订阅管理 | `/system/ai-provider-proxy` 或 `/execution-environments/:id/proxy`，含 `operations` 和 `subscriptions/:subscriptionId` 子路由 |
-| 按用途配置代理 | 同一代理路径的 `GET`、`PUT /routing` 子路由。AI 提供商用 `?provider=<id>`，用途为 `model`、`login`、`usage`、`release`。设置请求为 `{"purpose":"usage","mode":"sophia"}`，模式可选 `inherit`、`sophia` 或 `direct`。 |
+| 按用途配置代理 | 设置页的「系统 → 代理配置」，对应代理路径的 `GET`、`PUT /routing` 子路由。AI 提供商用 `?provider=<id>`，用途为 `model`、`login`、`usage`、`release`。每个环境支持 `skills`、`shell` 和 `hook`，本机还支持 `apns`、`lark`、`wechat`、`icons` 和 `pricing`。设置请求示例为 `{"purpose":"usage","mode":"sophia"}`，模式为 `sophia` 或 `direct`。 |
 | 存储刷新、清理和历史清理预览 | `POST /system/storage/{refresh,cleanup,history-cleanup/preview,history-cleanup}` |
 | 日志查看、清空及重启 Web | `GET /logs/list`，`POST /logs/clear`，`POST /system/restart-web` |
 | Web 外观和字体、iOS 显示语言和已保存的服务地址 | 对应客户端的本地偏好 |

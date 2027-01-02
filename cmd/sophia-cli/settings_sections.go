@@ -112,7 +112,7 @@ var settingsSections = []settingsSection{
 		},
 	},
 	{
-		name: "provider-proxy", description: "AI Provider binding to the Sophia proxy",
+		name: "provider-proxy", description: "Set all outbound proxy routes for an AI Provider",
 		scope: settingsProvider, read: settingsRoute{path: localProviderConfig + "/{provider}/proxy", remote: remoteProviderConfig + "/{provider}/proxy"},
 		update: settingsUpdate{
 			method: http.MethodPut, input: newSettingsInput[model.AIProviderProxyBindingRequest], fields: "bound (true or false)",

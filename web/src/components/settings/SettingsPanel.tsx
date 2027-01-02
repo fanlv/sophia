@@ -19,7 +19,7 @@ import { LogsSettings } from './LogsSettings';
 import { DataManagementSettings } from './DataManagementSettings';
 import { APNSSettings } from './APNSSettings';
 import { ShellNotificationSettings } from './ShellNotificationSettings';
-import { AIProviderProxySettings } from './AIProviderProxySettings';
+import { AIProviderProxySettings, ProxyRoutingSettings } from './AIProviderProxySettings';
 import { MessagePresetSettings } from './MessagePresetSettings';
 import type { SettingsTab } from './Settings';
 import './WeChatSettings.css';
@@ -84,6 +84,10 @@ export function SettingsPanel({
     case 'proxy':
       return <EnvironmentScopedProviders>{environment =>
         <AIProviderProxySettings key={environment?.id ?? 'local'} environmentId={environment?.id} />}
+      </EnvironmentScopedProviders>;
+    case 'proxy-routing':
+      return <EnvironmentScopedProviders>{environment =>
+        <ProxyRoutingSettings key={environment?.id ?? 'local'} environmentId={environment?.id} />}
       </EnvironmentScopedProviders>;
     case 'apns':
       return <APNSSettings />;

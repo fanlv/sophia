@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { aiProviderEnvironmentPath, aiProviderSettingsPath, environmentQuery } from '../../api/executionEnvironments';
 import { readAPIResponse } from '../../api/response';
 import { useAuthPrincipal } from '../../auth';
-import { AIProviderProxyBindingControl } from './AIProviderProxySettings';
 import './ACPSettings.css';
 
 interface EnvVar {
@@ -36,23 +35,14 @@ interface AIProviderCatalogOption {
 
 type CLISource = 'installed' | 'bundled' | 'custom';
 
-const BASE_DEFAULT_ENV_VARS: EnvVar[] = [
-  { key: 'http_proxy', value: 'http://127.0.0.1:8890', enabled: false },
-  { key: 'https_proxy', value: 'http://127.0.0.1:8890', enabled: false },
-];
-
 function cliSourceFor(aiProvider?: AIProviderOption) {
   if (!aiProvider?.cli_executable_env) return undefined;
   return { envKey: aiProvider.cli_executable_env, executable: aiProvider.cli_executable || aiProvider.ai_provider_id };
 }
 
 function defaultEnvVars(aiProvider: AIProviderOption): EnvVar[] {
-  const defaults = BASE_DEFAULT_ENV_VARS.map((env) => ({ ...env }));
   const cliSource = cliSourceFor(aiProvider);
-  if (cliSource) {
-    defaults.unshift({ key: cliSource.envKey, value: '', enabled: false });
-  }
-  return defaults;
+  return cliSource ? [{ key: cliSource.envKey, value: '', enabled: false }] : [];
 }
 
 function mergeDefaultEnvVars(aiProvider: AIProviderOption, saved: EnvVar[]): EnvVar[] {
@@ -341,11 +331,6 @@ export function ACPSettings({ environmentId }: { environmentId?: string }) {
           ))}
         </div>
       </section>
-
-      {currentAIProvider && principal?.permissions.includes('config.read') && !principal.permissions.includes('system.manage') && (
-        <AIProviderProxyBindingControl key={currentAIProvider.ai_provider_id} aiProviderID={currentAIProvider.ai_provider_id}
-          canWrite={canWrite} environmentId={environmentId} />
-      )}
 
       {cliSource && (
         <fieldset className="settings-section acp-cli-source" disabled={!canWrite || saving}>

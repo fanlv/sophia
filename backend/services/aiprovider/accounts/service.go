@@ -513,6 +513,9 @@ func (s *Service) Info(ctx context.Context, provider, profileID string) (model.A
 			}
 		}
 		response.SignInCommand = signInCommand(provider, signInEnv)
+		if s.proxyRoute != nil {
+			env = s.proxyRoute(provider, model.ProxyLogin, env)
+		}
 		identity, err := currentIdentity(ctx, provider, env)
 		if err != nil {
 			response.CurrentError = err.Error()

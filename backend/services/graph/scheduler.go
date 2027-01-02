@@ -705,11 +705,10 @@ func (sc *scheduler) fireHook(ctx context.Context, node model.GraphNode, key mod
 		title = sc.jobs.JobTitle(ctx, sc.run.JobID)
 	}
 	req := shellhook.Request{
-		Script:    script,
-		ProxyMode: node.Config.HookProxyMode,
-		Workdir:   effectiveConfig(sc.run).Workdir,
-		Vars:      cloneStringMap(visible),
-		Disabled:  cloneStringSet(sc.disabled),
+		Script:   script,
+		Workdir:  effectiveConfig(sc.run).Workdir,
+		Vars:     cloneStringMap(visible),
+		Disabled: cloneStringSet(sc.disabled),
 		Context: map[string]string{
 			"SOPHIA_HOOK_SOURCE":    source,
 			"SOPHIA_JOB_TITLE":      title,
@@ -721,9 +720,6 @@ func (sc *scheduler) fireHook(ctx context.Context, node model.GraphNode, key mod
 			"SOPHIA_LAST_ASSISTANT": output,
 		},
 		LogFields: fmt.Sprintf("source=%s runId=%s nodeId=%s nodeType=%s", source, sc.run.ID, node.ID, node.Type),
-	}
-	if node.Type == model.GraphNodeTypeEnd && node.Config.EndHookMode != model.GraphEndHookModeCustom {
-		req.ProxyMode = ""
 	}
 	// Detach the hook's logging context from the scheduler/run context so a
 	// run-level cancel does not abort a side-effect of an already-succeeded node;

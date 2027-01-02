@@ -2,10 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, Cpu, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
-import { useAuthPrincipal } from '../../auth';
 import { RefreshIcon } from '../RefreshButton';
 import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
-import { AIProviderProxyBindingCheckbox } from './AIProviderProxySettings';
 
 export interface AccountProvider {
   id: string;
@@ -94,17 +92,13 @@ interface Props {
   request: (url: string, init?: RequestInit) => Promise<Record<string, unknown>>;
   availability?: string;
   refreshKey?: number;
-  environmentId?: string;
   onConnect?: () => void;
   onChanged?: (affectsRuntime: boolean) => void;
 }
 
-export function AIProviderAccountsPanel({ provider, request, availability, refreshKey, environmentId, onConnect, onChanged }: Props) {
+export function AIProviderAccountsPanel({ provider, request, availability, refreshKey, onConnect, onChanged }: Props) {
   const { t } = useTranslation();
   const confirm = useConfirmation();
-  const permissions = useAuthPrincipal()?.permissions;
-  const canReadProxy = Boolean(permissions?.includes('config.read') && !permissions.includes('system.manage'));
-  const canWriteProxy = Boolean(permissions?.includes('config.write'));
   const base = '/api/v1/ai-provider/' + encodeURIComponent(provider.id) + '/account';
   const isManus = provider.id === 'manus';
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -541,23 +535,6 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
               )}
             </form>
           </div>
-        )}
-        {canReadProxy && (
-          <AIProviderProxyBindingCheckbox
-            aiProviderID="manus"
-            canWrite={canWriteProxy}
-            environmentId={environmentId}
-            readyHint={t('settings.aiProviders.manus.proxyReadyHint')}
-            enabledHint={t('settings.aiProviders.manus.proxyEnabledHint')}
-            unavailableHint={t('settings.aiProviders.manus.proxyUnavailableHint')}
-            stoppedHint={t('settings.aiProviders.manus.proxyStoppedHint')}
-            onChanged={() => {
-              setUsageError('');
-              setUsage(current => current?.manus?.warning ? null : current);
-              setManusModelsError('');
-              onChanged?.(true);
-            }}
-          />
         )}
         {snapshot && (
           <div className="manus-key-card manus-models-card">

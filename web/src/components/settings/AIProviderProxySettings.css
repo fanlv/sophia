@@ -102,12 +102,20 @@
   border-top: 1px solid var(--border);
 }
 
-.ai-provider-proxy-provider,
-.ai-provider-proxy-route label {
+.ai-provider-proxy-provider {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem);
   align-items: center;
   gap: 8px;
+}
+
+.ai-provider-proxy-route label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--compact-control-height);
+  cursor: pointer;
 }
 
 .ai-provider-proxy-routes {
@@ -125,7 +133,6 @@
   border-bottom: 0;
 }
 
-.ai-provider-proxy-route select,
 .ai-provider-proxy-provider select {
   min-width: 0;
 }
@@ -272,29 +279,6 @@
 
 .ai-provider-proxy-menu button:focus-visible {
   outline-offset: -2px;
-}
-
-.settings-section.ai-provider-proxy-binding {
-  display: grid;
-  gap: 8px;
-  padding-block: 12px;
-}
-
-.ai-provider-proxy-binding h3 {
-  margin-bottom: 4px;
-  font: inherit;
-  font-weight: 700;
-}
-
-.ai-provider-proxy-binding .ai-provider-proxy-actions {
-  margin-inline-start: auto;
-}
-
-.ai-provider-proxy-values {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--canvas);
 }
 
 .ai-provider-proxy-subscriptions {
@@ -542,15 +526,9 @@
 }
 
 .ai-provider-proxy-error,
-.ai-provider-proxy-detail,
-.ai-provider-proxy-values {
+.ai-provider-proxy-detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.ai-provider-proxy-error,
-.ai-provider-proxy-detail,
-.ai-provider-proxy-values {
   font-size: var(--text-small);
 }
 

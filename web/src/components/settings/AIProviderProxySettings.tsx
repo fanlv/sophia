@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
-  deleteProxySubscription, fetchAIProviderProxy, fetchProxyBinding, fetchProxyCatalog, fetchProxyRoutes,
-  proxyModes, saveProxyBinding, saveProxyRoute, startProxyOperation,
+  deleteProxySubscription, fetchAIProviderProxy, fetchProxyCatalog, fetchProxyRoutes,
+  saveProxyRoute, startProxyOperation,
 } from '../../api/aiProviderProxy';
-import type { AIProviderProxyBinding, AIProviderProxyStatus, ProxyAction, ProxyMode, ProxyNode, ProxyPurpose, ProxyRoute, ProxySubscription } from '../../api/aiProviderProxy';
+import type { AIProviderProxyStatus, ProxyAction, ProxyMode, ProxyNode, ProxyPurpose, ProxyRoute, ProxySubscription } from '../../api/aiProviderProxy';
 import { useAuthPrincipal } from '../../auth';
 import { formatCompactCapacity } from '../../utils/bytes';
 import { FormDialog } from '../FormDialog';
@@ -290,8 +289,8 @@ function SubscriptionGroup({
   );
 }
 
-function ProxyRouteList({ environmentId, provider, refreshKey }: {
-  environmentId?: string; provider?: string; refreshKey: string;
+function ProxyRouteList({ environmentId, provider }: {
+  environmentId?: string; provider?: string;
 }) {
   const { t } = useTranslation(undefined, translation);
   const [routes, setRoutes] = useState<ProxyRoute[]>();
@@ -315,7 +314,7 @@ function ProxyRouteList({ environmentId, provider, refreshKey }: {
       });
     }
     return () => controller.abort();
-  }, [environmentId, provider, refreshKey, retry]);
+  }, [environmentId, provider, retry]);
   useEffect(() => () => write.current?.abort(), []);
 
   const change = async (purpose: ProxyPurpose, mode: ProxyMode) => {
@@ -342,13 +341,11 @@ function ProxyRouteList({ environmentId, provider, refreshKey }: {
       {routes?.map(route => (
         <div key={route.purpose} className="ai-provider-proxy-route">
           <label>
+            <input type="checkbox" checked={route.mode === 'sophia'} disabled={Boolean(saving)}
+              onChange={event => void change(route.purpose, event.target.checked ? 'sophia' : 'direct')} />
             <span>{t(`purpose.${route.purpose}`)}</span>
-            <select className="settings-input" value={route.mode} disabled={Boolean(saving)}
-              onChange={event => void change(route.purpose, event.target.value as ProxyMode)}>
-              {proxyModes.map(mode => <option key={mode} value={mode}>{t(`mode.${mode}`)}</option>)}
-            </select>
+            <span className="ai-provider-proxy-muted" aria-hidden="true">{t(`mode.${route.mode}`)}</span>
           </label>
-          <span className="ai-provider-proxy-muted">{t('effective', { route: t(`mode.${route.effective}`) })}</span>
           {route.error && <pre className="ai-provider-proxy-error" role="alert">{route.error}</pre>}
         </div>
       ))}
@@ -360,18 +357,14 @@ function ProxyRouteList({ environmentId, provider, refreshKey }: {
   );
 }
 
-function ProxyRoutingSettings({ environmentId, status }: { environmentId?: string; status?: AIProviderProxyStatus }) {
+function ProviderProxyRoutingSettings({ environmentId }: { environmentId?: string }) {
   const { t } = useTranslation(undefined, translation);
   const permissions = useAuthPrincipal()?.permissions;
   const canSeeProviders = Boolean(permissions?.includes('ai-provider.read'));
-  const canReadBinding = Boolean(permissions?.includes('config.read'));
-  const canWriteBinding = Boolean(permissions?.includes('config.write'));
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof fetchProxyCatalog>>>();
   const [provider, setProvider] = useState('');
   const [error, setError] = useState('');
-  const [refresh, setRefresh] = useState(0);
   const [retry, setRetry] = useState(0);
-  const refreshKey = `${status?.status ?? ''}/${status?.address ?? ''}/${refresh}`;
 
   useEffect(() => {
     if (!canSeeProviders) return;
@@ -381,40 +374,52 @@ function ProxyRoutingSettings({ environmentId, status }: { environmentId?: strin
       setCatalog(items);
       setError('');
       setProvider(previous => items.some(item => item.ai_provider_id === previous) ? previous :
-        (items.find(item => item.installed) ?? items[0])?.ai_provider_id ?? '');
+        items[0]?.ai_provider_id ?? '');
     }).catch(cause => {
       if (!controller.signal.aborted) setError(String(cause));
     });
     return () => controller.abort();
   }, [canSeeProviders, environmentId, retry]);
 
+  if (!canSeeProviders) return null;
+
   return (
     <section className="ai-provider-proxy-card">
       <h3 className="settings-section-title">{t('routing')}</h3>
-      {canSeeProviders && <div className="ai-provider-proxy-card-body">
-        <label className="ai-provider-proxy-provider">
+      <div className="ai-provider-proxy-card-body">
+        {catalog && catalog.length > 0 && <label className="ai-provider-proxy-provider">
           <span>{t('provider')}</span>
-          <select className="settings-input" value={provider} disabled={!catalog?.length}
+          <select className="settings-input" value={provider}
             onChange={event => setProvider(event.target.value)}>
-            {catalog?.map(item => <option key={item.ai_provider_id} value={item.ai_provider_id}>{item.display_name}</option>)}
+            {catalog.map(item => <option key={item.ai_provider_id} value={item.ai_provider_id}>{item.display_name}</option>)}
           </select>
-        </label>
+        </label>}
+        {catalog?.length === 0 && <span className="ai-provider-proxy-muted" role="status">
+          {t('settings.acp.noAIProviders', { keyPrefix: '' })}
+        </span>}
         {!catalog && !error && <span className="ai-provider-proxy-muted" role="status">{t('loading')}</span>}
         {error && <div>
           <pre className="ai-provider-proxy-error" role="alert">{error}</pre>
           <button type="button" className="settings-btn" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
         </div>}
-        {provider && <>
-          {canReadBinding && <AIProviderProxyBindingControl key={`binding-${provider}`} aiProviderID={provider} environmentId={environmentId}
-            canWrite={canWriteBinding} onChanged={() => setRefresh(value => value + 1)} label={t('providerDefault')} />}
-          <ProxyRouteList key={provider} environmentId={environmentId} provider={provider} refreshKey={refreshKey} />
-        </>}
-      </div>}
-      <div className="ai-provider-proxy-card-body">
-        <h4 className="settings-section-title">{t(environmentId ? 'scripts' : 'integrationsAndScripts')}</h4>
-        <ProxyRouteList environmentId={environmentId} refreshKey={refreshKey} />
+        {provider && <ProxyRouteList key={provider} environmentId={environmentId} provider={provider} />}
       </div>
     </section>
+  );
+}
+
+export function ProxyRoutingSettings({ environmentId }: { environmentId?: string }) {
+  const { t } = useTranslation(undefined, translation);
+
+  return (
+    <div className="ai-provider-proxy-settings">
+      <p className="ai-provider-proxy-muted">{t('routeSelection')}</p>
+      <ProviderProxyRoutingSettings environmentId={environmentId} />
+      <section className="ai-provider-proxy-card">
+        <h3 className="settings-section-title">{t('systemFunctions')}</h3>
+        <ProxyRouteList environmentId={environmentId} />
+      </section>
+    </div>
   );
 }
 
@@ -571,7 +576,6 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
         )}
       </section>
       {!busy && progress}
-      <ProxyRoutingSettings environmentId={environmentId} status={status} />
       {status && (
         <section className="ai-provider-proxy-subscriptions">
           <div className="ai-provider-proxy-toolbar">
@@ -664,181 +668,6 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
             </p>
           )}
         </FormDialog>
-      )}
-    </div>
-  );
-}
-
-function useAIProviderProxyBinding(
-  aiProviderID: string,
-  environmentId?: string,
-  onChanged?: (bound: boolean) => void,
-) {
-  const [binding, setBinding] = useState<AIProviderProxyBinding>();
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
-  const [warning, setWarning] = useState('');
-  const request = useRef<AbortController | null>(null);
-  const onChangedRef = useRef(onChanged);
-  onChangedRef.current = onChanged;
-
-  const reload = useCallback(async (bound?: boolean) => {
-    if (request.current && bound === undefined) return;
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    if (bound !== undefined) {
-      setWorking(true);
-      setError('');
-      setWarning('');
-    }
-    try {
-      const saved = bound === undefined ? undefined : await saveProxyBinding(aiProviderID, bound, controller.signal, environmentId);
-      const result = await fetchProxyBinding(aiProviderID, controller.signal, environmentId);
-      if (!controller.signal.aborted) {
-        setBinding(result);
-        setError('');
-        if (saved) {
-          setWarning(saved.warning ?? '');
-          onChangedRef.current?.(result.bound);
-        }
-      }
-    } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        if (bound !== undefined) setWorking(false);
-      }
-    }
-  }, [aiProviderID, environmentId]);
-
-  useEffect(() => {
-    void reload();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void reload();
-    }, 3500);
-    return () => {
-      window.clearInterval(timer);
-      request.current?.abort();
-      request.current = null;
-    };
-  }, [reload]);
-
-  return { binding, working, error, warning, reload };
-}
-
-export function AIProviderProxyBindingControl({ aiProviderID, canWrite, environmentId, onChanged, label }: {
-  aiProviderID: string;
-  canWrite: boolean;
-  environmentId?: string;
-  onChanged?: () => void;
-  label?: string;
-}) {
-  const { t } = useTranslation(undefined, translation);
-  const headingId = useId();
-  const { binding, working, error, warning, reload } = useAIProviderProxyBinding(aiProviderID, environmentId, onChanged);
-
-  return (
-    <section className="settings-section ai-provider-proxy-binding" aria-labelledby={headingId}>
-      <div className="ai-provider-proxy-row">
-        <div>
-          <h3 id={headingId}>{label ?? t('binding')}</h3>
-          <p className="ai-provider-proxy-muted">
-            {binding ? t('status.' + binding.status) : t(error ? 'status.error' : 'loading')}
-            {binding?.node_name && ' · ' + binding.node_name}
-          </p>
-        </div>
-        {binding && canWrite && (
-          <div className="ai-provider-proxy-actions">
-            <button type="button" disabled={working || (!binding.bound && binding.status !== 'ready')}
-              onClick={() => void reload(!binding.bound)}>
-              {t(binding.bound ? 'unbind' : 'bind')}
-            </button>
-          </div>
-        )}
-      </div>
-      {binding?.bound && binding.address && (
-        <pre className="ai-provider-proxy-values">{'http_proxy=' + binding.address + '\nhttps_proxy=' + binding.address}</pre>
-      )}
-      {binding?.bound && <p className="ai-provider-proxy-muted">{t('manual')}</p>}
-      {binding?.bypass_all && <p role="status">{t('bypassAll')}</p>}
-      {warning && <pre className="ai-provider-proxy-error" role="alert">{warning}</pre>}
-      {binding?.error && <pre className="ai-provider-proxy-error" role="alert">{binding.error}</pre>}
-      {error && <pre className="ai-provider-proxy-error" role="alert">{error}</pre>}
-    </section>
-  );
-}
-
-export function AIProviderProxyBindingCheckbox({
-  aiProviderID,
-  canWrite,
-  environmentId,
-  readyHint,
-  enabledHint,
-  unavailableHint,
-  stoppedHint,
-  onChanged,
-}: {
-  aiProviderID: string;
-  canWrite: boolean;
-  environmentId?: string;
-  readyHint: string;
-  enabledHint: string;
-  unavailableHint: string;
-  stoppedHint: string;
-  onChanged?: (bound: boolean) => void;
-}) {
-  const { t } = useTranslation(undefined, translation);
-  const { binding, working, error, warning, reload } = useAIProviderProxyBinding(aiProviderID, environmentId, onChanged);
-  const bound = binding?.bound === true;
-  const ready = binding?.status === 'ready';
-  const toggleDisabled = !canWrite || working || !binding || (!bound && !ready);
-  const statusText = binding
-    ? t('status.' + binding.status) + (binding.node_name ? ' · ' + binding.node_name : '')
-    : t(error ? 'status.error' : 'loading');
-  const hint = binding
-    ? bound
-      ? (ready ? enabledHint : stoppedHint)
-      : (ready ? readyHint : unavailableHint)
-    : '';
-
-  return (
-    <div className="manus-key-card manus-proxy-card">
-      <div className="manus-key-status">
-        <span className="manus-key-icon" data-configured={bound && ready} data-expired={bound && !ready}>
-          <Globe aria-hidden="true" />
-        </span>
-        <div className="ai-provider-account-identity-copy" aria-busy={!binding && !error}>
-          <strong role="status">{t('binding')}</strong>
-          <span className={bound && !ready ? 'manus-key-expiry-expired' : undefined}>{statusText}</span>
-        </div>
-        <div className="manus-key-status-actions">
-          {working && (
-            <span className="ai-provider-check-spinner" role="status" aria-label={t('common.loading', { keyPrefix: '' })} />
-          )}
-          <label className="manus-proxy-toggle" data-disabled={toggleDisabled}>
-            <input
-              type="checkbox"
-              checked={bound}
-              disabled={toggleDisabled}
-              onChange={event => void reload(event.target.checked)}
-            />
-            <span>{t('bind')}</span>
-          </label>
-        </div>
-      </div>
-      {(bound && binding?.address || hint || binding?.bypass_all || warning || binding?.error || error) && (
-        <div className="manus-proxy-body">
-          {bound && binding?.address && (
-            <pre className="ai-provider-proxy-values">{'http_proxy=' + binding.address + '\nhttps_proxy=' + binding.address}</pre>
-          )}
-          {hint && <p className="ai-provider-account-note">{hint}</p>}
-          {binding?.bypass_all && <p className="ai-provider-account-note" role="status">{t('bypassAll')}</p>}
-          {warning && <pre className="ai-provider-install-output error" role="alert">{warning}</pre>}
-          {binding?.error && <pre className="ai-provider-install-output error" role="alert">{binding.error}</pre>}
-          {error && <pre className="ai-provider-install-output error" role="alert">{error}</pre>}
-        </div>
       )}
     </div>
   );

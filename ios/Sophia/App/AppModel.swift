@@ -2477,15 +2477,6 @@ final class AppModel: ObservableObject {
 
     var currentConnectionGeneration: UInt64 { connectionGeneration }
 
-    func aiProviderProxyBinding(aiProviderID: String, environmentID: String? = nil) async throws -> AIProviderProxyBindingStatus {
-        if isRunningUITests {
-            return AIProviderProxyBindingStatus(
-                status: .uninstalled, address: nil, nodeName: nil, error: nil, bound: false, bypassAll: false
-            )
-        }
-        return try await makeClient().forAIProviderSettings(in: environmentID).aiProviderProxyBinding(aiProviderID: aiProviderID)
-    }
-
     func apnsDeviceSettings() async throws -> APNSDeviceSettings {
         guard isRunningUITests else { return try await makeClient().apnsDeviceSettings() }
         return APNSDeviceSettings(devices: [], configurationError: nil)

@@ -55,6 +55,11 @@ const (
 	OpSystemStats      = "system-stats"
 )
 
+const (
+	ProxyRoutingQuery     = "explicit-routing"
+	SaveProxyRoutingQuery = "save-explicit-routing"
+)
+
 type Hello struct {
 	Protocol int    `json:"protocol"`
 	Hostname string `json:"hostname"`

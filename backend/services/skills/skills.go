@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -78,7 +79,8 @@ type scopeCache struct {
 }
 
 type Service struct {
-	ctx context.Context
+	ctx      context.Context
+	proxyEnv func() (map[string]string, error)
 
 	cachesMu sync.Mutex
 	caches   map[string]*scopeCache
@@ -90,8 +92,8 @@ type Service struct {
 	mutate sync.Mutex
 }
 
-func NewService(ctx context.Context) *Service {
-	s := &Service{ctx: ctx, caches: make(map[string]*scopeCache)}
+func NewService(ctx context.Context, proxyEnv func() (map[string]string, error)) *Service {
+	s := &Service{ctx: ctx, proxyEnv: proxyEnv, caches: make(map[string]*scopeCache)}
 	// Only the global scope can be warmed at boot: project scopes are keyed on
 	// a agent directory that is not known until a request names one.
 	s.refreshAsync(Scope{Global: true})
@@ -275,7 +277,9 @@ func (s *Service) InstallProjectTools(ctx context.Context) (*model.ProjectToolsI
 
 	cmd := exec.CommandContext(cmdCtx, "make", "install-project-tools")
 	cmd.Dir = repoRoot
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "FORCE_COLOR=0")
+	if err := s.configureCommandEnv(cmd); err != nil {
+		return nil, err
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -446,7 +450,9 @@ func (s *Service) runCLI(ctx context.Context, dir string, timeout time.Duration,
 
 	cmd := exec.CommandContext(cmdCtx, "npx", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "FORCE_COLOR=0")
+	if err := s.configureCommandEnv(cmd); err != nil {
+		return "", "", err
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -456,6 +462,15 @@ func (s *Service) runCLI(ctx context.Context, dir string, timeout time.Duration,
 		err = fmt.Errorf("%v (timed out after %s)", cmdCtx.Err(), timeout)
 	}
 	return stdout.String(), stderr.String(), err
+}
+
+func (s *Service) configureCommandEnv(cmd *exec.Cmd) error {
+	proxy, err := s.proxyEnv()
+	if err != nil {
+		return err
+	}
+	cmd.Env = append(executil.WithProxyEnvironment(cmd.Environ(), proxy), "NO_COLOR=1", "FORCE_COLOR=0")
+	return nil
 }
 
 // jsonPayload trims any non-JSON prologue (npm notices that leak onto stdout)

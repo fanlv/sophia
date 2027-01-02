@@ -24,13 +24,12 @@ type AIProviderProxyBindingRequest struct {
 type ProxyMode string
 
 const (
-	ProxyInherit ProxyMode = "inherit"
-	ProxySophia  ProxyMode = "sophia"
-	ProxyDirect  ProxyMode = "direct"
+	ProxySophia ProxyMode = "sophia"
+	ProxyDirect ProxyMode = "direct"
 )
 
 func (m ProxyMode) Valid() bool {
-	return m == "" || m == ProxyInherit || m == ProxySophia || m == ProxyDirect
+	return m == ProxySophia || m == ProxyDirect
 }
 
 type ProxyPurpose string
@@ -43,6 +42,9 @@ const (
 	ProxyAPNS    ProxyPurpose = "apns"
 	ProxyLark    ProxyPurpose = "lark"
 	ProxyWeChat  ProxyPurpose = "wechat"
+	ProxyIcons   ProxyPurpose = "icons"
+	ProxyPricing ProxyPurpose = "pricing"
+	ProxySkills  ProxyPurpose = "skills"
 	ProxyShell   ProxyPurpose = "shell"
 	ProxyHook    ProxyPurpose = "hook"
 )

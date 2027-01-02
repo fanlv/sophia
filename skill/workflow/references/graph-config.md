@@ -37,13 +37,13 @@ JSON 文件可直接写 GraphConfig，也可通过 `config` 字段传入配置�
 节点类型与 config 约束：
 
 ### start / end（控制节点）
-- `start` 的 config 为空。`end` 可用 `endHookMode: "custom"` 配合 `hookScript` 和可选的 `hookProxyMode`，也可选择 `default` 或 `off`。
+- `start` 的 config 为空。`end` 可用 `endHookMode: "custom"` 配合 `hookScript`，也可选择 `default` 或 `off`。
 - `start`：无入边、有 ≥1 出边。`end`：有 ≥1 入边、无出边。
 - 可以有多个 start、多个 end。
 
 ### shell（执行脚本）
 - `config.script`：Shell 脚本（实践上必给）。
-- `config.shellProxyMode`（可选）：`inherit` 沿用执行环境的 Shell 设置，`sophia` 使用该环境的 Sophia 代理，`direct` 使用直连。省略时继承。
+- Shell 的出网方式使用执行环境在「设置 → 系统 → 代理配置」中的「工作流 Shell」开关。
 - `config.outputVariables`（可选）：输出变量名数组，每个须合法、非保留、本节点内不重名。
 - `config.lastAssistantAlias`（可选）：给本节点输出起别名（规则同上）。
 - `config.timeoutSeconds`（可选，整数 ≥0，0=不限）：新建 workflow 时默认不写，除非用户明确要求给该节点设置超时。
@@ -56,7 +56,7 @@ JSON 文件可直接写 GraphConfig，也可通过 `config` 字段传入配置�
 - `inherit` 复用上游会话，可省略 `agentId`。
 - 旧工作流仍可读取原有的提供商字段。将节点迁移到 Agent 时，填写 `agentId` 并移除旧的 `aiProviderType`、`modelId`、`acpMode` 和 `acpThoughtLevel`。
 - `outputVariables` / `lastAssistantAlias` / `timeoutSeconds`：同 shell；`timeoutSeconds` 默认不写。
-- `config.hookProxyMode`（可选）：为 `hookScript` 设置代理，取值同 `shellProxyMode`。继承时读取执行环境的通知 Hook 设置。
+- `hookScript` 的出网方式使用执行环境在「代理配置」中的「通知 Hook」开关。
 - 输出变量靠模型输出具名 `SOPHIA_OUTPUT_BEGIN` / `SOPHIA_OUTPUT_END` 多行块（§5）。
 
 ### clarify（澄清 AI 提供商节点，与用户讨论后续跑）

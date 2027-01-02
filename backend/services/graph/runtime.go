@@ -732,7 +732,7 @@ func shellSessionOutput(stdout, stderr string) string {
 func (s *serviceImpl) executeShellNode(ctx context.Context, run *model.GraphRun, node model.GraphNode, vars map[string]string, disabled map[string]struct{}, loopVars map[string]string) (nodeOutcome, error) {
 	workdir := effectiveConfig(run).Workdir
 	displayScript := substituteVariables(node.Config.Script, mergeLoopVars(vars, loopVars), disabled)
-	input := daemon.ShellInput{Script: graphShellHelpers + "\n" + displayScript, ProxyMode: node.Config.ShellProxyMode}
+	input := daemon.ShellInput{Script: graphShellHelpers + "\n" + displayScript}
 	for k, v := range vars {
 		if _, off := disabled[k]; off {
 			v = ""

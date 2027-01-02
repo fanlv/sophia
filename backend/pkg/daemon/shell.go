@@ -20,10 +20,9 @@ import (
 )
 
 type ShellInput struct {
-	Script    string
-	Env       []string
-	ProxyMode model.ProxyMode   `json:"proxyMode,omitempty"`
-	ProxyEnv  map[string]string `json:"-"`
+	Script   string
+	Env      []string
+	ProxyEnv map[string]string `json:"-"`
 }
 
 type ShellResult struct {
@@ -144,7 +143,7 @@ func (r Runner) runScript(ctx context.Context, req Request, conn *websocket.Conn
 		if err := json.Unmarshal(req.Data, &input); err != nil {
 			return WriteReply(conn, nil, err)
 		}
-		if input.ProxyEnv, err = r.scriptProxyEnv(model.ProxyShell, input.ProxyMode); err != nil {
+		if input.ProxyEnv, err = r.scriptProxyEnv(model.ProxyShell); err != nil {
 			return WriteReply(conn, nil, err)
 		}
 		if err := startCommand(conn, cancel); err != nil {
@@ -159,7 +158,7 @@ func (r Runner) runScript(ctx context.Context, req Request, conn *websocket.Conn
 		if err := json.Unmarshal(req.Data, &input); err != nil {
 			return WriteReply(conn, nil, err)
 		}
-		if input.ProxyEnv, err = r.scriptProxyEnv(model.ProxyHook, input.ProxyMode); err != nil {
+		if input.ProxyEnv, err = r.scriptProxyEnv(model.ProxyHook); err != nil {
 			return WriteReply(conn, nil, err)
 		}
 		if err := startCommand(conn, cancel); err != nil {
@@ -179,14 +178,11 @@ func (r Runner) runScript(ctx context.Context, req Request, conn *websocket.Conn
 	}
 }
 
-func (r Runner) scriptProxyEnv(purpose model.ProxyPurpose, mode model.ProxyMode) (map[string]string, error) {
+func (r Runner) scriptProxyEnv(purpose model.ProxyPurpose) (map[string]string, error) {
 	if r.providersState != nil && r.providersState.proxy != nil {
-		return r.providersState.proxy.ScriptEnv(purpose, mode)
+		return r.providersState.proxy.ScriptEnv(purpose)
 	}
-	if mode == "" || mode == model.ProxyInherit {
-		return nil, nil
-	}
-	return nil, fmt.Errorf("script proxy routing is unavailable")
+	return nil, nil
 }
 
 func startCommand(conn *websocket.Conn, cancel context.CancelFunc) error {

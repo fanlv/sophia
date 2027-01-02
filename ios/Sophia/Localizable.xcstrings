@@ -1,29 +1,25 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "代理配置" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Proxy configuration" } } }
+    },
+    "勾选的功能使用 Sophia 代理，其余功能直连。" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Checked functions use the Sophia proxy. The others connect directly." } } }
+    },
+    "订阅和代理配置会保留。" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Subscriptions and proxy configuration will be kept." } } }
+    },
+    "系统功能" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "System functions" } } }
+    },
     "出网设置" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Outbound routing" } } }
-    },
-    "提供商默认代理" : {
-      "extractionState" : "manual",
-      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Provider default proxy" } } }
-    },
-    "脚本默认设置" : {
-      "extractionState" : "manual",
-      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Script defaults" } } }
-    },
-    "通知和脚本" : {
-      "extractionState" : "manual",
-      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Notifications and scripts" } } }
-    },
-    "脚本代理" : {
-      "extractionState" : "manual",
-      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Script proxy" } } }
-    },
-    "当前使用 %@" : {
-      "extractionState" : "manual",
-      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Using %@" } } }
     },
     "继承" : {
       "extractionState" : "manual",
@@ -64,6 +60,18 @@
     "微信" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "WeChat" } } }
+    },
+    "远程图标下载" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remote icon downloads" } } }
+    },
+    "模型价格更新" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Model price updates" } } }
+    },
+    "Skill 管理" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Skill management" } } }
     },
     "工作流 Shell" : {
       "extractionState" : "manual",
@@ -4815,18 +4823,6 @@
     },
     "Sophia 代理": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sophia proxy" } } }
-    },
-    "取消使用后恢复下方的手工代理设置。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The manual proxy settings below take effect again when you remove this binding." } } }
-    },
-    "当前 NO_PROXY 包含 *，支持该规则的请求会直连。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "NO_PROXY includes *. Clients that honor this rule connect directly." } } }
-    },
-    "取消使用代理": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Stop using proxy" } } }
-    },
-    "使用 Sophia 代理": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Use Sophia proxy" } } }
     },
     "代理操作详情": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Proxy operation details" } } }

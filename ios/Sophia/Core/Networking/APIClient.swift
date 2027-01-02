@@ -998,20 +998,6 @@ struct APIClient: @unchecked Sendable {
         }
     }
 
-    func aiProviderProxyBinding(aiProviderID: String) async throws -> AIProviderProxyBindingStatus {
-        try await request(path: "\(aiProviderEnvironmentBase)/\(aiProviderID)/proxy", cachePolicy: .reloadIgnoringLocalCacheData)
-    }
-
-    func saveAIProviderProxyBinding(aiProviderID: String, bound: Bool) async throws -> AIProviderEnvSaveResponse {
-        try await request(
-            path: "\(aiProviderEnvironmentBase)/\(aiProviderID)/proxy",
-            method: "PUT",
-            body: AIProviderProxyBindingRequest(bound: bound)
-        ) { response in
-            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
-        }
-    }
-
     private var isRemoteAIProviderSettings: Bool {
         providerSettingsEnvironmentID.map { $0 != "local" } ?? false
     }

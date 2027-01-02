@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,36 +17,132 @@ import (
 )
 
 var providerPurposes = []model.ProxyPurpose{model.ProxyModel, model.ProxyLogin, model.ProxyUsage, model.ProxyRelease}
-var scriptPurposes = []model.ProxyPurpose{model.ProxyShell, model.ProxyHook}
-var integrationPurposes = []model.ProxyPurpose{model.ProxyAPNS, model.ProxyLark, model.ProxyWeChat}
+var environmentPurposes = []model.ProxyPurpose{model.ProxySkills, model.ProxyShell, model.ProxyHook}
+var localPurposes = []model.ProxyPurpose{
+	model.ProxyAPNS, model.ProxyLark, model.ProxyWeChat, model.ProxyIcons, model.ProxyPricing,
+}
 
-func routingPurposes(provider string, integrations bool) []model.ProxyPurpose {
+// LegacyProviderProxy is read once when the provider-wide defaults are
+// converted to per-purpose switches.
+type LegacyProviderProxy struct {
+	Bound bool
+	Env   map[string]string
+}
+
+func (s *Service) MigrateRouting(legacy map[string]LegacyProviderProxy, local bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.RoutingMigrated || s.initError != nil {
+		return nil
+	}
+	next := s.state
+	next.RoutingMigrated = true
+	next.Routing = make(map[string]map[model.ProxyPurpose]model.ProxyMode, len(s.state.Routing)+len(legacy))
+	for provider, routes := range s.state.Routing {
+		for purpose, mode := range routes {
+			if mode.Valid() {
+				storeRoute(next.Routing, provider, purpose, mode)
+			}
+		}
+	}
+
+	summary := s.summaryLocked()
+	for provider, config := range legacy {
+		usesProxy := config.Bound || usesManagedProxy(config.Env, summary.Address)
+		if usesProxy && !slices.Contains(strings.Split(BypassList(config.Env), ","), "*") {
+			for _, purpose := range providerPurposes {
+				if next.Routing[provider][purpose] == "" {
+					storeRoute(next.Routing, provider, purpose, model.ProxySophia)
+				}
+			}
+		}
+	}
+	// Manus release commands used the running managed proxy when there was
+	// no provider proxy. Capture that choice while migrating the saved state.
+	if manus := legacy["manus"]; next.Routing["manus"][model.ProxyRelease] == "" &&
+		!manus.Bound && httputil.AIProviderProxyFromEnv(manus.Env).HTTPS == "" &&
+		summary.Enabled && summary.Address != "" {
+		storeRoute(next.Routing, "manus", model.ProxyRelease, model.ProxySophia)
+	}
+	if env := processProxyEnv(); usesManagedProxy(env, summary.Address) &&
+		!slices.Contains(strings.Split(BypassList(env), ","), "*") {
+		for _, purpose := range routingPurposes("", local) {
+			if next.Routing[""][purpose] == "" {
+				storeRoute(next.Routing, "", purpose, model.ProxySophia)
+			}
+		}
+	}
+	return s.saveLocked(next)
+}
+
+func usesManagedProxy(env map[string]string, address string) bool {
+	if address == "" {
+		return false
+	}
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(address, "http://"))
+	if err != nil {
+		return false
+	}
+	config := httputil.AIProviderProxyFromEnv(env)
+	for _, value := range []string{config.HTTPS, config.HTTP} {
+		proxy, err := url.Parse(value)
+		if err != nil || proxy.Scheme != "http" || proxy.Port() != port {
+			continue
+		}
+		host := proxy.Hostname()
+		if strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback() {
+			return true
+		}
+	}
+	return false
+}
+
+func storeRoute(routes map[string]map[model.ProxyPurpose]model.ProxyMode, provider string, purpose model.ProxyPurpose, mode model.ProxyMode) {
+	if routes[provider] == nil {
+		routes[provider] = make(map[model.ProxyPurpose]model.ProxyMode)
+	}
+	routes[provider][purpose] = mode
+}
+
+func routingPurposes(provider string, local bool) []model.ProxyPurpose {
 	if provider != "" {
 		return providerPurposes
 	}
-	if integrations {
-		return slices.Concat(integrationPurposes, scriptPurposes)
+	if local {
+		return slices.Concat(localPurposes, environmentPurposes)
 	}
-	return scriptPurposes
+	return environmentPurposes
 }
 
-func (s *Service) SetRoute(provider string, integrations bool, input model.ProxyRoutingRequest) (bool, error) {
-	if !slices.Contains(routingPurposes(provider, integrations), input.Purpose) {
+func (s *Service) SetRoute(provider string, local bool, input model.ProxyRoutingRequest) (bool, error) {
+	if !slices.Contains(routingPurposes(provider, local), input.Purpose) {
 		return false, errors.New("unsupported proxy purpose")
 	}
-	if input.Mode == "" || !input.Mode.Valid() {
-		return false, errors.New("proxy mode must be inherit, sophia, or direct")
+	if !input.Mode.Valid() {
+		return false, errors.New("proxy mode must be sophia or direct")
 	}
+	return s.setRoutes(provider, []model.ProxyPurpose{input.Purpose}, input.Mode)
+}
+
+// SetProviderProxy applies the legacy bulk switch to the individual routes.
+func (s *Service) SetProviderProxy(provider string, bound bool) (bool, error) {
+	mode := model.ProxyDirect
+	if bound {
+		mode = model.ProxySophia
+	}
+	return s.setRoutes(provider, providerPurposes, mode)
+}
+
+func (s *Service) setRoutes(provider string, purposes []model.ProxyPurpose, mode model.ProxyMode) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.initError != nil {
 		return false, s.initError
 	}
-	mode := input.Mode
-	if mode == model.ProxyInherit {
-		mode = ""
-	}
-	if s.state.Routing[provider][input.Purpose] == mode {
+	current := s.state.Routing[provider]
+	if !slices.ContainsFunc(purposes, func(purpose model.ProxyPurpose) bool {
+		return routeMode(current[purpose]) != mode
+	}) {
 		return false, nil
 	}
 	next := s.state
@@ -53,19 +150,9 @@ func (s *Service) SetRoute(provider string, integrations bool, input model.Proxy
 	if next.Routing == nil {
 		next.Routing = make(map[string]map[model.ProxyPurpose]model.ProxyMode)
 	}
-	routes := maps.Clone(next.Routing[provider])
-	if routes == nil {
-		routes = make(map[model.ProxyPurpose]model.ProxyMode)
-	}
-	if mode == "" {
-		delete(routes, input.Purpose)
-	} else {
-		routes[input.Purpose] = mode
-	}
-	if len(routes) == 0 {
-		delete(next.Routing, provider)
-	} else {
-		next.Routing[provider] = routes
+	next.Routing[provider] = maps.Clone(current)
+	for _, purpose := range purposes {
+		storeRoute(next.Routing, provider, purpose, mode)
 	}
 	err := s.saveLocked(next)
 	return err == nil, err
@@ -74,74 +161,69 @@ func (s *Service) SetRoute(provider string, integrations bool, input model.Proxy
 func (s *Service) Mode(provider string, purpose model.ProxyPurpose) model.ProxyMode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if mode := s.state.Routing[provider][purpose]; mode != "" {
-		return mode
-	}
-	return model.ProxyInherit
+	return routeMode(s.state.Routing[provider][purpose])
 }
 
-func (s *Service) ProviderEnv(purpose model.ProxyPurpose, inherited func(string) map[string]string) func(string) map[string]string {
+func routeMode(mode model.ProxyMode) model.ProxyMode {
+	if mode.Valid() {
+		return mode
+	}
+	return model.ProxyDirect
+}
+
+func (s *Service) ProviderBinding(provider string) model.AIProviderProxyBinding {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bound := !slices.ContainsFunc(providerPurposes, func(purpose model.ProxyPurpose) bool {
+		return s.state.Routing[provider][purpose] != model.ProxySophia
+	})
+	return model.AIProviderProxyBinding{AIProviderProxySummary: s.summaryLocked(), Bound: bound}
+}
+
+func (s *Service) ProviderEnv(purpose model.ProxyPurpose, configured func(string) map[string]string) func(string) map[string]string {
 	return func(provider string) map[string]string {
-		return s.ApplyProviderRoute(provider, purpose, inherited(provider))
+		return s.ApplyProviderRoute(provider, purpose, configured(provider))
 	}
 }
 
 func (s *Service) ApplyProviderRoute(provider string, purpose model.ProxyPurpose, env map[string]string) map[string]string {
-	switch s.Mode(provider, purpose) {
-	case model.ProxySophia:
-		return routedProxyEnv(env, s.EnvAddress())
-	case model.ProxyDirect:
-		clean := maps.Clone(env)
-		if clean == nil {
-			clean = make(map[string]string)
-		}
-		maps.DeleteFunc(clean, func(key, _ string) bool { return executil.IsProxyVariable(key) })
-		clean["no_proxy"], clean["NO_PROXY"] = "*", "*"
-		clean["npm_config_noproxy"] = "*"
-		return clean
-	default:
-		return env
+	var route map[string]string
+	if s.Mode(provider, purpose) == model.ProxySophia {
+		route = proxyEnv(s.EnvAddress())
+	} else {
+		route = directEnv()
 	}
+	effective := maps.Clone(env)
+	if effective == nil {
+		return route
+	}
+	maps.DeleteFunc(effective, func(key, _ string) bool { return executil.IsProxyVariable(key) })
+	maps.Copy(effective, route)
+	return effective
 }
 
-func routedProxyEnv(env map[string]string, address string) map[string]string {
-	routed := ApplyEnv(maps.Clone(env), address)
-	maps.DeleteFunc(routed, func(key, _ string) bool {
-		lower := strings.ToLower(key)
-		return lower == "ftp_proxy" || (strings.HasPrefix(lower, "npm_config_") && executil.IsProxyVariable(key))
-	})
+func proxyEnv(address string) map[string]string {
+	routed := ApplyEnv(nil, address)
 	routed["npm_config_proxy"] = address
 	routed["npm_config_https_proxy"] = address
 	routed["npm_config_noproxy"] = routed["NO_PROXY"]
 	return routed
 }
 
-func (s *Service) Routing(provider string, integrations bool, inherited func(model.ProxyPurpose) map[string]string) []model.ProxyRoute {
-	purposes := routingPurposes(provider, integrations)
-	summary := s.Summary()
-	address := s.EnvAddress()
+func directEnv() map[string]string {
+	return map[string]string{"no_proxy": "*", "NO_PROXY": "*", "npm_config_noproxy": "*"}
+}
+
+func (s *Service) Routing(provider string, local bool) []model.ProxyRoute {
+	purposes := routingPurposes(provider, local)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	summary := s.summaryLocked()
 	result := make([]model.ProxyRoute, 0, len(purposes))
 	for _, purpose := range purposes {
-		mode := s.Mode(provider, purpose)
+		mode := routeMode(s.state.Routing[provider][purpose])
 		route := model.ProxyRoute{Purpose: purpose, Mode: mode, Effective: string(mode)}
-		if mode == model.ProxyInherit {
-			env := processProxyEnv()
-			if inherited != nil {
-				env = inherited(purpose)
-			}
-			config := httputil.AIProviderProxyFromEnv(env)
-			switch {
-			case slices.Contains(strings.Split(BypassList(env), ","), "*"):
-				route.Effective = string(model.ProxyDirect)
-			case config.HTTP == address || config.HTTPS == address || httputil.IsUnavailableProxy(config.HTTP) || httputil.IsUnavailableProxy(config.HTTPS):
-				route.Effective = string(model.ProxySophia)
-			case config.HTTP != "" || config.HTTPS != "":
-				route.Effective = "environment"
-			default:
-				route.Effective = string(model.ProxyDirect)
-			}
-		}
-		if route.Effective == string(model.ProxySophia) && summary.Status != "ready" {
+		if mode == model.ProxySophia && summary.Status != "ready" {
 			route.Error = proxyUnavailable(summary).Error()
 		}
 		result = append(result, route)
@@ -150,19 +232,15 @@ func (s *Service) Routing(provider string, integrations bool, inherited func(mod
 }
 
 func (s *Service) HTTPProxy(purpose model.ProxyPurpose) func(*http.Request) (*url.URL, error) {
-	return func(req *http.Request) (*url.URL, error) {
-		switch s.Mode("", purpose) {
-		case model.ProxySophia:
-			address, err := s.readyAddress()
-			if err != nil {
-				return nil, err
-			}
-			return url.Parse(address)
-		case model.ProxyDirect:
+	return func(*http.Request) (*url.URL, error) {
+		if s.Mode("", purpose) != model.ProxySophia {
 			return nil, nil
-		default:
-			return http.ProxyFromEnvironment(req)
 		}
+		address, err := s.readyAddress()
+		if err != nil {
+			return nil, err
+		}
+		return url.Parse(address)
 	}
 }
 
@@ -187,27 +265,16 @@ func proxyUnavailable(summary model.AIProviderProxySummary) error {
 	return fmt.Errorf("Sophia proxy is unavailable in this execution environment (%s)", summary.Status)
 }
 
-// ScriptEnv returns a proxy-only overlay. A nil overlay preserves the shell's
-// inherited environment and its existing script variables.
-func (s *Service) ScriptEnv(purpose model.ProxyPurpose, override model.ProxyMode) (map[string]string, error) {
-	if !override.Valid() {
-		return nil, errors.New("invalid script proxy mode")
+// ScriptEnv replaces proxy variables while leaving other script variables intact.
+func (s *Service) ScriptEnv(purpose model.ProxyPurpose) (map[string]string, error) {
+	if s.Mode("", purpose) != model.ProxySophia {
+		return directEnv(), nil
 	}
-	if override == "" || override == model.ProxyInherit {
-		override = s.Mode("", purpose)
+	address, err := s.readyAddress()
+	if err != nil {
+		return nil, err
 	}
-	switch override {
-	case model.ProxySophia:
-		address, err := s.readyAddress()
-		if err != nil {
-			return nil, err
-		}
-		return routedProxyEnv(processProxyEnv(), address), nil
-	case model.ProxyDirect:
-		return map[string]string{"no_proxy": "*", "NO_PROXY": "*", "npm_config_noproxy": "*"}, nil
-	default:
-		return nil, nil
-	}
+	return proxyEnv(address), nil
 }
 
 func processProxyEnv() map[string]string {

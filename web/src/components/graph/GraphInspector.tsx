@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { proxyModes, type ProxyMode } from '../../api/aiProviderProxy';
 import type { AgentSummary } from '../../types';
 import type {
   GraphConfig,
@@ -648,17 +647,6 @@ export function GraphInspector({
   // HookField is the post-completion side-effect script editor. Reused by Prompt
   // nodes (always shown) and by End nodes in 'custom' mode. The script runs after
   // the node completes; its output is ignored and failures only log.
-  const scriptProxyField = (key: 'shellProxyMode' | 'hookProxyMode') => (
-    <div className="gi-field">
-      <label>
-        {t('settings.proxy.scriptRoute')}
-        <select value={cfg[key] ?? 'inherit'} disabled={readOnly}
-          onChange={event => setCfg({ [key]: event.target.value === 'inherit' ? undefined : event.target.value as ProxyMode })}>
-          {proxyModes.map(mode => <option key={mode} value={mode}>{t(`settings.proxy.mode.${mode}`)}</option>)}
-        </select>
-      </label>
-    </div>
-  );
   const HookField = (
     <div className="gi-field">
       <label>{t('graph.inspector.hookScript')}</label>
@@ -670,7 +658,6 @@ export function GraphInspector({
         onChange={(e) => setCfg({ hookScript: e.target.value })}
       />
       <div className="gi-desc">{t('graph.inspector.hookScriptDesc')}</div>
-      {scriptProxyField('hookProxyMode')}
     </div>
   );
 
@@ -779,7 +766,6 @@ export function GraphInspector({
             />
             <div className="gi-desc">{t('graph.inspector.shellScriptDesc', { token: `{{${t('graph.inspector.varName')}}}` })}</div>
           </div>
-          {scriptProxyField('shellProxyMode')}
           {OutputFields}
           {TimeoutField}
         </>

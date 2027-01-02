@@ -92,7 +92,7 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 	case "environment":
 		return s.environmentSettings(), nil
 	case "save-environment", "patch-environment", "proxy-binding", "save-proxy-binding":
-		return s.providerEnvironmentSettings(req)
+		return s.providerEnvironmentSettings(ctx, req)
 	case "install", "upgrade", "uninstall":
 		var input model.AIProviderUninstallRequest
 		if err := json.Unmarshal(req.Data, &input); err != nil {
@@ -212,13 +212,13 @@ func (s *providerState) syncLogin(ctx context.Context, req Request) (any, error)
 	return map[string]int{"code": 0}, nil
 }
 
-func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
+func (s *providerState) providerEnvironmentSettings(ctx context.Context, req Request) (any, error) {
 	provider, ok := catalog.FindBuiltinByID(req.Provider)
 	if !ok {
 		return nil, invalidProviderRequest(fmt.Errorf("AI Provider %q is unavailable", req.Provider))
 	}
 	if req.Query == "proxy-binding" {
-		return s.proxyBinding(req.Provider), nil
+		return s.proxy.ProviderBinding(req.Provider), nil
 	}
 	var update func([]model.ACPEnvVarEntry) ([]model.ACPEnvVarEntry, error)
 	var bound *bool
@@ -254,6 +254,11 @@ func (s *providerState) providerEnvironmentSettings(req Request) (any, error) {
 		if input.Bound == nil {
 			return nil, invalidProviderRequest(fmt.Errorf("bound must be a boolean"))
 		}
+		release, err := s.beginMaintenance(ctx, req.Provider, false)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		bound = input.Bound
 	}
 	result, err := s.saveEnvironmentSettings(req.Provider, update, bound)

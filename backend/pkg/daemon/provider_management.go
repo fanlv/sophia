@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,7 +18,6 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/authentication"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/codexaccounts"
-	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiprovider/runtimeenv"
 	"github.com/fanlv/sophia/backend/services/aiprovider/usage"
@@ -88,13 +86,20 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 		return Runner{}, err
 	}
 	state.proxy = aiproviderproxy.NewAt(ctx, filepath.Join(stateDir, "proxy"))
+	legacy := make(map[string]aiproviderproxy.LegacyProviderProxy, len(state.config))
+	for provider, cfg := range state.config {
+		legacy[provider] = aiproviderproxy.LegacyProviderProxy{
+			Bound: cfg.ManagedProxy, Env: model.EnabledACPEnvVars(providerEnvEntries(cfg)),
+		}
+	}
+	if err := state.proxy.MigrateRouting(legacy, false); err != nil {
+		return Runner{}, fmt.Errorf("migrate Sophia proxy routing: %w", err)
+	}
 	state.accounts.SetProxyRouting(state.proxy.ApplyProviderRoute)
 	// Match the local installer. Keep configured proxies, but leave saved
 	// account credentials out of downloaded install and upgrade scripts.
-	state.probe = probe.NewMemoryCacheService(state.proxy.ProviderEnv(model.ProxyRelease,
-		aiproviderinstall.ReleaseEnv(state.environment, state.proxy.Summary)))
-	state.versions = versioncheck.NewService(state.catalog, state.proxy.ProviderEnv(model.ProxyRelease,
-		aiproviderinstall.ReleaseEnv(state.GetACPEnvVars, state.proxy.Summary)))
+	state.probe = probe.NewMemoryCacheService(state.proxy.ProviderEnv(model.ProxyRelease, state.environment))
+	state.versions = versioncheck.NewService(state.catalog, state.proxy.ProviderEnv(model.ProxyRelease, state.GetACPEnvVars))
 	state.auth = authentication.NewService(ctx, state.catalog, state, state.probe, func(id string) (func(), bool) {
 		_, release, err := acp.TrackRuntimeOperation(ctx, id)
 		return release, err == nil
@@ -123,18 +128,19 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 		return providerProcessEnv(id, state.proxy.ApplyProviderRoute(id, model.ProxyModel, state.GetACPEnvVars(id)))
 	})
 	probe.SetEnvVersionProvider(state.GetACPEnvVersion)
-	return Runner{StateDir: stateDir, sshPort: sshPort, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx, stateDir)}, nil
+	skillsSvc := skills.NewService(ctx, func() (map[string]string, error) {
+		return state.proxy.ScriptEnv(model.ProxySkills)
+	})
+	return Runner{
+		StateDir: stateDir, sshPort: sshPort, providersState: state, skills: skillsSvc, stats: systemstats.NewService(ctx, stateDir),
+	}, nil
 }
 
 func (s *providerState) environment(id string) map[string]string {
 	s.mu.RLock()
 	config := s.config[id]
 	s.mu.RUnlock()
-	env := model.EnabledACPEnvVars(providerEnvEntries(config))
-	if config.ManagedProxy {
-		return aiproviderproxy.ApplyEnv(env, s.proxy.EnvAddress())
-	}
-	return env
+	return model.EnabledACPEnvVars(providerEnvEntries(config))
 }
 
 func (r Runner) effectiveEnv(id string) map[string]string {
@@ -198,10 +204,10 @@ func (s *providerState) change(ctx context.Context, provider catalog.BuiltinAIPr
 	case "info":
 		env := s.environment(id)
 		result.EnvironmentKeys = slices.Sorted(maps.Keys(env))
-		result.ProxyConfigured = env["HTTPS_PROXY"] != ""
-		s.mu.RLock()
-		result.ManagedProxy = s.config[id].ManagedProxy
-		s.mu.RUnlock()
+		result.ProxyConfigured = slices.ContainsFunc(s.proxy.Routing(id, false), func(route model.ProxyRoute) bool {
+			return route.Mode == model.ProxySophia
+		})
+		result.ManagedProxy = s.proxy.ProviderBinding(id).Bound
 		if id == "codex" {
 			var err error
 			result.Codex, err = s.codex.List(ctx)
@@ -240,12 +246,15 @@ func (s *providerState) change(ctx context.Context, provider catalog.BuiltinAIPr
 	case "account":
 		return result, s.mutateAccount(ctx, id, req.Account, req.Force)
 	case "config":
+		if req.Proxy != nil || req.ManagedProxy != nil {
+			return result, invalidProviderRequest(fmt.Errorf("change provider proxy routes in Proxy configuration"))
+		}
 		release, err := s.beginMaintenance(ctx, id, req.Force)
 		if err != nil {
 			return result, err
 		}
 		defer release()
-		if err := s.updateConfig(id, req.Environment, req.Proxy, req.ManagedProxy); err != nil {
+		if err := s.updateConfig(id, req.Environment); err != nil {
 			return result, err
 		}
 		s.invalidate(id)
@@ -258,41 +267,23 @@ func (s *providerState) change(ctx context.Context, provider catalog.BuiltinAIPr
 
 var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
-func (s *providerState) updateConfig(id string, environment *map[string]string, proxy *string, managed *bool) error {
-	if environment == nil && proxy == nil && managed == nil {
-		return fmt.Errorf("provide Provider environment variables or a proxy URL")
+func (s *providerState) updateConfig(id string, environment *map[string]string) error {
+	if environment == nil {
+		return fmt.Errorf("provide Provider environment variables")
+	}
+	if len(*environment) > 128 {
+		return fmt.Errorf("at most 128 environment variables may be set")
+	}
+	for key, value := range *environment {
+		if !environmentName.MatchString(key) || len(key) > 128 || len(value) > 8192 || strings.ContainsRune(value, 0) {
+			return fmt.Errorf("invalid Provider environment variable %q", key)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current := s.config[id]
-	if environment != nil {
-		if len(*environment) > 128 {
-			return fmt.Errorf("at most 128 environment variables may be set")
-		}
-		for key, value := range *environment {
-			if !environmentName.MatchString(key) || len(key) > 128 || len(value) > 8192 || strings.ContainsRune(value, 0) {
-				return fmt.Errorf("invalid Provider environment variable %q", key)
-			}
-		}
-		current.Environment = *environment
-		current.EnvironmentEntries = nil
-	}
-	if proxy != nil {
-		if *proxy != "" {
-			parsed, err := url.Parse(*proxy)
-			if err != nil || parsed.Hostname() == "" || !slices.Contains([]string{"http", "https", "socks5", "socks5h"}, parsed.Scheme) {
-				return fmt.Errorf("invalid proxy URL for the execution environment")
-			}
-		}
-		current.Proxy = *proxy
-		current.ManagedProxy = false
-	}
-	if managed != nil {
-		if *managed && s.proxy.Summary().Status != "ready" {
-			return fmt.Errorf("start Mihomo in the execution environment before applying it to a Provider")
-		}
-		current.ManagedProxy = *managed
-	}
+	current.Environment = *environment
+	current.EnvironmentEntries = nil
 	return s.persistProviderConfigLocked(id, current)
 }
 

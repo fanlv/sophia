@@ -1,9 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProxyMode } from '../../api/aiProviderProxy';
 import { setAuthPrincipal, type AuthPrincipal } from '../../auth';
 import type { RequestConfirmation } from '../../contexts/Confirmation';
 import { ManusAPIKeySettings } from './AIProviderInstallSettings';
+import { ProxyRoutingSettings } from './AIProviderProxySettings';
 
 const requestConfirmation = vi.hoisted(() => vi.fn<RequestConfirmation>());
 vi.mock('../../contexts/Confirmation', () => ({ useConfirmation: () => requestConfirmation }));
@@ -17,7 +19,9 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 
 function requestPath(input: RequestInfo | URL): string {
   const url = input instanceof Request ? input.url : String(input);
-  return url.startsWith('http') ? `${new URL(url).pathname}${new URL(url).search}` : url;
+  if (!url.startsWith('http')) return url;
+  const { pathname, search } = new URL(url);
+  return pathname + search;
 }
 
 const adminPrincipal: AuthPrincipal = {
@@ -32,11 +36,31 @@ const adminPrincipal: AuthPrincipal = {
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
   },
-  permissions: ['ai-provider.manage', 'config.read', 'config.write'],
+  permissions: ['ai-provider.read', 'ai-provider.manage', 'config.read', 'config.write', 'system.manage'],
   csrfToken: 'test-csrf',
 };
 
-describe('ManusAPIKeySettings Sophia proxy checkbox', () => {
+const catalog = {
+  code: 0,
+  aiProviders: [
+    { ai_provider_id: 'manus', display_name: 'Manus', installed: true, lifecycle: 'active' },
+    { ai_provider_id: 'copilot', display_name: 'Copilot', installed: false, lifecycle: 'active' },
+  ],
+};
+const account = {
+  code: 0,
+  accounts: [],
+  revision: 2,
+  current: { email: 'user@example.com', status: 'connected' },
+  configured: false,
+  session_jwt_configured: true,
+  session_jwt_expires_at: Math.floor(Date.now() / 1000) + 86400 * 30,
+};
+const routing = '/api/v1/system/ai-provider-proxy/routing';
+const usageRoute = /用量与额度|Usage and quota/i;
+const modelRoute = /模型执行|Model execution/i;
+
+describe('Manus proxy configuration', () => {
   beforeEach(() => {
     setAuthPrincipal(adminPrincipal);
     requestConfirmation.mockReset();
@@ -47,48 +71,30 @@ describe('ManusAPIKeySettings Sophia proxy checkbox', () => {
     vi.restoreAllMocks();
   });
 
-  it('checks Use Sophia proxy, clears prior 409 usage error, and loads usage through proxy', async () => {
+  it('sets the proxy for Manus usage in Proxy configuration and loads usage', async () => {
     const user = userEvent.setup();
-    let proxyBound = false;
-    const savedBodies: Array<{ path: string; body: unknown }> = [];
+    let usageMode: ProxyMode = 'direct';
+    const savedBodies: unknown[] = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const path = requestPath(input);
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/ai-provider/manus/account' && method === 'GET') {
-        return jsonResponse({
-          code: 0,
-          accounts: [],
-          revision: 2,
-          current: { email: 'user@example.com', status: 'connected' },
-          configured: false,
-          session_jwt_configured: true,
-          session_jwt_expires_at: Math.floor(Date.now() / 1000) + 86400 * 30,
-        });
+      if (path === '/api/v1/ai-provider/manus/account') return jsonResponse(account);
+      if (path === '/api/v1/ai-provider/catalog') return jsonResponse(catalog);
+      if (path === routing) return jsonResponse({ code: 0, routes: [] });
+      if (path === routing + '?provider=manus') {
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as { purpose: string; mode: ProxyMode };
+          savedBodies.push(body);
+          usageMode = body.mode;
+        }
+        return jsonResponse({ code: 0, routes: [
+          { purpose: 'model', mode: 'direct' },
+          { purpose: 'usage', mode: usageMode },
+        ] });
       }
-      if (path === '/api/v1/config/settings/ai-provider/manus/proxy' && method === 'GET') {
-        return jsonResponse({
-          code: 0,
-          status: 'ready',
-          enabled: true,
-          address: 'http://127.0.0.1:17890',
-          node_name: 'Japan 01',
-          bound: proxyBound,
-          bypass_all: false,
-        });
-      }
-      if (path === '/api/v1/config/settings/ai-provider/manus/proxy' && method === 'PUT') {
-        const parsed = JSON.parse(String(init?.body ?? '{}')) as { bound: boolean };
-        savedBodies.push({ path, body: parsed });
-        proxyBound = parsed.bound;
-        return jsonResponse({ code: 0, version: 3, changed: true });
-      }
-      if (path === '/api/v1/ai-provider/manus/account/usage' && method === 'GET') {
-        if (!proxyBound) {
-          return jsonResponse(
-            { error: 'Manus internal cost returned HTTP 409' },
-            { status: 500 },
-          );
+      if (path === '/api/v1/ai-provider/manus/account/usage') {
+        if (usageMode === 'direct') {
+          return jsonResponse({ error: 'Manus internal cost returned HTTP 409' }, { status: 500 });
         }
         return jsonResponse({
           code: 0,
@@ -105,119 +111,84 @@ describe('ManusAPIKeySettings Sophia proxy checkbox', () => {
           },
         });
       }
-      throw new Error(`Unexpected request: ${method} ${path}`);
+      throw new Error('Unexpected request: ' + path);
     });
 
-    render(<ManusAPIKeySettings />);
-
-    const checkbox = await screen.findByRole('checkbox');
-    await waitFor(() => expect(checkbox).not.toBeDisabled());
-    expect(checkbox).not.toBeChecked();
-
-    // First click View usage without proxy -> shows 409 error
-    const viewUsageButtons = await screen.findAllByRole('button', { name: /查看用量|View usage/i });
-    await user.click(viewUsageButtons[0]);
+    const { rerender } = render(<ManusAPIKeySettings />);
+    const viewUsage = /查看用量|View usage/i;
+    await user.click((await screen.findAllByRole('button', { name: viewUsage }))[0]);
     expect(await screen.findByText(/HTTP 409/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
-    // Check Use Sophia proxy -> saves binding, shows proxy address, clears prior 409 error
+    rerender(<ProxyRoutingSettings />);
+    expect(await screen.findByRole('option', { name: 'Manus' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Copilot' })).not.toBeInTheDocument();
+    const checkbox = await screen.findByRole('checkbox', { name: usageRoute });
+    expect(checkbox).not.toBeChecked();
     await user.click(checkbox);
     await waitFor(() => expect(checkbox).toBeChecked());
-    expect(savedBodies).toEqual([
-      { path: '/api/v1/config/settings/ai-provider/manus/proxy', body: { bound: true } },
-    ]);
-    expect(await screen.findByText(/http_proxy=http:\/\/127\.0\.0\.1:17890/)).toBeInTheDocument();
-    expect(screen.queryByText(/HTTP 409/)).not.toBeInTheDocument();
+    expect(savedBodies).toEqual([{ purpose: 'usage', mode: 'sophia' }]);
+    expect(screen.getByRole('checkbox', { name: modelRoute })).not.toBeChecked();
 
-    // Click View usage again -> succeeds via proxy and renders spend
-    await user.click(screen.getAllByRole('button', { name: /查看用量|View usage/i })[0]);
+    rerender(<ManusAPIKeySettings />);
+    await user.click((await screen.findAllByRole('button', { name: viewUsage }))[0]);
     expect(await screen.findByText(/\$12\.50/)).toBeInTheDocument();
     expect(screen.getByText(/\$199\.75/)).toBeInTheDocument();
   });
 
-  it('disables checkbox when Sophia proxy is not ready, but allows unchecking when already bound', async () => {
+  it('allows switching the usage route in either direction while the proxy is stopped', async () => {
     const user = userEvent.setup();
-    let proxyBound = false;
-
+    let mode: ProxyMode = 'direct';
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const path = requestPath(input);
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/ai-provider/manus/account' && method === 'GET') {
-        return jsonResponse({
-          code: 0,
-          accounts: [],
-          revision: 1,
-          current: {},
-          configured: false,
-          session_jwt_configured: false,
-        });
+      if (path === '/api/v1/ai-provider/catalog') return jsonResponse(catalog);
+      if (path === routing) return jsonResponse({ code: 0, routes: [] });
+      if (path === routing + '?provider=manus') {
+        if (init?.method === 'PUT') {
+          mode = (JSON.parse(String(init.body)) as { mode: ProxyMode }).mode;
+        }
+        return jsonResponse({ code: 0, routes: [{
+          purpose: 'usage', mode,
+          error: mode === 'sophia' ? 'Sophia proxy is unavailable (disabled)' : undefined,
+        }] });
       }
-      if (path === '/api/v1/config/settings/ai-provider/manus/proxy' && method === 'GET') {
-        return jsonResponse({
-          code: 0,
-          status: 'disabled',
-          enabled: false,
-          bound: proxyBound,
-          bypass_all: false,
-        });
-      }
-      if (path === '/api/v1/config/settings/ai-provider/manus/proxy' && method === 'PUT') {
-        const parsed = JSON.parse(String(init?.body ?? '{}')) as { bound: boolean };
-        proxyBound = parsed.bound;
-        return jsonResponse({ code: 0, version: 2, changed: true });
-      }
-      throw new Error(`Unexpected request: ${method} ${path}`);
+      throw new Error('Unexpected request: ' + path);
     });
 
-    const { unmount } = render(<ManusAPIKeySettings />);
-    const disabledBox = await screen.findByRole('checkbox');
-    await waitFor(() => expect(screen.getByText(/启用 Sophia 代理|Start the Sophia proxy/i)).toBeInTheDocument());
-    expect(disabledBox).toBeDisabled();
-    expect(disabledBox).not.toBeChecked();
-    unmount();
+    render(<ProxyRoutingSettings />);
+    const checkbox = await screen.findByRole('checkbox', { name: usageRoute });
+    expect(checkbox).not.toBeChecked();
 
-    // When already bound while proxy is stopped, user can still uncheck
-    proxyBound = true;
-    render(<ManusAPIKeySettings />);
-    const boundBox = await screen.findByRole('checkbox');
-    await waitFor(() => expect(boundBox).toBeChecked());
-    expect(boundBox).not.toBeDisabled();
+    await user.click(checkbox);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sophia proxy is unavailable');
+    expect(checkbox).toBeChecked();
 
-    await user.click(boundBox);
-    await waitFor(() => expect(boundBox).not.toBeChecked());
-    expect(boundBox).toBeDisabled();
+    await user.click(checkbox);
+    await waitFor(() => expect(checkbox).not.toBeChecked());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('scopes proxy binding requests to remote execution environment when environmentId is provided', async () => {
+  it('scopes the route and account requests to the selected remote execution environment', async () => {
     const requestedPaths: string[] = [];
+    const base = '/api/v1/execution-environments/env-remote';
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = requestPath(input);
       requestedPaths.push(path);
-      if (path === '/api/v1/execution-environments/env-remote/ai-provider/manus/account') {
-        return jsonResponse({
-          code: 0,
-          accounts: [],
-          revision: 1,
-          current: {},
-          configured: false,
-          session_jwt_configured: true,
-        });
+      if (path === base + '/ai-provider/catalog') return jsonResponse(catalog);
+      if (path === base + '/ai-provider/manus/account') return jsonResponse(account);
+      if (path === base + '/proxy/routing') return jsonResponse({ code: 0, routes: [] });
+      if (path === base + '/proxy/routing?provider=manus') {
+        return jsonResponse({ code: 0, routes: [{ purpose: 'usage', mode: 'sophia' }] });
       }
-      if (path === '/api/v1/execution-environments/env-remote/ai-provider/manus/proxy') {
-        return jsonResponse({
-          code: 0,
-          status: 'ready',
-          enabled: true,
-          address: 'http://127.0.0.1:17890',
-          bound: true,
-          bypass_all: false,
-        });
-      }
-      throw new Error(`Unexpected request: ${path}`);
+      throw new Error('Unexpected request: ' + path);
     });
 
-    render(<ManusAPIKeySettings environmentId="env-remote" />);
-    const checkbox = await screen.findByRole('checkbox');
-    await waitFor(() => expect(checkbox).toBeChecked());
-    expect(requestedPaths).toContain('/api/v1/execution-environments/env-remote/ai-provider/manus/proxy');
+    const { rerender } = render(<ProxyRoutingSettings environmentId="env-remote" />);
+    expect(await screen.findByRole('checkbox', { name: usageRoute })).toBeChecked();
+    expect(requestedPaths).toContain(base + '/proxy/routing?provider=manus');
+
+    rerender(<ManusAPIKeySettings environmentId="env-remote" />);
+    await waitFor(() => expect(requestedPaths).toContain(base + '/ai-provider/manus/account'));
+    expect(requestedPaths.every(path => path.startsWith(base + '/'))).toBe(true);
   });
 });

@@ -16,6 +16,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/logger"
+	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/fanlv/sophia/backend/types/path"
 )
 
@@ -92,10 +93,8 @@ func (h *Handler) serveRemoteIcon(ctx context.Context, c *app.RequestContext, ic
 		return
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	if transport := proxyTransport(); transport != nil {
-		client.Transport = transport
-	}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: h.iconTransport}
+	allowRedirect = allowRedirect && h.aiProviderProxy.Mode("", model.ProxyIcons) == model.ProxyDirect
 	req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, iconURL, nil)
 	if reqErr != nil {
 		logger.Warnf(ctx, "[icon-cache] bad request url=%s err=%v", iconURL, reqErr)
@@ -223,27 +222,4 @@ func IconCacheURL(originalURL string) string {
 	// so an unescaped '&' inside originalURL would truncate the upstream URL
 	// and let it swallow whatever is appended after it.
 	return fmt.Sprintf("/api/v1/icon?url=%s", url.QueryEscape(originalURL))
-}
-
-func proxyTransport() *http.Transport {
-	proxyURL := os.Getenv("HTTP_PROXY")
-	if proxyURL == "" {
-		proxyURL = os.Getenv("http_proxy")
-	}
-	if proxyURL == "" {
-		proxyURL = os.Getenv("HTTPS_PROXY")
-	}
-	if proxyURL == "" {
-		proxyURL = os.Getenv("https_proxy")
-	}
-	if proxyURL == "" {
-		return nil
-	}
-	parsed, err := url.Parse(proxyURL)
-	if err != nil {
-		return nil
-	}
-	return &http.Transport{
-		Proxy: http.ProxyURL(parsed),
-	}
 }
