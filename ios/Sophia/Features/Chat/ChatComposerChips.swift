@@ -2626,8 +2626,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
                     ("本周".localized(in: locale), cost.weekCostUSD.map(AIProviderUsageFormat.usd) ?? noData),
                     (monthLabel, cost.monthCostUSD.map(AIProviderUsageFormat.usd) ?? noData)
                 ]
-                let lines = [displayValue(value.email)].compactMap { $0 }
-                detail = AIProviderUsageDetail(title: title, lines: lines, rows: rows)
+                detail = AIProviderUsageDetail(title: title, lines: [], rows: rows)
             } label: {
                 balance(title: monthLabel, amount: monthAmount, percent: nil)
             }

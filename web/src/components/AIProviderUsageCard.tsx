@@ -115,7 +115,6 @@ function ManusSpendSummary({ usage }: { usage: ManusUsage }) {
               <strong>{item.value != null ? formatUSD(item.value) : t('aiProviderUsage.manusNoData')}</strong>
             </span>
           ))}
-          {usage.email && <span className="usage-tip-line usage-tip-meta">{usage.email}</span>}
         </>
       }
     >
