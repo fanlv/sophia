@@ -25189,6 +25189,25 @@
         }
       }
     },
+    "搜索预置消息" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search presets" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索预置消息" } }
+      }
+    },
+    "没有匹配的预置消息" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No matching presets" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "没有匹配的预置消息" } }
+      }
+    },
+    "暂无预置消息" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No message presets yet" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂无预置消息" } }
+      }
+    },
     "预置消息已保存" : {
       "extractionState" : "stale",
       "localizations" : {
