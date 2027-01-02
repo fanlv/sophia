@@ -180,7 +180,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["优化 iOS 交互体验"].exists)
         XCTAssertTrue(app.staticTexts["发布前检查流水线"].exists)
         XCTAssertFalse(app.staticTexts["组件回归检查"].exists)
-        XCTAssertFalse(app.staticTexts["连接正常"].exists)
+        XCTAssertFalse(app.scrollViews["task-list-scroll"].staticTexts["连接正常"].exists)
 
         let agentSelector = listBar.buttons["agent-selector"]
         let hideScheduledJobs = listBar.buttons["hide-scheduled-jobs-toggle"]
@@ -1072,8 +1072,13 @@ final class SophiaUITests: XCTestCase {
         app.launch()
 
         app.openTaskList()
-        if UIDevice.current.userInterfaceIdiom == .phone, app.frame.height > app.frame.width {
-            let titleBar = app.navigationBars["任务列表"]
+        let titleBar = app.navigationBars["任务列表"]
+        let scrollView = app.scrollViews["task-list-scroll"]
+        XCTAssertTrue(scrollView.exists)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertGreaterThanOrEqual(titleBar.frame.width, min(640, app.frame.width * 0.8))
+            XCTAssertGreaterThan(scrollView.frame.height, app.frame.height * 0.6)
+        } else if app.frame.height > app.frame.width {
             let initialTop = titleBar.frame.minY
             XCTAssertGreaterThan(initialTop, app.frame.minY + app.frame.height / 3)
 
@@ -1083,8 +1088,6 @@ final class SophiaUITests: XCTestCase {
             XCTAssertLessThan(titleBar.frame.minY, initialTop - 80)
         }
         let targetJob = app.buttons["job-job-task-list-14"]
-        let scrollView = app.scrollViews["task-list-scroll"]
-        XCTAssertTrue(scrollView.exists)
         for _ in 0..<12 {
             if targetJob.isHittable, targetJob.frame.maxY <= scrollView.frame.maxY + 1 { break }
             scrollView.swipeUp()

@@ -468,19 +468,19 @@ func (s *Service) Info(ctx context.Context, provider, profileID string) (model.A
 		Revision: state.Revision, Accounts: append([]model.AIProviderSavedAccount{}, state.Accounts...),
 		ActiveID: state.ActiveID, Region: region, Configured: state.Secret != "", WorkspaceID: state.WorkspaceID,
 	}
-		if provider == "manus" && state.SessionJWT != "" {
-			response.SessionJWTConfigured = true
-			if _, claims, err := parseManusSessionJWT(state.SessionJWT); err == nil && claims.ExpiresAt > 0 {
-				response.SessionJWTExpiresAt = claims.ExpiresAt
-			}
+	if provider == "manus" && state.SessionJWT != "" {
+		response.SessionJWTConfigured = true
+		if _, claims, err := parseManusSessionJWT(state.SessionJWT); err == nil && claims.ExpiresAt > 0 {
+			response.SessionJWTExpiresAt = claims.ExpiresAt
 		}
-		if provider == "manus" {
-			if len(state.ManusModels) > 0 {
-				response.ManusModels = cloneManusModelCandidates(state.ManusModels)
-			}
-			response.ManusModelsCheckedAt = state.ManusModelsAt
+	}
+	if provider == "manus" {
+		if len(state.ManusModels) > 0 {
+			response.ManusModels = cloneManusModelCandidates(state.ManusModels)
 		}
-		if profileID != "" && !slices.ContainsFunc(state.Accounts, func(profile model.AIProviderSavedAccount) bool {
+		response.ManusModelsCheckedAt = state.ManusModelsAt
+	}
+	if profileID != "" && !slices.ContainsFunc(state.Accounts, func(profile model.AIProviderSavedAccount) bool {
 		return profile.ID == profileID
 	}) {
 		return response, fmt.Errorf("%w: account %q could not be found", ErrInvalid, profileID)

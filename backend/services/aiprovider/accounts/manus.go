@@ -277,7 +277,6 @@ func fetchManusModelCandidates(ctx context.Context, env map[string]string, token
 	return models, nil
 }
 
-
 // HasManusSessionJWT reports whether a Manus session JWT is saved for this host.
 func (s *Service) HasManusSessionJWT() bool {
 	return strings.TrimSpace(s.snapshot("manus").SessionJWT) != ""

@@ -156,3 +156,122 @@ func TestFetchManusInternalCostHTTP409Hints(t *testing.T) {
 		t.Fatalf("expected proxied 409 hint mentioning proxy node, got: %v", err)
 	}
 }
+
+func TestManusModelsPersistAcrossReloadAndClearJWT(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"data": {
+				"candidates": [
+					{
+						"id": "claude-sonnet-4-6",
+						"displayName": "Claude Sonnet 4.6",
+						"speedModes": ["normal", "fast"],
+						"subModelSelectable": true,
+						"codingTier": "S+",
+						"contextTokens": 200000
+					},
+					{
+						"id": "gpt-5.4",
+						"displayName": "GPT-5.4",
+						"contextTokens": 1000000
+					}
+				]
+			}
+		}`))
+	}))
+	defer server.Close()
+
+	prevEndpoint := manusModelCandidatesEndpoint
+	manusModelCandidatesEndpoint = server.URL
+	defer func() { manusModelCandidatesEndpoint = prevEndpoint }()
+
+	jwt := testManusSessionJWT(t, map[string]any{
+		"user_id": "100000000000000002",
+		"email":   "models@example.com",
+		"exp":     time.Now().Add(24 * time.Hour).Unix(),
+	})
+
+	dir := t.TempDir()
+	svc, err := NewServiceAt(dir, nil)
+	if err != nil {
+		t.Fatalf("NewServiceAt: %v", err)
+	}
+	if err := svc.Mutate(context.Background(), "manus", model.AIProviderAccountMutation{
+		Action:   "save_session_jwt",
+		Revision: 0,
+		Secret:   jwt,
+	}); err != nil {
+		t.Fatalf("save_session_jwt: %v", err)
+	}
+
+	beforeInfo, err := svc.Info(context.Background(), "manus", "")
+	if err != nil {
+		t.Fatalf("Info before Models: %v", err)
+	}
+
+	res, err := svc.Models(context.Background(), "manus")
+	if err != nil {
+		t.Fatalf("Models() error: %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("expected 1 fetch request, got %d", hits.Load())
+	}
+	if res.CheckedAt <= 0 || len(res.Models) != 2 {
+		t.Fatalf("unexpected Models() response: %+v", res)
+	}
+
+	afterInfo, err := svc.Info(context.Background(), "manus", "")
+	if err != nil {
+		t.Fatalf("Info after Models: %v", err)
+	}
+	if afterInfo.Revision != beforeInfo.Revision {
+		t.Fatalf("Models() must not bump Revision: got %d want %d", afterInfo.Revision, beforeInfo.Revision)
+	}
+	if afterInfo.ManusModelsCheckedAt != res.CheckedAt || len(afterInfo.ManusModels) != 2 {
+		t.Fatalf("Info() missing persisted models: %+v", afterInfo)
+	}
+
+	// Mutating the returned slice must not corrupt cached service state.
+	cached := svc.CachedManusModels()
+	cached[0].ID = "mutated"
+	if got := svc.CachedManusModels()[0].ID; got != "claude-sonnet-4-6" {
+		t.Fatalf("CachedManusModels() was not defensively cloned: got %q", got)
+	}
+
+	// Reloading from disk must preserve cached models and timestamp.
+	reloaded, err := NewServiceAt(dir, nil)
+	if err != nil {
+		t.Fatalf("reload NewServiceAt: %v", err)
+	}
+	reloadedInfo, err := reloaded.Info(context.Background(), "manus", "")
+	if err != nil {
+		t.Fatalf("reloaded Info: %v", err)
+	}
+	if reloadedInfo.ManusModelsCheckedAt != res.CheckedAt || len(reloadedInfo.ManusModels) != 2 || reloadedInfo.ManusModels[1].ID != "gpt-5.4" {
+		t.Fatalf("reloaded Info missing persisted models: %+v", reloadedInfo)
+	}
+
+	// Clearing session JWT must keep cached custom models available.
+	if err := reloaded.Mutate(context.Background(), "manus", model.AIProviderAccountMutation{
+		Action:   "clear_session_jwt",
+		Revision: reloadedInfo.Revision,
+	}); err != nil {
+		t.Fatalf("clear_session_jwt: %v", err)
+	}
+	clearedInfo, err := reloaded.Info(context.Background(), "manus", "")
+	if err != nil {
+		t.Fatalf("Info after clear_session_jwt: %v", err)
+	}
+	if clearedInfo.SessionJWTConfigured {
+		t.Fatal("expected SessionJWTConfigured = false after clear_session_jwt")
+	}
+	if len(clearedInfo.ManusModels) != 2 || clearedInfo.ManusModelsCheckedAt != res.CheckedAt {
+		t.Fatalf("clear_session_jwt must retain cached Manus models: %+v", clearedInfo)
+	}
+}

@@ -191,4 +191,56 @@ describe('Manus proxy configuration', () => {
     await waitFor(() => expect(requestedPaths).toContain(base + '/ai-provider/manus/account'));
     expect(requestedPaths.every(path => path.startsWith(base + '/'))).toBe(true);
   });
+
+  it('shows persisted Manus models, broadcasts catalog refresh on fetch, and preserves cache on error', async () => {
+    const user = userEvent.setup();
+    let failNextFetch = false;
+    const catalogChanged = vi.fn();
+    window.addEventListener('quartet:ai-provider-catalog-changed', catalogChanged);
+
+    try {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const path = requestPath(input);
+        if (path === '/api/v1/ai-provider/manus/account') {
+          return jsonResponse({
+            ...account,
+            manus_models_checked_at: Date.UTC(2026, 3, 15, 8, 30),
+            manus_models: [
+              { id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6', coding_tier: 'S+', context_tokens: 200000 },
+            ],
+          });
+        }
+        if (path === '/api/v1/ai-provider/manus/account/models') {
+          if (failNextFetch) {
+            return jsonResponse({ error: 'Manus model list returned HTTP 401' }, { status: 500 });
+          }
+          return jsonResponse({
+            code: 0,
+            checked_at: Date.UTC(2026, 3, 16, 9, 0),
+            models: [
+              { id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' },
+              { id: 'gpt-5.4', display_name: 'GPT-5.4' },
+            ],
+          });
+        }
+        throw new Error('Unexpected request: ' + path);
+      });
+
+      render(<ManusAPIKeySettings />);
+      expect(await screen.findByText('Claude Sonnet 4.6')).toBeInTheDocument();
+      expect(screen.getByText('claude-sonnet-4-6')).toBeInTheDocument();
+
+      const fetchButton = screen.getByRole('button', { name: /获取模型列表|Fetch models/i });
+      await user.click(fetchButton);
+      expect(await screen.findByText('GPT-5.4')).toBeInTheDocument();
+      expect(catalogChanged).toHaveBeenCalledTimes(1);
+
+      failNextFetch = true;
+      await user.click(fetchButton);
+      expect(await screen.findByText(/HTTP 401/)).toBeInTheDocument();
+      expect(screen.getByText('GPT-5.4')).toBeInTheDocument();
+    } finally {
+      window.removeEventListener('quartet:ai-provider-catalog-changed', catalogChanged);
+    }
+  });
 });

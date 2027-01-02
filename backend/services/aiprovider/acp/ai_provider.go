@@ -1228,9 +1228,9 @@ func (a *ACPAIProvider) Run(
 		}
 	}
 	promptStartedAt = time.Now()
-		manusTurn := a.manusTurnForPrompt(handoff.Manus)
-		promptResult, err := slot.SendPromptWithOptions(runCtx, prompt, manusTurn, files...)
-		promptFinishedAt = time.Now()
+	manusTurn := a.manusTurnForPrompt(handoff.Manus)
+	promptResult, err := slot.SendPromptWithOptions(runCtx, prompt, manusTurn, files...)
+	promptFinishedAt = time.Now()
 	output := conn.TakePromptOutput(acpSession, handlerGen)
 	cost = output.Cost
 	if len(output.Links) > 0 && runCtx.Err() == nil {

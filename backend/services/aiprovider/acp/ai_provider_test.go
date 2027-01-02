@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/repository"
 	"github.com/fanlv/sophia/backend/services/aiprovider/chatctx"
 	"github.com/fanlv/sophia/backend/types/chatmessage"
@@ -47,11 +48,17 @@ func (r *stubRepo) WithLock(context.Context, func(repository.LockedRepo) error) 
 // updateSyncBaseline; the other methods exist to satisfy SessionStore.
 type stubSessionStore struct {
 	mu                sync.Mutex
+	session           *model.Session
 	fingerprintWrites []repository.MessagesFingerprint
 	updateErr         error
 }
 
-func (s *stubSessionStore) Get(string) (*model.Session, bool)                   { return nil, false }
+func (s *stubSessionStore) Get(string) (*model.Session, bool) {
+	if s.session == nil {
+		return nil, false
+	}
+	return s.session, true
+}
 func (s *stubSessionStore) UpdateAgentInstructionsSession(string, string) error { return nil }
 func (s *stubSessionStore) UpdateACPState(string, string, repository.MessagesFingerprint) error {
 	return nil
@@ -195,5 +202,80 @@ func TestFingerprint_DriftBySameCountDifferentHash(t *testing.T) {
 	zero := repository.MessagesFingerprint{}
 	if !zero.Equal(repository.MessagesFingerprint{}) {
 		t.Error("two zero values must compare equal")
+	}
+}
+
+func TestManusTurnForPrompt(t *testing.T) {
+	t.Run("non-manus provider returns base unchanged", func(t *testing.T) {
+		base := &pkgacp.ManusTurn{ProjectID: "proj-1"}
+		a := &ACPAIProvider{
+			aiProviderType: "claude",
+			sessionID:      "sess-1",
+			sessionStore:   &stubSessionStore{session: &model.Session{ModelID: "claude-sonnet-4-6"}},
+		}
+		if got := a.manusTurnForPrompt(base); got != base {
+			t.Fatalf("got %+v, want base pointer unchanged", got)
+		}
+	})
+
+	t.Run("manus builtin profile does not set MainModelID", func(t *testing.T) {
+		base := &pkgacp.ManusTurn{ProjectID: "proj-1"}
+		a := &ACPAIProvider{
+			aiProviderType: "manus",
+			sessionID:      "sess-1",
+			sessionStore:   &stubSessionStore{session: &model.Session{ModelID: "max"}},
+		}
+		if got := a.manusTurnForPrompt(base); got != base || got.MainModelID != "" {
+			t.Fatalf("got %+v, want base with empty MainModelID", got)
+		}
+	})
+
+	t.Run("manus custom model creates turn when base is nil", func(t *testing.T) {
+		a := &ACPAIProvider{
+			aiProviderType: "manus",
+			sessionID:      "sess-1",
+			sessionStore:   &stubSessionStore{session: &model.Session{ModelID: " claude-sonnet-4-6 "}},
+		}
+		got := a.manusTurnForPrompt(nil)
+		if got == nil || got.MainModelID != "claude-sonnet-4-6" {
+			t.Fatalf("got %+v, want MainModelID=claude-sonnet-4-6", got)
+		}
+	})
+
+	t.Run("manus custom model clones base and preserves fields", func(t *testing.T) {
+		base := &pkgacp.ManusTurn{ProjectID: "proj-1", Interactive: true}
+		a := &ACPAIProvider{
+			aiProviderType: "manus-acp",
+			sessionID:      "sess-1",
+			sessionStore:   &stubSessionStore{session: &model.Session{ModelID: "gpt-5.4"}},
+		}
+		got := a.manusTurnForPrompt(base)
+		if got == base {
+			t.Fatal("expected cloned ManusTurn rather than mutating base")
+		}
+		if base.MainModelID != "" {
+			t.Fatal("base.MainModelID was mutated")
+		}
+		if got.ProjectID != "proj-1" || !got.Interactive || got.MainModelID != "gpt-5.4" {
+			t.Fatalf("unexpected cloned turn: %+v", got)
+		}
+	})
+}
+
+func TestResolveACPModelID(t *testing.T) {
+	manus := &ACPAIProvider{aiProviderType: "manus"}
+	if got, err := manus.resolveACPModelID(nil, "standard"); err != nil || got != "standard" {
+		t.Fatalf("resolveACPModelID(standard) = (%q, %v), want (standard, nil)", got, err)
+	}
+	if got, err := manus.resolveACPModelID(nil, "claude-sonnet-4-6"); err != nil || got != model.ManusCustomACPProfile {
+		t.Fatalf("resolveACPModelID(custom) = (%q, %v), want (%q, nil)", got, err, model.ManusCustomACPProfile)
+	}
+	if _, err := manus.resolveACPModelID(nil, "bad\nmodel"); err == nil {
+		t.Fatal("expected error for invalid Manus model ID")
+	}
+
+	other := &ACPAIProvider{aiProviderType: "claude"}
+	if got, err := other.resolveACPModelID(nil, "claude-sonnet-4-6"); err != nil || got != "claude-sonnet-4-6" {
+		t.Fatalf("non-manus resolveACPModelID = (%q, %v), want passthrough", got, err)
 	}
 }
