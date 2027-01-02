@@ -3,12 +3,12 @@ import {
   codexSpendUsed, formatCodexSpendAmount, formatCodexWindowLabel, formatQuotaDate, formatResetAt, formatWindowLabel, isCodexEnterprisePlan,
   type CodexSpendLimit, type CodexUsage,
 } from '../utils/aiProviderUsage';
-import { HoverTip, UsageBar, UsageRingGraphic } from './UsageRing';
+import { HoverTip, UsageBar, UsageRingGraphic, type UsageTipDialog } from './UsageRing';
 import './CodexUsageIndicators.css';
 
 type UsageDisplay = 'bar' | 'account' | 'summary';
 type CodexUsageIndicatorsProps = { usage: CodexUsage } & (
-  | { display: 'composer'; showPercentages: boolean }
+  | { display: 'composer'; showPercentages: boolean; spendDialog: UsageTipDialog }
   | { display: UsageDisplay }
 );
 
@@ -56,7 +56,10 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
         labelOutside={!labelInRing}
         caption={labelInRing && showAmount ? amount : undefined} />
         : <span className="usage-lane-label codex-window-label">{label}</span>;
-      return <HoverTip key={index} ariaLabel={description} tip={description}>{indicator}</HoverTip>;
+      return <HoverTip key={index} ariaLabel={description} tip={description}>
+        {indicator}
+        {display === 'account' && reset && <span className="codex-window-reset">{reset}</span>}
+      </HoverTip>;
     })}
     {showResetCredits && (
       <span className="codex-switch-credits">
@@ -69,12 +72,14 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
       spend={usage.spend_limit}
       showPercentage={showQuotaProgress}
       display={display}
+      dialog={display === 'composer' ? props.spendDialog : undefined}
     />}
   </>;
 }
 
-function CodexSpendIndicator({ spend, showPercentage, display }: {
+function CodexSpendIndicator({ spend, showPercentage, display, dialog }: {
   spend: CodexSpendLimit; showPercentage: boolean; display: UsageDisplay | 'composer';
+  dialog?: UsageTipDialog;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -128,5 +133,5 @@ function CodexSpendIndicator({ spend, showPercentage, display }: {
       <span className="codex-spending-details">{[remainingLine, reset].filter(Boolean).join(' · ')}</span>
     )}
   </span>;
-  return <HoverTip ariaLabel={ariaLabel} tip={tip}>{content}</HoverTip>;
+  return <HoverTip ariaLabel={ariaLabel} tip={tip} dialog={dialog}>{content}</HoverTip>;
 }

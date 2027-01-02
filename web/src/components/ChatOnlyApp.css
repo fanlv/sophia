@@ -37,7 +37,7 @@
 .chat-only-queue { max-height: 140px; overflow: auto; padding: 0 12px; }
 .chat-only-queue ul { list-style: none; margin: 0; padding: 0; }
 .chat-only-queue-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
-.chat-only-queue-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-only-queue-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-only-queue-row button { flex-shrink: 0; }
 .chat-only-app pre { white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; color: var(--danger); padding: 0 12px; }
 

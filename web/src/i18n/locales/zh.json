@@ -293,6 +293,8 @@
   "auth": {
     "initializeTitle": "初始化管理员",
     "loginTitle": "登录 Sophia",
+    "insecureTOTPLogin": "通过当前 HTTP 地址访问时，浏览器无法生成两步验证所需的登录随机值。请在运行 Sophia 的电脑上打开 <localLink>{{localURL}}</localLink> 后重新登录。其他设备请使用 Sophia 的 HTTPS 地址。",
+    "errorDetails": "查看错误详情",
     "changePasswordTitle": "请修改密码",
     "changePasswordDesc": "管理员已为你设置临时密码，修改后才能继续使用。",
     "recoveryTitle": "认证配置需要恢复",

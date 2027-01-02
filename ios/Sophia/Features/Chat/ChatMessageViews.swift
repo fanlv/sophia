@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
@@ -2007,26 +2008,26 @@ struct ServerQueueRow: View {
             labels.append(AIProviderConfigurationDisplay.thoughtLevelName(item.acpThoughtLevel, aiProviderReference: provider, aiProviders: aiProviders)
                           ?? "默认思考等级".localizedForApp)
         }
-        if let sessionID = item.sessionId { labels.append("sid: " + String(sessionID.suffix(6))) }
         if let statusLabel { labels.append(statusLabel) }
         return labels.joined(separator: " · ")
     }
 
     var body: some View {
+        let message = ChatComposerReferences(item.summaryLine).display.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let details = details
         HStack(spacing: 9) {
             Text("\(index)")
                 .font(.chat(.compact, design: .monospaced))
                 .foregroundStyle(SophiaTheme.secondaryText)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ChatComposerReferences(item.summaryLine).display)
-                    .font(.chat(.detail))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                ServerQueueMessagePreview(text: message)
                     .foregroundStyle(item.state == "blocked" ? SophiaTheme.failed : SophiaTheme.primaryText)
-                    .lineLimit(1)
                 if !details.isEmpty {
-                    Text(details)
+                    Text(verbatim: details)
                         .font(.chat(.compact))
                         .foregroundStyle(SophiaTheme.secondaryText)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .layoutPriority(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2067,6 +2068,42 @@ struct ServerQueueRow: View {
             if showsDivider { Divider().overlay(SophiaTheme.divider) }
         }
         .accessibilityHint(item.error ?? "等待发送")
+    }
+}
+
+private struct ServerQueueMessagePreview: View {
+    let text: String
+    private let dots = "...."
+
+    var body: some View {
+        let line = Text(verbatim: text)
+        let attributes: [NSAttributedString.Key: Any] = [.font: SophiaTypeface.uiFont(.detail, scale: .chat)]
+        let prefix = text.prefix(4)
+        let minimumPreview = prefix.endIndex == text.endIndex ? text : String(prefix) + dots
+        let minimumWidth = ceil((minimumPreview as NSString).size(withAttributes: attributes).width)
+        ViewThatFits(in: .horizontal) {
+            line.fixedSize(horizontal: true, vertical: false)
+            line.hidden().overlay {
+                GeometryReader { geometry in
+                    Text(verbatim: shortened(to: geometry.size.width, attributes: attributes))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .clipped()
+            }
+        }
+        .font(.chat(.detail))
+        .lineLimit(1)
+        .frame(minWidth: minimumWidth, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: text))
+    }
+
+    private func shortened(to width: CGFloat, attributes: [NSAttributedString.Key: Any]) -> String {
+        let available = floor(width) - ceil((dots as NSString).size(withAttributes: attributes).width)
+        guard available > 0 else { return dots }
+        let typesetter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        let count = CTTypesetterSuggestClusterBreak(typesetter, 0, available)
+        return (text as NSString).substring(to: count).trimmingCharacters(in: .whitespaces) + dots
     }
 }
 

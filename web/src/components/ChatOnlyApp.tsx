@@ -14,6 +14,7 @@ import { ServerClockProvider } from '../contexts/ServerClock';
 import { MessageList } from './MessageList';
 import { JobSessionBar, SessionDestination } from './JobSessionBar';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
+import { QueuedMessagePreview } from './ChatMessageQueue';
 import { MessageReplyPreview } from './MessageItem';
 import { ManusPanel } from './ManusPanel';
 import { SessionSearch } from './SessionSearch';
@@ -205,8 +206,8 @@ function ChatOnlyConversation({ jobID, userID, messageTarget, onBack }: {
           <button type="button" onClick={() => void chat.continueMessageQueue().catch(() => {})}>{t('chatOnly.resume')}</button>}
       </div>
       <ul aria-label={t('chat.waitingToSend')}>
-        {chat.queuedMessages.map((message) => <li className="chat-only-queue-row" key={message.id} title={message.error}>
-          <span>{message.resumeSessionId && `sid: ${message.resumeSessionId.slice(-6)} · `}{message.content || t('chat.waitingToSend')}</span>
+        {chat.queuedMessages.map((message) => <li className="chat-only-queue-row" key={message.id} title={message.error || message.content}>
+          <QueuedMessagePreview text={message.content.trim() || t('chat.waitingToSend')} />
           <button type="button" onClick={() => void chat.cancelQueuedMessage(message.id).catch(() => {})}>{t('chat.cancelQueue')}</button>
         </li>)}
       </ul>

@@ -297,6 +297,8 @@
   "auth": {
     "initializeTitle": "Initialize administrator",
     "loginTitle": "Sign in to Sophia",
+    "insecureTOTPLogin": "Your browser cannot generate the random value required for two-step verification at this HTTP address. On the computer running Sophia, open <localLink>{{localURL}}</localLink> and sign in again. On other devices, use Sophia’s HTTPS address.",
+    "errorDetails": "Show error details",
     "changePasswordTitle": "Change your password",
     "changePasswordDesc": "An administrator assigned a temporary password. Change it before continuing.",
     "recoveryTitle": "Authentication configuration needs recovery",

@@ -27,11 +27,18 @@ export function UsageBar({ label, value, percent, caption }: {
 
 type TipPlacement = 'top' | 'bottom';
 
-export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'top', scrollable = false }: {
+export type UsageTipDialog = {
+  open: boolean;
+  onOpen: () => void;
+};
+
+export function HoverTip({ tip, children, ariaLabel, className, onActivate, dialog, placement = 'top', scrollable = false }: {
   tip: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
+  className?: string;
   onActivate?: () => void;
+  dialog?: UsageTipDialog;
   placement?: TipPlacement;
   scrollable?: boolean;
 }) {
@@ -41,7 +48,7 @@ export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'to
   const ref = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
   const tipId = useId();
-  const visible = hover || pinned;
+  const visible = !dialog?.open && (hover || pinned);
 
   const updatePos = useCallback(() => {
     const anchor = ref.current;
@@ -81,11 +88,18 @@ export function HoverTip({ tip, children, ariaLabel, onActivate, placement = 'to
     <button
       type="button"
       ref={ref}
-      className="usage-tip-anchor"
+      className={className ? `usage-tip-anchor ${className}` : 'usage-tip-anchor'}
       aria-label={ariaLabel}
+      aria-haspopup={dialog ? 'dialog' : undefined}
+      aria-expanded={dialog?.open}
       aria-describedby={visible ? tipId : undefined}
       onClick={(event) => {
         if (!event.currentTarget.contains(event.target as Node)) return;
+        if (dialog) {
+          setHover(false);
+          dialog.onOpen();
+          return;
+        }
         setPinned((value) => !value);
         onActivate?.();
       }}

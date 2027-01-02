@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import type { AuthPrincipal } from '../auth';
 import { AUTH_EXPIRED_EVENT, setAuthPrincipal } from '../auth';
 import { postTOTP, TOTPRequestError, type TOTPChallenge, type TOTPChange, type TOTPEnrollment } from '../api/totp';
 import { markBootStage } from '../utils/boot';
 import { setAuthForwarderEnabled } from '../utils/frontend-log';
 import { syncLanguageFromServer } from '../utils/languagePreference';
+import { ErrorDisclosure } from './ErrorDisclosure';
 import { SophiaLogo } from './SophiaLogo';
 import { TOTPCodeInput, TOTPEnrollmentDetails, TOTPRecoveryCodes } from './TOTPFields';
 import './AuthGate.css';
@@ -79,7 +80,7 @@ export function AuthGate({ children, allowPublicShares = true }: AuthGateProps) 
   const [verificationCode, setVerificationCode] = useState('');
   const [recoveryResult, setRecoveryResult] = useState<TOTPChange>();
   const [submitting, setSubmitting] = useState(false);
-  const [detail, setDetail] = useState('');
+  const [detail, setDetail] = useState<string | { response: string; localURL: string }>('');
   const [canReportLogs, setCanReportLogs] = useState(false);
   const hadSession = useRef(false);
 
@@ -202,7 +203,17 @@ export function AuthGate({ children, allowPublicShares = true }: AuthGateProps) 
           return;
         }
       }
-      if (!response.ok) throw new Error(await readResponseError(`${kind === 'password' ? 'PUT' : 'POST'} ${endpoint}`, response));
+      if (!response.ok) {
+        const error = new Error(await readResponseError(`${kind === 'password' ? 'PUT' : 'POST'} ${endpoint}`, response));
+        if (kind === 'login' && response.status === 428 && !loginNonce && window.location.protocol === 'http:' && !window.isSecureContext) {
+          setDetail({
+            response: errorDetail(error),
+            localURL: `http://127.0.0.1:${window.location.port || '8090'}`,
+          });
+          return;
+        }
+        throw error;
+      }
       await completeLogin(await response.json() as AuthPrincipal);
     } catch (error) { setDetail(errorDetail(error)); } finally { setSubmitting(false); }
   }, [completeLogin, confirmPassword, currentPassword, displayName, password, username]);
@@ -345,7 +356,18 @@ export function AuthGate({ children, allowPublicShares = true }: AuthGateProps) 
             <button className="auth-gate-btn auth-gate-btn-secondary" data-testid="auth-gate-logout" disabled={submitting} onClick={() => void logout()}>{t('auth.logout')}</button>
           </div>
         )}
-        {detail && <pre className="auth-gate-error-detail">{detail}</pre>}
+        {typeof detail === 'string' ? detail && <pre className="auth-gate-error-detail">{detail}</pre> : (
+          <>
+            <p className="auth-gate-login-help" role="alert">
+              <Trans
+                i18nKey="auth.insecureTOTPLogin"
+                values={{ localURL: detail.localURL }}
+                components={{ localLink: <a href={detail.localURL} /> }}
+              />
+            </p>
+            <ErrorDisclosure title={t('auth.errorDetails')} detail={detail.response} />
+          </>
+        )}
         {(stage === 'probeFailed' || stage === 'recovery') && <div className="auth-gate-actions"><button className="auth-gate-btn auth-gate-btn-secondary" data-testid="auth-gate-retry-button" onClick={() => void probe()}>{t('common.retry')}</button></div>}
       </div>
     </div>

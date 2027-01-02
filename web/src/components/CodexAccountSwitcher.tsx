@@ -23,30 +23,29 @@ export function CodexAccountSwitcher({ usage, showPercentages, canSwitch, enviro
   const unavailable = t('aiProviderUsage.codexUsageUnavailable');
   const hasUsageDetails = usage && (usage.primary_window || usage.secondary_window || usage.spend_limit);
   const email = usage?.email?.trim();
+  const dialog = { open, onOpen: () => setOpen(true) };
 
   return <>
-    {(canSwitch || plan || email || (usage?.reset_credits ?? 0) > 0) && <span className="usage-inline-plan codex-plan-controls">
-      <HoverTip tip={hasUsageDetails ? <CodexUsageIndicators usage={usage} display="summary" /> : unavailable}>
+    {(canSwitch || plan || email || (usage?.reset_credits ?? 0) > 0) && <HoverTip
+      className="usage-inline-switch"
+      ariaLabel={plan ? `${plan} · ${label}` : label}
+      dialog={dialog}
+      tip={<>
+        {email && <span className="usage-tip-line">{email}</span>}
+        {hasUsageDetails ? <CodexUsageIndicators usage={usage} display="summary" /> : <span className="usage-tip-line">{unavailable}</span>}
+      </>}
+    >
+      <span className="usage-inline-plan">
         {plan || t('aiProviderUsage.codexAccount')}
-      </HoverTip>
-      <button
-        type="button"
-        className="usage-inline-switch"
-        aria-label={label}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={email ? [label, email].join(' · ') : label}
-        onClick={() => setOpen(true)}
-      >
         <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="m3 4.5 3 3 3-3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </button>
-    </span>}
+      </span>
+    </HoverTip>}
     {usage && !hasUsageDetails && (
       <span className="usage-lane-label">{unavailable}</span>
     )}
-    {usage && <CodexUsageIndicators usage={usage} display="composer" showPercentages={showPercentages} />}
+    {usage && <CodexUsageIndicators usage={usage} display="composer" showPercentages={showPercentages} spendDialog={dialog} />}
     {open && createPortal(
       <CodexAccountSwitchDialog environmentId={environmentId} environmentName={environmentName}
         canSwitch={canSwitch} usage={usage} onClose={() => setOpen(false)} />,

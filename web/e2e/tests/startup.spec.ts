@@ -560,26 +560,28 @@ test('single-session composer switches Codex accounts and sends with preset conf
     expect(frame.centerY).toBeCloseTo(frames[0].centerY, 0)
     expect(frame.left).toBeGreaterThanOrEqual(frames[index].right)
   }
-  const planBadge = footer.locator('.codex-plan-controls')
+  const planButton = footer.getByRole('button', { name: /Switch Codex account/ })
+  const planBadge = planButton.locator('.usage-inline-plan')
+  const amount = footer.getByRole('button', { name: /Personal spending limit/ }).locator('.codex-spending strong')
   await expect(planBadge).toHaveText('Plus')
-  await expect.poll(() => planBadge.evaluate(el => getComputedStyle(el, '::before').backgroundColor))
-    .not.toBe('rgba(0, 0, 0, 0)')
-  const plus = planBadge.getByRole('button', { name: 'Plus', exact: true })
+  await expect(planBadge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   const tooltip = page.getByRole('tooltip')
   const hourly = /5h · 12% used · 88% left · resets at \d{2}:\d{2}/
   const weekly = /7d · 34% used · 66% left · resets at \d{2}-\d{2} \d{2}:\d{2}/
-  await plus.hover()
+  const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
+  const closeCodexDialog = codexDialog.getByRole('button', { name: 'Close', exact: true })
+
+  await planBadge.hover()
   await expect(tooltip).toContainText(hourly)
   await expect(tooltip).toContainText(weekly)
-  await plus.click()
-  await page.mouse.move(0, 0)
-  await expect(tooltip).toBeVisible()
-  await plus.press('Escape')
+  await expect(codexDialog).toBeHidden()
+  await planBadge.click()
+  await expect(codexDialog).toBeVisible()
   await expect(tooltip).toBeHidden()
+  await closeCodexDialog.click()
 
-  const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
-  for (const [name, details] of [[hourly, hourly], [weekly, weekly], [/Personal spending limit/, /\$25\.00 \/ \$100\.00 used/]]) {
-    const indicator = footer.getByRole('button', { name })
+  for (const details of [hourly, weekly]) {
+    const indicator = footer.getByRole('button', { name: details })
     await indicator.hover()
     await expect(tooltip).toContainText(details)
     await indicator.click()
@@ -587,13 +589,18 @@ test('single-session composer switches Codex accounts and sends with preset conf
     await expect(tooltip).toContainText(details)
     await indicator.press('Escape')
   }
-  await footer.getByRole('button', { name: 'Switch Codex account' }).click()
+  await amount.hover()
+  await expect(tooltip).toContainText('$25.00 / $100.00 used')
+  await amount.click()
   await expect(codexDialog.getByRole('heading', { name: 'Local · Current account' })).toBeVisible()
   await expect(codexDialog.getByRole('heading', { name: 'Other saved accounts' })).toBeVisible()
   await expect(codexDialog.locator('[aria-current="true"]')).toHaveText(/Everyday.*current@example.com.*Plus/)
   await expect(codexDialog.getByText('5h 12%', { exact: true })).toBeVisible()
+  await expect(codexDialog.getByRole('button', { name: hourly }).getByText(/^resets at \d{2}:\d{2}$/)).toBeVisible()
+  await expect(codexDialog.getByRole('button', { name: weekly }).getByText(/^resets at \d{2}-\d{2} \d{2}:\d{2}$/)).toBeVisible()
   await expect(codexDialog.getByText('Banked resets · 0', { exact: true })).toBeVisible()
   await expect(codexDialog.getByRole('button', { name: /Alternate Codex account.*Enterprise/ })).toBeVisible()
+  await expect(codexDialog.getByRole('button', { name: /^5h · resets at/ }).getByText(/^resets at \d{2}:\d{2}$/)).toBeVisible()
   await expect(codexDialog.getByText('Banked resets · 2', { exact: true })).toBeVisible()
   await expect(codexDialog.getByText('$61.00 / $100.00', { exact: true })).toBeVisible()
   await expect(codexDialog.getByText(/(?:24|16|61)%/)).toHaveCount(0)
@@ -605,12 +612,20 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(resetCredits).toHaveCount(0)
   await expect(footer.locator('.codex-spending')).toHaveText('$61 / $100')
   const [planBox, spendBox] = await Promise.all([
-    footer.locator('.usage-inline-switch').boundingBox(),
+    planButton.boundingBox(),
     footer.locator('.codex-spending').boundingBox(),
   ])
   expect(spendBox!.x).toBeGreaterThanOrEqual(planBox!.x + planBox!.width)
   expect(spendBox!.y + spendBox!.height / 2).toBeCloseTo(planBox!.y + planBox!.height / 2, 0)
   await expect(footer.locator('.usage-ring')).toHaveCount(0)
+  for (const control of [planBadge, amount]) {
+    await control.hover()
+    await expect(tooltip).toContainText('$61.00 / $100.00 used')
+    await control.click()
+    await expect(codexDialog).toBeVisible()
+    await expect(tooltip).toBeHidden()
+    await closeCodexDialog.click()
+  }
 
   const composer = chat.getByTestId('chat-input')
   await composer.fill('Existing draft')

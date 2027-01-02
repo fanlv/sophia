@@ -73,6 +73,19 @@
   user-select: text;
 }
 
+.auth-gate-login-help {
+  margin: 0 0 10px;
+  font-size: var(--text-control);
+  line-height: 1.5;
+  text-align: start;
+}
+
+.auth-gate-login-help a {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
 .auth-gate-form {
   display: flex;
   flex-direction: column;
