@@ -1135,6 +1135,26 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No data yet" } }
       }
     },
+    "勾选后，Manus 运行时与「查看用量」请求将通过 Sophia 代理发送。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When checked, Manus runtime and View usage requests are routed through the Sophia proxy." } }
+      }
+    },
+    "已启用：Manus 运行时与「查看用量」请求将通过 Sophia 代理发送。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Enabled: Manus runtime and View usage requests are routed through the Sophia proxy." } }
+      }
+    },
+    "需先在「代理」设置中启用 Sophia 代理，就绪后即可勾选。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start the Sophia proxy in Proxy settings before enabling this option." } }
+      }
+    },
+    "已勾选，但 Sophia 代理当前未运行；请在「代理」设置中启动，或取消勾选以恢复直连。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Checked, but the Sophia proxy is not running. Start it in Proxy settings or uncheck to connect directly." } }
+      }
+    },
     "刷新密钥状态" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh key status" } }

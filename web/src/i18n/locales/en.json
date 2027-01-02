@@ -1207,7 +1207,11 @@
         "today": "Today",
         "thisWeek": "This week",
         "thisMonth": "This month",
-        "noData": "No data yet"
+        "noData": "No data yet",
+        "proxyReadyHint": "When checked, Manus runtime and View usage requests are routed through the Sophia proxy.",
+        "proxyEnabledHint": "Enabled: Manus runtime and View usage requests are routed through the Sophia proxy.",
+        "proxyUnavailableHint": "Start the Sophia proxy in Proxy settings before enabling this option.",
+        "proxyStoppedHint": "Checked, but the Sophia proxy is not running. Start it in Proxy settings or uncheck to connect directly."
       },
       "accounts": {
         "title": "Account information",

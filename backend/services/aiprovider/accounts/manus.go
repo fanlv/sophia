@@ -84,6 +84,9 @@ func redactSecret(text, secret string) string {
 
 func fetchManusInternalCost(ctx context.Context, env map[string]string, token string, claims manusJWTClaims) (*model.ManusInternalCost, error) {
 	proxy := httputil.AIProviderProxyFromEnv(env)
+	if proxy.HTTPS == "http://127.0.0.1:0" || proxy.HTTP == "http://127.0.0.1:0" {
+		return nil, errors.New("Sophia proxy is bound to Manus but is not running; start Sophia proxy in Proxy settings or uncheck Use Sophia proxy")
+	}
 	client := proxy.Client()
 	client.Timeout = 15 * time.Second
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -115,6 +118,12 @@ func fetchManusInternalCost(ctx context.Context, env map[string]string, token st
 		detail := formatManusCostHTTPError(raw, token)
 		if detail != "" {
 			return nil, fmt.Errorf("Manus internal cost returned HTTP %d: %s", resp.StatusCode, detail)
+		}
+		if resp.StatusCode == http.StatusConflict {
+			if proxy.HTTPS == "" && proxy.HTTP == "" {
+				return nil, errors.New("Manus internal cost returned HTTP 409 (blocked by Manus gateway; enable Use Sophia proxy or configure a proxy in a supported region)")
+			}
+			return nil, errors.New("Manus internal cost returned HTTP 409 (blocked by Manus gateway; switch to a proxy node in a supported region)")
 		}
 		return nil, fmt.Errorf("Manus internal cost returned HTTP %d", resp.StatusCode)
 	}
