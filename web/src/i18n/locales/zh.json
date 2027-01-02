@@ -405,6 +405,9 @@
       "error": "无法搜索文件"
     },
     "cancelQueue": "取消排队",
+    "sendOptions": "发送选项",
+    "sendOptionsHint": "长按或按方向下键查看发送选项",
+    "sendNow": "立即发送",
     "sendWhenIdle": "所有 Job 结束后发送",
     "queueWaitingForIdle": "等待所有 Job 结束",
     "queueDefaultModel": "默认模型",

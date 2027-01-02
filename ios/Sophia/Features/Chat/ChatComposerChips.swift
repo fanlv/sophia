@@ -698,6 +698,7 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
     @ViewBuilder let details: Details
 
     var body: some View {
+        let rowInsets = EdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 4)
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
             ChatComposerToolbarLayout {
@@ -706,10 +707,10 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
                 send
             }
             .environment(\.resizesComposerActions, true)
-            .padding(.horizontal, 4)
+            .padding(rowInsets)
             details
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
+                .padding(rowInsets)
         }
         .clipShape(.rect(bottomLeadingRadius: chatComposerCornerRadius, bottomTrailingRadius: chatComposerCornerRadius))
     }

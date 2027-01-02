@@ -1616,29 +1616,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 identifier: "group-chat-attachment"
             )
             .disabled(isSending)
-            if homeQueue != nil {
-                Button {
-                    composerFocused = false
-                    Task { await send(waitForIdle: true) }
-                } label: {
-                    ChatComposerActionIcon(icon: "clock.badge.checkmark")
-                }
-                .buttonStyle(.plain)
-                .disabled(sendDisabled)
-                .accessibilityLabel("所有 Job 结束后发送")
-                .accessibilityIdentifier("group-chat-send-when-idle")
-            }
         } send: {
-            Button {
-                composerFocused = false
-                Task { await send() }
-            } label: {
-                ChatComposerActionIcon.send(disabled: sendDisabled, loading: isSending)
-            }
-            .buttonStyle(.plain)
-            .disabled(sendDisabled)
-            .accessibilityLabel("发送消息")
-            .accessibilityIdentifier("group-chat-send")
+            composerSendButton
         } details: {
             AIProviderUsageStrip(
                 command: model.can("ai-provider.read") && !providerCatalogUnavailable ? quotaCommand : nil,
@@ -1649,6 +1628,38 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 composerConfiguration.disabled(isSending)
             }
         }
+    }
+
+    private var composerSendButton: some View {
+        let button = Button {
+            submitDraft()
+        } label: {
+            ChatComposerActionIcon.send(disabled: sendDisabled, loading: isSending)
+        }
+        .buttonStyle(.plain)
+        return Group {
+            if homeQueue != nil, !sendDisabled {
+                button
+                    .contextMenu {
+                        Button("立即发送", systemImage: "arrow.up") { submitDraft() }
+                            .accessibilityIdentifier("group-chat-send-now")
+                        Button("所有 Job 结束后发送", systemImage: "clock") { submitDraft(waitForIdle: true) }
+                            .accessibilityIdentifier("group-chat-send-when-idle")
+                    }
+                    .accessibilityHint("长按查看发送选项")
+                    .accessibilityAction(named: Text("所有 Job 结束后发送")) { submitDraft(waitForIdle: true) }
+            } else {
+                button
+            }
+        }
+        .disabled(sendDisabled)
+        .accessibilityLabel("发送消息")
+        .accessibilityIdentifier("group-chat-send")
+    }
+
+    private func submitDraft(waitForIdle: Bool = false) {
+        composerFocused = false
+        Task { await send(waitForIdle: waitForIdle) }
     }
 
     @ViewBuilder

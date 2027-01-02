@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ListEnd, Paperclip, Play, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Paperclip, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
@@ -43,6 +43,7 @@ import { ReplyExecutionEnvironment } from './ExecutionEnvironmentPicker';
 import { FileMention } from './FileMention';
 import { MentionPicker } from './MentionPicker';
 import { GroupChatReply, type GroupMessage } from './GroupChatReply';
+import { GroupChatSendButton } from './GroupChatSendButton';
 import { HomeHeader } from './HomeHeader';
 import { MessageItem, MessageReplyButton, MessageReplyPreview } from './MessageItem';
 import { ChatLoadingSkeleton } from './LoadingSkeleton';
@@ -1165,10 +1166,7 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
                 refreshKey: usageRefreshKey,
                 canSwitchCodexAccount: principal?.permissions.includes('ai-provider.manage'),
               }}
-              actions={homeQueue && <button type="button" className="chat-btn" disabled={sendDisabled}
-                aria-label={t('chat.sendWhenIdle')} title={t('chat.sendWhenIdle')} data-testid="group-chat-send-when-idle"
-                onClick={() => void send(true)}><ListEnd size={18} aria-hidden="true" /></button>}
-              send={{ label: t('groupChat.send'), disabled: sendDisabled }}
+              actions={<GroupChatSendButton disabled={sendDisabled} onQueue={active && homeQueue ? () => void send(true) : undefined} />}
             />
           </form>}
         </div>

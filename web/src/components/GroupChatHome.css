@@ -53,6 +53,55 @@
   display: none;
 }
 
+.group-chat-send-action {
+  position: relative;
+  flex: none;
+}
+
+.group-chat-send-action .send-btn {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.group-chat-send-options {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 0;
+  inset-block-end: calc(100% + 6px);
+  display: grid;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.group-chat-send-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--fg);
+  text-align: start;
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+
+.group-chat-send-options button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+
+.group-chat-send-options svg {
+  flex: none;
+}
+
 .group-chat-placeholder {
   position: absolute;
   inset: 0 0 24%;

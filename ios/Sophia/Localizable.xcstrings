@@ -15611,6 +15611,26 @@
         }
       }
     },
+    "立即发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send now"
+          }
+        }
+      }
+    },
+    "长按查看发送选项" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press and hold for send options"
+          }
+        }
+      }
+    },
     "所有 Job 结束后发送" : {
       "localizations" : {
         "en" : {

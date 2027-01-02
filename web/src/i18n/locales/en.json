@@ -409,6 +409,9 @@
       "error": "Could not search files"
     },
     "cancelQueue": "Cancel queue",
+    "sendOptions": "Send options",
+    "sendOptionsHint": "Press and hold or press Down Arrow for send options",
+    "sendNow": "Send now",
     "sendWhenIdle": "Send after all jobs finish",
     "queueWaitingForIdle": "Waiting for all jobs to finish",
     "queueDefaultModel": "Default model",
