@@ -59,6 +59,11 @@ type ProxyRoute struct {
 	Error     string       `json:"error,omitempty"`
 }
 
+type ProxyRoutingResponse struct {
+	Code   int          `json:"code"`
+	Routes []ProxyRoute `json:"routes"`
+}
+
 type AIProviderProxyNodeStatus struct {
 	ID       string               `json:"id"`
 	Name     string               `json:"name"`

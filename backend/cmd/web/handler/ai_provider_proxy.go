@@ -34,6 +34,10 @@ func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestCont
 			httputil.BadRequest(c, "invalid proxy routing request: "+err.Error())
 			return
 		}
+		if input.Mode == "" || !input.Mode.Valid() {
+			httputil.BadRequest(c, "proxy mode must be inherit, sophia, or direct")
+			return
+		}
 		if provider != "" && input.Purpose == model.ProxyModel {
 			release, err := h.beginProviderChange(ctx, environmentID, provider, false)
 			if err != nil {
@@ -59,7 +63,7 @@ func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestCont
 		if saving && input.Purpose == model.ProxyModel {
 			h.acpAIProviderService.DeleteByAIProviderIdentifiersInEnvironment(environmentID, probe.ACPAIProviderEnvLookupKeys(provider))
 		}
-		c.JSON(http.StatusOK, routes)
+		c.JSON(http.StatusOK, model.ProxyRoutingResponse{Routes: routes})
 		return
 	}
 	if provider != "" {
@@ -102,7 +106,7 @@ func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestCont
 			return h.settingsService.GetACPEnvVars(provider)
 		}
 	}
-	c.JSON(http.StatusOK, h.aiProviderProxy.Routing(provider, true, inherited))
+	c.JSON(http.StatusOK, model.ProxyRoutingResponse{Routes: h.aiProviderProxy.Routing(provider, true, inherited)})
 }
 
 func (h *Handler) AIProviderProxyStatus(_ context.Context, c *app.RequestContext) {

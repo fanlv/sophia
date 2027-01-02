@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ChevronRight, GripVertical, MessageSquare, Plus, Search, Terminal, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ChevronRight, GripVertical, MessageSquare, Pencil, Plus, Search, Terminal, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchAvailableAIProviderList } from '../../api/aiProviders';
 import { useAuthPrincipal } from '../../auth';
 import { useACPThoughtLevels } from '../../hooks/useACPThoughtLevels';
 import type { AIProviderInfo } from '../../types';
-import { aiProviderConfigurationLabels, modelDisplayName } from '../../utils/aiProviderDisplay';
+import { modelDisplayName } from '../../utils/aiProviderDisplay';
 import {
   cacheSavedMessagePresets,
   canReadMessagePresets,
@@ -160,7 +160,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   const editorId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const editorScrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<PresetDrag | null>(null);
@@ -250,7 +250,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     } else if (target === 'list' && listVisible) {
       (row ?? searchRef.current)?.focus();
     } else if (target === 'editor' && !listVisible) {
-      headingRef.current?.focus({ preventScroll: true });
+      detailRef.current?.focus({ preventScroll: true });
     }
   }, [activeId, detailOpen, messages]);
 
@@ -393,9 +393,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   const untitled = t('settings.messagePresets.untitled');
   const selectedTitle = selected ? presetSummary(selected, untitled).title : '';
   const selectedIndex = selected ? visibleMessages.indexOf(selected) : -1;
-  const provider = selected?.aiProviderId ? findMessagePresetAIProvider(providers, selected.aiProviderId) : undefined;
-  const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(provider, selected?.modelId, selected?.thoughtLevel);
-  const configuration = [provider?.display_name || selected?.aiProviderId, modelName, thoughtLevelName].filter(Boolean).join(' · ');
+  const nameLabel = t('settings.messagePresets.namePlaceholder');
   const PresetIcon = selected?.content.trimStart().startsWith('/') ? Terminal : MessageSquare;
 
   const removeSelected = () => {
@@ -469,7 +467,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                               if (!dragRef.current) moveVisiblePreset(index, event.key === 'ArrowUp' ? -1 : 1, event.currentTarget);
                             }
                           }}>
-                          <GripVertical size={16} aria-hidden="true" />
+                          <GripVertical size={14} aria-hidden="true" />
                         </button>
                       )}
                       <button type="button" className="preset-summary" aria-current={activeId === item.id ? true : undefined}
@@ -491,7 +489,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
               {!visibleMessages.length && emptyList}
             </div>
           </section>
-          <section className="preset-detail" id={editorId} aria-labelledby={selected ? `${editorId}-title` : undefined}>
+          <section className="preset-detail" id={editorId} ref={detailRef} tabIndex={-1} aria-label={selectedTitle || undefined}>
             {selected ? (
               <>
                 <header className="preset-detail-header">
@@ -500,11 +498,17 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                       focusAfterNavigation.current = 'list';
                       setDetailOpen(false);
                     }}><ArrowLeft size={17} aria-hidden="true" /></button>
-                  <span className="preset-detail-icon"><PresetIcon size={17} aria-hidden="true" /></span>
-                  <div className="preset-detail-heading">
-                    <h2 id={`${editorId}-title`} ref={headingRef} tabIndex={-1} title={selectedTitle}>{selectedTitle}</h2>
-                    {configuration && <span className="preset-meta" title={configuration}>{configuration}</span>}
-                  </div>
+                  <span className="preset-detail-icon"><PresetIcon size={16} aria-hidden="true" /></span>
+                  {canWrite ? (
+                    <label className="preset-name" title={selected.name ? `${selectedTitle}\n${nameLabel}` : nameLabel}>
+                      <input key={selected.id} ref={nameRef} className="settings-input" value={selected.name || ''}
+                        aria-label={nameLabel} placeholder={nameLabel} disabled={saving}
+                        onChange={event => updatePreset(selected.id, { name: event.target.value })} />
+                      <Pencil size={13} aria-hidden="true" />
+                    </label>
+                  ) : (
+                    <h2 className="preset-name" title={selectedTitle}>{selectedTitle}</h2>
+                  )}
                   {canWrite && (
                     <AIProviderActionMenu key={selected.id} label={t('settings.messagePresets.actionsFor', { name: selectedTitle })}>
                       {selectedIndex > 0 && (
@@ -525,15 +529,10 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                 </header>
                 <div className="preset-editor-scroll" ref={editorScrollRef}>
                   <div className="preset-editor" key={selected.id}>
-                    <label className="form-field">
-                      {t('settings.messagePresets.namePlaceholder')}
-                      <input ref={nameRef} className="settings-input" value={selected.name || ''} readOnly={!canWrite}
-                        disabled={saving} onChange={event => updatePreset(selected.id, { name: event.target.value })} />
-                    </label>
-                    <label className="form-field">
+                    <label className="form-field preset-content">
                       {t('settings.messagePresets.contentPlaceholder')}
                       <textarea className="settings-input" value={selected.content} readOnly={!canWrite}
-                        disabled={saving} rows={8} onChange={event => updatePreset(selected.id, { content: event.target.value })} />
+                        disabled={saving} rows={5} onChange={event => updatePreset(selected.id, { content: event.target.value })} />
                     </label>
                     <PresetConfigurationFields preset={selected} providers={providers} disabled={!canEdit} canPreview={canPreview}
                       onChange={fields => updatePreset(selected.id, fields)} />

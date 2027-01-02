@@ -60,6 +60,9 @@ func (s *providerState) proxyRouting(ctx context.Context, req Request) ([]model.
 		if err := json.Unmarshal(req.Data, &input); err != nil {
 			return nil, invalidProviderRequest(err)
 		}
+		if input.Mode == "" || !input.Mode.Valid() {
+			return nil, invalidProviderRequest(errors.New("proxy mode must be inherit, sophia, or direct"))
+		}
 		if provider != "" && input.Purpose == model.ProxyModel {
 			release, err := s.beginMaintenance(ctx, provider, false)
 			if err != nil {

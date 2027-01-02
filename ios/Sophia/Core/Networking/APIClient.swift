@@ -1018,14 +1018,16 @@ struct APIClient: @unchecked Sendable {
     }
 
     func proxyRoutes(environmentID: String?, provider: String?) async throws -> [ProxyRoute] {
-        try await request(path: proxyPath(environmentID: environmentID) + "/routing",
-                          query: provider.map { [URLQueryItem(name: "provider", value: $0)] } ?? [],
-                          cachePolicy: .reloadIgnoringLocalCacheData)
+        let response: ProxyRoutingResponse = try await request(path: proxyPath(environmentID: environmentID) + "/routing",
+            query: provider.map { [URLQueryItem(name: "provider", value: $0)] } ?? [],
+            cachePolicy: .reloadIgnoringLocalCacheData)
+        return response.routes
     }
 
     func saveProxyRoute(_ body: ProxyRoutingRequest, environmentID: String?, provider: String?) async throws -> [ProxyRoute] {
-        try await request(path: proxyPath(environmentID: environmentID) + "/routing", method: "PUT",
-                          query: provider.map { [URLQueryItem(name: "provider", value: $0)] } ?? [], body: body)
+        let response: ProxyRoutingResponse = try await request(path: proxyPath(environmentID: environmentID) + "/routing",
+            method: "PUT", query: provider.map { [URLQueryItem(name: "provider", value: $0)] } ?? [], body: body)
+        return response.routes
     }
 
     func startAIProviderProxyOperation(_ body: AIProviderProxyAction, environmentID: String? = nil) async throws -> AIProviderProxyStatus {

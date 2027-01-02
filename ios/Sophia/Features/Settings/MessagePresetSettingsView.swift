@@ -327,7 +327,7 @@ struct MessagePresetSettingsView: View {
     }
 
     private var presetBrowser: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             if loadError.isEmpty && !rows.isEmpty {
                 searchField
                     .padding(.horizontal, 18)
@@ -391,14 +391,14 @@ struct MessagePresetSettingsView: View {
         List {
             ForEach(rows) { row in
                 let summary = row.summary
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: summary.title)
-                        .font(.sophia(.control, weight: .semibold))
+                        .font(.sophia(.detail, weight: .medium))
                         .foregroundStyle(SophiaTheme.primaryText)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     if !summary.preview.isEmpty && summary.preview != summary.title {
                         Text(verbatim: summary.preview)
-                            .font(.sophia(.detail))
+                            .font(.sophia(.compact))
                             .foregroundStyle(SophiaTheme.secondaryText)
                             .lineLimit(2)
                     }
@@ -522,14 +522,14 @@ struct MessagePresetSettingsView: View {
             selectedRowID = row.id
         } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: title)
-                        .font(.sophia(.control, weight: .semibold))
+                        .font(.sophia(.detail, weight: .medium))
                         .foregroundStyle(SophiaTheme.primaryText)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     if !preview.isEmpty && title != preview {
                         Text(verbatim: preview)
-                            .font(.sophia(.detail))
+                            .font(.sophia(.compact))
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     }
                     if !configuration.isEmpty {

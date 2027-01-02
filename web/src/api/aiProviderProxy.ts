@@ -92,13 +92,15 @@ export async function fetchProxyCatalog(signal: AbortSignal, environmentId?: str
 }
 
 export async function fetchProxyRoutes(signal: AbortSignal, environmentId?: string, provider?: string) {
-  return readAPIResponse<ProxyRoute[]>(await fetch(routingPath(environmentId, provider), { signal, cache: 'no-store' }));
+  const response = await fetch(routingPath(environmentId, provider), { signal, cache: 'no-store' });
+  return (await readAPIResponse<{ routes: ProxyRoute[] }>(response)).routes;
 }
 
 export async function saveProxyRoute(purpose: ProxyPurpose, mode: ProxyMode, signal: AbortSignal, environmentId?: string, provider?: string) {
-  return readAPIResponse<ProxyRoute[]>(await fetch(routingPath(environmentId, provider), {
+  const response = await fetch(routingPath(environmentId, provider), {
     method: 'PUT', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, mode }),
-  }));
+  });
+  return (await readAPIResponse<{ routes: ProxyRoute[] }>(response)).routes;
 }
 
 export async function fetchAIProviderProxy(signal: AbortSignal, environmentId?: string) {

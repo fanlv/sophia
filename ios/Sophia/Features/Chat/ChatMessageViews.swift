@@ -497,7 +497,7 @@ struct UserMessageBubble<FooterActions: View>: View {
         VStack(alignment: .trailing, spacing: 2) {
             if let reply = message.reply {
                 Text(reply.quote.isEmpty ? "引用的消息".localizedForApp : reply.quote)
-                    .font(.chat(.compact))
+                    .font(.chat(.detail))
                     .foregroundStyle(SophiaTheme.secondaryText)
                     .lineLimit(1)
                     .padding(.leading, 6)

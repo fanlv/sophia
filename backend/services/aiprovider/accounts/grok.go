@@ -23,7 +23,7 @@ func (s *Service) GrokUsage(ctx context.Context) (model.AIProviderAccountUsageRe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	env := s.Environment("grok")
+	env := s.EnvironmentFor("grok", model.ProxyUsage)
 	help, err := runUsageCommand(ctx, program, env, "--no-auto-update", "--help")
 	if err != nil {
 		return result, fmt.Errorf("grok --help: %w", err)

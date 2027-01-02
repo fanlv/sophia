@@ -4181,6 +4181,11 @@ struct ProxyRoutingRequest: Encodable, Sendable {
     let mode: ProxyRouteMode
 }
 
+struct ProxyRoutingResponse: Decodable, Sendable {
+    let code: Int
+    let routes: [ProxyRoute]
+}
+
 struct AIProviderProxyBindingStatus: Decodable, Equatable, Sendable {
     let status: AIProviderProxyState
     let address: String?

@@ -405,7 +405,7 @@ function ProxyRoutingSettings({ environmentId, status }: { environmentId?: strin
           <button type="button" className="settings-btn" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
         </div>}
         {provider && <>
-          {canReadBinding && <AIProviderProxyBindingControl key={provider} aiProviderID={provider} environmentId={environmentId}
+          {canReadBinding && <AIProviderProxyBindingControl key={`binding-${provider}`} aiProviderID={provider} environmentId={environmentId}
             canWrite={canWriteBinding} onChanged={() => setRefresh(value => value + 1)} label={t('providerDefault')} />}
           <ProxyRouteList key={provider} environmentId={environmentId} provider={provider} refreshKey={refreshKey} />
         </>}
