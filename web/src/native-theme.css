@@ -25,8 +25,7 @@
 #root :is(
   .back-button,
   .header-filebrowser-btn,
-  .graph-sidebar-icon-btn,
-  .graph-session-sidebar-toggle
+  .graph-sidebar-icon-btn
 ) {
   width: var(--inline-control-height);
   height: var(--inline-control-height);
@@ -40,8 +39,7 @@
 #root :is(
   .back-button,
   .header-filebrowser-btn,
-  .graph-sidebar-icon-btn,
-  .graph-session-sidebar-toggle
+  .graph-sidebar-icon-btn
 ):hover:not(:disabled) {
   color: var(--fg);
   background: var(--surface-hover);
@@ -128,10 +126,6 @@
   max-width: 1220px;
 }
 
-/* Graph runs already dedicate the left rail to session navigation, so the
-   timeline and composer should use the rest of the agent. Keep this in
-   the theme layer because its #root-scoped desktop measure otherwise
-   overrides JobChat.css's graph layout rules. */
 #root .chatbot-body.graph-layout .chatbot-main,
 #root .chatbot-body.graph-layout .chat-input-container {
   max-width: none;

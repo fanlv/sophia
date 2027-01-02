@@ -2257,6 +2257,13 @@
       "loading": "加载中",
       "notLoaded": "未加载"
     },
+    "sessionBar": {
+      "label": "工作流会话",
+      "waiting": "正在等待会话…",
+      "empty": "暂无会话记录",
+      "rounds_other": "{{count}} 轮",
+      "duration": "耗时 {{value}}"
+    },
     "runPanel": {
       "notBound": "该任务尚未绑定 GraphRun。",
       "nodeError": "Graph 节点错误",

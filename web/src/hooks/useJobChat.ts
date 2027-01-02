@@ -138,9 +138,7 @@ function getLastGraphSessionId(sessions: GraphSessionEntry[]): string | null {
 }
 
 // mapGraphInstanceStatus collapses a GraphInstanceState status onto the Graph
-// session-entry status union. succeeded/skipped → completed (both terminal-OK in the
-// sidebar's eyes), failed → failed, interrupted → interrupted, anything still
-// in flight → running.
+// session bar's status values. Succeeded and skipped instances count as completed.
 function mapGraphInstanceStatus(status: GraphInstanceStatus): GraphSessionEntry['status'] {
   switch (status) {
     case 'succeeded':
@@ -148,7 +146,7 @@ function mapGraphInstanceStatus(status: GraphInstanceStatus): GraphSessionEntry[
       return 'completed';
     // A clarify node parked at awaitingInput has finished its turn and is open
     // for the user to discuss — render it as completed (no spinner) rather than
-    // running, so the sidebar doesn't imply the AI Provider is still busy.
+    // running, so the session bar doesn't imply the AI Provider is still busy.
     case 'awaitingInput':
       return 'completed';
     case 'failed':
@@ -180,7 +178,7 @@ function instanceKeyString(key: GraphInstanceKey | undefined): string {
 //
 // `archived` (run.archivedInstances) carries instances a resume reset removed
 // from the live set but that still own a session — including succeeded loop
-// siblings wiped by a wholesale loop reset. They are merged back so the sidebar
+// siblings wiped by a wholesale loop reset. They are merged back so the session bar
 // keeps listing prior-attempt conversations across a resume. Live wins per
 // instance key: a re-run that reproduced a key supersedes its archived attempt,
 // so only keys absent from the live set are revived.
@@ -197,7 +195,7 @@ function graphSessionEntries(
     if (revived.length > 0) merged = [...instances, ...revived];
   }
   const entries: GraphSessionEntry[] = [];
-  // Order by execution start so the session sidebar numbers nodes in the
+  // Order by execution start so the session bar shows nodes in the
   // order they actually ran (e.g. an upstream Shell before its downstream
   // Prompt), not the backend's instance-map iteration order. Array.sort is
   // stable, so instances that share a startedAt — or have none yet (still
@@ -209,7 +207,7 @@ function graphSessionEntries(
   });
   for (const inst of ordered) {
     // Only nodes that own a real conversation/transcript belong in the session
-    // sidebar: AI Provider nodes (Prompt/Clarify) and Shell nodes. Control nodes
+    // bar: AI Provider nodes (Prompt/Clarify) and Shell nodes. Control nodes
     // (loop/ifElse/start/end) inherit a sessionId via session lineage but never
     // represent a chat round — and a loop instance that is still iterating stays
     // `running`, which would pin its whole session group to ⏳ forever even after
@@ -223,6 +221,7 @@ function graphSessionEntries(
     if (!displaySid) continue;
     entries.push({
       sessionId: displaySid,
+      isShell: inst.nodeType === 'shell' && !!inst.displaySessionId,
       status: mapGraphInstanceStatus(inst.status),
       durationMs: inst.durationMs,
       startedAt: inst.startedAt || undefined,
@@ -302,6 +301,7 @@ interface MessageQueueSnapshot {
 
 export interface GraphSessionEntry {
   sessionId: string;
+  isShell: boolean;
   // 'interrupted' marks a Graph node execution that did not finish.
   status: 'running' | 'completed' | 'failed' | 'interrupted';
   durationMs?: number;
@@ -658,7 +658,7 @@ export function useJobChat(options: UseJobChatOptions = {}) {
   useEffect(() => {
     loadedSessionIdsRef.current = loadedSessionIds;
   }, [loadedSessionIds]);
-  // A Graph instance becomes visible in the sidebar before its transcript is
+  // A Graph instance becomes visible in the session bar before its transcript is
   // necessarily readable. Do not permanently cache that brief empty snapshot:
   // retry terminal sessions a few times, then expose an explicit error with a
   // manual retry instead of disguising the failed load as an empty transcript.
@@ -3139,14 +3139,11 @@ export function useJobChat(options: UseJobChatOptions = {}) {
           setIsGraph(true);
           const runId = typeof job.graphRunId === 'string' && job.graphRunId ? job.graphRunId : null;
           setGraphRunId(runId);
-          // Drive the session-sidebar header status off the Job status.
+          // Keep an empty-state status available before the Graph snapshot loads.
           setGraphSessionStatus(job.status === 'running' ? 'running' : job.status === 'completed' ? 'completed' : job.status === 'stopped' ? 'stopped' : job.status === 'failed' ? 'failed' : 'idle');
 
-          // Graph node sessions are ordinary sessions. Surface them in the
-          // session sidebar by deriving entries from executed instances, then hydrating the active
-          // session's history (others prefetched at idle). The mini canvas and
-          // GraphRunProgress carry the live run visualization; here we only
-          // populate the per-node conversation view.
+          // Build the session bar from executed instances, then load the active
+          // session's history. GraphRunProgress visualizes the same run snapshot.
           if (runId && !cancelled) {
             let graphInstances: GraphInstanceState[] = [];
             let graphArchived: Record<string, GraphInstanceState> | undefined;

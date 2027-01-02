@@ -232,7 +232,7 @@ struct GraphRunView: View {
                     .font(.sophia(.detail))
             }
         } else {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("SESSIONS")
                         .font(.sophia(.compact, weight: .bold, design: .monospaced))
@@ -249,11 +249,11 @@ struct GraphRunView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 8)
 
-                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                ForEach(groups) { group in
                     NavigationLink {
                         JobChatView(route: ChatRoute(summary: summary, targetSessionID: group.id))
                     } label: {
-                        GraphSessionRow(number: index + 1, group: group)
+                        GraphSessionRow(group: group)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("graph-session-\(group.id)")
@@ -693,6 +693,10 @@ private struct GraphSessionGroup: Identifiable {
     let id: String
     let entries: [GraphInstanceSummary]
 
+    var hasShellTranscript: Bool {
+        entries.allSatisfy { $0.nodeType.lowercased() == "shell" && $0.displaySessionId == id }
+    }
+
     var status: String {
         if entries.contains(where: { ["running", "pending"].contains($0.status) }) { return "running" }
         if entries.contains(where: { $0.status == "failed" }) { return "failed" }
@@ -754,22 +758,51 @@ private struct GraphSessionGroup: Identifiable {
 }
 
 private struct GraphSessionRow: View {
-    let number: Int
+    @EnvironmentObject private var appModel: AppModel
+    @State private var providerReference: String?
+    @State private var historicalProvider: AIProviderDisplayInfo?
     let group: GraphSessionGroup
+
+    private var isShell: Bool { group.hasShellTranscript || providerReference == "shell" }
+
+    private var catalogProvider: AIProviderSummary? {
+        guard let providerReference else { return nil }
+        return appModel.aiProviderCatalogSnapshot.first { $0.type == providerReference || $0.id == providerReference }
+    }
+
+    private var providerName: String {
+        if isShell { return "Shell" }
+        if let historicalProvider {
+            let name = historicalProvider.displayName
+            return historicalProvider.deleted ? "\(name)（已删除）" : name
+        }
+        return catalogProvider?.displayName ?? providerReference ?? "Session"
+    }
 
     var body: some View {
         HStack(spacing: 13) {
-            Image(systemName: icon)
-                .font(.sophia(.control, weight: .bold))
-                .foregroundStyle(statusColor)
-                .frame(width: 38, height: 38)
-                .background(statusColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
+            Group {
+                if isShell {
+                    Image(systemName: "terminal")
+                        .font(.sophia(.control, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                } else {
+                    AIProviderIdentityIcon(iconUrl: historicalProvider?.iconUrl ?? catalogProvider?.iconUrl)
+                }
+            }
+            .frame(width: 38, height: 38)
+            .background(SophiaTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 7) {
-                    Text("Session #\(number)")
+                    Text(verbatim: providerName)
                         .font(.sophia(.control, weight: .semibold))
                         .foregroundStyle(SophiaTheme.primaryText)
+                        .lineLimit(1)
+                    Text(verbatim: String(group.id.suffix(6)))
+                        .font(.sophia(.detail, design: .monospaced))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .fixedSize()
                     Text("\(group.entries.count) \(group.entries.count == 1 ? "Job" : "Jobs")")
                         .font(.sophia(.tiny, weight: .semibold))
                         .foregroundStyle(SophiaTheme.secondaryText)
@@ -779,7 +812,7 @@ private struct GraphSessionRow: View {
                     .foregroundStyle(SophiaTheme.secondaryText)
                     .lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(group.statusLabel)
+                    Label(group.statusLabel, systemImage: icon)
                         .foregroundStyle(statusColor)
                     if let startedAt = group.firstStartedAt {
                         Text(GraphFormatters.dateTime(startedAt))
@@ -799,6 +832,28 @@ private struct GraphSessionRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .contentShape(Rectangle())
+        .task(id: group.status) { await loadProvider() }
+    }
+
+    private func loadProvider() async {
+        guard !isShell, !appModel.isRunningUITests, historicalProvider == nil, catalogProvider == nil else { return }
+        let generation = appModel.currentConnectionGeneration
+        do {
+            let client = try appModel.apiClient()
+            if providerReference == nil {
+                let history = try await client.sessionMessages(id: group.id, limit: 1)
+                guard !Task.isCancelled, generation == appModel.currentConnectionGeneration else { return }
+                providerReference = history.type?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard let reference = providerReference, !reference.isEmpty, reference != "shell",
+                  catalogProvider == nil, appModel.can("ai-provider.read") else { return }
+            let response = try await client.resolveAIProviderDisplayInfo(ids: [reference])
+            guard !Task.isCancelled, generation == appModel.currentConnectionGeneration else { return }
+            historicalProvider = response.aiProviders[reference]
+        } catch {
+            guard !Task.isCancelled, generation == appModel.currentConnectionGeneration else { return }
+            appModel.present(error)
+        }
     }
 
     private var icon: String {

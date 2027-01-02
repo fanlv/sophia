@@ -1,5 +1,5 @@
 .system-stats-summary {
-  position: relative;
+  --system-stats-meter-space: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -15,11 +15,11 @@
 }
 
 .system-stats-summary > .usage-inline-error {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
+  flex: none;
   width: 14px;
   height: 14px;
+  margin-block-end: var(--system-stats-meter-space);
+  margin-inline-start: 2px;
 }
 
 .system-stats-summary:is(:hover, [aria-expanded='true']) .system-stats-summary-metric > svg {
@@ -36,7 +36,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-block-end: 5px;
+  padding-block-end: var(--system-stats-meter-space);
   color: var(--fg);
   font-size: var(--text-caption);
   font-weight: 500;

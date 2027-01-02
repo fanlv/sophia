@@ -251,15 +251,47 @@ test('graph canvas: fixed Loop node executes every iteration and renders Graph s
   const statusResp = await request.get(`/api/v1/job/${encodeURIComponent(jobId)}/graph-run`, { headers: AUTH_HEADERS })
   expect(statusResp.ok(), `loop run status failed: ${statusResp.status()} ${await statusResp.text()}`).toBeTruthy()
   const snapshot = await statusResp.json()
-  const loopShellInstances = (snapshot.instances ?? []).filter((instance: { nodeId?: string }) => instance.nodeId === 'loop-shell')
+  const instances = snapshot.instances as Array<{
+    nodeId: string
+    status: string
+    sessionId?: string
+    displaySessionId?: string
+    key?: { iterations?: Array<{ index?: number }> }
+  }>
+  const loopShellInstances = instances.filter(instance => instance.nodeId === 'loop-shell')
   expect(loopShellInstances).toHaveLength(2)
-  expect(loopShellInstances.map((instance: { status?: string }) => instance.status)).toEqual(['succeeded', 'succeeded'])
-  expect(loopShellInstances.map((instance: { key?: { iterations?: Array<{ index?: number }> } }) => instance.key?.iterations?.[0]?.index)).toEqual([0, 1])
+  expect(loopShellInstances.map(instance => instance.status)).toEqual(['succeeded', 'succeeded'])
+  expect(loopShellInstances.map(instance => instance.key?.iterations?.[0]?.index)).toEqual([0, 1])
 
   await expect(page.getByTestId('job-chat')).toHaveAttribute('data-job-mode', 'graph', { timeout: 10_000 })
   await expect(page.getByTestId('graph-run-progress')).toContainText('Completed', { timeout: 10_000 })
   await expect(page.getByTestId('graph-run-progress')).toContainText('Session 3 / 3', { timeout: 10_000 })
-  await expect(page.getByTestId('graph-session-sidebar').getByTestId('graph-session-item')).toHaveCount(3)
+  const sessions = page.getByTestId('graph-session-bar')
+  await expect(sessions.getByTestId('graph-session-item')).toHaveCount(3)
+  const prompt = instances.find(instance => instance.nodeId === 'fixture-prompt')
+  const promptId = prompt?.displaySessionId || prompt?.sessionId || ''
+  expect(promptId).toBeTruthy()
+  const promptSession = sessions.locator(`[data-session-id="${promptId}"]`)
+  await expect(promptSession).toContainText(/Graph test ACP/)
+  await expect(promptSession).toContainText(promptId.slice(-6))
+
+  const shellIds = loopShellInstances.flatMap(instance => instance.displaySessionId ? [instance.displaySessionId] : [])
+  expect(shellIds).toHaveLength(2)
+  for (const id of shellIds) {
+    const session = sessions.locator(`[data-session-id="${id}"]`)
+    await expect(session).toContainText('Shell')
+    await expect(session.locator('.lucide-terminal')).toBeVisible()
+    await expect(session).toContainText(id.slice(-6))
+  }
+
+  await page.setViewportSize({ width: 360, height: 844 })
+  await expect.poll(() => sessions.locator('.job-session-options').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  const shellId = shellIds[0]
+  const shellSession = sessions.locator(`[data-session-id="${shellId}"]`)
+  await shellSession.click()
+  await expect(shellSession).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(url => url.searchParams.get('sessionId') === shellId)
+  await expect(page.getByTestId('job-chat-body').locator('.timeline-viewport')).toContainText('graph-loop-e2e-ok')
 })
 
 test('graph canvas: invalid config surfaces located errors and focuses the node', async ({ page, request }) => {

@@ -17,7 +17,6 @@ import { ChatInput } from './ChatInput';
 import { ChatProviderCatalogStatus } from './ChatComposer';
 import { ChatExecutionEnvironmentPicker } from './ChatExecutionEnvironmentPicker';
 import { JobAgentControl } from './JobAgentControl';
-import { GraphSessionSidebar } from './GraphSessionSidebar';
 import { StepOutline } from './StepOutline';
 import { FileBrowser } from './FileBrowser';
 import { AgentInstructionsEditor } from './AgentInstructionsEditor';
@@ -301,7 +300,6 @@ export function JobChat(props: JobChatProps) {
   const configurationPending = changingACPConfiguration || loadingThoughtLevels
     || (canChooseAIProvider && (isLoadingHistory || !aiProviderListLoaded));
 
-  const [graphSessionSidebarOpen, setGraphSessionSidebarOpen] = useState(false);
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [instructionsEditorOpen, setInstructionsEditorOpen] = useState(false);
   // Step outline panel (right side): lists thinking / tool-call / assistant
@@ -596,6 +594,7 @@ export function JobChat(props: JobChatProps) {
     unknown?: boolean;
     modelName?: string;
     thoughtLevelName?: string;
+    isShell?: boolean;
   } => {
     const meta = sessionId ? getSessionMeta(sessionId) : null;
     const currentId = isGraph ? timelineSessionId : latestSessionId;
@@ -606,6 +605,7 @@ export function JobChat(props: JobChatProps) {
       ? (hasUserSelectedThoughtLevel ? selectedThoughtLevelId : sessionACPThoughtLevel || initialAcpThoughtLevel || selectedThoughtLevelId)
       : meta?.acpThoughtLevel)?.trim() || undefined;
     const ref = meta?.type || (isCurrentSession ? activeAIProviderReference : null);
+    if (ref === 'shell') return { displayName: 'Shell', isShell: true };
     // Very old sessions only recorded a model ID.
     const matched = ref
       ? aiProviders.find((a) => matchesAIProviderReference(a, ref))
@@ -636,6 +636,14 @@ export function JobChat(props: JobChatProps) {
     selectedThoughtLevelId, sessionACPThoughtLevel, initialAcpThoughtLevel, activeAIProviderReference, aiProviders, selectedAIProvider, t, usesSessionConfiguration,
   ]);
   const publicAIProviderIdentity = isReadonly ? resolveAIProviderForSession(activeSessionId || undefined) : null;
+
+  const loadGraphSessionLabel = useCallback(async (id: string) => {
+    await loadSessionLabel(id);
+    const ref = getSessionMeta(id)?.type;
+    if (canReadAIProviders && ref && ref !== 'shell' && !aiProviders.some((provider) => matchesAIProviderReference(provider, ref))) {
+      ensureAIProviderDisplays([ref]);
+    }
+  }, [loadSessionLabel, getSessionMeta, canReadAIProviders, aiProviders]);
 
   const resolveHandoffProvider = (reference: string) => {
     const provider = aiProviders.find((item) => matchesAIProviderReference(item, reference));
@@ -829,7 +837,7 @@ export function JobChat(props: JobChatProps) {
     }
   }, [isGraph, isLoadingHistory, messageTarget, setActiveSessionId]);
 
-  // Match the Sessions sidebar by summing finished Graph sessions and live deltas.
+  // Include finished Graph sessions and the elapsed time of live sessions.
   const graphAggregateDuration = useMemo(() => {
     if (!isGraph) return null;
     let baseMs = 0;
@@ -878,6 +886,12 @@ export function JobChat(props: JobChatProps) {
     setTimelineView({ browsing: false, hasPending: false });
     selectSession(id);
   }, [focusedSessionId, selectSession]);
+  const switchGraphSession = (id: string) => {
+    setActiveSessionId(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set('sessionId', id);
+    window.history.replaceState(window.history.state, '', url.toString());
+  };
   const replySession = resumeSessionId ? getSessionMeta(resumeSessionId) : null;
   const handleTimelineViewChange = useCallback((next: TimelineViewState) => {
     setTimelineView((prev) => (
@@ -1230,22 +1244,6 @@ export function JobChat(props: JobChatProps) {
         <div className="header-nav" role="group" aria-label={t('chat.headerActions.conversationActions')}>
           {!isReadonly && (
             <>
-              {isGraph && (
-                <button
-                  type="button"
-                  className="graph-session-sidebar-toggle"
-                  onClick={() => setGraphSessionSidebarOpen(!graphSessionSidebarOpen)}
-                  aria-expanded={graphSessionSidebarOpen}
-                  aria-controls="graph-session-sidebar"
-                  title="Sessions"
-                  data-testid="graph-session-toggle"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <line x1="9" y1="3" x2="9" y2="21" />
-                  </svg>
-                </button>
-              )}
               {canExecuteJobs && onStartNewChat && <button
                 className="header-filebrowser-btn"
                 onClick={onStartNewChat}
@@ -1428,31 +1426,19 @@ export function JobChat(props: JobChatProps) {
       )}
 
       {(!isLoadingHistory || initialUserMessage) && (
-      <div className={`chatbot-body ${isGraph ? 'graph-layout' : ''} ${graphSessionSidebarOpen ? 'graph-session-sidebar-open' : ''}`} data-testid="job-chat-body">
-        {/* Session sidebar for Graph node conversations. */}
-        {isGraph && (
-          <>
-            <div className="graph-session-sidebar-overlay" onClick={() => setGraphSessionSidebarOpen(false)} />
-            <GraphSessionSidebar
-              sessions={graphSessions}
-              status={graphSessionStatus}
-              activeSessionId={activeSessionId}
-              onSelectSession={(id) => {
-                setActiveSessionId(id);
-                setGraphSessionSidebarOpen(false);
-                // Update URL with sessionId for sharing
-                const url = new URL(window.location.href);
-                url.searchParams.set('sessionId', id);
-                window.history.replaceState(window.history.state, '', url.toString());
-              }}
-            />
-          </>
-        )}
+      <div className={`chatbot-body ${isGraph ? 'graph-layout' : ''}`} data-testid="job-chat-body">
         <div className="chatbot-main">
-          <JobSessionBar ids={sessionView.ids} selected={focusedSessionId} onSelect={switchSession}
-            runningId={isLoading ? latestSessionId : undefined}
-            resolveProvider={resolveAIProviderForSession} loadLabel={loadSessionLabel}
-            shareInfo={shareToken ? { shareToken } : undefined} disabled={sessionSwitchDisabled} />
+          {isGraph ? (
+            <JobSessionBar graphSessions={graphSessions} graphStatus={graphRunStatusSnapshot?.run?.status ?? graphSessionStatus}
+              selected={activeSessionId ?? undefined} onSelect={switchGraphSession}
+              resolveProvider={resolveAIProviderForSession} loadLabel={loadGraphSessionLabel}
+              shareInfo={shareToken ? { shareToken } : undefined} />
+          ) : (
+            <JobSessionBar ids={sessionView.ids} selected={focusedSessionId} onSelect={switchSession}
+              runningId={isLoading ? latestSessionId : undefined}
+              resolveProvider={resolveAIProviderForSession} loadLabel={loadSessionLabel}
+              shareInfo={shareToken ? { shareToken } : undefined} disabled={sessionSwitchDisabled} />
+          )}
           {/*
             The timeline viewport is the button's positioning context: anchored
             to the message list itself, the floating button always sits right

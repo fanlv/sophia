@@ -18,6 +18,9 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scrollbar-width: thin;
+}
+
+.job-session-option + .job-session-options {
   padding-inline-start: 6px;
   border-inline-start: 1px solid var(--border);
 }
@@ -28,10 +31,6 @@
 }
 
 @keyframes job-session-spin { to { transform: rotate(360deg); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .job-session-running { animation: none; }
-}
 
 .job-session-bar .job-session-option {
   flex: none;
@@ -93,6 +92,31 @@
 .job-session-id {
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
+}
+
+.graph-session-status {
+  flex: none;
+  margin-inline-start: 2px;
+  color: var(--success);
+}
+
+.job-session-option[data-session-status="failed"] .graph-session-status { color: var(--danger); }
+.job-session-option[data-session-status="interrupted"] .graph-session-status { color: var(--warn); }
+
+.job-session-option[data-session-status="running"] .graph-session-status {
+  color: var(--accent);
+  animation: job-session-spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .job-session-running,
+  .job-session-option[data-session-status="running"] .graph-session-status { animation: none; }
+}
+
+.graph-session-empty {
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: var(--text-caption);
 }
 
 .job-session-destination {

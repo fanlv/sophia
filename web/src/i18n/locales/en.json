@@ -2292,6 +2292,14 @@
       "loading": "Loading",
       "notLoaded": "Not loaded"
     },
+    "sessionBar": {
+      "label": "Workflow sessions",
+      "waiting": "Waiting for sessions…",
+      "empty": "No sessions were recorded.",
+      "rounds_one": "{{count}} round",
+      "rounds_other": "{{count}} rounds",
+      "duration": "Elapsed {{value}}"
+    },
     "runPanel": {
       "notBound": "GraphRun is not bound to this job yet.",
       "nodeError": "Graph node error",

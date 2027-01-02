@@ -62,8 +62,7 @@ interface ChatInputProps {
   canReadStats?: boolean;
   /** Graph mode: accumulated duration in ms from all completed sessions.
    *  When provided (together with {@link totalDurationRunningStartedAts}),
-   *  the footer badge shows the aggregate across the whole Graph run instead
-   *  of a single run's elapsed — matching the Sessions sidebar header. */
+   *  the footer badge shows the aggregate across the whole Graph run. */
   totalDurationBaseMs?: number;
   /** Graph mode: startedAt timestamps of currently-running session entries.
    *  Each value contributes a live delta on top of {@link totalDurationBaseMs}. */
