@@ -142,7 +142,15 @@ func cloneModelInfoACP(m ModelInfoACP) ModelInfoACP {
 }
 
 func formatManusCandidateDescription(id, name string, c ManusModelCandidate) *string {
-	parts := make([]string, 0, 3)
+	parts := make([]string, 0, 4)
+	tier := strings.TrimSpace(c.CodingTier)
+	// Keep the rating visible before long model IDs in single-line pickers.
+	if c.CodingScore != nil {
+		if tier != "" {
+			parts = append(parts, tier)
+		}
+		parts = append(parts, strconv.FormatFloat(*c.CodingScore, 'f', -1, 64))
+	}
 	if id != name {
 		parts = append(parts, id)
 	}
@@ -151,7 +159,7 @@ func formatManusCandidateDescription(id, name string, c ManusModelCandidate) *st
 			parts = append(parts, formatted)
 		}
 	}
-	if tier := strings.TrimSpace(c.CodingTier); tier != "" {
+	if c.CodingScore == nil && tier != "" {
 		parts = append(parts, tier)
 	}
 	if len(parts) == 0 {
