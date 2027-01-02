@@ -198,7 +198,8 @@ func TestManusModelsPersistAcrossReloadAndClearJWT(t *testing.T) {
 	})
 
 	dir := t.TempDir()
-	svc, err := NewServiceAt(dir, nil)
+	emptyEnv := func(string) map[string]string { return nil }
+	svc, err := NewServiceAt(dir, emptyEnv)
 	if err != nil {
 		t.Fatalf("NewServiceAt: %v", err)
 	}
@@ -245,7 +246,7 @@ func TestManusModelsPersistAcrossReloadAndClearJWT(t *testing.T) {
 	}
 
 	// Reloading from disk must preserve cached models and timestamp.
-	reloaded, err := NewServiceAt(dir, nil)
+	reloaded, err := NewServiceAt(dir, emptyEnv)
 	if err != nil {
 		t.Fatalf("reload NewServiceAt: %v", err)
 	}
