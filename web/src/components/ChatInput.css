@@ -541,7 +541,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: color var(--motion-fast);
+  transition: background-color var(--motion-fast), color var(--motion-fast);
 }
 
 .chat-btn:disabled {
@@ -576,6 +576,20 @@
 
 .history-btn[aria-expanded="true"]:not(:disabled) {
   color: var(--accent-deep);
+}
+
+@media (hover: hover) {
+  .chat-input-actions .chat-btn:hover {
+    background-color: var(--surface-hover);
+  }
+
+  .chat-input-actions .send-btn:hover:not(:disabled) {
+    background-color: var(--accent-soft);
+  }
+
+  .chat-input-actions .stop-btn:hover:not(:disabled) {
+    background-color: var(--danger-soft);
+  }
 }
 
 .chat-history-trigger-icon {
