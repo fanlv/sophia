@@ -1035,6 +1035,106 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Key actions" } }
       }
     },
+    "已保存会话 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Session JWT saved" } }
+      }
+    },
+    "尚未配置会话 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No session JWT saved" } }
+      }
+    },
+    "会话 JWT 保存在所选执行环境，仅用于查询当前用户消耗。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stored in the selected environment for reading current user spend." } }
+      }
+    },
+    "配置 Manus 登录态 session_id JWT 后，可点击「查看用量」显示今天 / 本周 / 本月消耗金额。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a Manus session_id JWT to click View usage and display today, this week, and this month spend." } }
+      }
+    },
+    "有效期至 %@（约剩余 %@ 天）。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Valid until %@ (~%@ days left)." } }
+      }
+    },
+    "会话 JWT 已于 %@ 过期，请重新获取并保存。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Session JWT expired on %@. Copy a new token and save it again." } }
+      }
+    },
+    "会话 JWT 操作" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Session JWT actions" } }
+      }
+    },
+    "添加会话 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add session JWT" } }
+      }
+    },
+    "更换会话 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Replace session JWT" } }
+      }
+    },
+    "粘贴 session_id JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Paste session_id JWT" } }
+      }
+    },
+    "粘贴新的 session_id JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Paste a new session_id JWT" } }
+      }
+    },
+    "保存 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save JWT" } }
+      }
+    },
+    "会话 JWT 已保存，点击「查看用量」即可查看当前用户消耗。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Session JWT saved. Click View usage to load current user spend." } }
+      }
+    },
+    "移除 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove JWT" } }
+      }
+    },
+    "移除此执行环境保存的 Manus 会话 JWT？" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove the Manus session JWT saved in this environment?" } }
+      }
+    },
+    "如何获取会话 JWT" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "How to get a session JWT" } }
+      }
+    },
+    "建议在浏览器无痕窗口登录 manus.im 并切到 Manus 团队空间，打开开发者工具 → Application → Cookies，复制 session_id 的值后直接关闭无痕窗口（不要点退出登录）。单枚约 90 天有效，若执行退出登录或切换账号会提前失效。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in to manus.im in a private/incognito window, switch to the Manus team workspace, open DevTools → Application → Cookies, copy the session_id value, and close the window without signing out. Each token lasts about 90 days unless revoked by sign-out or account switch." } }
+      }
+    },
+    "当前用户消耗 · %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Current user spend · %@" } }
+      }
+    },
+    "本周" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This week" } }
+      }
+    },
+    "暂无数据" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No data yet" } }
+      }
+    },
     "刷新密钥状态" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh key status" } }

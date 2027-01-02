@@ -40,13 +40,17 @@ struct AIProviderAccountsView: View {
     @State private var deleting: AIProviderSavedAccount?
     @State private var profileLogin: ProfileLogin?
     @State private var secret = ""
+    @State private var sessionJwt = ""
     @State private var region = ""
     @State private var workspace = ""
     @State private var clearingCredential = false
+    @State private var clearingSessionJwt = false
     @State private var showsConnection = false
     @State private var loadSequence = 0
     @State private var didSaveManusKey = false
+    @State private var didSaveManusJwt = false
     @FocusState private var manusKeyFocused: Bool
+    @FocusState private var manusJwtFocused: Bool
 
     private var shared: Bool { provider.profiles == "shared" }
     private var isManus: Bool { provider.id == "manus" }
@@ -76,7 +80,9 @@ struct AIProviderAccountsView: View {
             usage = nil
             usageAccount = nil
             secret = ""
+            sessionJwt = ""
             didSaveManusKey = false
+            didSaveManusJwt = false
             await load()
         }
         .onChange(of: refreshKey) { _, _ in Task { await load() } }
@@ -104,6 +110,12 @@ struct AIProviderAccountsView: View {
                             onConfirm: { Task { await mutate("clear_credential") } }) {
             EmptyView()
         }
+        .sophiaConfirmation("移除此执行环境保存的 Manus 会话 JWT？",
+                            isPresented: $clearingSessionJwt, confirmTitle: "移除 JWT",
+                            tone: .destructive, identifier: "manus-jwt-clear",
+                            onConfirm: { Task { await mutate("clear_session_jwt") } }) {
+            EmptyView()
+        }
     }
 
     private var manusContent: some View {
@@ -114,6 +126,13 @@ struct AIProviderAccountsView: View {
                 if let snapshot {
                     aiProviderSettingsDivider()
                     manusKeyForm(configured: snapshot.configured)
+                }
+            }
+            if let snapshot {
+                AIProviderSettingsCard {
+                    manusJwtStatusRow(snapshot: snapshot)
+                    aiProviderSettingsDivider()
+                    manusJwtForm(configured: snapshot.sessionJwtConfigured == true)
                 }
             }
             if usage != nil || !usageError.isEmpty {
@@ -150,6 +169,19 @@ struct AIProviderAccountsView: View {
                 }
                 .tint(SophiaTheme.secondaryText)
                 .accessibilityIdentifier("manus-key-environment-priority")
+                aiProviderSettingsDivider()
+                DisclosureGroup {
+                    aiProviderSettingsHint("建议在浏览器无痕窗口登录 manus.im 并切到 Manus 团队空间，打开开发者工具 → Application → Cookies，复制 session_id 的值后直接关闭无痕窗口（不要点退出登录）。单枚约 90 天有效，若执行退出登录或切换账号会提前失效。")
+                        .padding(.bottom, 12)
+                } label: {
+                    Text("如何获取会话 JWT")
+                        .font(.sophia(.control))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .padding(.vertical, 6)
+                        .frame(minHeight: 44)
+                }
+                .tint(SophiaTheme.secondaryText)
+                .accessibilityIdentifier("manus-jwt-guide")
             }
             .padding(.horizontal, 14)
             .sophiaRecordListStyle()
@@ -158,6 +190,7 @@ struct AIProviderAccountsView: View {
 
     private var manusStatusRow: some View {
         let configured = snapshot?.configured == true
+        let jwtConfigured = snapshot?.sessionJwtConfigured == true
         let title = snapshot.map { $0.configured ? "已保存 API Key" : "尚未在 Sophia 保存 API Key" }
             ?? (loadError.isEmpty ? "正在读取密钥状态…" : "读取失败")
         return HStack(spacing: 10) {
@@ -174,6 +207,21 @@ struct AIProviderAccountsView: View {
                 aiProviderSettingsHint("密钥保存在所选执行环境。")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if provider.usage == true && (configured || jwtConfigured) {
+                Button {
+                    Task { await loadUsage() }
+                } label: {
+                    Label("查看用量", systemImage: "chart.bar")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .background(SophiaTheme.accent.opacity(0.12), in: .rect(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .disabled(pending)
+                .accessibilityIdentifier("manus-view-usage-button")
+            }
             Menu {
                 Button {
                     Task {
@@ -269,6 +317,164 @@ struct AIProviderAccountsView: View {
         let key = secret
         manusKeyFocused = false
         Task { await mutate("save_credential", secret: key) }
+    }
+
+    private func manusJwtStatusRow(snapshot: AIProviderAccountSnapshot) -> some View {
+        let jwtConfigured = snapshot.sessionJwtConfigured == true
+        let expiresAt = snapshot.sessionJwtExpiresAt ?? 0
+        let now = Date().timeIntervalSince1970
+        let expired = jwtConfigured && expiresAt > 0 && Double(expiresAt) <= now
+        let expiryDateText = expiresAt > 0
+            ? Date(timeIntervalSince1970: TimeInterval(expiresAt)).formatted(date: .abbreviated, time: .omitted)
+            : ""
+        let daysLeft = expiresAt > 0 ? max(1, Int(ceil((Double(expiresAt) - now) / 86_400))) : 0
+        let subtitle: String = if !jwtConfigured {
+            "配置 Manus 登录态 session_id JWT 后，可点击「查看用量」显示今天 / 本周 / 本月消耗金额。".localizedForApp
+        } else if expired {
+            AppLanguage.localizedFormat("会话 JWT 已于 %@ 过期，请重新获取并保存。", expiryDateText)
+        } else if expiresAt > 0 {
+            AppLanguage.localizedFormat("有效期至 %@（约剩余 %@ 天）。", expiryDateText, String(daysLeft))
+        } else {
+            "会话 JWT 保存在所选执行环境，仅用于查询当前用户消耗。".localizedForApp
+        }
+        let iconColor = expired ? SophiaTheme.failed : (jwtConfigured ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+        let iconBg = expired ? SophiaTheme.failed.opacity(0.12) : (jwtConfigured ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated)
+        return HStack(spacing: 10) {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.sophia(.headline, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .frame(width: 40, height: 40)
+                .background(iconBg, in: .rect(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text((jwtConfigured ? "已保存会话 JWT" : "尚未配置会话 JWT").localizedForApp)
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                Text(subtitle)
+                    .font(.sophia(.detail))
+                    .foregroundStyle(expired ? SophiaTheme.failed : SophiaTheme.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if jwtConfigured {
+                Menu {
+                    if provider.usage == true {
+                        Button { Task { await loadUsage() } } label: {
+                            Label("查看用量", systemImage: "chart.bar")
+                        }
+                        .accessibilityIdentifier("manus-jwt-view-usage")
+                    }
+                    Divider()
+                    Button(role: .destructive) { clearingSessionJwt = true } label: {
+                        Label("移除 JWT", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("manus-jwt-clear-action")
+                } label: {
+                    accountIcon("ellipsis")
+                }
+                .buttonStyle(.plain)
+                .disabled(pending)
+                .accessibilityLabel("会话 JWT 操作")
+                .accessibilityIdentifier("manus-jwt-actions")
+            }
+        }
+    }
+
+    private func manusJwtForm(configured: Bool) -> some View {
+        let fieldLabel = (configured ? "更换会话 JWT" : "添加会话 JWT").localizedForApp
+        let placeholder = (configured ? "粘贴新的 session_id JWT" : "粘贴 session_id JWT").localizedForApp
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                aiProviderSettingsFieldLabel(configured ? "更换会话 JWT" : "添加会话 JWT")
+                    .accessibilityHidden(true)
+                HStack(spacing: 9) {
+                    Image(systemName: "lock")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .accessibilityHidden(true)
+                    SecureField(fieldLabel, text: $sessionJwt, prompt: Text(placeholder).foregroundStyle(SophiaTheme.secondaryText))
+                        .textFieldStyle(.plain)
+                        .font(.sophia(.control))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($manusJwtFocused)
+                        .submitLabel(.done)
+                        .onSubmit(saveManusJwt)
+                        .disabled(pending)
+                        .accessibilityLabel(fieldLabel)
+                        .accessibilityIdentifier("manus-session-jwt-field")
+                }
+                .sophiaSettingsField(focused: manusJwtFocused)
+            }
+            Button(action: saveManusJwt) {
+                Text("保存 JWT")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SophiaPrimaryFormButtonStyle())
+            .disabled(!canSaveManusJwt)
+            .accessibilityIdentifier("manus-session-jwt-save")
+            if didSaveManusJwt && loadError.isEmpty {
+                Label("会话 JWT 已保存，点击「查看用量」即可查看当前用户消耗。", systemImage: "checkmark.circle")
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.accentDeep)
+            }
+        }
+        .onChange(of: sessionJwt) { _, value in
+            if !value.isEmpty { didSaveManusJwt = false }
+        }
+    }
+
+    private var canSaveManusJwt: Bool {
+        !pending && !sessionJwt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func saveManusJwt() {
+        guard canSaveManusJwt else { return }
+        let token = sessionJwt
+        manusJwtFocused = false
+        Task { await mutate("save_session_jwt", secret: token) }
+    }
+
+    private func formatApproxUSD(_ value: Double) -> String {
+        let formatted = value.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")))
+        return "≈ \(formatted)"
+    }
+
+    private func manusInternalCostView(_ cost: AIProviderAccountUsageSnapshot.Manus.InternalCost) -> some View {
+        let items: [(id: String, title: String, value: Double?)] = [
+            ("day", "今天", cost.dayCostUSD),
+            ("week", "本周", cost.weekCostUSD),
+            ("month", "本月", cost.monthCostUSD),
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(AppLanguage.localizedFormat("当前用户消耗 · %@", cost.month))
+                .font(.sophia(.detail, weight: .medium))
+                .foregroundStyle(SophiaTheme.secondaryText)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8, alignment: .topLeading)], alignment: .leading, spacing: 8) {
+                ForEach(items, id: \.id) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title.localizedForApp)
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                        if let value = item.value {
+                            Text(verbatim: formatApproxUSD(value))
+                                .font(.sophia(.control, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(SophiaTheme.primaryText)
+                        } else {
+                            Text("暂无数据")
+                                .font(.sophia(.detail, weight: .medium))
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(SophiaTheme.elevated, in: .rect(cornerRadius: 10))
+                }
+            }
+        }
+        .accessibilityIdentifier("manus-internal-cost")
     }
 
     private var accountContent: some View {
@@ -580,6 +786,9 @@ struct AIProviderAccountsView: View {
                     aiProviderSettingsHint(name).textSelection(.enabled)
                 }
                 if let detail = usage.manus {
+                    if let cost = detail.internalCost {
+                        manusInternalCostView(cost)
+                    }
                     if let id = detail.userID { aiProviderSettingsHint("Manus ID · " + id) }
                     if let warning = detail.warning {
                         AIProviderSettingsMessageView(kind: .failure, text: warning)
@@ -698,6 +907,7 @@ struct AIProviderAccountsView: View {
                 usageAccount = nil
                 usageError = ""
                 didSaveManusKey = false
+                didSaveManusJwt = false
             }
             snapshot = next
             region = next.region ?? provider.regions?.first ?? ""
@@ -748,6 +958,7 @@ struct AIProviderAccountsView: View {
         guard !pending, let snapshot else { return }
         pending = true
         didSaveManusKey = false
+        didSaveManusJwt = false
         defer { pending = false }
         let generation = model.currentConnectionGeneration
         do {
@@ -762,10 +973,15 @@ struct AIProviderAccountsView: View {
             usage = nil
             usageAccount = nil
             usageError = ""
-            self.secret = ""
+            if action == "save_session_jwt" || action == "clear_session_jwt" {
+                self.sessionJwt = ""
+            } else {
+                self.secret = ""
+            }
             await load()
             guard generation == model.currentConnectionGeneration else { return }
             didSaveManusKey = isManus && action == "save_credential" && loadError.isEmpty && self.snapshot?.configured == true
+            didSaveManusJwt = isManus && action == "save_session_jwt" && loadError.isEmpty && self.snapshot?.sessionJwtConfigured == true
             await onChanged()
             let deletedActiveProfile = action == "delete" && provider.profiles == "isolated" && account == snapshot.activeId
             let changedRuntimeKey = provider.hasRuntime && provider.credentialKind == "api_key"

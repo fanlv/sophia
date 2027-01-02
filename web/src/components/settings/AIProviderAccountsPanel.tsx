@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleCheck, KeyRound, LockKeyhole } from 'lucide-react';
+import { CircleCheck, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
 import { RefreshIcon } from '../RefreshButton';
@@ -44,12 +44,20 @@ interface Snapshot {
   shared_storage?: boolean;
   system_account_saved?: boolean;
   workspace_id?: string;
+  session_jwt_configured?: boolean;
+  session_jwt_expires_at?: number;
 }
 
 interface Usage {
   manus?: {
     user_id?: string;
     changes?: Array<{ task_id?: string; title?: string; type: string; created_at: number; credits: number }>;
+    internal_cost?: {
+      month: string;
+      day_cost_usd?: number;
+      week_cost_usd?: number;
+      month_cost_usd?: number;
+    };
     warning?: string;
   };
   identity: Identity;
@@ -82,7 +90,9 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const [filter, setFilter] = useState('');
   const [form, setForm] = useState<{ account?: SavedAccount; name: string } | null>(null);
   const [secret, setSecret] = useState('');
+  const [sessionJwt, setSessionJwt] = useState('');
   const [didSaveManusKey, setDidSaveManusKey] = useState(false);
+  const [didSaveManusJwt, setDidSaveManusJwt] = useState(false);
   const [region, setRegion] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [profileCommand, setProfileCommand] = useState<{ name: string; command: string } | null>(null);
@@ -104,6 +114,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
         setUsageAccount('');
         setUsageError('');
         setDidSaveManusKey(false);
+        setDidSaveManusJwt(false);
       }
       lastSnapshot.current = next;
       setSnapshot(next);
@@ -155,6 +166,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
     setBusy(action);
     setError('');
     setDidSaveManusKey(false);
+    setDidSaveManusJwt(false);
     try {
       await request(base, {
         method: 'POST',
@@ -162,13 +174,18 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
         body: JSON.stringify({ action, revision: snapshot.revision, ...body }),
       });
       setForm(null);
-      setSecret('');
+      if (action === 'save_session_jwt' || action === 'clear_session_jwt') {
+        setSessionJwt('');
+      } else {
+        setSecret('');
+      }
       setProfileCommand(null);
       setUsage(null);
       setUsageAccount('');
       setUsageError('');
       await load();
       setDidSaveManusKey(isManus && action === 'save_credential' && lastSnapshot.current?.configured === true);
+      setDidSaveManusJwt(isManus && action === 'save_session_jwt' && lastSnapshot.current?.session_jwt_configured === true);
       const deletedActiveProfile = action === 'delete' && provider.profiles === 'isolated' && body.account_id === snapshot.active_id;
       const changedRuntimeKey = provider.has_runtime && provider.credential_kind === 'api_key'
         && (action === 'save_credential' || action === 'clear_credential');
@@ -234,6 +251,8 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const connectsLabel = t(signedOut ? 'settings.aiProviders.auth.login' : 'settings.aiProviders.auth.manage');
   const accountError = error || snapshot?.current_error;
   const errorOutput = accountError && <pre className="ai-provider-install-output error" role="alert">{accountError}</pre>;
+  const formatApproxUsd = (value: number) =>
+    `≈ ${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)}`;
   const usageSection = (usage || usageError) && (
     <div className="ai-provider-account-section ai-provider-account-usage-section">
       {usageAccount && <strong>{t('settings.aiProviders.accounts.profileUsage', { name: usageAccount })}</strong>}
@@ -264,6 +283,27 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
           value: isManus ? Number(balance.total_balance).toLocaleString() + ' ' + t('chat.credits') : balance.total_balance + ' ' + balance.currency,
         })}</p>
       ))}
+      {usage?.manus?.internal_cost && (
+        <div className="manus-internal-cost">
+          <span className="manus-internal-cost-title">
+            {t('settings.aiProviders.manus.internalCostTitle', { month: usage.manus.internal_cost.month })}
+          </span>
+          <div className="manus-internal-cost-grid">
+            {[
+              { key: 'day', label: t('settings.aiProviders.manus.today'), value: usage.manus.internal_cost.day_cost_usd },
+              { key: 'week', label: t('settings.aiProviders.manus.thisWeek'), value: usage.manus.internal_cost.week_cost_usd },
+              { key: 'month', label: t('settings.aiProviders.manus.thisMonth'), value: usage.manus.internal_cost.month_cost_usd },
+            ].map(item => (
+              <div className="manus-internal-cost-item" key={item.key}>
+                <span>{item.label}</span>
+                <strong data-empty={item.value === undefined}>
+                  {item.value === undefined ? t('settings.aiProviders.manus.noData') : formatApproxUsd(item.value)}
+                </strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {isManus && accountName && <p className="ai-provider-account-note">{accountName}</p>}
       {usage?.manus?.user_id && <p className="ai-provider-account-note">Manus ID · {usage.manus.user_id}</p>}
       {usage?.manus?.warning && <pre role="alert" className="ai-provider-install-output error">{usage.manus.warning}</pre>}
@@ -296,9 +336,23 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
 
   if (isManus) {
     const configured = snapshot?.configured === true;
+    const jwtConfigured = snapshot?.session_jwt_configured === true;
+    const jwtExpiresAt = snapshot?.session_jwt_expires_at ?? 0;
+    const jwtExpired = jwtConfigured && jwtExpiresAt > 0 && jwtExpiresAt * 1000 <= Date.now();
+    const jwtExpiryDate = jwtExpiresAt > 0 ? new Date(jwtExpiresAt * 1000).toLocaleDateString() : '';
+    const jwtDaysLeft = jwtExpiresAt > 0 ? Math.max(1, Math.ceil((jwtExpiresAt * 1000 - Date.now()) / 86_400_000)) : 0;
+    const jwtSubtitle = !jwtConfigured
+      ? t('settings.aiProviders.manus.jwtHint')
+      : jwtExpired
+        ? t('settings.aiProviders.manus.jwtExpired', { date: jwtExpiryDate })
+        : jwtExpiresAt > 0
+          ? t('settings.aiProviders.manus.jwtExpires', { date: jwtExpiryDate, days: jwtDaysLeft })
+          : t('settings.aiProviders.manus.jwtScope');
     const status = snapshot ? t(configured ? 'settings.aiProviders.manus.saved' : 'settings.aiProviders.manus.missing')
       : error ? t('common.loadFailed') : t('settings.aiProviders.manus.checking');
     const clearLabel = t('settings.aiProviders.manus.clear');
+    const clearJwtLabel = t('settings.aiProviders.manus.jwtClear');
+    const canViewUsage = provider.usage && (configured || jwtConfigured);
     return (
       <section className="ai-provider-account-panel manus-key-settings" aria-label={t('settings.aiProviders.manus.title')}>
         <div className="manus-key-card">
@@ -308,26 +362,33 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
               <strong role="status">{status}</strong>
               <span>{t('settings.aiProviders.manus.scope')}</span>
             </div>
-            {(busy === 'account' || busy === 'usage') && (
-              <span className="ai-provider-check-spinner" role="status" aria-label={t('common.loading')} />
-            )}
-            <AIProviderActionMenu label={t('settings.aiProviders.manus.actions')}>
-              <button type="button" disabled={!!busy} onClick={() => void refreshAccount()}>
-                <RefreshIcon />{t('settings.aiProviders.manus.refresh')}
-              </button>
-              {provider.usage && (
-                <button type="button" disabled={!!busy} onClick={() => void refreshUsage()}>
+            <div className="manus-key-status-actions">
+              {canViewUsage && (
+                <button type="button" className="ai-provider-quiet-button" disabled={!!busy} onClick={() => void refreshUsage()}>
                   <AIProviderDirectoryIcon name="quota" />{t('settings.aiProviders.accounts.viewUsage')}
                 </button>
               )}
-              {configured && (
-                <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={async () => {
-                  if (await confirm({ title: t('settings.aiProviders.manus.remove'), confirmLabel: clearLabel, destructive: true })) {
-                    void mutate('clear_credential');
-                  }
-                }}>{clearLabel}</button>
+              {(busy === 'account' || busy === 'usage') && (
+                <span className="ai-provider-check-spinner" role="status" aria-label={t('common.loading')} />
               )}
-            </AIProviderActionMenu>
+              <AIProviderActionMenu label={t('settings.aiProviders.manus.actions')}>
+                <button type="button" disabled={!!busy} onClick={() => void refreshAccount()}>
+                  <RefreshIcon />{t('settings.aiProviders.manus.refresh')}
+                </button>
+                {provider.usage && (
+                  <button type="button" disabled={!!busy} onClick={() => void refreshUsage()}>
+                    <AIProviderDirectoryIcon name="quota" />{t('settings.aiProviders.accounts.viewUsage')}
+                  </button>
+                )}
+                {configured && (
+                  <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={async () => {
+                    if (await confirm({ title: t('settings.aiProviders.manus.remove'), confirmLabel: clearLabel, destructive: true })) {
+                      void mutate('clear_credential');
+                    }
+                  }}>{clearLabel}</button>
+                )}
+              </AIProviderActionMenu>
+            </div>
           </div>
           {errorOutput}
           {snapshot && (
@@ -358,6 +419,60 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
             </form>
           )}
         </div>
+        {snapshot && (
+          <div className="manus-key-card">
+            <div className="manus-key-status">
+              <span className="manus-key-icon" data-configured={jwtConfigured && !jwtExpired} data-expired={jwtExpired}>
+                <ShieldCheck aria-hidden="true" />
+              </span>
+              <div className="ai-provider-account-identity-copy">
+                <strong role="status">{t(jwtConfigured ? 'settings.aiProviders.manus.jwtSaved' : 'settings.aiProviders.manus.jwtMissing')}</strong>
+                <span className={jwtExpired ? 'manus-key-expiry-expired' : undefined}>{jwtSubtitle}</span>
+              </div>
+              {jwtConfigured && (
+                <div className="manus-key-status-actions">
+                  <AIProviderActionMenu label={t('settings.aiProviders.manus.jwtActions')}>
+                    {provider.usage && (
+                      <button type="button" disabled={!!busy} onClick={() => void refreshUsage()}>
+                        <AIProviderDirectoryIcon name="quota" />{t('settings.aiProviders.accounts.viewUsage')}
+                      </button>
+                    )}
+                    <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={async () => {
+                      if (await confirm({ title: t('settings.aiProviders.manus.jwtRemove'), confirmLabel: clearJwtLabel, destructive: true })) {
+                        void mutate('clear_session_jwt');
+                      }
+                    }}>{clearJwtLabel}</button>
+                  </AIProviderActionMenu>
+                </div>
+              )}
+            </div>
+            <form className="manus-key-form" onSubmit={event => {
+              event.preventDefault();
+              if (sessionJwt.trim()) void mutate('save_session_jwt', { secret: sessionJwt });
+            }}>
+              <label>
+                <span className="settings-label">{t(jwtConfigured ? 'settings.aiProviders.manus.jwtReplaceLabel' : 'settings.aiProviders.manus.jwtAddLabel')}</span>
+                <span className="manus-key-input">
+                  <LockKeyhole aria-hidden="true" />
+                  <input className="settings-input" type="password" autoComplete="off" value={sessionJwt}
+                    placeholder={t(jwtConfigured ? 'settings.aiProviders.manus.jwtReplace' : 'settings.aiProviders.manus.jwtPlaceholder')}
+                    disabled={!!busy} autoCapitalize="none" spellCheck={false} onChange={event => {
+                      setSessionJwt(event.target.value);
+                      setDidSaveManusJwt(false);
+                    }} />
+                </span>
+              </label>
+              <button className="settings-btn settings-btn-primary" disabled={!!busy || !sessionJwt.trim()}>
+                {t(busy === 'save_session_jwt' ? 'common.saving' : 'settings.aiProviders.manus.jwtSave')}
+              </button>
+              {didSaveManusJwt && !accountError && (
+                <p className="manus-key-feedback" role="status">
+                  <CircleCheck aria-hidden="true" />{t('settings.aiProviders.manus.jwtSaveDone')}
+                </p>
+              )}
+            </form>
+          </div>
+        )}
         {usageSection && <div className="manus-key-card">{usageSection}</div>}
         <div className="manus-key-help">
           <a className="manus-key-help-row" href="https://manus.im/app#settings/developers" target="_blank" rel="noopener noreferrer">
@@ -368,6 +483,12 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
               {t('settings.aiProviders.manus.precedence')}<AIProviderDirectoryIcon name="chevron" />
             </summary>
             <p className="ai-provider-account-note">{t('settings.aiProviders.manus.override')}</p>
+          </details>
+          <details>
+            <summary className="manus-key-help-row">
+              {t('settings.aiProviders.manus.jwtGuideTitle')}<AIProviderDirectoryIcon name="chevron" />
+            </summary>
+            <p className="ai-provider-account-note">{t('settings.aiProviders.manus.jwtGuideBody')}</p>
           </details>
         </div>
       </section>

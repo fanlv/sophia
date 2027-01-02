@@ -36,6 +36,7 @@ type record struct {
 	Accounts          []model.AIProviderSavedAccount `json:"accounts,omitempty"`
 	ActiveID          string                         `json:"active_id,omitempty"`
 	Secret            string                         `json:"secret,omitempty"`
+	SessionJWT        string                         `json:"session_jwt,omitempty"`
 	Region            string                         `json:"region,omitempty"`
 	WorkspaceID       string                         `json:"workspace_id,omitempty"`
 }
@@ -258,6 +259,20 @@ func (s *Service) Mutate(ctx context.Context, provider string, req model.AIProvi
 			return fmt.Errorf("%w: %s does not use a saved subscription credential", ErrInvalid, entry.Name)
 		}
 		next.Secret, next.Region, next.WorkspaceID = "", "", ""
+	case "save_session_jwt":
+		if provider != "manus" {
+			return fmt.Errorf("%w: %s does not use a session JWT", ErrInvalid, entry.Name)
+		}
+		token, _, err := parseManusSessionJWT(req.Secret)
+		if err != nil {
+			return err
+		}
+		next.SessionJWT = token
+	case "clear_session_jwt":
+		if provider != "manus" {
+			return fmt.Errorf("%w: %s does not use a session JWT", ErrInvalid, entry.Name)
+		}
+		next.SessionJWT = ""
 	case "add", "rename", "select", "delete":
 		if utf8.RuneCountInString(req.Name) > 100 {
 			return fmt.Errorf("%w: account names can contain up to 100 characters", ErrInvalid)
@@ -426,6 +441,12 @@ func (s *Service) Info(ctx context.Context, provider, profileID string) (model.A
 	response := model.AIProviderAccountResponse{
 		Revision: state.Revision, Accounts: append([]model.AIProviderSavedAccount{}, state.Accounts...),
 		ActiveID: state.ActiveID, Region: region, Configured: state.Secret != "", WorkspaceID: state.WorkspaceID,
+	}
+	if provider == "manus" && state.SessionJWT != "" {
+		response.SessionJWTConfigured = true
+		if _, claims, err := parseManusSessionJWT(state.SessionJWT); err == nil && claims.ExpiresAt > 0 {
+			response.SessionJWTExpiresAt = claims.ExpiresAt
+		}
 	}
 	if profileID != "" && !slices.ContainsFunc(state.Accounts, func(profile model.AIProviderSavedAccount) bool {
 		return profile.ID == profileID

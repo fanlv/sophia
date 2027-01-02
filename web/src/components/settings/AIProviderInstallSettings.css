@@ -1363,6 +1363,22 @@
   color: var(--accent-deep);
 }
 
+.manus-key-icon[data-expired='true'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.manus-key-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.manus-key-expiry-expired {
+  color: var(--danger);
+}
+
 .manus-key-icon svg {
   width: 19px;
   height: 19px;
@@ -1418,9 +1434,53 @@
 
 .manus-key-card > .ai-provider-account-usage-section {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   border: 0;
   padding: 0;
+}
+
+.manus-internal-cost {
+  display: grid;
+  gap: 8px;
+}
+
+.manus-internal-cost-title {
+  font-size: var(--text-caption);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.manus-internal-cost-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.manus-internal-cost-item {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-menu);
+  background: var(--elevated);
+  min-width: 0;
+}
+
+.manus-internal-cost-item span {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.manus-internal-cost-item strong {
+  font-size: 1rem;
+  line-height: 1.25;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.manus-internal-cost-item strong[data-empty='true'] {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .manus-key-help-row {
@@ -1470,6 +1530,10 @@
 
 @container (max-width: 420px) {
   .manus-key-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manus-internal-cost-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

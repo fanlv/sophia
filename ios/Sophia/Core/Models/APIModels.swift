@@ -3630,6 +3630,8 @@ struct AIProviderAccountSnapshot: Decodable, Sendable {
     let sharedStorage: Bool?
     let systemAccountSaved: Bool?
     let workspaceId: String?
+    let sessionJwtConfigured: Bool?
+    let sessionJwtExpiresAt: Int64?
 
     enum CodingKeys: String, CodingKey {
         case code, revision, accounts, current, configured, region
@@ -3640,6 +3642,8 @@ struct AIProviderAccountSnapshot: Decodable, Sendable {
         case sharedStorage = "shared_storage"
         case systemAccountSaved = "system_account_saved"
         case workspaceId = "workspace_id"
+        case sessionJwtConfigured = "session_jwt_configured"
+        case sessionJwtExpiresAt = "session_jwt_expires_at"
     }
 }
 
@@ -3661,6 +3665,18 @@ struct AIProviderAccountMutation: Encodable, Sendable {
 
 struct AIProviderAccountUsageSnapshot: Decodable, Sendable {
     struct Manus: Decodable, Sendable {
+        struct InternalCost: Decodable, Sendable {
+            let month: String
+            let dayCostUSD: Double?
+            let weekCostUSD: Double?
+            let monthCostUSD: Double?
+            enum CodingKeys: String, CodingKey {
+                case month
+                case dayCostUSD = "day_cost_usd"
+                case weekCostUSD = "week_cost_usd"
+                case monthCostUSD = "month_cost_usd"
+            }
+        }
         struct Change: Decodable, Sendable {
             let title: String?
             let type: String
@@ -3673,9 +3689,11 @@ struct AIProviderAccountUsageSnapshot: Decodable, Sendable {
         }
         let userID: String?
         let changes: [Change]?
+        let internalCost: InternalCost?
         let warning: String?
         enum CodingKeys: String, CodingKey {
             case userID = "user_id"
+            case internalCost = "internal_cost"
             case changes, warning
         }
     }

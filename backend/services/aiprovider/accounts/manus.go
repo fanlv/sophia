@@ -3,9 +3,12 @@ package accounts
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -13,22 +16,198 @@ import (
 	"time"
 
 	"github.com/fanlv/sophia/backend/pkg/executil"
+	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
+var manusInternalCostEndpoint = "https://api.manus.im/user.v1.UserService/GetInternalCostSummary"
+
+type manusJWTClaims struct {
+	UserID    string
+	Email     string
+	TeamUID   string
+	ExpiresAt int64
+}
+
+func parseManusSessionJWT(raw string) (string, manusJWTClaims, error) {
+	token := strings.TrimSpace(raw)
+	token = strings.Trim(token, `"`)
+	if len(token) >= 7 && strings.EqualFold(token[:7], "Bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
+	if strings.HasPrefix(token, "session_id=") {
+		token = strings.TrimSpace(strings.TrimPrefix(token, "session_id="))
+	}
+	token = strings.Trim(token, `"`)
+	if token == "" || len(token) > 8192 || strings.ContainsAny(token, "\r\n\x00 \t") {
+		return "", manusJWTClaims{}, fmt.Errorf("%w: enter a valid Manus session JWT", ErrInvalid)
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return "", manusJWTClaims{}, fmt.Errorf("%w: Manus session JWT must have three dot-separated parts", ErrInvalid)
+	}
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		payloadBytes, err = base64.URLEncoding.DecodeString(parts[1])
+		if err != nil {
+			return "", manusJWTClaims{}, fmt.Errorf("%w: decode Manus session JWT payload: %v", ErrInvalid, err)
+		}
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(payloadBytes, &obj); err != nil || obj == nil {
+		return "", manusJWTClaims{}, fmt.Errorf("%w: Manus session JWT payload must be a JSON object", ErrInvalid)
+	}
+	var payload struct {
+		UserID  string  `json:"user_id"`
+		Email   string  `json:"email"`
+		TeamUID string  `json:"team_uid"`
+		Exp     float64 `json:"exp"`
+	}
+	_ = json.Unmarshal(payloadBytes, &payload)
+	claims := manusJWTClaims{
+		UserID:  strings.TrimSpace(payload.UserID),
+		Email:   strings.TrimSpace(payload.Email),
+		TeamUID: strings.TrimSpace(payload.TeamUID),
+	}
+	if payload.Exp > 0 {
+		claims.ExpiresAt = int64(payload.Exp)
+	}
+	return token, claims, nil
+}
+
+func redactSecret(text, secret string) string {
+	if secret == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, secret, "[redacted]")
+}
+
+func fetchManusInternalCost(ctx context.Context, env map[string]string, token string, claims manusJWTClaims) (*model.ManusInternalCost, error) {
+	proxy := httputil.AIProviderProxyFromEnv(env)
+	client := proxy.Client()
+	client.Timeout = 15 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, manusInternalCostEndpoint, strings.NewReader("{}"))
+	if err != nil {
+		return nil, fmt.Errorf("create Manus internal cost request: %s", redactSecret(err.Error(), token))
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("POST %s: %s", manusInternalCostEndpoint, redactSecret(err.Error(), token))
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Manus internal cost response: %s", redactSecret(err.Error(), token))
+	}
+	if len(raw) > 1<<20 {
+		return nil, errors.New("read Manus internal cost response: response exceeds 1 MiB")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		detail := formatManusCostHTTPError(raw, token)
+		if detail != "" {
+			return nil, fmt.Errorf("Manus internal cost returned HTTP %d: %s", resp.StatusCode, detail)
+		}
+		return nil, fmt.Errorf("Manus internal cost returned HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		Month        string   `json:"month"`
+		DayCostUSD   *float64 `json:"dayCostUsd"`
+		WeekCostUSD  *float64 `json:"weekCostUsd"`
+		MonthCostUSD *float64 `json:"monthCostUsd"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("decode Manus internal cost response: %w", err)
+	}
+	if strings.TrimSpace(payload.Month) == "" {
+		if claims.TeamUID == "" {
+			return nil, errors.New("Manus internal cost summary is empty: the saved session JWT is not from a Manus team workspace")
+		}
+		return nil, errors.New("Manus internal cost summary is empty: this account or workspace does not have internal cost access")
+	}
+	return &model.ManusInternalCost{
+		Month:        strings.TrimSpace(payload.Month),
+		DayCostUSD:   payload.DayCostUSD,
+		WeekCostUSD:  payload.WeekCostUSD,
+		MonthCostUSD: payload.MonthCostUSD,
+	}, nil
+}
+
+func formatManusCostHTTPError(raw []byte, token string) string {
+	var connectErr struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &connectErr); err == nil && (connectErr.Code != "" || connectErr.Message != "") {
+		parts := make([]string, 0, 2)
+		if connectErr.Code != "" {
+			parts = append(parts, connectErr.Code)
+		}
+		if connectErr.Message != "" {
+			parts = append(parts, connectErr.Message)
+		}
+		return redactSecret(strings.Join(parts, ": "), token)
+	}
+	msg := strings.TrimSpace(string(raw))
+	if len(msg) > 512 {
+		msg = msg[:512] + "..."
+	}
+	return redactSecret(msg, token)
+}
+
 // Read on the execution host, using the same credential selection and proxy
 // environment as ACP. Neither the key nor a key file's contents go in argv.
-func (s *Service) manusUsage(ctx context.Context, revision int64, result model.AIProviderAccountUsageResponse) (model.AIProviderAccountUsageResponse, error) {
+func (s *Service) manusUsage(ctx context.Context, state record, result model.AIProviderAccountUsageResponse) (model.AIProviderAccountUsageResponse, error) {
 	env := s.Environment("manus")
-	if effectiveValue(env, "MANUS_API_KEY_FILE") == "" && effectiveValue(env, "MANUS_API_KEY") == "" {
-		return result, fmt.Errorf("%w: configure the Manus API key first", ErrInvalid)
+	hasAPIKey := effectiveValue(env, "MANUS_API_KEY_FILE") != "" || effectiveValue(env, "MANUS_API_KEY") != ""
+	rawJWT := strings.TrimSpace(state.SessionJWT)
+	hasJWT := rawJWT != ""
+	if !hasAPIKey && !hasJWT {
+		return result, fmt.Errorf("%w: configure the Manus API key or session JWT first", ErrInvalid)
 	}
-	bin, err := executil.LookPath("manus-acp")
-	if err != nil {
-		return result, fmt.Errorf("find manus-acp for account usage: %w", err)
+
+	var (
+		sessionJWT string
+		jwtClaims  manusJWTClaims
+		costErr    error
+	)
+	if hasJWT {
+		var err error
+		sessionJWT, jwtClaims, err = parseManusSessionJWT(rawJWT)
+		if err != nil {
+			costErr = err
+			hasJWT = false
+		}
 	}
+
+	var bin string
+	var apiKeyErr error
+	if hasAPIKey {
+		var err error
+		bin, err = executil.LookPath("manus-acp")
+		if err != nil {
+			apiKeyErr = fmt.Errorf("find manus-acp for account usage: %w", err)
+			if !hasJWT {
+				if costErr != nil {
+					return result, errors.Join(apiKeyErr, costErr)
+				}
+				return result, apiKeyErr
+			}
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
+
 	read := func(out any, args ...string) error {
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Env = executil.AIProviderEnv(cmd, env)
@@ -40,9 +219,8 @@ func (s *Service) manusUsage(ctx context.Context, revision int64, result model.A
 		}
 		if err != nil {
 			msg := strings.TrimSpace(stderr.String())
-			if key := effectiveValue(env, "MANUS_API_KEY"); key != "" {
-				msg = strings.ReplaceAll(msg, key, "[redacted]")
-			}
+			msg = redactSecret(msg, effectiveValue(env, "MANUS_API_KEY"))
+			msg = redactSecret(msg, sessionJWT)
 			if strings.Contains(msg, "flag provided but not defined") {
 				return fmt.Errorf("upgrade manus-acp to use %s", args[0])
 			}
@@ -53,6 +231,7 @@ func (s *Service) manusUsage(ctx context.Context, revision int64, result model.A
 		}
 		return nil
 	}
+
 	var user struct {
 		ID    string `json:"user_id"`
 		Name  string `json:"name"`
@@ -64,33 +243,59 @@ func (s *Service) manusUsage(ctx context.Context, revision int64, result model.A
 	var history struct {
 		Data []model.ManusCreditChange `json:"data"`
 	}
+	var internalCost *model.ManusInternalCost
 	var userErr, walletErr, historyErr error
 	var wg sync.WaitGroup
-	wg.Go(func() { userErr = read(&user, "--account") })
-	wg.Go(func() { walletErr = read(&wallet, "--usage") })
-	wg.Go(func() { historyErr = read(&history, "--usage-history", "--limit", "10") })
+	ranCLI := hasAPIKey && apiKeyErr == nil
+	if ranCLI {
+		wg.Go(func() { userErr = read(&user, "--account") })
+		wg.Go(func() { walletErr = read(&wallet, "--usage") })
+		wg.Go(func() { historyErr = read(&history, "--usage-history", "--limit", "10") })
+	}
+	if hasJWT {
+		wg.Go(func() { internalCost, costErr = fetchManusInternalCost(ctx, env, sessionJWT, jwtClaims) })
+	}
 	wg.Wait()
-	if s.snapshot("manus").Revision != revision {
+	if s.snapshot("manus").Revision != state.Revision {
 		return result, fmt.Errorf("%w while reading Manus usage, refresh again", ErrConflict)
 	}
-	if walletErr == nil && wallet.Total == nil {
+	if ranCLI && walletErr == nil && wallet.Total == nil {
 		walletErr = errors.New("Manus did not return total_credits")
 	}
-	if walletErr != nil && userErr != nil && historyErr != nil {
-		return result, walletErr
+
+	cliSucceeded := ranCLI && (walletErr == nil || userErr == nil || historyErr == nil)
+	costSucceeded := costErr == nil && internalCost != nil
+	if !cliSucceeded && !costSucceeded {
+		if ranCLI && !hasJWT && costErr == nil {
+			return result, walletErr
+		}
+		if !hasAPIKey && costErr != nil {
+			return result, costErr
+		}
+		return result, errors.Join(apiKeyErr, walletErr, costErr)
 	}
+
 	result.Manus = &model.ManusAccountUsage{}
-	if userErr == nil {
+	if ranCLI && userErr == nil {
 		result.Identity.Username, result.Identity.Email = user.Name, user.Email
 		result.Manus.UserID = user.ID
 	}
-	if walletErr == nil {
+	if ranCLI && walletErr == nil {
 		result.Balances = []model.AIProviderAccountBalance{{Currency: "credits", Total: strconv.FormatInt(*wallet.Total, 10)}}
 	}
-	if historyErr == nil {
+	if ranCLI && historyErr == nil {
 		result.Manus.Changes = history.Data
 	}
-	if err := errors.Join(userErr, walletErr, historyErr); err != nil {
+	if costSucceeded {
+		result.Manus.InternalCost = internalCost
+	}
+	if result.Identity.Email == "" && jwtClaims.Email != "" {
+		result.Identity.Email = jwtClaims.Email
+	}
+	if result.Manus.UserID == "" && jwtClaims.UserID != "" {
+		result.Manus.UserID = jwtClaims.UserID
+	}
+	if err := errors.Join(apiKeyErr, userErr, walletErr, historyErr, costErr); err != nil {
 		result.Manus.Warning = err.Error()
 	}
 	return result, nil

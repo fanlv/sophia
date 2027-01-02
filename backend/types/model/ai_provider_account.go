@@ -43,6 +43,8 @@ type AIProviderAccountResponse struct {
 	Configured           bool                      `json:"configured"`
 	Region               string                    `json:"region,omitempty"`
 	WorkspaceID          string                    `json:"workspace_id,omitempty"`
+	SessionJWTConfigured bool                      `json:"session_jwt_configured,omitempty"`
+	SessionJWTExpiresAt  int64                     `json:"session_jwt_expires_at,omitempty"`
 }
 
 type AIProviderAccountMutation struct {
@@ -75,10 +77,18 @@ type ManusCreditChange struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
+type ManusInternalCost struct {
+	Month        string   `json:"month"`
+	DayCostUSD   *float64 `json:"day_cost_usd,omitempty"`
+	WeekCostUSD  *float64 `json:"week_cost_usd,omitempty"`
+	MonthCostUSD *float64 `json:"month_cost_usd,omitempty"`
+}
+
 type ManusAccountUsage struct {
-	UserID  string              `json:"user_id,omitempty"`
-	Changes []ManusCreditChange `json:"changes,omitempty"`
-	Warning string              `json:"warning,omitempty"`
+	UserID       string              `json:"user_id,omitempty"`
+	Changes      []ManusCreditChange `json:"changes,omitempty"`
+	InternalCost *ManusInternalCost  `json:"internal_cost,omitempty"`
+	Warning      string              `json:"warning,omitempty"`
 }
 
 type AIProviderAccountUsageResponse struct {
