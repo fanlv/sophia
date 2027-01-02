@@ -1172,8 +1172,8 @@ struct GitBranchResponse: Decodable, Sendable {
     let branch: String
 }
 
-struct AIProviderSummary: Decodable, Identifiable, Hashable, Sendable {
-    struct Modes: Decodable, Hashable, Sendable {
+struct AIProviderSummary: Codable, Identifiable, Hashable, Sendable {
+    struct Modes: Codable, Hashable, Sendable {
         let availableModes: [AIProviderOption]
         let currentModeId: String
     }
@@ -1235,19 +1235,19 @@ struct AIProviderSummary: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-struct AIProviderModelState: Decodable, Hashable, Sendable {
+struct AIProviderModelState: Codable, Hashable, Sendable {
     let availableModels: [AIProviderModel]
     let currentModelId: String
 }
 
-struct AIProviderModel: Decodable, Identifiable, Hashable, Sendable {
+struct AIProviderModel: Codable, Identifiable, Hashable, Sendable {
     let modelId: String
     let name: String
     let description: String?
     var id: String { modelId }
 }
 
-struct AIProviderThoughtLevelState: Decodable, Hashable, Sendable {
+struct AIProviderThoughtLevelState: Codable, Hashable, Sendable {
     let availableThoughtLevels: [AIProviderOption]
     let currentThoughtLevelId: String
 }
@@ -1288,7 +1288,7 @@ struct SetACPConfigResponse: Decodable, Sendable {
     let thoughtLevels: AIProviderThoughtLevelState?
 }
 
-struct AIProviderOption: Decodable, Identifiable, Hashable, Sendable {
+struct AIProviderOption: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let description: String?

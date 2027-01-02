@@ -157,6 +157,8 @@ final class AppModel: ObservableObject {
     @Published private var activeJobSnapshot: [JobSummary]?
     private var jobsByID: [String: JobSummary] = [:]
     @Published private(set) var aiProviderCatalogSnapshot: [AIProviderSummary] = []
+    private var chatProviderCatalogs: [String: [AIProviderSummary]] = [:]
+    private var chatThoughtLevels: [String: AIProviderThoughtLevelState] = [:]
     @Published private(set) var messagePresetSnapshot = MessagePresetSnapshot()
     @Published private(set) var groupChatScope: GroupChatScope?
     @Published private(set) var groupChatReset: UInt64 = 0
@@ -1331,10 +1333,14 @@ final class AppModel: ObservableObject {
     }
 
     func aiProviderCatalog(environmentID: String? = nil) async throws -> [AIProviderSummary] {
+        try await aiProviderList(environmentID: environmentID).aiProviderList
+    }
+
+    func aiProviderList(environmentID: String? = nil) async throws -> AIProviderListResponse {
         let generation = connectionGeneration
-        let catalog: [AIProviderSummary]
+        let response: AIProviderListResponse
         if isRunningUITests {
-            catalog = [
+            let catalog = [
                 AIProviderSummary(
                     aiProviderId: "trae",
                     type: "trae",
@@ -1361,12 +1367,54 @@ final class AppModel: ObservableObject {
                     )
                 )
             ]
+            response = AIProviderListResponse(code: 0, aiProviderList: catalog, workdir: "", jobEnable: true)
         } else {
-            catalog = try await makeClient().aiProviders(environmentID: environmentID).aiProviderList
+            response = try await makeClient().aiProviders(environmentID: environmentID)
         }
         guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
-        if environmentID == nil || environmentID == "local" { aiProviderCatalogSnapshot = catalog }
+        if environmentID == nil || environmentID == "local" { aiProviderCatalogSnapshot = response.aiProviderList }
+        return response
+    }
+
+    func cachedChatProviderCatalog(in environmentID: String) -> [AIProviderSummary] {
+        guard let key = chatConfigurationCacheKey(in: environmentID) else { return [] }
+        if let catalog = chatProviderCatalogs[key] { return catalog }
+        let catalog = defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode([AIProviderSummary].self, from: $0) } ?? []
+        chatProviderCatalogs[key] = catalog
         return catalog
+    }
+
+    func cacheChatProviderCatalog(_ catalog: [AIProviderSummary], in environmentID: String) {
+        guard let key = chatConfigurationCacheKey(in: environmentID) else { return }
+        let available = catalog.filter { $0.available && $0.error?.isEmpty != false }
+        if available.isEmpty && catalog.contains(where: \.isValidationPending) { return }
+        guard available != cachedChatProviderCatalog(in: environmentID) else { return }
+        chatProviderCatalogs[key] = available
+        defaults.set(try? JSONEncoder().encode(available), forKey: key)
+    }
+
+    func cachedChatThoughtLevels(aiProviderType: String, modelID: String, environmentID: String?) -> AIProviderThoughtLevelState? {
+        guard let key = chatConfigurationCacheKey(in: environmentID, selection: [aiProviderType, modelID]) else { return nil }
+        if let state = chatThoughtLevels[key] { return state }
+        guard let data = defaults.data(forKey: key),
+              let state = try? JSONDecoder().decode(AIProviderThoughtLevelState.self, from: data) else { return nil }
+        chatThoughtLevels[key] = state
+        return state
+    }
+
+    private func chatConfigurationCacheKey(in environmentID: String?, selection: [String] = []) -> String? {
+        guard phase == .connected, !isLeavingConnection, can("ai-provider.read"),
+              let account = conversationHomeAccount else { return nil }
+        let scope = [account.serverAddress, account.userID, environmentID ?? "local"] + selection
+        return "sophia.chatConfiguration.v1." + scope.map { Data($0.utf8).base64EncodedString() }.joined(separator: ".")
+    }
+
+    private func cacheChatThoughtLevels(_ state: AIProviderThoughtLevelState, aiProviderType: String, modelID: String, environmentID: String?) {
+        guard let key = chatConfigurationCacheKey(in: environmentID, selection: [aiProviderType, modelID]),
+              state != cachedChatThoughtLevels(aiProviderType: aiProviderType, modelID: modelID, environmentID: environmentID) else { return }
+        chatThoughtLevels[key] = state
+        defaults.set(try? JSONEncoder().encode(state), forKey: key)
     }
 
     func refreshAIProviderCatalog() async {
@@ -1748,11 +1796,14 @@ final class AppModel: ObservableObject {
     }
 
     func relinkACPThoughtLevels(aiProviderType: String, modelID: String, environmentID: String? = nil) async throws -> AIProviderThoughtLevelState {
+        let generation = connectionGeneration
         if isRunningUITests {
-            return AIProviderThoughtLevelState(
+            let state = AIProviderThoughtLevelState(
                 availableThoughtLevels: [AIProviderOption(id: "medium", name: "标准", description: nil)],
                 currentThoughtLevelId: "medium"
             )
+            cacheChatThoughtLevels(state, aiProviderType: aiProviderType, modelID: modelID, environmentID: environmentID)
+            return state
         }
         let response = try await makeClient().setACPConfig(SetACPConfigRequest(
             target: .model,
@@ -1760,19 +1811,23 @@ final class AppModel: ObservableObject {
             model: modelID,
             environmentId: environmentID
         ))
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
         guard response.code == 0 else {
             throw APIError(
                 summary: "无法刷新思考等级",
                 detail: "POST /api/v1/ai-provider/config 返回 code=\(response.code)。"
             )
         }
-        return response.thoughtLevels ?? AIProviderThoughtLevelState(
+        let state = response.thoughtLevels ?? AIProviderThoughtLevelState(
             availableThoughtLevels: [],
             currentThoughtLevelId: ""
         )
+        cacheChatThoughtLevels(state, aiProviderType: aiProviderType, modelID: modelID, environmentID: environmentID)
+        return state
     }
 
     func setACPConfig(_ request: SetACPConfigRequest) async throws -> SetACPConfigResponse {
+        let generation = connectionGeneration
         if isRunningUITests {
             let models = AIProviderModelState(
                 availableModels: [
@@ -1796,11 +1851,16 @@ final class AppModel: ObservableObject {
             )
         }
         let response = try await makeClient().setACPConfig(request)
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
         guard response.code == 0 else {
             throw APIError(
                 summary: "无法切换 AI 提供商配置",
                 detail: "POST /api/v1/ai-provider/config 返回 code=\(response.code)。"
             )
+        }
+        if request.sessionId == nil, request.target == .model, let type = request.aiProviderType,
+           let modelID = response.models?.currentModelId ?? request.model, let state = response.thoughtLevels {
+            cacheChatThoughtLevels(state, aiProviderType: type, modelID: modelID, environmentID: request.environmentId)
         }
         return response
     }
