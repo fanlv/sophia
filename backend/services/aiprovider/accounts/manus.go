@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -276,6 +277,41 @@ func fetchManusModelCandidates(ctx context.Context, env map[string]string, token
 	return models, nil
 }
 
+
+// HasManusSessionJWT reports whether a Manus session JWT is saved for this host.
+func (s *Service) HasManusSessionJWT() bool {
+	return strings.TrimSpace(s.snapshot("manus").SessionJWT) != ""
+}
+
+// ManusInternalCost fetches the current user's today/week/month USD spend using
+// only the saved Manus session JWT and usage proxy routing. It returns (nil, nil)
+// when no session JWT is configured so the composer usage bar stays opt-in.
+func (s *Service) ManusInternalCost(ctx context.Context) (*model.ManusUsage, error) {
+	state := s.snapshot("manus")
+	rawJWT := strings.TrimSpace(state.SessionJWT)
+	if rawJWT == "" {
+		return nil, nil
+	}
+	token, claims, err := parseManusSessionJWT(rawJWT)
+	if err != nil {
+		return nil, err
+	}
+	env := s.EnvironmentFor("manus", model.ProxyUsage)
+	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	defer cancel()
+	cost, err := fetchManusInternalCost(ctx, env, token, claims)
+	if err != nil {
+		return nil, err
+	}
+	if s.snapshot("manus").Revision != state.Revision {
+		return nil, fmt.Errorf("%w while reading Manus usage, refresh again", ErrConflict)
+	}
+	return &model.ManusUsage{
+		Email:        claims.Email,
+		InternalCost: cost,
+	}, nil
+}
+
 // Models reads account-scoped selectable models on the host that holds the credentials.
 func (s *Service) Models(ctx context.Context, provider string) (model.AIProviderAccountModelsResponse, error) {
 	result := model.AIProviderAccountModelsResponse{
@@ -299,11 +335,55 @@ func (s *Service) Models(ctx context.Context, provider string) (model.AIProvider
 	if err != nil {
 		return result, err
 	}
-	if s.snapshot("manus").Revision != state.Revision {
+	s.mu.Lock()
+	current := s.records["manus"]
+	if current.Revision != state.Revision {
+		s.mu.Unlock()
 		return result, fmt.Errorf("%w while reading Manus models; refresh again", ErrConflict)
+	}
+	current.ManusModels = cloneManusModelCandidates(models)
+	current.ManusModelsAt = result.CheckedAt
+	saveErr := s.saveRecord("manus", current)
+	s.mu.Unlock()
+	if saveErr != nil {
+		return result, saveErr
 	}
 	result.Models = models
 	return result, nil
+}
+
+func cloneManusModelCandidates(in []model.ManusModelCandidate) []model.ManusModelCandidate {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.ManusModelCandidate, len(in))
+	for i, c := range in {
+		c.SpeedModes = slices.Clone(c.SpeedModes)
+		c.CodingScore = cloneFloat64Ptr(c.CodingScore)
+		c.InputPrice = cloneFloat64Ptr(c.InputPrice)
+		c.OutputPrice = cloneFloat64Ptr(c.OutputPrice)
+		c.FastMultiplier = cloneFloat64Ptr(c.FastMultiplier)
+		c.UltrafastMultiplier = cloneFloat64Ptr(c.UltrafastMultiplier)
+		c.ContextTokens = cloneInt64Ptr(c.ContextTokens)
+		out[i] = c
+	}
+	return out
+}
+
+func cloneFloat64Ptr(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneInt64Ptr(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func formatManusHTTPError(raw []byte, token string) string {

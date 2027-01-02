@@ -816,8 +816,8 @@ extension View {
     func sophiaResizableSheetStyle(onSwipeBack: (() -> Void)? = nil) -> some View {
         toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .presentationDetents([.medium, .large])
-            .modifier(SophiaSheetStyleModifier(onSwipeBack: onSwipeBack))
+            .modifier(SophiaResizableSheetSizingModifier())
+            .sophiaSheetStyle(onSwipeBack: onSwipeBack)
     }
 
     func sophiaCenteredDialog(maxWidth: CGFloat = 780, maxHeight: CGFloat = 720) -> some View {
@@ -1111,6 +1111,21 @@ extension View {
         sophiaConfirmation(title, isPresented: isPresented, confirmTitle: confirmTitle, tone: tone, identifier: identifier,
                            onConfirm: { if let item { onConfirm(item) } }) {
             if let item { message(item) }
+        }
+    }
+}
+
+private struct SophiaResizableSheetSizingModifier: ViewModifier {
+    @State private var selectedDetent: PresentationDetent = .large
+
+    func body(content: Content) -> some View {
+        let detents: Set<PresentationDetent> = [.medium, .large]
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            content
+                .presentationSizing(.page)
+                .presentationDetents(detents, selection: $selectedDetent)
+        } else {
+            content.presentationDetents(detents)
         }
     }
 }
@@ -1568,6 +1583,7 @@ struct SophiaChoice: Identifiable {
     let disabled: Bool
     let tint: Color?
     let systemImage: String?
+    let group: String?
 
     init(
         id: String,
@@ -1581,7 +1597,8 @@ struct SophiaChoice: Identifiable {
         footnoteRetry: (() -> Void)? = nil,
         disabled: Bool = false,
         tint: Color? = nil,
-        systemImage: String? = nil
+        systemImage: String? = nil,
+        group: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -1595,6 +1612,7 @@ struct SophiaChoice: Identifiable {
         self.disabled = disabled
         self.tint = tint
         self.systemImage = systemImage
+        self.group = group
     }
 }
 

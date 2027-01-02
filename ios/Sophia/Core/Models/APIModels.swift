@@ -260,6 +260,21 @@ struct HealthResponse: Decodable, Equatable, Sendable {
     let instanceId: String?
     let authState: String
     let authError: String?
+
+    var formattedBuildTime: String? { Self.formatBuildTimestamp(buildTime) }
+    var formattedBuildCommitTime: String? { Self.formatBuildTimestamp(buildCommitTime) }
+
+    private static func formatBuildTimestamp(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty, value.lowercased() != "unknown" else { return nil }
+        guard let date = ISO8601DateFormatter().date(from: value) else { return value }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "MM/dd HH:mm"
+        return formatter.string(from: date)
+    }
 }
 
 struct AuthUser: Decodable, Sendable {
@@ -1256,7 +1271,15 @@ struct AIProviderModel: Codable, Identifiable, Hashable, Sendable {
     let modelId: String
     let name: String
     let description: String?
+    let group: String?
     var id: String { modelId }
+
+    init(modelId: String, name: String, description: String? = nil, group: String? = nil) {
+        self.modelId = modelId
+        self.name = name
+        self.description = description
+        self.group = group
+    }
 }
 
 struct AIProviderThoughtLevelState: Codable, Hashable, Sendable {
@@ -1391,6 +1414,7 @@ struct AIProviderUsageResponse: Codable, Hashable, Sendable {
     let qoder: QoderAIProviderUsage?
     let cursor: CursorAIProviderUsage?
     let codebuddy: CodeBuddyAIProviderUsage?
+    let manus: ManusAIProviderUsage?
 
     /// 只有被请求的那个 provider 会有值，所以构造时只写关心的那一个。
     init(
@@ -1402,7 +1426,8 @@ struct AIProviderUsageResponse: Codable, Hashable, Sendable {
         kimi: KimiAIProviderUsage? = nil,
         qoder: QoderAIProviderUsage? = nil,
         cursor: CursorAIProviderUsage? = nil,
-        codebuddy: CodeBuddyAIProviderUsage? = nil
+        codebuddy: CodeBuddyAIProviderUsage? = nil,
+        manus: ManusAIProviderUsage? = nil
     ) {
         self.code = code
         self.type = type
@@ -1413,6 +1438,7 @@ struct AIProviderUsageResponse: Codable, Hashable, Sendable {
         self.qoder = qoder
         self.cursor = cursor
         self.codebuddy = codebuddy
+        self.manus = manus
     }
 }
 
@@ -1643,6 +1669,34 @@ struct CodeBuddyAIProviderUsage: Codable, Hashable, Sendable {
         case cost
         case remaining
         case usedPercent = "used_percent"
+    }
+}
+
+/// Manus 当前用户在聊天栏展示的个人消费快照：manus-acp 版本号、JWT 邮箱，
+/// 以及通过会话 JWT 获取的今天 / 本周 / 本月美元消耗。
+struct ManusAIProviderUsage: Codable, Hashable, Sendable {
+    struct InternalCost: Codable, Hashable, Sendable {
+        let month: String
+        let dayCostUSD: Double?
+        let weekCostUSD: Double?
+        let monthCostUSD: Double?
+
+        enum CodingKeys: String, CodingKey {
+            case month
+            case dayCostUSD = "day_cost_usd"
+            case weekCostUSD = "week_cost_usd"
+            case monthCostUSD = "month_cost_usd"
+        }
+    }
+
+    let version: String?
+    let email: String?
+    let internalCost: InternalCost?
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case email
+        case internalCost = "internal_cost"
     }
 }
 
@@ -3632,6 +3686,8 @@ struct AIProviderAccountSnapshot: Decodable, Sendable {
     let workspaceId: String?
     let sessionJwtConfigured: Bool?
     let sessionJwtExpiresAt: Int64?
+    let manusModels: [AIProviderAccountModelsSnapshot.ModelCandidate]?
+    let manusModelsCheckedAt: Int64?
 
     enum CodingKeys: String, CodingKey {
         case code, revision, accounts, current, configured, region
@@ -3644,6 +3700,8 @@ struct AIProviderAccountSnapshot: Decodable, Sendable {
         case workspaceId = "workspace_id"
         case sessionJwtConfigured = "session_jwt_configured"
         case sessionJwtExpiresAt = "session_jwt_expires_at"
+        case manusModels = "manus_models"
+        case manusModelsCheckedAt = "manus_models_checked_at"
     }
 }
 

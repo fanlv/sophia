@@ -1967,6 +1967,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
 
+            if showsSidebar, let buildTime = model.health?.formattedBuildTime {
+                HStack(spacing: 5) {
+                    Text("服务端编译时间")
+                    Text(verbatim: buildTime).monospacedDigit()
+                }
+                .font(.sophia(.compact))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("sidebar-server-build-time")
+            }
             Divider().overlay(SophiaTheme.divider)
             VStack(spacing: 2) {
                 homeActions(.connectionStatus)
@@ -2165,10 +2178,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .accessibilityIdentifier("running-chat-sessions-list")
             .accessibilityAction(.escape) { showsRunningSessions = false }
         }
-        .toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .presentationDetents([.medium, .large])
-        .sophiaSheetStyle()
+        .sophiaResizableSheetStyle()
         .sheet(item: $sessionConfirmationError) { error in
             ErrorDetailView(error: error)
         }

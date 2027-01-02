@@ -45,6 +45,8 @@ type AIProviderAccountResponse struct {
 	WorkspaceID          string                    `json:"workspace_id,omitempty"`
 	SessionJWTConfigured bool                      `json:"session_jwt_configured,omitempty"`
 	SessionJWTExpiresAt  int64                     `json:"session_jwt_expires_at,omitempty"`
+	ManusModels          []ManusModelCandidate     `json:"manus_models,omitempty"`
+	ManusModelsCheckedAt int64                     `json:"manus_models_checked_at,omitempty"`
 }
 
 type AIProviderAccountMutation struct {

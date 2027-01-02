@@ -486,7 +486,7 @@ export function ManusAPIKeySettings({ environmentId }: { environmentId?: string 
   const request = useProviderRequest(environmentId);
   return (
     <div className="ai-provider-install">
-      <AIProviderAccountsPanel provider={manusAccount} request={request}
+      <AIProviderAccountsPanel provider={manusAccount} request={request} environmentId={environmentId}
         onChanged={() => window.dispatchEvent(new CustomEvent('quartet:ai-provider-catalog-changed', {
           detail: { aiProviderId: manusAccount.id },
         }))} />
@@ -1365,6 +1365,7 @@ export function AIProviderInstallSettings({ onSettingsChanged, environmentId, en
               <AIProviderAccountsPanel
                 provider={accountEntry}
                 request={authRequest}
+                environmentId={environmentId}
                 availability={aiProvider.availability}
                 refreshKey={accountRefresh}
                 onConnect={connects && accountEntry.id !== 'manus' ? () => setAuthenticationAIProvider(aiProvider) : undefined}

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 
-type ConnectionStatus = 'connecting' | 'connected' | 'failed';
+export type ConnectionStatus = 'connecting' | 'connected' | 'failed';
 
 interface ConnectionStatusContextType {
   connected: boolean;

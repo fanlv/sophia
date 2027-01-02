@@ -361,6 +361,10 @@ func (s *PromptSlot) SendPrompt(ctx context.Context, text string, files ...Promp
 func (s *PromptSlot) SendPromptWithOptions(ctx context.Context, text string, manus *ManusTurn, files ...PromptFile) (PromptResult, error) {
 	var meta map[string]stdjson.RawMessage
 	if manus != nil {
+		if (manus.MainModelID != "" || manus.SubModelID != "") &&
+			(!s.conn.SupportsPromptExtension(ManusTaskMeta) || !s.conn.SupportsPromptExtension(ManusModelSelectionMeta)) {
+			return PromptResult{}, errors.New("upgrade manus-acp on this execution environment to select a custom Manus model")
+		}
 		if s.conn.SupportsPromptExtension(ManusTaskMeta) {
 			raw, err := stdjson.Marshal(manus)
 			if err != nil {

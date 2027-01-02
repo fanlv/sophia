@@ -86,10 +86,10 @@ struct SettingsView: View {
             serviceInfoDivider
             serviceInfoRow(
                 title: "服务端编译时间",
-                value: formattedBuildTimestamp(model.health?.buildTime) ?? "未知".localizedForApp,
+                value: model.health?.formattedBuildTime ?? "未知".localizedForApp,
                 identifier: "settings-server-build-time"
             )
-            if let commitTime = formattedBuildTimestamp(model.health?.buildCommitTime) {
+            if let commitTime = model.health?.formattedBuildCommitTime {
                 serviceInfoDivider
                 serviceInfoRow(
                     title: "代码提交时间",
@@ -463,18 +463,6 @@ struct SettingsView: View {
         .frame(minHeight: 52)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
-    }
-
-    private func formattedBuildTimestamp(_ value: String?) -> String? {
-        guard let rawValue = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !rawValue.isEmpty, rawValue.lowercased() != "unknown" else { return nil }
-        guard let date = ISO8601DateFormatter().date(from: rawValue) else { return rawValue }
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.dateFormat = "MM/dd HH:mm"
-        return formatter.string(from: date)
     }
 
     private var formattedLastSuccessfulSyncTime: String {

@@ -245,6 +245,7 @@ type ModelInfoACP struct {
 	Description *string `json:"description,omitempty"`
 	ModelId     string  `json:"modelId"`
 	Name        string  `json:"name"`
+	Group       string  `json:"group,omitempty"`
 }
 
 type SessionModeState struct {

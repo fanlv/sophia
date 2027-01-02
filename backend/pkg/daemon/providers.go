@@ -25,7 +25,7 @@ type GenerateTextInput struct {
 	Content string
 }
 
-var providerUsage = usage.NewService(nil, nil)
+var providerUsage = usage.NewService(nil, nil, nil)
 
 type cachedCapabilities struct {
 	at   time.Time
@@ -112,10 +112,17 @@ func (r Runner) providerRequest(ctx context.Context, req Request, conn *websocke
 	switch req.Operation {
 	case OpProviderPreview:
 		var selection model.SetACPConfigRequest
-		if err := json.Unmarshal(req.Data, &selection); err != nil {
-			return WriteReply(conn, nil, err)
-		}
-		def, err := r.providerRuntime(Request{Provider: provider.AIProviderID})
+			if err := json.Unmarshal(req.Data, &selection); err != nil {
+				return WriteReply(conn, nil, err)
+			}
+			requestedModel := selection.Model
+			if provider.AIProviderID == "manus" {
+				if err := model.ValidateManusModelID(requestedModel); err != nil {
+					return WriteReply(conn, nil, err)
+				}
+				selection.Model = model.ManusACPModelID(requestedModel)
+			}
+			def, err := r.providerRuntime(Request{Provider: provider.AIProviderID})
 		if err != nil {
 			return WriteReply(conn, nil, err)
 		}
@@ -131,8 +138,20 @@ func (r Runner) providerRequest(ctx context.Context, req Request, conn *websocke
 			return WriteReply(conn, nil, err)
 		}
 		defer os.RemoveAll(dir)
-		state, err := probe.PreviewSessionConfiguration(ctx, key, dir, selection)
-		return WriteReply(conn, state, err)
+			state, err := probe.PreviewSessionConfiguration(ctx, key, dir, selection)
+			if err == nil && provider.AIProviderID == "manus" && state != nil && state.Models != nil {
+				out := *state
+				var cached []model.ManusModelCandidate
+				if r.providersState != nil && r.providersState.accounts != nil {
+					cached = r.providersState.accounts.CachedManusModels()
+				}
+				out.Models = model.MergeManusModels(state.Models, cached)
+				if model.IsManusCustomModel(requestedModel) {
+					out.Models.CurrentModelId = strings.TrimSpace(requestedModel)
+				}
+				state = &out
+			}
+			return WriteReply(conn, state, err)
 	case OpProviderVersion:
 		version, err := usageService.AIProviderVersion(ctx, provider.AIProviderID)
 		return WriteReply(conn, version, err)
@@ -154,6 +173,8 @@ func (r Runner) providerRequest(ctx context.Context, req Request, conn *websocke
 			response.Cursor, err = usageService.CursorUsage(ctx)
 		case "codebuddy":
 			response.CodeBuddy, err = usageService.CodeBuddyUsage(ctx)
+		case "manus":
+			response.Manus, err = usageService.ManusUsage(ctx)
 		default:
 			err = fmt.Errorf("usage is unavailable for AI Provider %q", provider.AIProviderID)
 		}

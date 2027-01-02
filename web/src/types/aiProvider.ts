@@ -2,6 +2,7 @@ export interface ModelInfoACP {
   description?: string;
   modelId: string;
   name: string;
+  group?: string;
 }
 
 export interface SessionModelState {

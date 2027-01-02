@@ -954,7 +954,6 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
         homeFileBrowserRoot={needsToolAgent && !target ? null : agentList || reply || (!canExecute && !canReadAgents) ? workdir : null}
         environmentId={targetEnvironmentId}
         terminalTarget={terminalTarget}
-        jobListCache={taskList.cache}
         compactView={canRead || canExecute ? { pressed: compactMessages, onClick: toggleCompactMessages } : undefined}
         onOpenTaskList={canRead ? taskList.open : undefined}
       />

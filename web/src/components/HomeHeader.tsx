@@ -1,9 +1,8 @@
-import { useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../auth';
-import { SidebarContext, type SidebarToolActions } from '../contexts/Sidebar';
-import type { JobListCache } from '../hooks/useJobList';
+import type { SidebarToolActions } from '../contexts/Sidebar';
 import type { TerminalTarget } from '../types/terminal';
 import { AgentAvatar } from './AgentAvatar';
 import { AgentInstructionsEditor } from './AgentInstructionsEditor';
@@ -22,7 +21,6 @@ interface HomeHeaderProps {
   environmentId?: string;
   terminalTarget?: TerminalTarget;
   refreshKey?: number;
-  jobListCache?: JobListCache;
   viewTitle?: string;
   compactView?: SidebarToolActions['compactView'];
   onOpenTaskList?: () => void;
@@ -48,7 +46,6 @@ export function HomeHeader({
   environmentId,
   terminalTarget,
   refreshKey,
-  jobListCache,
   viewTitle,
   compactView,
   onOpenTaskList,
@@ -57,8 +54,6 @@ export function HomeHeader({
   const canReadConfig = principal?.permissions.includes('config.read') ?? false;
   const canReadFiles = principal?.permissions.includes('file.read') ?? false;
   const canOpenTerminal = principal?.permissions.includes('terminal.open') ?? false;
-  const setJobListCache = useContext(SidebarContext)?.setJobListCache;
-  const { status: cacheStatus, lastError: cacheError } = jobListCache ?? {};
   const { t } = useTranslation();
   const [userAvatarUrl, setUserAvatarUrl] = useState('');
   const [fileTarget, setFileTarget] = useState<{ path: string; environmentId?: string; jobId?: string }>();
@@ -67,12 +62,6 @@ export function HomeHeader({
   const terminalJobId = terminalTarget?.jobId;
   const isHome = !viewTitle;
   const showUserAvatar = showTitle && isHome && !agentAvatarUrl && canReadConfig;
-
-  useEffect(() => {
-    if (!setJobListCache || !cacheStatus) return;
-    setJobListCache({ status: cacheStatus, lastError: cacheError ?? null });
-    return () => setJobListCache(undefined);
-  }, [setJobListCache, cacheStatus, cacheError]);
 
   useEffect(() => {
     if (!showUserAvatar) {

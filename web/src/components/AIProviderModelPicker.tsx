@@ -43,8 +43,27 @@ export function AIProviderPicker({ aiProviders, ...props }: ChoicePickerProps & 
 }
 
 export function ModelPicker({ models, value, valueLabel, ...props }: ChoicePickerProps & { models: ModelInfoACP[] }) {
+  const { t } = useTranslation();
   const options = modelOptions(models);
   const selectedLabel = modelDisplayName(valueLabel) || options.find(option => option.value === value)?.label || modelDisplayName(value);
+  const hasManusCustomModels = models.some(model => model.group === 'manus_custom');
+  if (hasManusCustomModels) {
+    const modelGroups = new Map(models.map(model => [model.modelId, model.group]));
+    const profileOptions = options.filter(option => modelGroups.get(option.value) !== 'manus_custom');
+    const customOptions = options.filter(option => modelGroups.get(option.value) === 'manus_custom');
+    const leadingOptions: ChoiceOption[] = [];
+    if (props.emptyLabel !== undefined) leadingOptions.push({ value: '', label: props.emptyLabel });
+    if (value && !options.some(option => option.value === value)) {
+      leadingOptions.push({ value, label: selectedLabel || value });
+    }
+    const groups = [
+      ...(leadingOptions.length || profileOptions.length
+        ? [{ id: 'manus-profiles', label: t('chat.manusProfilesGroup'), options: [...leadingOptions, ...profileOptions] }]
+        : []),
+      { id: 'manus-custom', label: t('chat.manusCustomModelsGroup'), options: customOptions },
+    ];
+    return <ChoicePicker {...props} value={value} valueLabel={selectedLabel} leading={<ConfigurationIcon kind="model" />} groups={groups} />;
+  }
   return <ChoicePicker {...props} value={value} valueLabel={selectedLabel} leading={<ConfigurationIcon kind="model" />} options={options} />;
 }
 
@@ -198,9 +217,26 @@ export function ChatModelConfigurationPicker({
     const option = modelRows.find(row => row.value === id);
     return option ? [modelRow(option, id === modelId ? thoughtName : undefined)] : [];
   });
+  const hasManusCustomModels = models.some(model => model.group === 'manus_custom');
+  const modelGroups = hasManusCustomModels ? new Map(models.map(model => [model.modelId, model.group])) : undefined;
+  const manusModelGroups = hasManusCustomModels ? (() => {
+    const profileModels = modelRows
+      .filter(option => modelGroups?.get(option.value) !== 'manus_custom')
+      .map(option => modelRow(option, option.description));
+    if (defaultOption) {
+      profileModels.unshift({ value: defaultOption.value, label: t('common.default'), description: t('chat.followProvider') });
+    }
+    const customModels = modelRows
+      .filter(option => modelGroups?.get(option.value) === 'manus_custom')
+      .map(option => modelRow(option, option.description));
+    return [
+      ...(profileModels.length ? [{ id: 'manus-profiles', label: t('chat.manusProfilesGroup'), options: profileModels }] : []),
+      { id: 'manus-custom', label: t('chat.manusCustomModelsGroup'), options: customModels },
+    ];
+  })() : undefined;
   const groups = active?.id === 'model' ? [
     ...(favoriteModels.length ? [{ id: 'favorites', label: t('chat.favoriteModels'), options: favoriteModels }] : []),
-    { id: 'models', label: t('chat.allModels'), options: allModels },
+    ...(manusModelGroups ?? [{ id: 'models', label: t('chat.allModels'), options: allModels }]),
   ] : active && !active.loading ? [{ id: active.id, options: active.options }] : [];
 
   return (

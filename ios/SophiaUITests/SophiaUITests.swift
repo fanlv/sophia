@@ -126,6 +126,8 @@ final class SophiaUITests: XCTestCase {
         connectionStatus.tap()
         XCTAssertTrue(app.navigationBars["连接状态"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["连接正常"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["connection-server-build-time"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["connection-build-commit-time"].exists)
     }
 
     func testComposerOpensMachineResourcesSheet() {
@@ -499,12 +501,14 @@ final class SophiaUITests: XCTestCase {
         let composerCard = app.descendants(matching: .any)["group-chat-composer-card"].firstMatch
         let composer = app.textViews["group-chat-composer"]
         let runningSession = app.buttons["running-chat-session-session-30"]
+        let buildTime = sidebar.descendants(matching: .any)["sidebar-server-build-time"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         // Match the simulated display to the app before comparing element frames.
         XCUIDevice.shared.orientation = .landscapeLeft
         if toggle.label == "展开侧栏" { toggle.tap() }
         XCTAssertTrue(runningSession.waitForExistence(timeout: 5))
+        XCTAssertTrue(buildTime.exists)
         let expandedSidebarWidth = sidebar.frame.width
         XCTAssertEqual(timeline.frame.minX, sidebar.frame.maxX, accuracy: 1)
         XCTAssertEqual(composerCard.frame.minX - timeline.frame.minX, 9, accuracy: 1)
@@ -519,6 +523,7 @@ final class SophiaUITests: XCTestCase {
         composer.typeText("iPad draft")
         toggle.tap()
         XCTAssertTrue(runningSession.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(buildTime.exists)
         XCTAssertLessThan(sidebar.frame.width, expandedSidebarWidth)
         XCTAssertEqual(composerCard.frame.minX - timeline.frame.minX, 9, accuracy: 1)
         XCTAssertEqual(app.frame.maxX - composerCard.frame.maxX, 9, accuracy: 1)

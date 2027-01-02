@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
@@ -114,17 +115,24 @@ func (h *Handler) setACPConfigForSession(ctx context.Context, req *model.SetACPC
 		return nil, fmt.Errorf("invalid target %q", req.Target)
 	}
 	state, err := h.acpAIProviderService.SetConfig(ctx, ss, s.AgentID, s.JobID, s.ID, binding.RuntimeKey, s.Workdir, req.Target, value)
-	if err != nil {
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		effectiveModelID := modelID
+		cacheModelID := effectiveModelID
+		if model.IsManusRuntimeKey(binding.RuntimeKey) {
+			cacheModelID = model.ManusACPModelID(effectiveModelID)
+			if cacheModelID == "" && req.Target == model.ACPConfigTargetThoughtLevel && state.Models != nil {
+				cacheModelID = state.Models.CurrentModelId
+			}
+		} else if req.Target == model.ACPConfigTargetThoughtLevel && state.Models != nil {
+			cacheModelID = state.Models.CurrentModelId
+		}
+		if environmentID == model.LocalEnvironmentID {
+			probe.CacheACPConfigState(binding.RuntimeKey, req.Target, cacheModelID, req.Mode, req.ThoughtLevel, state)
+		}
+		return h.decorateManusACPConfigState(ctx, environmentID, binding.RuntimeKey, effectiveModelID, state), nil
 	}
-	if req.Target == model.ACPConfigTargetThoughtLevel && state.Models != nil {
-		modelID = state.Models.CurrentModelId
-	}
-	if environmentID == model.LocalEnvironmentID {
-		probe.CacheACPConfigState(binding.RuntimeKey, req.Target, modelID, req.Mode, req.ThoughtLevel, state)
-	}
-	return state, nil
-}
 
 // setACPConfigPreview runs a Home (session-less) cache selection. Cache hits
 // return immediately and refresh asynchronously; misses probe synchronously.
@@ -166,17 +174,60 @@ func (h *Handler) setACPConfigPreview(ctx context.Context, req *model.SetACPConf
 		return nil, err
 	}
 	sel := probe.PreviewSelection{
-		Model:        req.Model,
-		Mode:         req.Mode,
-		ThoughtLevel: req.ThoughtLevel,
+			Model:        req.Model,
+			Mode:         req.Mode,
+			ThoughtLevel: req.ThoughtLevel,
+		}
+		if model.IsManusRuntimeKey(binding.RuntimeKey) {
+			if err := model.ValidateManusModelID(req.Model); err != nil {
+				releaseExecution()
+				return nil, err
+			}
+			sel.Model = model.ManusACPModelID(req.Model)
+		}
+		switch req.Target {
+		case model.ACPConfigTargetModel:
+			sel.Target = probe.PreviewTargetModel
+		case model.ACPConfigTargetMode:
+			sel.Target = probe.PreviewTargetMode
+		case model.ACPConfigTargetThoughtLevel:
+			sel.Target = probe.PreviewTargetThoughtLevel
+		}
+		state, err := probe.PreviewSetConfig(ctx, h.rootCtx, binding.RuntimeKey, sel, releaseExecution)
+		if err != nil {
+			return nil, err
+		}
+		return h.decorateManusACPConfigState(ctx, model.LocalEnvironmentID, binding.RuntimeKey, req.Model, state), nil
 	}
-	switch req.Target {
-	case model.ACPConfigTargetModel:
-		sel.Target = probe.PreviewTargetModel
-	case model.ACPConfigTargetMode:
-		sel.Target = probe.PreviewTargetMode
-	case model.ACPConfigTargetThoughtLevel:
-		sel.Target = probe.PreviewTargetThoughtLevel
+
+func (h *Handler) cachedManusModels(ctx context.Context, environmentID string) []model.ManusModelCandidate {
+	if id := model.ExecutionEnvironmentID(environmentID); id != model.LocalEnvironmentID {
+		if h.environments == nil {
+			return nil
+		}
+		var info model.AIProviderAccountResponse
+		if err := h.environments.Call(ctx, id, daemon.Request{
+			Operation: daemon.OpProviderSettings,
+			Provider:  "manus",
+			Query:     "account-info",
+		}, &info); err != nil {
+			return nil
+		}
+		return info.ManusModels
 	}
-	return probe.PreviewSetConfig(ctx, h.rootCtx, binding.RuntimeKey, sel, releaseExecution)
+	return h.aiProviderAccounts.CachedManusModels()
+}
+
+func (h *Handler) decorateManusACPConfigState(
+	ctx context.Context, environmentID, runtimeKey, effectiveModelID string, state *model.ACPConfigState,
+) *model.ACPConfigState {
+	if state == nil || state.Models == nil || !model.IsManusRuntimeKey(runtimeKey) {
+		return state
+	}
+	out := *state
+	out.Models = model.MergeManusModels(state.Models, h.cachedManusModels(ctx, environmentID))
+	if model.IsManusCustomModel(effectiveModelID) {
+		out.Models.CurrentModelId = strings.TrimSpace(effectiveModelID)
+	}
+	return &out
 }

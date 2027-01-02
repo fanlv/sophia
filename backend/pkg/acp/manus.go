@@ -12,7 +12,12 @@ import (
 )
 
 // ManusTaskMeta identifies the negotiated Manus prompt and result extension.
-const ManusTaskMeta = "io.github.fanlv.manus-acp/task"
+const (
+	ManusTaskMeta = "io.github.fanlv.manus-acp/task"
+	// ManusModelSelectionMeta identifies manus-acp support for per-turn
+	// mainModelId / subModelId selection carried inside ManusTaskMeta.
+	ManusModelSelectionMeta = "io.github.fanlv.manus-acp/modelSelection"
+)
 
 // Keep the original RPC error available to callers while surfacing the
 // adapter's recovery instructions without the JSON-RPC envelope.
@@ -62,6 +67,8 @@ type ManusTurn struct {
 	ProjectID   string                             `json:"projectId,omitempty"`
 	Interactive bool                               `json:"interactive"`
 	Outputs     []string                           `json:"outputs,omitempty"`
+	MainModelID string                             `json:"mainModelId,omitempty"`
+	SubModelID  string                             `json:"subModelId,omitempty"`
 	Plan        func([]model.ManusPlanEntry) error `json:"-"`
 	Confirm     ManusConfirmationHandler           `json:"-"`
 }

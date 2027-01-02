@@ -539,6 +539,19 @@ private struct AgentEditorView: View {
     }
     private var canSelectAIProviderDefaults: Bool { model.can("ai-provider.read") && !availableProviders.isEmpty }
     private var availableModels: [AIProviderModel] { selectedAIProvider?.models?.availableModels ?? [] }
+    private var agentModelSections: [SophiaChoiceSheet.Section] {
+        let defaultOption = SophiaChoice(id: "", title: "使用 AI 提供商默认")
+        let mapped = availableModels.map(SophiaChoice.composerModel)
+        if mapped.contains(where: { $0.group == "manus_custom" }) {
+            let profiles = [defaultOption] + mapped.filter { $0.group != "manus_custom" }
+            let custom = mapped.filter { $0.group == "manus_custom" }
+            return [
+                .init(title: "Manus 档位（自动路由）", choices: profiles),
+                .init(title: "Manus 指定模型", choices: custom),
+            ]
+        }
+        return [.init(title: nil, choices: [defaultOption] + mapped)]
+    }
     private var thoughtLevelModelID: String {
         if !defaultModelID.isEmpty { return defaultModelID }
         return selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId ?? ""
@@ -983,8 +996,7 @@ private struct AgentEditorView: View {
         case .model:
             SophiaChoiceSheet(
                 title: "选择默认模型",
-                choices: [SophiaChoice(id: "", title: "使用 AI 提供商默认")]
-                    + availableModels.map(SophiaChoice.composerModel),
+                sections: agentModelSections,
                 selection: Binding(
                     get: { defaultModelID },
                     set: { selection in

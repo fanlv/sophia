@@ -164,6 +164,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var groupChatReset: UInt64 = 0
     @Published private(set) var sessionFavorites = SessionFavoritesState()
     @Published private var codexAccountGenerations: [String: UInt64] = [:]
+    @Published private var manusUsageGenerations: [String: UInt64] = [:]
     @Published private(set) var selectedAgentID: String?
     @Published private(set) var hideScheduledJobs: Bool
     @Published private(set) var usesCompactHomeMessages: Bool
@@ -1437,6 +1438,17 @@ final class AppModel: ObservableObject {
         if id == "local" {
             AIProviderUsageSummaryStore.shared.invalidateCodex(namespace: serverAddress)
         }
+    }
+
+    func manusUsageGeneration(in environmentID: String?) -> UInt64 {
+        manusUsageGenerations[environmentID ?? "local", default: 0]
+    }
+
+    func manusUsageDidChange(in environmentID: String?) {
+        let id = environmentID ?? "local"
+        manusUsageGenerations[id, default: 0] &+= 1
+        let namespace = id == "local" ? serverAddress : "\(serverAddress)#\(id)"
+        AIProviderUsageSummaryStore.shared.invalidateManus(namespace: namespace)
     }
 
     func managedAIProviderCatalogItems(environmentID: String? = nil) async throws -> [AIProviderCatalogItem] {
@@ -3127,8 +3139,8 @@ final class AppModel: ObservableObject {
         health = HealthResponse(
             status: "ok",
             time: nil,
-            buildTime: "UI Test",
-            buildCommitTime: nil,
+            buildTime: "2026-12-27T16:42:26Z",
+            buildCommitTime: "2026-12-27T16:39:06Z",
             instanceId: "ios-e2e",
             authState: "ready",
             authError: nil

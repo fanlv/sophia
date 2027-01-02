@@ -28,7 +28,6 @@ export function AgentViewHeader({ viewTitle, agent, agents, refreshKey, onSelect
         workdir={agent?.workdir}
         environmentId={agent?.environmentId}
         terminalTarget={agent?.workdir ? { agentId: agent.id } : undefined}
-        jobListCache={canReadJobs ? taskList.cache : undefined}
         onOpenTaskList={canReadJobs ? taskList.open : undefined}
       />
       {taskList.isOpen && (

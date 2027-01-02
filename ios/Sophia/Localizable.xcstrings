@@ -1200,6 +1200,11 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in to manus.im in a private/incognito window, switch to the Manus team workspace, open DevTools → Application → Cookies, copy the session_id value, and close the window without signing out. Each token lasts about 90 days unless revoked by sign-out or account switch." } }
       }
     },
+    "当前用户消耗" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Current user spend" } }
+      }
+    },
     "当前用户消耗 · %@" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Current user spend · %@" } }
@@ -1253,6 +1258,26 @@
     "已获取 %d 个候选模型，点击模型 ID 可复制。" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Loaded %d candidate models. Tap a model ID to copy." } }
+      }
+    },
+    "已缓存 %d 个候选模型，可在对话模型配置中选择，点击模型 ID 可复制。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cached %d candidate models for the chat model picker. Tap a model ID to copy." } }
+      }
+    },
+    "上次更新 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Updated %@" } }
+      }
+    },
+    "Manus 档位（自动路由）" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manus profiles (auto-routed)" } }
+      }
+    },
+    "Manus 指定模型" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manus custom models" } }
       }
     },
     "当前账号暂无可选模型。" : {

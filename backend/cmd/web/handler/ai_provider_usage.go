@@ -89,8 +89,15 @@ func (h *Handler) AIProviderUsage(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 		c.JSON(http.StatusOK, model.AIProviderUsageResponse{Code: 0, Type: typ, CodeBuddy: u})
+	case "manus":
+		u, err := h.usageService.ManusUsage(ctx)
+		if err != nil {
+			httputil.InternalErrorLog(ctx, c, "[AI Provider.usage] manus", err)
+			return
+		}
+		c.JSON(http.StatusOK, model.AIProviderUsageResponse{Code: 0, Type: typ, Manus: u})
 	default:
-		httputil.BadRequest(c, fmt.Sprintf("invalid type %q (want codex|claude|antigravity|kimi|qoder|cursor|codebuddy)", typ))
+		httputil.BadRequest(c, fmt.Sprintf("invalid type %q (want codex|claude|antigravity|kimi|qoder|cursor|codebuddy|manus)", typ))
 	}
 }
 

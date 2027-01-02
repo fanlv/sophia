@@ -36,6 +36,7 @@ struct AIProviderAccountsView: View {
     @State private var loadError = ""
     @State private var usageError = ""
     @State private var manusModels: [AIProviderAccountModelsSnapshot.ModelCandidate]?
+    @State private var manusModelsCheckedAt: Int64 = 0
     @State private var manusModelsError = ""
     @State private var copiedModelID = ""
     @State private var filter = ""
@@ -83,6 +84,7 @@ struct AIProviderAccountsView: View {
             usage = nil
             usageAccount = nil
             manusModels = nil
+            manusModelsCheckedAt = 0
             manusModelsError = ""
             copiedModelID = ""
             secret = ""
@@ -497,12 +499,23 @@ struct AIProviderAccountsView: View {
         let jwtConfigured = snapshot.sessionJwtConfigured == true
         let loaded = manusModels
         let hasModels = (loaded?.isEmpty == false)
-        let subtitle: String = if !jwtConfigured {
+        let updatedText: String? = manusModelsCheckedAt > 0
+            ? AppLanguage.localizedFormat(
+                "上次更新 %@",
+                Date(timeIntervalSince1970: Double(manusModelsCheckedAt) / 1000.0).formatted(date: .abbreviated, time: .shortened)
+            )
+            : nil
+        let subtitle: String = if let loaded {
+            if loaded.isEmpty {
+                "当前账号暂无可选模型。".localizedForApp
+            } else {
+                [
+                    AppLanguage.localizedFormat("已缓存 %d 个候选模型，可在对话模型配置中选择，点击模型 ID 可复制。", loaded.count),
+                    updatedText,
+                ].compactMap { $0 }.joined(separator: " · ")
+            }
+        } else if !jwtConfigured {
             "配置会话 JWT 后，可获取当前账号可用的 Manus 模型列表。".localizedForApp
-        } else if let loaded {
-            loaded.isEmpty
-                ? "当前账号暂无可选模型。".localizedForApp
-                : AppLanguage.localizedFormat("已获取 %d 个候选模型，点击模型 ID 可复制。", loaded.count)
         } else {
             "通过已保存的会话 JWT 获取当前账号可选的主模型与子模型列表。".localizedForApp
         }
@@ -1108,11 +1121,22 @@ struct AIProviderAccountsView: View {
                 usage = nil
                 usageAccount = nil
                 usageError = ""
-                manusModels = nil
                 manusModelsError = ""
                 copiedModelID = ""
                 didSaveManusKey = false
                 didSaveManusJwt = false
+            }
+            if isManus {
+                if let checkedAt = next.manusModelsCheckedAt, checkedAt > 0 {
+                    manusModels = next.manusModels ?? []
+                    manusModelsCheckedAt = checkedAt
+                } else if let cached = next.manusModels, !cached.isEmpty {
+                    manusModels = cached
+                    manusModelsCheckedAt = 0
+                } else {
+                    manusModels = nil
+                    manusModelsCheckedAt = 0
+                }
             }
             snapshot = next
             region = next.region ?? provider.regions?.first ?? ""
@@ -1162,7 +1186,6 @@ struct AIProviderAccountsView: View {
     private func loadManusModels() async {
         guard !pending else { return }
         pending = true
-        manusModels = nil
         manusModelsError = ""
         defer { pending = false }
         let generation = model.currentConnectionGeneration
@@ -1170,9 +1193,11 @@ struct AIProviderAccountsView: View {
             let next = try await model.apiClient().forAIProviderSettings(in: environment?.id).aiProviderAccountModels(provider: provider.id)
             guard generation == model.currentConnectionGeneration else { return }
             manusModels = next.models
+            manusModelsCheckedAt = next.checkedAt
+            await onChanged()
+            await model.refreshAIProviderCatalog()
         } catch {
             guard generation == model.currentConnectionGeneration else { return }
-            manusModels = nil
             manusModelsError = aiProviderSettingsErrorDetail(error)
         }
     }
@@ -1196,7 +1221,6 @@ struct AIProviderAccountsView: View {
             usage = nil
             usageAccount = nil
             usageError = ""
-            manusModels = nil
             manusModelsError = ""
             copiedModelID = ""
             if action == "save_session_jwt" || action == "clear_session_jwt" {
@@ -1208,6 +1232,9 @@ struct AIProviderAccountsView: View {
             guard generation == model.currentConnectionGeneration else { return }
             didSaveManusKey = isManus && action == "save_credential" && loadError.isEmpty && self.snapshot?.configured == true
             didSaveManusJwt = isManus && action == "save_session_jwt" && loadError.isEmpty && self.snapshot?.sessionJwtConfigured == true
+            if isManus && (action == "save_session_jwt" || action == "clear_session_jwt") {
+                model.manusUsageDidChange(in: environment?.id)
+            }
             await onChanged()
             let deletedActiveProfile = action == "delete" && provider.profiles == "isolated" && account == snapshot.activeId
             let changedRuntimeKey = provider.hasRuntime && provider.credentialKind == "api_key"

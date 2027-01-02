@@ -1,18 +1,27 @@
-.connection-indicator svg {
-  color: var(--success);
+:is(.connection-indicator, .connection-dialog-status) {
+  --connection-color: var(--success);
+  --connection-background: var(--success-soft);
+}
+
+:is(.connection-indicator, .connection-dialog-status)[data-state='connecting'] {
+  --connection-color: var(--connecting);
+  --connection-background: var(--connecting-soft);
+}
+
+:is(.connection-indicator, .connection-dialog-status)[data-state='failed'] {
+  --connection-color: var(--danger);
+  --connection-background: var(--danger-soft);
+}
+
+.connection-indicator svg,
+.connection-dialog-status svg {
+  flex: none;
+  color: var(--connection-color);
   transition: color var(--motion-base) var(--ease-out);
 }
 
-.connection-indicator circle {
+:is(.connection-indicator, .connection-dialog-status) circle {
   transition: stroke-opacity var(--motion-base) var(--ease-out);
-}
-
-.connection-indicator[data-state='connecting'] svg {
-  color: var(--connecting);
-}
-
-.connection-indicator[data-state='failed'] svg {
-  color: var(--danger);
 }
 
 .connection-indicator-arc {
@@ -57,7 +66,7 @@
 
 .connection-dialog h2 {
   margin: 0;
-  padding: 12px 18px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--border);
   font-size: var(--text-heading);
 }
@@ -65,26 +74,78 @@
 .connection-dialog-content {
   min-height: 0;
   overflow: auto;
-  padding: 14px 18px;
+  padding: 14px 20px;
   font-size: var(--text-control);
 }
 
-.connection-dialog p,
+.connection-dialog-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--connection-background);
+  color: var(--connection-color);
+  font-weight: 600;
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out);
+}
+
+.connection-dialog-details {
+  margin: 7px 0 0;
+}
+
+.connection-dialog-details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 9px 0;
+}
+
+.connection-dialog-details > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.connection-dialog-details dt {
+  color: var(--muted);
+}
+
+.connection-dialog-details dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.connection-dialog-time {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 340px) {
+  .connection-dialog-details > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .connection-dialog-details dd {
+    text-align: start;
+  }
+}
+
+.connection-dialog-error,
+.connection-dialog pre[role='alert'] {
+  margin-top: 12px;
+}
+
+.connection-dialog-error h3 {
+  margin: 0 0 6px;
+  color: var(--danger);
+  font-size: var(--text-control);
+}
+
 .connection-dialog pre {
   margin: 0;
-}
-
-.connection-dialog p + pre {
-  margin-block-start: 8px;
-}
-
-.connection-dialog h3 {
-  margin: 14px 0 6px;
-  font-size: var(--text-control);
-}
-
-.connection-dialog pre {
   padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
   background: var(--canvas);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -95,13 +156,13 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 18px;
+  padding: 8px 20px;
   border-top: 1px solid var(--border);
 }
 
 .connection-dialog footer button {
-  min-height: var(--inline-control-height);
-  padding: 3px 8px;
+  min-height: max(40px, var(--inline-control-height));
+  padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface);

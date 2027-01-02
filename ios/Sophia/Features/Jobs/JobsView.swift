@@ -1908,20 +1908,7 @@ private struct DashboardConnectionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     statusCard
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("服务地址")
-                            .font(.sophia(.detail, weight: .semibold))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                        Text(model.serverAddress)
-                            .font(.sophia(.detail, design: .monospaced))
-                            .foregroundStyle(SophiaTheme.primaryText)
-                            .textSelection(.enabled)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(SophiaTheme.divider))
+                    connectionDetails
 
                     if let failure = model.connectionState.lastFailureMessage, !failure.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
@@ -1957,6 +1944,43 @@ private struct DashboardConnectionView: View {
         .onReceive(model.syncTimestamps) { lastSync = $0 }
     }
 
+    private var connectionDetails: some View {
+        let date = lastSync ?? model.connectionState.lastSuccessfulSyncAt
+        return VStack(spacing: 0) {
+            connectionDetail(
+                "最后成功同步",
+                value: date?.formatted(date: .abbreviated, time: .shortened) ?? "尚未同步".localizedForApp
+            )
+            Divider().overlay(SophiaTheme.divider)
+            connectionDetail("服务端编译时间", value: model.health?.formattedBuildTime ?? "未知".localizedForApp)
+                .accessibilityIdentifier("connection-server-build-time")
+            Divider().overlay(SophiaTheme.divider)
+            connectionDetail("代码提交时间", value: model.health?.formattedBuildCommitTime ?? "未知".localizedForApp)
+                .accessibilityIdentifier("connection-build-commit-time")
+            Divider().overlay(SophiaTheme.divider)
+            connectionDetail("服务地址", value: model.serverAddress)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .background(SophiaTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(SophiaTheme.divider))
+    }
+
+    private func connectionDetail(_ title: LocalizedStringKey, value: String) -> some View {
+        LabeledContent(title) {
+            Text(verbatim: value)
+                .foregroundStyle(SophiaTheme.primaryText)
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .font(.sophia(.detail))
+        .foregroundStyle(SophiaTheme.secondaryText)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+    }
+
     private var statusCard: some View {
         let state = model.connectionState
         let status = DashboardConnectionStatus(state: state, isRefreshing: model.isRefreshing)
@@ -1970,11 +1994,6 @@ private struct DashboardConnectionView: View {
                 Text(status.cacheLabel)
                     .font(.sophia(.detail))
                     .foregroundStyle(SophiaTheme.secondaryText)
-                if let date = lastSync ?? state.lastSuccessfulSyncAt {
-                    Text("\("最后成功同步".localizedForApp) · \(date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.sophia(.detail))
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                }
             }
         }
         .padding(16)

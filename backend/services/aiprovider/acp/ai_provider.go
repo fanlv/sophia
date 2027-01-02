@@ -1228,8 +1228,9 @@ func (a *ACPAIProvider) Run(
 		}
 	}
 	promptStartedAt = time.Now()
-	promptResult, err := slot.SendPromptWithOptions(runCtx, prompt, handoff.Manus, files...)
-	promptFinishedAt = time.Now()
+		manusTurn := a.manusTurnForPrompt(handoff.Manus)
+		promptResult, err := slot.SendPromptWithOptions(runCtx, prompt, manusTurn, files...)
+		promptFinishedAt = time.Now()
 	output := conn.TakePromptOutput(acpSession, handlerGen)
 	cost = output.Cost
 	if len(output.Links) > 0 && runCtx.Err() == nil {
@@ -1791,12 +1792,18 @@ func (a *ACPAIProvider) setLiveConfig(ctx context.Context, set func(context.Cont
 // re-attempt instead of being short-circuited by the equality check.
 func (a *ACPAIProvider) UpdateACPModelID(ctx context.Context, modelID string) error {
 	a.mu.RLock()
-	skip := modelID == a.currentModelID
+	conn := a.conn
+	current := a.currentModelID
 	a.mu.RUnlock()
-	if skip {
+
+	acpModelID, err := a.resolveACPModelID(conn, modelID)
+	if err != nil {
+		return err
+	}
+	if acpModelID == current {
 		return nil
 	}
-	_, err := a.setModel(ctx, modelID)
+	_, err = a.setModel(ctx, modelID)
 	return err
 }
 
@@ -1814,9 +1821,13 @@ func (a *ACPAIProvider) setModel(ctx context.Context, modelID string) (*pkgacp.S
 	if conn == nil {
 		return nil, fmt.Errorf("set model: no active conn")
 	}
-	resp, err := conn.SetSessionModel(ctx, acpSession, modelID)
+	acpModelID, err := a.resolveACPModelID(conn, modelID)
 	if err != nil {
-		return nil, fmt.Errorf("set model failed: acpSession=%s model=%s: %w", acpSession, modelID, err)
+		return nil, err
+	}
+	resp, err := conn.SetSessionModel(ctx, acpSession, acpModelID)
+	if err != nil {
+		return nil, fmt.Errorf("set model failed: acpSession=%s model=%s: %w", acpSession, acpModelID, err)
 	}
 	// A model switch relinks the session's ConfigOptions: the thought_level
 	// selector — and the config id used to drive it — can change or vanish
@@ -1828,7 +1839,7 @@ func (a *ACPAIProvider) setModel(ctx context.Context, modelID string) (*pkgacp.S
 	// newly-linked session instead of short-circuiting on a stale value.
 	newThoughtLevelConfigID := thoughtLevelConfigIDFromSession(resp)
 	a.mu.Lock()
-	a.currentModelID = modelID
+	a.currentModelID = acpModelID
 	a.thoughtLevelConfigID = newThoughtLevelConfigID
 	a.currentThoughtLevel = ""
 	// The relinked response usually re-advertises the mode config option too;
@@ -1840,8 +1851,38 @@ func (a *ACPAIProvider) setModel(ctx context.Context, modelID string) (*pkgacp.S
 		a.modeConfigID = newModeConfigID
 	}
 	a.mu.Unlock()
-	logger.Debugf(ctx, "[acp] set model: acpSession=%s model=%s prev=%s thoughtLevelConfigID=%s", acpSession, modelID, old, newThoughtLevelConfigID)
+	logger.Debugf(ctx, "[acp] set model: acpSession=%s model=%s acpModel=%s prev=%s thoughtLevelConfigID=%s", acpSession, modelID, acpModelID, old, newThoughtLevelConfigID)
 	return resp, nil
+}
+
+func (a *ACPAIProvider) resolveACPModelID(conn *pkgacp.Conn, modelID string) (string, error) {
+	if !model.IsManusRuntimeKey(a.aiProviderType) {
+		return modelID, nil
+	}
+	if err := model.ValidateManusModelID(modelID); err != nil {
+		return "", err
+	}
+	if model.IsManusCustomModel(modelID) && conn != nil &&
+		(!conn.SupportsPromptExtension(pkgacp.ManusTaskMeta) || !conn.SupportsPromptExtension(pkgacp.ManusModelSelectionMeta)) {
+		return "", errors.New("upgrade manus-acp on this execution environment to select a custom Manus model")
+	}
+	return model.ManusACPModelID(modelID), nil
+}
+
+func (a *ACPAIProvider) manusTurnForPrompt(base *pkgacp.ManusTurn) *pkgacp.ManusTurn {
+	if !model.IsManusRuntimeKey(a.aiProviderType) {
+		return base
+	}
+	modelID, _, _ := a.persistedConfig()
+	if !model.IsManusCustomModel(modelID) {
+		return base
+	}
+	var turn pkgacp.ManusTurn
+	if base != nil {
+		turn = *base
+	}
+	turn.MainModelID = strings.TrimSpace(modelID)
+	return &turn
 }
 
 // UpdateACPMode is the mode counterpart to UpdateACPModelID with the

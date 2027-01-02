@@ -38,6 +38,7 @@ export interface DailyStatsEntry {
 export interface JobListCache {
   status: 'empty' | 'syncing' | 'current' | 'stale';
   lastError: string | null;
+  lastSuccessfulSyncAt: number | null;
 }
 
 interface UseJobListOptions {
@@ -132,7 +133,7 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [dailyStats, setDailyStats] = useState<Record<string, DailyStatsEntry>>({});
-  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<{ url: string; syncedAt: number } | null>(null);
   const [syncFailure, setSyncFailure] = useState<{ url: string; detail: string } | null>(null);
 
   // Refs so async callers always see the latest values without retriggering.
@@ -197,7 +198,11 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         if (response.status === 304) {
           // A conditional response confirms the in-memory snapshot is current.
-          if (headers['If-None-Match']) setSyncFailure(null);
+          if (headers['If-None-Match']) {
+            const syncedAt = Date.now();
+            setSnapshot(previous => previous?.url === url ? { url, syncedAt } : previous);
+            setSyncFailure(null);
+          }
           return;
         }
         if (!response.ok) {
@@ -217,7 +222,7 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
 
         if (!cursor) {
           firstPageEtagRef.current = response.headers.get('ETag') || '';
-          setSnapshotUrl(url);
+          setSnapshot({ url, syncedAt: Date.now() });
           setSyncFailure(null);
         }
 
@@ -418,11 +423,12 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
   }, [fetchPage, pollIntervalMs, activePollIntervalMs, refetchOnFocus, disabled]);
 
   const firstPageUrl = buildUrl('');
+  const lastSuccessfulSyncAt = snapshot?.url === firstPageUrl ? snapshot.syncedAt : null;
   const lastError = syncFailure?.url === firstPageUrl ? syncFailure.detail : null;
   let cacheStatus: JobListCache['status'] = 'empty';
   if (!disabled && isLoading) {
     cacheStatus = 'syncing';
-  } else if (snapshotUrl === firstPageUrl) {
+  } else if (lastSuccessfulSyncAt !== null) {
     cacheStatus = disabled || lastError ? 'stale' : 'current';
   }
 
@@ -431,7 +437,7 @@ export function useJobList(options: UseJobListOptions = {}): UseJobListReturn {
     hasMore,
     isLoading,
     isLoadingMore,
-    cache: { status: cacheStatus, lastError },
+    cache: { status: cacheStatus, lastError, lastSuccessfulSyncAt },
     loadMore,
     refresh,
     removeJob,

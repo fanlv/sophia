@@ -423,7 +423,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		scheduleDefinitions:   scheduleDefinitions,
 		usageStats:            usageStats,
 		systemStats:           systemstats.NewService(ctx, ""),
-		usageService:          usage.NewService(proxySvc.ProviderEnv(model.ProxyUsage, accountService.Environment), aiProviderCatalog),
+		usageService:          usage.NewService(proxySvc.ProviderEnv(model.ProxyUsage, accountService.Environment), aiProviderCatalog, accountService),
 		aiProviderVersions:    aiProviderversion.NewService(aiProviderCatalog, proxySvc.ProviderEnv(model.ProxyRelease, accountService.Environment)),
 		acpProbeCache:         acpProbeCache,
 		skillsService:         skillsSvc,

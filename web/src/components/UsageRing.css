@@ -200,13 +200,30 @@
   margin-bottom: 2px;
 }
 
+.usage-tip-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.usage-tip-kv strong {
+  font-weight: 650;
+}
+
+.usage-tip-meta {
+  margin-top: 2px;
+  opacity: 0.78;
+}
+
 @media (pointer: coarse) {
   .usage-tip-anchor:has(.usage-ring) {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .ai-provider-usage-inline .usage-tip-anchor:has(.usage-quota-bar) {
+  .ai-provider-usage-inline .usage-tip-anchor:has(.usage-quota-bar),
+  .ai-provider-usage-inline .usage-tip-anchor:has(.usage-manus-spend) {
     min-height: 44px;
   }
 }

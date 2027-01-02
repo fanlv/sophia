@@ -4,6 +4,8 @@ import {
   aiProviderUsageProvider,
   CODEX_ACCOUNT_CHANGED_EVENT,
   codexAccountStorageKey,
+  MANUS_USAGE_CHANGED_EVENT,
+  manusUsageStorageKey,
   fetchAIProviderUsage,
   formatQuotaDate,
   formatResetAt,
@@ -19,6 +21,7 @@ import {
   type QoderUsage,
   type CursorUsage,
   type CodeBuddyUsage,
+  type ManusUsage,
   type UsageWindow,
 } from '../utils/aiProviderUsage';
 import { CodexAccountSwitcher } from './CodexAccountSwitcher';
@@ -56,6 +59,15 @@ function formatCNY(n: number): string {
     : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function formatUSD(n: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+}
+
 function CodeBuddyBalance({ usage }: { usage: CodeBuddyUsage }) {
   const { t, i18n } = useTranslation();
   const used = usage.cost != null ? `¥${formatCNY(usage.cost)}` : usage.cost_text?.trim();
@@ -72,6 +84,44 @@ function CodeBuddyBalance({ usage }: { usage: CodeBuddyUsage }) {
       <span className="usage-balance" data-testid="codebuddy-usage">
         <UsageBar label={t('aiProviderUsage.monthToDate')} value={[amount, percent].filter(Boolean).join(' · ')}
           percent={usage.used_percent ?? undefined} />
+      </span>
+    </HoverTip>
+  );
+}
+
+function ManusSpendSummary({ usage }: { usage: ManusUsage }) {
+  const { t } = useTranslation();
+  const cost = usage.internal_cost;
+  if (!cost) return null;
+  const monthValue = cost.month_cost_usd != null ? formatUSD(cost.month_cost_usd) : '—';
+  const items = [
+    { key: 'day', label: t('aiProviderUsage.manusToday'), value: cost.day_cost_usd },
+    { key: 'week', label: t('aiProviderUsage.manusThisWeek'), value: cost.week_cost_usd },
+    { key: 'month', label: t('aiProviderUsage.manusThisMonth'), value: cost.month_cost_usd },
+  ];
+  return (
+    <HoverTip
+      ariaLabel={`${t('aiProviderUsage.manusThisMonth')} ${monthValue}`}
+      tip={
+        <>
+          <span className="usage-tip-line usage-tip-head">
+            {cost.month
+              ? t('aiProviderUsage.manusSpendTitle', { month: cost.month })
+              : t('aiProviderUsage.manusSpendHeading')}
+          </span>
+          {items.map((item) => (
+            <span key={item.key} className="usage-tip-line usage-tip-kv">
+              <span>{item.label}</span>
+              <strong>{item.value != null ? formatUSD(item.value) : t('aiProviderUsage.manusNoData')}</strong>
+            </span>
+          ))}
+          {usage.email && <span className="usage-tip-line usage-tip-meta">{usage.email}</span>}
+        </>
+      }
+    >
+      <span className="usage-manus-spend" data-testid="manus-usage">
+        <span className="usage-manus-label">{t('aiProviderUsage.manusThisMonth')}</span>
+        <strong className="usage-manus-value">{monthValue}</strong>
       </span>
     </HoverTip>
   );
@@ -229,6 +279,9 @@ function AIProviderQuotaCard({ provider, environmentId, environmentName, refresh
   const [codebuddy, setCodebuddy] = useState<CodeBuddyUsage | null>(
     () => local ? getCachedUsage('codebuddy') as CodeBuddyUsage | null : null,
   );
+  const [manus, setManus] = useState<ManusUsage | null>(
+    () => local ? getCachedUsage('manus') as ManusUsage | null : null,
+  );
 
   const load = useCallback((p: AIProviderUsageProvider) => {
     requestRef.current?.abort();
@@ -248,6 +301,7 @@ function AIProviderQuotaCard({ provider, environmentId, environmentName, refresh
         else if (p === 'qoder') setQoder(data.qoder ?? null);
         else if (p === 'cursor') setCursor(data.cursor ?? null);
         else if (p === 'codebuddy') setCodebuddy(data.codebuddy ?? null);
+        else if (p === 'manus') setManus(data.manus ?? null);
       })
       .catch((reason: unknown) => {
         if (signal.aborted) return;
@@ -281,6 +335,22 @@ function AIProviderQuotaCard({ provider, environmentId, environmentName, refresh
     };
   }, [provider, load, environmentId]);
 
+  useEffect(() => {
+    if (provider !== 'manus') return;
+    const refresh = () => { setManus(null); load('manus'); };
+    const onUsageChanged = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === environmentId) refresh();
+    };
+    const storageKey = manusUsageStorageKey(environmentId);
+    const onStorage = (event: StorageEvent) => { if (event.key === storageKey) refresh(); };
+    window.addEventListener(MANUS_USAGE_CHANGED_EVENT, onUsageChanged);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(MANUS_USAGE_CHANGED_EVENT, onUsageChanged);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [provider, load, environmentId]);
+
   const ringTitle = (label: string, w: UsageWindow, withDate?: boolean) => {
     const usage = `${label} · ${t('aiProviderUsage.usedAmount', { amount: `${Math.round(w.used_percent)}%` })}`;
     if (w.reset_at <= 0 && w.reset_after_seconds <= 0) return usage;
@@ -300,9 +370,12 @@ function AIProviderQuotaCard({ provider, environmentId, environmentName, refresh
               ? kimi
               : provider === 'codebuddy'
                 ? codebuddy
-                : cursor;
-  // The optional CodeBuddy dashboard returns no snapshot when it isn't configured.
-  const showsUsage = provider !== 'codebuddy' || codebuddy?.cost != null || !!codebuddy?.cost_text?.trim();
+                : provider === 'manus'
+                  ? manus
+                  : cursor;
+  // Optional quota providers return no snapshot when their credential isn't configured.
+  const showsUsage = (provider !== 'codebuddy' || codebuddy?.cost != null || !!codebuddy?.cost_text?.trim())
+    && (provider !== 'manus' || !!manus?.internal_cost);
   if (!showsUsage && !error) return null;
   const readings = (
     <>
@@ -439,6 +512,8 @@ function AIProviderQuotaCard({ provider, environmentId, environmentName, refresh
         </>
       ) : provider === 'codebuddy' && codebuddy && showsUsage ? (
         <CodeBuddyBalance usage={codebuddy} />
+      ) : provider === 'manus' && manus && showsUsage ? (
+        <ManusSpendSummary usage={manus} />
       ) : provider === 'kimi' && kimi ? (
         <>
           {[kimi.weekly, kimi.five_hour].map((window, index) => {

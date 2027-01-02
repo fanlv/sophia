@@ -191,7 +191,20 @@ export interface CodeBuddyUsage {
   used_percent?: number | null; // 0–100
 }
 
-export type AIProviderUsageProvider = 'codex' | 'claude' | 'antigravity' | 'kimi' | 'qoder' | 'cursor' | 'codebuddy';
+export interface ManusInternalCost {
+  month: string;
+  day_cost_usd?: number;
+  week_cost_usd?: number;
+  month_cost_usd?: number;
+}
+
+export interface ManusUsage {
+  version?: string;
+  email?: string;
+  internal_cost?: ManusInternalCost;
+}
+
+export type AIProviderUsageProvider = 'codex' | 'claude' | 'antigravity' | 'kimi' | 'qoder' | 'cursor' | 'codebuddy' | 'manus';
 
 export const CODEX_ACCOUNT_CHANGED_EVENT = 'quartet:codex-account-changed';
 const CODEX_ACCOUNT_STORAGE_KEY = 'quartet:codex-account-revision';
@@ -215,6 +228,21 @@ export function notifyCodexAccountChanged(environmentId = 'local') {
   }
 }
 
+export const MANUS_USAGE_CHANGED_EVENT = 'quartet:manus-usage-changed';
+const MANUS_USAGE_STORAGE_KEY = 'quartet:manus-usage-revision';
+
+export function manusUsageStorageKey(environmentId: string) {
+  return environmentId === 'local' ? MANUS_USAGE_STORAGE_KEY : `${MANUS_USAGE_STORAGE_KEY}:${environmentId}`;
+}
+
+export function notifyManusUsageChanged(environmentId = 'local') {
+  try {
+    if (environmentId === 'local') localStorage.removeItem(cacheKey('manus'));
+    localStorage.setItem(manusUsageStorageKey(environmentId), `${Date.now()}-${Math.random()}`);
+  } catch { /* Memory-only clients still receive the change event. */ }
+  window.dispatchEvent(new CustomEvent(MANUS_USAGE_CHANGED_EVENT, { detail: environmentId }));
+}
+
 // aiProviderUsageProvider maps a selected built-in AI Provider to a usage provider, or
 // null when the AI Provider has no quota view. Match only stable built-in IDs and
 // declared historical commands: display names are user-controlled for custom
@@ -231,6 +259,7 @@ export function aiProviderUsageProvider(
   if (['kimi', 'kimi acp'].includes(command)) return 'kimi';
   if (['cursor-agent', 'cursor-agent acp'].includes(command)) return 'cursor';
   if (['codebuddy', 'codebuddy --acp'].includes(command)) return 'codebuddy';
+  if (['manus', 'manus-acp'].includes(command)) return 'manus';
   return null;
 }
 
@@ -242,6 +271,7 @@ export interface AIProviderUsagePayload {
   qoder?: QoderUsage;
   cursor?: CursorUsage;
   codebuddy?: CodeBuddyUsage;
+  manus?: ManusUsage;
 }
 
 async function readJSONResponse(response: Response, operation: string): Promise<Record<string, unknown>> {
@@ -291,6 +321,7 @@ export async function fetchAIProviderUsage(provider: AIProviderUsageProvider, si
     qoder: data.qoder as QoderUsage | undefined,
     cursor: data.cursor as CursorUsage | undefined,
     codebuddy: data.codebuddy as CodeBuddyUsage | undefined,
+    manus: data.manus as ManusUsage | undefined,
   };
 }
 
@@ -306,7 +337,7 @@ function cacheKey(provider: AIProviderUsageProvider): string {
 
 export function getCachedUsage(
   provider: AIProviderUsageProvider,
-): CodexUsage | ClaudeUsage | AntigravityUsage | KimiUsage | QoderUsage | CursorUsage | CodeBuddyUsage | null {
+): CodexUsage | ClaudeUsage | AntigravityUsage | KimiUsage | QoderUsage | CursorUsage | CodeBuddyUsage | ManusUsage | null {
   try {
     const raw = localStorage.getItem(cacheKey(provider));
     if (!raw) return null;

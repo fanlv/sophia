@@ -1,11 +1,11 @@
 package model
 
 // AIProviderUsageResponse is the envelope for GET /api/v1/ai-provider/usage. Exactly one
-// of Codex / Claude / Antigravity / Kimi / Qoder / Cursor / CodeBuddy is
+// of Codex / Claude / Antigravity / Kimi / Qoder / Cursor / CodeBuddy / Manus is
 // populated, matching the requested Type.
 type AIProviderUsageResponse struct {
 	Code        int               `json:"code"`
-	Type        string            `json:"type"` // "codex" | "claude" | "antigravity" | "kimi" | "qoder" | "cursor" | "codebuddy"
+	Type        string            `json:"type"` // "codex" | "claude" | "antigravity" | "kimi" | "qoder" | "cursor" | "codebuddy" | "manus"
 	Codex       *CodexUsage       `json:"codex,omitempty"`
 	Claude      *ClaudeUsage      `json:"claude,omitempty"`
 	Antigravity *AntigravityUsage `json:"antigravity,omitempty"`
@@ -13,6 +13,7 @@ type AIProviderUsageResponse struct {
 	Qoder       *QoderUsage       `json:"qoder,omitempty"`
 	Cursor      *CursorUsage      `json:"cursor,omitempty"`
 	CodeBuddy   *CodeBuddyUsage   `json:"codebuddy,omitempty"`
+	Manus       *ManusUsage       `json:"manus,omitempty"`
 }
 
 // UsageWindow is one rate-limit window. LimitWindowSeconds is the source of
@@ -165,4 +166,13 @@ type CodeBuddyUsage struct {
 	Cost        *float64 `json:"cost,omitempty"`
 	Remaining   *float64 `json:"remaining,omitempty"`
 	UsedPercent *float64 `json:"used_percent,omitempty"` // 0–100
+}
+
+// ManusUsage is the Manus personal spend snapshot for the composer usage bar:
+// the manus-acp CLI version, JWT account email (when present), and the
+// current-user today/week/month USD spend from GetInternalCostSummary.
+type ManusUsage struct {
+	Version      string             `json:"version,omitempty"` // manus-acp CLI version, e.g. "v0.3.0"
+	Email        string             `json:"email,omitempty"`
+	InternalCost *ManusInternalCost `json:"internal_cost,omitempty"`
 }

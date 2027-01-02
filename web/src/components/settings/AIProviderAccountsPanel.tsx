@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, Cpu, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
+import { notifyManusUsageChanged } from '../../utils/aiProviderUsage';
 import { RefreshIcon } from '../RefreshButton';
 import { AIProviderActionMenu, AIProviderDirectoryIcon } from './AIProviderDirectoryControls';
 
@@ -46,6 +47,8 @@ interface Snapshot {
   workspace_id?: string;
   session_jwt_configured?: boolean;
   session_jwt_expires_at?: number;
+  manus_models?: ManusModelCandidate[];
+  manus_models_checked_at?: number;
 }
 
 interface Usage {
@@ -90,13 +93,14 @@ interface ManusModelsResponse {
 interface Props {
   provider: AccountProvider;
   request: (url: string, init?: RequestInit) => Promise<Record<string, unknown>>;
+  environmentId?: string;
   availability?: string;
   refreshKey?: number;
   onConnect?: () => void;
   onChanged?: (affectsRuntime: boolean) => void;
 }
 
-export function AIProviderAccountsPanel({ provider, request, availability, refreshKey, onConnect, onChanged }: Props) {
+export function AIProviderAccountsPanel({ provider, request, environmentId, availability, refreshKey, onConnect, onChanged }: Props) {
   const { t } = useTranslation();
   const confirm = useConfirmation();
   const base = '/api/v1/ai-provider/' + encodeURIComponent(provider.id) + '/account';
@@ -108,6 +112,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const [error, setError] = useState('');
   const [usageError, setUsageError] = useState('');
   const [manusModels, setManusModels] = useState<ManusModelCandidate[] | null>(null);
+  const [manusModelsCheckedAt, setManusModelsCheckedAt] = useState(0);
   const [manusModelsError, setManusModelsError] = useState('');
   const [filter, setFilter] = useState('');
   const [form, setForm] = useState<{ account?: SavedAccount; name: string } | null>(null);
@@ -135,17 +140,28 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
         setUsage(null);
         setUsageAccount('');
         setUsageError('');
-        setManusModels(null);
         setManusModelsError('');
         setDidSaveManusKey(false);
         setDidSaveManusJwt(false);
+      }
+      if (isManus) {
+        if (next.manus_models_checked_at) {
+          setManusModels(next.manus_models ?? []);
+          setManusModelsCheckedAt(next.manus_models_checked_at);
+        } else if (Array.isArray(next.manus_models) && next.manus_models.length > 0) {
+          setManusModels(next.manus_models);
+          setManusModelsCheckedAt(0);
+        } else {
+          setManusModels(null);
+          setManusModelsCheckedAt(0);
+        }
       }
       lastSnapshot.current = next;
       setSnapshot(next);
       setRegion(next.region || provider.regions?.[0] || '');
       setWorkspace(next.workspace_id || '');
     }
-  }, [base, provider.regions, request]);
+  }, [base, isManus, provider.regions, request]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -175,14 +191,14 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
 
   const refreshManusModels = async () => {
     setBusy('models');
-    setManusModels(null);
     setManusModelsError('');
     try {
       const data = await request(base + '/models') as unknown as ManusModelsResponse;
       if (!Array.isArray(data.models)) throw new Error(JSON.stringify(data, null, 2));
       setManusModels(data.models);
+      setManusModelsCheckedAt(data.checked_at || Date.now());
+      onChanged?.(false);
     } catch (err) {
-      setManusModels(null);
       setManusModelsError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy('');
@@ -223,11 +239,13 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       setUsage(null);
       setUsageAccount('');
       setUsageError('');
-      setManusModels(null);
       setManusModelsError('');
       await load();
       setDidSaveManusKey(isManus && action === 'save_credential' && lastSnapshot.current?.configured === true);
       setDidSaveManusJwt(isManus && action === 'save_session_jwt' && lastSnapshot.current?.session_jwt_configured === true);
+      if (isManus && (action === 'save_session_jwt' || action === 'clear_session_jwt')) {
+        notifyManusUsageChanged(environmentId || 'local');
+      }
       const deletedActiveProfile = action === 'delete' && provider.profiles === 'isolated' && body.account_id === snapshot.active_id;
       const changedRuntimeKey = provider.has_runtime && provider.credential_kind === 'api_key'
         && (action === 'save_credential' || action === 'clear_credential');
@@ -545,12 +563,17 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
               <div className="ai-provider-account-identity-copy">
                 <strong>{t('settings.aiProviders.manus.modelsTitle')}</strong>
                 <span>
-                  {!jwtConfigured
-                    ? t('settings.aiProviders.manus.modelsNeedJwt')
-                    : manusModels !== null
-                      ? manusModels.length > 0
-                        ? t('settings.aiProviders.manus.modelsLoadedCount', { count: manusModels.length })
-                        : t('settings.aiProviders.manus.modelsEmptyTitle')
+                  {manusModels !== null
+                    ? manusModels.length > 0
+                      ? [
+                        t('settings.aiProviders.manus.modelsLoadedCount', { count: manusModels.length }),
+                        manusModelsCheckedAt > 0
+                          ? t('settings.aiProviders.manus.modelsUpdatedAt', { time: new Date(manusModelsCheckedAt).toLocaleString() })
+                          : '',
+                      ].filter(Boolean).join(' · ')
+                      : t('settings.aiProviders.manus.modelsEmptyTitle')
+                    : !jwtConfigured
+                      ? t('settings.aiProviders.manus.modelsNeedJwt')
                       : t('settings.aiProviders.manus.modelsHint')}
                 </span>
               </div>

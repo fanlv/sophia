@@ -123,7 +123,7 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 	if err := state.codex.Initialize(ctx); err != nil {
 		return Runner{}, fmt.Errorf("recover local Codex account: %w", err)
 	}
-	state.usage = usage.NewService(state.proxy.ProviderEnv(model.ProxyUsage, state.GetACPEnvVars), state.catalog)
+	state.usage = usage.NewService(state.proxy.ProviderEnv(model.ProxyUsage, state.GetACPEnvVars), state.catalog, state.accounts)
 	acp.SetEnvProvider(func(id string) []acp.EnvVar {
 		return providerProcessEnv(id, state.proxy.ApplyProviderRoute(id, model.ProxyModel, state.GetACPEnvVars(id)))
 	})

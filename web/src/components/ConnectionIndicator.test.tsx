@@ -50,8 +50,9 @@ describe('ConnectionIndicator', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     expect(button).toHaveAccessibleDescription('Connected');
     expect(within(dialog).getByRole('status')).toHaveTextContent('Connected');
+    expect(within(dialog).getByText('Not yet synced')).toBeVisible();
     expect(screen.getByText('Built 12/27 16:42')).toHaveAttribute('title', buildTime);
-    expect(screen.getByText('Code committed 12/27 00:05')).toHaveAttribute('title', buildCommitTime);
+    expect(screen.queryByText('Code committed 12/27 00:05')).not.toBeInTheDocument();
     expect(within(dialog).getByText('12/27 16:42')).toHaveAttribute('title', buildTime);
     expect(within(dialog).getByText('12/27 00:05')).toHaveAttribute('title', buildCommitTime);
   });

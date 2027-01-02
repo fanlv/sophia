@@ -1101,15 +1101,15 @@ struct ChatModelConfigurationPicker: View {
     private func modelSections(prefix: String, favoriteIDs: [String]) -> [SophiaChoiceSheet.Section] {
         let models = model.choices.filter { !Self.isDefaultModelOption($0.id) }
         let favorites = favoriteIDs.compactMap { id in models.first { $0.id == id } }
-        var allModels = models.map { modelChoice($0, secondary: $0.detail) }
+        var defaultChoice: SophiaChoice?
         let nativeDefault = model.choices.first { Self.isDefaultModelOption($0.id) }
         if let nativeDefault {
-            allModels.insert(SophiaChoice(id: nativeDefault.id, title: "默认", detail: "跟随 AI 提供商",
-                                          disabled: nativeDefault.disabled), at: 0)
+            defaultChoice = SophiaChoice(id: nativeDefault.id, title: "默认", detail: "跟随 AI 提供商",
+                                         disabled: nativeDefault.disabled)
         } else if let id = model.providerDefaultModel, models.contains(where: { $0.id == id && !$0.disabled }),
                   !models.contains(where: { $0.id == Self.providerDefaultOption }) {
             let defaultModel = Self.providerDefaultOption
-            allModels.insert(SophiaChoice(id: defaultModel, title: "默认", detail: "跟随 AI 提供商"), at: 0)
+            defaultChoice = SophiaChoice(id: defaultModel, title: "默认", detail: "跟随 AI 提供商")
         }
         var sections: [SophiaChoiceSheet.Section] = []
         if !favorites.isEmpty {
@@ -1119,7 +1119,27 @@ struct ChatModelConfigurationPicker: View {
             }
             sections.append(.init(title: "已收藏的模型", choices: choices, accessibilityPrefix: "\(prefix)-favorite"))
         }
-        sections.append(.init(title: "全部模型", choices: allModels))
+        if models.contains(where: { $0.group == "manus_custom" }) {
+            var profileModels = models
+                .filter { $0.group != "manus_custom" }
+                .map { modelChoice($0, secondary: $0.detail) }
+            if let defaultChoice {
+                profileModels.insert(defaultChoice, at: 0)
+            }
+            let customModels = models
+                .filter { $0.group == "manus_custom" }
+                .map { modelChoice($0, secondary: $0.detail) }
+            if !profileModels.isEmpty {
+                sections.append(.init(title: "Manus 档位（自动路由）", choices: profileModels))
+            }
+            sections.append(.init(title: "Manus 指定模型", choices: customModels))
+        } else {
+            var allModels = models.map { modelChoice($0, secondary: $0.detail) }
+            if let defaultChoice {
+                allModels.insert(defaultChoice, at: 0)
+            }
+            sections.append(.init(title: "全部模型", choices: allModels))
+        }
         return sections
     }
 
@@ -1128,7 +1148,7 @@ struct ChatModelConfigurationPicker: View {
             .compactMap(AIProviderUsageFormat.trimmed)
             .map(\.localizedForApp)
             .joined(separator: " · ")
-        return SophiaChoice(id: choice.id, title: choice.title, detail: detail, disabled: choice.disabled)
+        return SophiaChoice(id: choice.id, title: choice.title, detail: detail, disabled: choice.disabled, group: choice.group)
     }
 
     private func favoriteAction(_ choice: SophiaChoice, prefix: String, favoriteIDs: [String]) -> SophiaChoiceSheet.RowAction? {
@@ -1364,6 +1384,7 @@ enum AIProviderUsageProvider: String {
     case qoder
     case cursor
     case codebuddy
+    case manus
 
     /// Only stable built-in IDs and declared historical commands participate.
     /// A custom display name such as "Claude Reviewer" must not expose the
@@ -1384,6 +1405,7 @@ enum AIProviderUsageProvider: String {
         case "kimi", "kimi acp": return .kimi
         case "cursor-agent", "cursor-agent acp": return .cursor
         case "codebuddy", "codebuddy --acp": return .codebuddy
+        case "manus", "manus-acp": return .manus
         default: return nil
         }
     }
@@ -1401,6 +1423,7 @@ extension AIProviderUsageResponse {
         case .qoder: raw = qoder?.version
         case .cursor: raw = cursor?.version
         case .codebuddy: raw = codebuddy?.version
+        case .manus: raw = manus?.version
         }
         return AIProviderUsageFormat.trimmed(raw)
     }
@@ -1408,7 +1431,11 @@ extension AIProviderUsageResponse {
 
 enum AIProviderUsageCache {
     static func invalidateCodex(namespace: String) {
-        UserDefaults.standard.removeObject(forKey: key("aiProviderUsage_codex", namespace: namespace))
+        invalidate(provider: .codex, namespace: namespace)
+    }
+
+    static func invalidate(provider: AIProviderUsageProvider, namespace: String) {
+        UserDefaults.standard.removeObject(forKey: key("aiProviderUsage_\(provider.rawValue)", namespace: namespace))
     }
     static func usage(provider: AIProviderUsageProvider, namespace: String) -> AIProviderUsageResponse? {
         guard let data = UserDefaults.standard.data(forKey: key("aiProviderUsage_\(provider.rawValue)", namespace: namespace)) else { return nil }
@@ -1526,6 +1553,15 @@ final class AIProviderUsageSummaryStore: ObservableObject {
 
     func invalidateCodex(namespace: String) {
         AIProviderUsageCache.invalidateCodex(namespace: namespace)
+        guard self.namespace == namespace else { return }
+        generation &+= 1
+        entries = [:]
+        lastProbedAt = [:]
+        inFlight = []
+    }
+
+    func invalidateManus(namespace: String) {
+        AIProviderUsageCache.invalidate(provider: .manus, namespace: namespace)
         guard self.namespace == namespace else { return }
         generation &+= 1
         entries = [:]
@@ -1702,6 +1738,16 @@ final class AIProviderUsageSummaryStore: ObservableObject {
                     version: "v2.6.0", username: "developer", quotaText: "1400",
                     costText: "625.7965", quota: 1_400, cost: 625.7965,
                     remaining: 774.2035, usedPercent: 44.7
+                )
+            )
+        case .manus:
+            AIProviderUsageResponse(
+                code: 0, type: provider.rawValue,
+                manus: ManusAIProviderUsage(
+                    version: "v0.3.0", email: "developer@example.com",
+                    internalCost: ManusAIProviderUsage.InternalCost(
+                        month: "2027-01", dayCostUSD: 12.5, weekCostUSD: 48.25, monthCostUSD: 199.75
+                    )
                 )
             )
         }
@@ -2033,6 +2079,13 @@ final class AIProviderUsageSummaryStore: ObservableObject {
                 text: amount,
                 percent: value.usedPercent
             )]
+        case .manus:
+            guard let cost = usage.manus?.internalCost else { return [] }
+            return [SophiaUsageBadge(
+                id: "manus.month",
+                label: "本月".localizedForApp,
+                text: cost.monthCostUSD.map(AIProviderUsageFormat.usd) ?? "—"
+            )]
         }
     }
 
@@ -2059,7 +2112,7 @@ extension SophiaChoice {
     static func composerModel(_ model: AIProviderModel) -> SophiaChoice {
         let name = AIProviderConfigurationDisplay.modelLabel(model.name)
             ?? AIProviderConfigurationDisplay.modelLabel(model.modelId) ?? ""
-        return SophiaChoice(id: model.modelId, title: name, detail: model.description)
+        return SophiaChoice(id: model.modelId, title: name, detail: model.description, group: model.group)
     }
 
     /// 所有 AI 提供商选择器共用的一行：
@@ -2097,6 +2150,7 @@ struct AIProviderUsageDetail: Identifiable {
     let id = UUID()
     let title: String
     let lines: [String]
+    var rows: [(String, String)] = []
     var windows: [(String, AIProviderUsageWindow)] = []
 }
 
@@ -2148,15 +2202,20 @@ struct AIProviderUsageStrip<Configuration: View>: View {
     }
 
     private var usageScope: String {
-        let codexGeneration = provider == .codex ? appModel.codexAccountGeneration(in: environmentID) : 0
-        return "\(appModel.serverAddress):\(appModel.currentConnectionGeneration):\(environmentID ?? "local"):\(command ?? ""):\(codexGeneration)"
+        let providerGeneration: UInt64 = switch provider {
+        case .codex: appModel.codexAccountGeneration(in: environmentID)
+        case .manus: appModel.manusUsageGeneration(in: environmentID)
+        default: 0
+        }
+        return "\(appModel.serverAddress):\(appModel.currentConnectionGeneration):\(environmentID ?? "local"):\(command ?? ""):\(providerGeneration)"
     }
 
     private var identity: String { "\(usageScope):\(refreshKey ?? 0):\(refreshRevision)" }
 
-    // CodeBuddy returns a successful, empty response when its dashboard isn't configured.
+    // Optional quota providers return a successful, empty response when their credential isn't configured.
     private var showsUsage: Bool {
-        provider != .codebuddy || usage?.codebuddy?.monthlyAmount != nil
+        (provider != .codebuddy || usage?.codebuddy?.monthlyAmount != nil)
+            && (provider != .manus || usage?.manus?.internalCost != nil)
     }
 
     var body: some View {
@@ -2267,6 +2326,18 @@ struct AIProviderUsageStrip<Configuration: View>: View {
                                    caption: resetLines(item.1, includesDate: item.0 == "7d").first,
                                    identifier: "usage-window-\(index)", style: .detail)
                 }
+                ForEach(Array(value.rows.enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(row.0)
+                            .font(.chat(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                        Spacer(minLength: 8)
+                        Text(row.1)
+                            .font(.chat(.detail, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(SophiaTheme.primaryText)
+                    }
+                }
                 ForEach(Array(value.lines.enumerated()), id: \.offset) { _, line in
                     Text(line)
                         .font(.chat(.compact, design: .monospaced))
@@ -2307,6 +2378,8 @@ struct AIProviderUsageStrip<Configuration: View>: View {
             if let value = usage?.cursor { cursorContent(value) }
         case .codebuddy:
             if let value = usage?.codebuddy { codebuddyContent(value) }
+        case .manus:
+            if let value = usage?.manus { manusContent(value) }
         }
         if let requestError { usageErrorButton(requestError) }
         if showsUsage { refreshButton }
@@ -2533,6 +2606,35 @@ struct AIProviderUsageStrip<Configuration: View>: View {
             .accessibilityValue(value.usedPercent.map { AIProviderUsageFormat.percent($0, locale: locale) } ?? "")
             .accessibilityHint("查看用量详情")
             .accessibilityIdentifier("composer-codebuddy-spend")
+        }
+    }
+
+    @ViewBuilder
+    private func manusContent(_ value: ManusAIProviderUsage) -> some View {
+        if let cost = value.internalCost {
+            let monthLabel = "本月".localized(in: locale)
+            let monthAmount = cost.monthCostUSD.map(AIProviderUsageFormat.usd) ?? "—"
+            Button {
+                let noData = "暂无数据".localized(in: locale)
+                let title = if let month = displayValue(cost.month) {
+                    String(format: "当前用户消耗 · %@".localized(in: locale), locale: locale, month)
+                } else {
+                    "当前用户消耗".localized(in: locale)
+                }
+                let rows: [(String, String)] = [
+                    ("今天".localized(in: locale), cost.dayCostUSD.map(AIProviderUsageFormat.usd) ?? noData),
+                    ("本周".localized(in: locale), cost.weekCostUSD.map(AIProviderUsageFormat.usd) ?? noData),
+                    (monthLabel, cost.monthCostUSD.map(AIProviderUsageFormat.usd) ?? noData)
+                ]
+                let lines = [displayValue(value.email)].compactMap { $0 }
+                detail = AIProviderUsageDetail(title: title, lines: lines, rows: rows)
+            } label: {
+                balance(title: monthLabel, amount: monthAmount, percent: nil)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Manus · \(monthLabel) \(monthAmount)")
+            .accessibilityHint("查看用量详情".localized(in: locale))
+            .accessibilityIdentifier("composer-manus-spend")
         }
     }
 

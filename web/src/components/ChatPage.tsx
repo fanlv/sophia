@@ -663,7 +663,6 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
           : agentId ? { agentId, workdir: composerWorkdir || undefined } : undefined}
         environmentId={environmentId}
         refreshKey={refreshKey}
-        jobListCache={taskList.cache}
         onOpenTaskList={canReadJobs ? taskList.open : undefined}
       />
 

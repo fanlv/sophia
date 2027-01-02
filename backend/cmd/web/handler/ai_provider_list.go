@@ -49,26 +49,30 @@ func (h *Handler) AIProviderList(ctx context.Context, c *app.RequestContext) {
 			}
 		}
 		capabilities := []string{"acp"}
-		if a.SupportsHeadlessPrint {
-			capabilities = append(capabilities, "headless_print")
-		}
-		info := model.AIProviderInfo{
-			AIProviderID:  a.AIProviderID,
-			Revision:      binding.Revision,
-			Type:          a.AIProviderID,
-			EnvKey:        probe.ACPAIProviderEnvKey(a.Command),
-			ModelID:       "",
-			DisplayName:   a.DisplayName,
-			IconURL:       IconCacheURL(a.IconURL),
-			Availability:  availability,
-			Available:     available,
-			Refreshing:    validation.Refreshing,
-			Error:         validation.Error,
-			Capabilities:  capabilities,
-			Models:        validation.Models,
-			Modes:         validation.Modes,
-			ThoughtLevels: validation.ThoughtLevels,
-		}
+			if a.SupportsHeadlessPrint {
+				capabilities = append(capabilities, "headless_print")
+			}
+			models := validation.Models
+			if a.AIProviderID == "manus" {
+				models = model.MergeManusModels(models, h.aiProviderAccounts.CachedManusModels())
+			}
+			info := model.AIProviderInfo{
+				AIProviderID:  a.AIProviderID,
+				Revision:      binding.Revision,
+				Type:          a.AIProviderID,
+				EnvKey:        probe.ACPAIProviderEnvKey(a.Command),
+				ModelID:       "",
+				DisplayName:   a.DisplayName,
+				IconURL:       IconCacheURL(a.IconURL),
+				Availability:  availability,
+				Available:     available,
+				Refreshing:    validation.Refreshing,
+				Error:         validation.Error,
+				Capabilities:  capabilities,
+				Models:        models,
+				Modes:         validation.Modes,
+				ThoughtLevels: validation.ThoughtLevels,
+			}
 		aiProviderList = append(aiProviderList, info)
 	}
 	customAIProviders, customErr := h.aiProviderCatalog.Custom(ctx)

@@ -173,16 +173,20 @@ func (h *Handler) validateTimerTarget(ctx context.Context, target *model.TimerTa
 		return err
 	}
 	envVersion := h.settingsService.GetACPEnvVersion(t.AIProviderID)
-	if validation, ok := probe.CachedAIProviderValidation(t.AIProviderID, target.AIProviderRevision, envVersion); ok && validation.Models != nil {
-		for _, model := range validation.Models.AvailableModels {
-			if model.ModelId == t.ModelID {
-				return nil
+		if validation, ok := probe.CachedAIProviderValidation(t.AIProviderID, target.AIProviderRevision, envVersion); ok && validation.Models != nil {
+			models := validation.Models
+			if t.AIProviderID == "manus" {
+				models = model.MergeManusModels(models, h.aiProviderAccounts.CachedManusModels())
+			}
+			for _, item := range models.AvailableModels {
+				if item.ModelId == t.ModelID {
+					return nil
+				}
+			}
+			if len(models.AvailableModels) > 0 {
+				return fmt.Errorf("model %s is unavailable for AI Provider %s", t.ModelID, t.AIProviderID)
 			}
 		}
-		if len(validation.Models.AvailableModels) > 0 {
-			return fmt.Errorf("model %s is unavailable for AI Provider %s", t.ModelID, t.AIProviderID)
-		}
-	}
 	return nil
 }
 

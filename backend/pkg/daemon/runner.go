@@ -123,6 +123,14 @@ func (r Runner) providers(ctx context.Context, capabilities bool) []ProviderInfo
 	}
 	if capabilities {
 		r.probeProviders(ctx, result)
+		if r.providersState != nil && r.providersState.accounts != nil {
+			cached := r.providersState.accounts.CachedManusModels()
+			for i := range result {
+				if result[i].ID == "manus" {
+					result[i].Models = model.MergeManusModels(result[i].Models, cached)
+				}
+			}
+		}
 	}
 	return result
 }

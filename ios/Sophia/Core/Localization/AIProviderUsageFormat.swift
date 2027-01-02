@@ -18,6 +18,15 @@ enum AIProviderUsageFormat {
         value.rounded() == value ? "¥\(Int64(value))" : String(format: "¥%.2f", value)
     }
 
+    /// 美元金额：固定两位小数、不带 `≈` 前缀（例如 `$199.75`）。
+    static func usd(_ value: Double) -> String {
+        value.formatted(
+            .currency(code: "USD")
+                .precision(.fractionLength(2))
+                .locale(Locale(identifier: "en_US"))
+        )
+    }
+
     static func trimmed(_ value: String?) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return value

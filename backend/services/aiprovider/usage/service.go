@@ -42,6 +42,10 @@ type Service interface {
 	// Returns a nil snapshot (no error) when the PAT is not configured: the
 	// quota view is opt-in, so an unconfigured AI Provider simply has no quota view.
 	CodeBuddyUsage(ctx context.Context) (*model.CodeBuddyUsage, error)
+	// ManusUsage returns the manus-acp CLI version plus the current user's
+	// today/week/month USD spend using the saved Manus session JWT.
+	// Returns a nil snapshot (no error) when no session JWT is configured.
+	ManusUsage(ctx context.Context) (*model.ManusUsage, error)
 	// AIProviderVersion returns the installed CLI version of a known ACP AI Provider,
 	// resolved from its serve command. Used by AI Providers that have no quota view.
 	AIProviderVersion(ctx context.Context, command string) (string, error)
@@ -50,6 +54,7 @@ type Service interface {
 type serviceImpl struct {
 	environment func(string) map[string]string
 	catalog     *catalog.Service
+	manusCost   ManusInternalCostProvider
 
 	// agy is a short-lived per-request process, so a usage poll frequently misses
 	// its live window. These fields hold the last successful Antigravity quota so
@@ -72,8 +77,8 @@ type serviceImpl struct {
 
 // NewService builds the usage service. It depends on settings for effective ACP
 // environments and on the catalog for resolving custom AI Provider binaries.
-func NewService(environment func(string) map[string]string, aiProviderCatalog *catalog.Service) Service {
-	return &serviceImpl{environment: environment, catalog: aiProviderCatalog}
+func NewService(environment func(string) map[string]string, aiProviderCatalog *catalog.Service, manusCost ManusInternalCostProvider) Service {
+	return &serviceImpl{environment: environment, catalog: aiProviderCatalog, manusCost: manusCost}
 }
 
 // acpCommandByBin resolves an ACP AI Provider's full serve command from the

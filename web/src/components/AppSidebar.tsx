@@ -270,7 +270,8 @@ export function AppSidebar({
   const compactViewport = useIsMobile(1120);
   const [collapsedPreference, setCollapsedPreference] = useState(loadCollapsedPreference);
   const [toolActions, setToolActions] = useState<SidebarToolActions>();
-  const [jobListCache, setJobListCache] = useState<JobListCache>();
+  const [jobListCache, setActiveJobListCache] = useState<JobListCache>();
+  const [lastSuccessfulSyncAt, setLastSuccessfulSyncAt] = useState<number | null>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const restart = useWebRestart();
@@ -282,7 +283,14 @@ export function AppSidebar({
       menuButton.current?.focus({ preventScroll: true });
     }
   }, []);
-  const sidebar = useMemo(() => ({ closeDrawer, setToolActions, setJobListCache }), [closeDrawer]);
+  const setJobListCache = useCallback((cache: JobListCache | undefined) => {
+    setActiveJobListCache(cache);
+    const syncedAt = cache?.lastSuccessfulSyncAt;
+    if (syncedAt != null) {
+      setLastSuccessfulSyncAt(previous => Math.max(previous ?? syncedAt, syncedAt));
+    }
+  }, []);
+  const sidebar = useMemo(() => ({ closeDrawer, setToolActions, setJobListCache }), [closeDrawer, setJobListCache]);
 
   const toggleCollapsed = () => {
     setCollapsedPreference(!collapsed);
@@ -339,7 +347,7 @@ export function AppSidebar({
       </div>
       <SidebarBuildTime />
       <div className="app-sidebar-footer">
-        <ConnectionIndicator cache={jobListCache} />
+        <ConnectionIndicator cache={jobListCache} lastSuccessfulSyncAt={lastSuccessfulSyncAt} />
         {canManageSystem && (
           <SidebarButton icon="restart" label={t(restart.restarting ? 'system.restartWebRunning' : 'system.restartWeb')}
             onClick={() => restart.setConfirmOpen(true)} disabled={restart.restarting}
