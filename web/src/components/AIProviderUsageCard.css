@@ -288,14 +288,17 @@
 }
 
 .form-dialog.codex-switch-dialog {
-  border-radius: 24px;
+  --codex-switch-inset: clamp(14px, 4vw, 20px);
+  width: min(34rem, calc(100% - 24px));
+  border-radius: 20px;
   background: var(--canvas);
 }
 
 .codex-switch-dialog .form-dialog-header {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
-  padding: 10px 16px 6px;
+  padding: 6px var(--codex-switch-inset);
+  border-block-end: 1px solid var(--border);
 }
 
 .codex-switch-dialog .form-dialog-header h2 {
@@ -310,16 +313,16 @@
 }
 
 .codex-switch-dialog .form-dialog-body {
-  padding: 8px 18px 20px;
+  padding: 14px var(--codex-switch-inset) var(--codex-switch-inset);
 }
 
 .codex-switch-sections {
   display: grid;
-  gap: 24px;
+  gap: 16px;
 }
 
 .codex-switch-sections h3 {
-  margin: 0 6px 8px;
+  margin: 0 0 6px;
   color: var(--muted);
   font-size: var(--text-control);
   font-weight: 600;
@@ -327,21 +330,22 @@
 
 .codex-switch-list {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
-.codex-switch-sections > .form-dialog-message {
-  margin: 0 6px;
-}
-
 .codex-switch-account {
+  container-type: inline-size;
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--surface);
+}
+
+.codex-switch-account[data-current] {
+  border-color: var(--accent-border);
 }
 
 .codex-switch-option {
@@ -349,11 +353,11 @@
   align-items: center;
   width: 100%;
   min-height: 48px;
-  padding: 14px 14px 8px;
+  padding: 10px 12px;
   gap: 10px;
   text-align: start;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -364,26 +368,49 @@ button.codex-switch-option:not(:disabled) {
 }
 
 button.codex-switch-option:not(:disabled):hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: var(--field-bg);
+}
+
+button.codex-switch-option:not(:disabled):hover .codex-switch-chevron {
+  color: var(--accent-deep);
 }
 
 .codex-switch-option:focus-visible {
   outline-offset: -2px;
 }
 
-.codex-switch-account-icon,
-.codex-switch-check {
+.codex-switch-account-icon, .codex-switch-check, .codex-switch-chevron {
   flex: none;
+}
+
+.codex-switch-account-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-menu);
+  color: var(--muted);
+  background: var(--elevated);
+}
+
+.codex-switch-account[data-current] .codex-switch-account-icon {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
 }
 
 .codex-switch-check {
   color: var(--accent-deep);
 }
 
+.codex-switch-chevron {
+  color: var(--muted);
+}
+
 .codex-switch-identity {
   min-width: 0;
   display: grid;
   flex: 1;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -398,9 +425,9 @@ button.codex-switch-option:not(:disabled):hover {
 }
 
 .codex-switch-plan {
-  max-width: 44%;
-  padding: 5px 9px;
-  border-radius: 9px;
+  max-width: 40%;
+  padding: 3px 8px;
+  border-radius: var(--radius-control);
   font-size: var(--text-control);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -409,11 +436,9 @@ button.codex-switch-option:not(:disabled):hover {
 }
 
 .codex-switch-usage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 0 14px 10px;
+  display: grid;
+  gap: 6px;
+  margin: 0 12px 10px;
   color: var(--muted);
   font-size: var(--text-control);
 }
@@ -424,10 +449,36 @@ button.codex-switch-option:not(:disabled):hover {
   font-weight: 500;
 }
 
-.codex-switch-usage > .usage-tip-anchor:has(> .codex-window-reset) {
-  flex-wrap: wrap;
+.codex-switch-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 6px;
+}
+
+.codex-switch-usage .codex-switch-metric {
   justify-content: flex-start;
-  gap: 2px 6px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: var(--radius-menu);
+  color: var(--fg);
+  background: var(--field-bg);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.codex-switch-usage .codex-switch-metric:hover {
+  background: var(--surface-hover);
+}
+
+.codex-switch-usage .codex-switch-window {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+}
+
+.codex-switch-window .usage-ring-label {
+  white-space: normal;
 }
 
 .codex-window-reset {
@@ -438,18 +489,38 @@ button.codex-switch-option:not(:disabled):hover {
 }
 
 .codex-switch-credits {
-  margin-inline-start: auto;
+  justify-self: end;
 }
 
-.codex-switch-usage > .usage-tip-anchor:has(.codex-spending) {
-  flex: 1 0 100%;
-  text-align: start;
-  color: var(--fg);
-}
+@container (max-width: 19rem) {
+  .codex-switch-option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
 
-.codex-switch-usage .usage-tip-anchor {
-  min-height: var(--compact-control-height);
-  color: var(--fg);
+  .codex-switch-plan {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    max-width: 100%;
+  }
+
+  .codex-switch-check, .codex-switch-chevron {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .codex-switch-windows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .codex-switch-usage .codex-switch-window {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+  }
 }
 
 .codex-switch-usage-error summary {
@@ -475,17 +546,24 @@ button.codex-switch-option:not(:disabled):hover {
 }
 
 @media (max-width: 768px) {
-  .form-dialog.codex-switch-dialog[data-compact] {
+  .form-dialog.codex-switch-dialog {
     inset: auto 0 0;
     box-sizing: border-box;
     width: 100%;
     max-width: none;
     margin: 0;
-    border-radius: 24px 24px 0 0;
+    border-radius: 20px 20px 0 0;
   }
 
   .codex-switch-dialog .form-dialog-body {
-    padding-block-end: calc(20px + env(safe-area-inset-bottom));
+    padding-block-end: calc(var(--codex-switch-inset) + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .codex-switch-usage .usage-tip-anchor {
+    min-width: var(--touch-target-size);
+    min-height: var(--touch-target-size);
   }
 }
 

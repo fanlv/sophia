@@ -1,4 +1,4 @@
-import { Check, CircleUserRound, KeyRound } from 'lucide-react';
+import { Check, ChevronRight, CircleUserRound, KeyRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -77,18 +77,20 @@ function CodexSwitchAccountCard({ account, revision, environmentId, current, cur
   const plan = apiKey ? t('settings.codexAccounts.apiKey') : codexPlanLabel(usage?.plan_type, t);
   const Icon = apiKey ? KeyRound : CircleUserRound;
   const identity = <>
-    <Icon className="codex-switch-account-icon" size={24} aria-hidden="true" />
+    <span className="codex-switch-account-icon" aria-hidden="true"><Icon size={18} /></span>
     <span className="codex-switch-identity">
       <strong>{name}</strong>
       {email && email !== name && <small>{email}</small>}
     </span>
     {plan && <span className="codex-switch-plan">{plan}</span>}
-    {current && <Check className="codex-switch-check" size={18} aria-hidden="true" />}
+    {current && <Check className="codex-switch-check" size={16} aria-hidden="true" />}
+    {onActivate && <ChevronRight className="codex-switch-chevron" size={16} aria-hidden="true" />}
   </>;
 
-  return <div className="codex-switch-account">
+  return <div className="codex-switch-account" data-current={current || undefined}>
     {onActivate
-      ? <button type="button" className="codex-switch-option" disabled={switching} onClick={onActivate}>{identity}</button>
+      ? <button type="button" className="codex-switch-option" disabled={switching} onClick={onActivate}
+          aria-description={t('settings.codexAccounts.activate')}>{identity}</button>
       : <div className="codex-switch-option" aria-current={current || undefined}>{identity}</div>}
     <div className="codex-switch-usage">
       {failure ? <details className="codex-switch-usage-error">
@@ -175,7 +177,6 @@ function CodexAccountSwitchDialog({ environmentId, environmentName, canSwitch, u
     <FormDialog
       title={label('switchTitle')}
       className="codex-switch-dialog"
-      compact
       busy={switching}
       onClose={onClose}
       onSubmit={event => { event.preventDefault(); event.stopPropagation(); }}

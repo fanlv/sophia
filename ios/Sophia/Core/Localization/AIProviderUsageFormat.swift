@@ -130,6 +130,8 @@ struct CodexSpendDisplay {
     let summary: String?
     let usedPercent: Double?
     let percentLabel: String?
+    let remainingLine: String?
+    let resetLine: String?
     let lines: [String]
 
     init(_ spend: CodexAIProviderSpendLimit, locale: Locale, showsPercentage: Bool, wholeUnitsInSummary: Bool = false) {
@@ -156,10 +158,13 @@ struct CodexSpendDisplay {
 
         let usedLine = used.map { AIProviderUsageFormat.usedLabel(amount($0, unit: spend.unit), locale: locale) }
         let limitLine = spend.limit.map { localized("上限 %@", amount($0, unit: spend.unit)) }
+        let remaining = spend.remaining ?? spend.limit.flatMap { limit in used.map { max(0, limit - $0) } }
+        remainingLine = remaining.map { localized("剩余 %@", amount($0, unit: spend.unit)) }
         let resetLine = spend.resetAt.flatMap { seconds -> String? in
             guard seconds > 0 else { return nil }
             return localized("%@ 重置", AIProviderUsageFormat.quotaDate(seconds, includesDate: true))
         }
+        self.resetLine = resetLine
         lines = [usedLine, limitLine, resetLine].compactMap { $0 }
 
         let numeratorUnit = spend.limit != nil && AIProviderUsageFormat.trimmed(spend.unit)?.lowercased() != "usd"

@@ -188,7 +188,7 @@ struct SettingsView: View {
             if model.can("ai-provider.manage") {
                 settingsDivider
                 settingsLink(
-                    title: "Manus API Key",
+                    title: "Manus",
                     icon: "key.fill",
                     identifier: "settings-manus-api-key"
                 ) {

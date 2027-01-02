@@ -106,7 +106,7 @@ struct CodexAccountSwitchSheet: View {
                 section(currentTitle) { card(current, current: true, in: snapshot) }
             }
             if alternatives.isEmpty {
-                let message: LocalizedStringKey = snapshot.current.account == nil ? "还没有保存的账号" : "没有其他已保存的账号"
+                let message: LocalizedStringKey = snapshot.current.account == nil ? "暂无 Codex 账号" : "没有其他已保存的账号"
                 status(message)
             } else {
                 section("其他已保存的账号".localized(in: locale)) {
@@ -177,10 +177,10 @@ struct CodexAccountSwitchSheet: View {
                 CodexUsageIndicators(usage: usage, identifierPrefix: "codex-switch-quota-\(rowID)", style: .account)
             }
             if let problem {
-                errorRow(PresentedError(title: "用量加载失败", detail: problem), id: rowID,
+                errorRow(PresentedError(title: blockedReason == nil ? "用量加载失败" : "账号状态异常", detail: problem), id: rowID,
                          onRetry: canSwitchAccounts ? retry : refreshUsage)
             } else if apiKey {
-                cardNote("订阅用量适用于 ChatGPT 登录。")
+                cardNote("无订阅额度")
             } else if (request != nil && read == nil) || (!canSwitchAccounts && usageLoading && usage == nil) {
                 cardNote("正在读取 Codex 用量…")
             } else if usage?.hasQuotaDetails != true && usage?.showsResetCredits != true {
@@ -193,7 +193,8 @@ struct CodexAccountSwitchSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SophiaTheme.surface, in: .rect(cornerRadius: 18))
         .overlay {
-            RoundedRectangle(cornerRadius: 18).strokeBorder(SophiaTheme.fieldBorder)
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(current ? SophiaTheme.accentDeep.opacity(0.35) : SophiaTheme.fieldBorder)
                 .allowsHitTesting(false)
         }
         .task(id: request) {
@@ -232,6 +233,10 @@ struct CodexAccountSwitchSheet: View {
                 }
                 if current {
                     Image(systemName: "checkmark")
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(SophiaTheme.secondaryText)
                         .accessibilityHidden(true)
                 }
             }

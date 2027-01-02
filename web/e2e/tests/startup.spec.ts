@@ -503,7 +503,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   const enterpriseUsage = {
     plan_type: 'ent26', email: account.email, reset_credits: 2,
     primary_window: window(24, 18_000), secondary_window: window(16, 604_800),
-    spend_limit: { unit: 'usd', limit: 100, used: 61, used_percent: 61 },
+    spend_limit: { unit: 'usd', limit: 100, used: 61, used_percent: 61, reset_at: 1_800_000_000 },
   }
   let activeCodexUsage = codexUsage
   let codeBuddyUsageReady = true
@@ -603,6 +603,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(codexDialog.getByRole('button', { name: /^5h · resets at/ }).getByText(/^resets at \d{2}:\d{2}$/)).toBeVisible()
   await expect(codexDialog.getByText('Banked resets · 2', { exact: true })).toBeVisible()
   await expect(codexDialog.getByText('$61.00 / $100.00', { exact: true })).toBeVisible()
+  await expect(codexDialog.getByText(/\$39\.00 left · resets at \d{2}-\d{2} \d{2}:\d{2}/)).toBeVisible()
   await expect(codexDialog.getByText(/(?:24|16|61)%/)).toHaveCount(0)
   const activated = page.waitForRequest(request => new URL(request.url()).pathname === activatePath && request.method() === 'POST')
   await codexDialog.getByRole('button', { name: account.name }).click()

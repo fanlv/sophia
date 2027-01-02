@@ -990,9 +990,9 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace ID (optional)" } }
       }
     },
-    "Manus API Key" : {
+    "Manus" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manus API Key" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manus" } }
       }
     },
     "已保存 API Key" : {
@@ -26495,18 +26495,18 @@
         }
       }
     },
-    "还没有保存的账号" : {
+    "暂无 Codex 账号" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No saved accounts"
+            "value" : "No Codex accounts"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有保存的账号"
+            "value" : "暂无 Codex 账号"
           }
         }
       }
@@ -27903,18 +27903,34 @@
         }
       }
     },
-    "订阅用量适用于 ChatGPT 登录。": {
+    "账号状态异常": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Subscription usage is available with a ChatGPT login."
+            "value": "Account unavailable"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "订阅用量适用于 ChatGPT 登录。"
+            "value": "账号状态异常"
+          }
+        }
+      }
+    },
+    "无订阅额度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No subscription quota"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无订阅额度"
           }
         }
       }

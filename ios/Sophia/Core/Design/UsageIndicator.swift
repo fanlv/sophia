@@ -56,6 +56,7 @@ struct UsageIndicator: View {
     let title: String
     var value: String? = nil
     var caption: String? = nil
+    var footnote: String? = nil
     var showsPercentage = true
     var lines: [String] = []
     var kind: Kind = .window
@@ -82,7 +83,7 @@ struct UsageIndicator: View {
         Button {
             if let onActivate { onActivate() } else { showsTip = true }
         } label: {
-            Group {
+            VStack(alignment: .leading, spacing: 3) {
                 if kind == .spending {
                     spending
                 } else {
@@ -91,13 +92,20 @@ struct UsageIndicator: View {
                     case .bar, .detail: bar
                     }
                 }
+                if let footnote {
+                    Text(footnote)
+                        .font(.sophia(.compact))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44, alignment: style == .account ? .leading : .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(value ?? "")
+        .accessibilityValue([AIProviderUsageFormat.trimmed(value), footnote].compactMap { $0 }.joined(separator: " · "))
         .accessibilityHint((onActivate == nil ? "查看用量详情" : "切换 Codex 账号").localized(in: locale))
         .accessibilityIdentifier(identifier)
         .popover(isPresented: $showsTip, arrowEdge: .bottom) {
@@ -233,21 +241,16 @@ struct CodexUsageIndicators: View {
 
     var body: some View {
         if style == .account {
-            VStack(alignment: .leading, spacing: 0) {
-                if usage.showsResetCredits {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            windows
-                            Spacer(minLength: 0)
-                            resetCreditIndicator
-                        }
-                        WrappingHStack(spacing: 8, rowSpacing: 0, rowAlignment: .center) {
-                            windows
-                            resetCreditIndicator
-                        }
+            VStack(alignment: .leading, spacing: 4) {
+                if usage.primaryWindow != nil || usage.secondaryWindow != nil {
+                    WrappingHStack(spacing: 18, rowSpacing: 4) {
+                        windows
                     }
                 }
                 if let spend = usage.spendLimit { spendIndicator(spend) }
+                if usage.showsResetCredits {
+                    resetCreditIndicator.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         } else {
             windows
@@ -287,7 +290,9 @@ struct CodexUsageIndicators: View {
 
     private func windowIndicator(_ window: AIProviderUsageWindow, key: String) -> some View {
         let compact = style == .composer || style == .account
-        let label = compact ? window.durationLabel : AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale)
+        let duration = window.durationLabel
+        let label = compact && (style == .composer || !duration.isEmpty)
+            ? duration : AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale)
         let title = label.isEmpty ? "额度窗口".localized(in: locale) : label
         let percent = showsQuotaProgress ? window.usedPercent : nil
         let amount = percent.map { AIProviderUsageFormat.percent($0, locale: locale) }
@@ -305,6 +310,7 @@ struct CodexUsageIndicators: View {
             title: title,
             value: used,
             caption: compact ? amount : reset,
+            footnote: style == .account ? reset : nil,
             showsPercentage: showsQuotaProgress,
             lines: [used, style == .account ? remaining : nil, reset].compactMap { $0 },
             identifier: "\(identifierPrefix)-\(key)",
@@ -315,7 +321,9 @@ struct CodexUsageIndicators: View {
     private func spendIndicator(_ spend: CodexAIProviderSpendLimit) -> some View {
         let display = CodexSpendDisplay(spend, locale: locale, showsPercentage: showsQuotaProgress, wholeUnitsInSummary: style == .composer)
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
-        let unavailable = used == nil && display.summary == nil ? "暂未提供用量".localized(in: locale) : nil
+        let remaining = style == .account ? display.remainingLine : nil
+        let unavailable = used == nil && display.summary == nil && remaining == nil ? "暂未提供用量".localized(in: locale) : nil
+        let footnote = style == .account ? [remaining, display.resetLine].compactMap { $0 }.joined(separator: " · ") : ""
         let label = spend.reached == true ? display.title : ""
         let caption = display.summary ?? unavailable
         let value = [used, caption].compactMap { $0 }.joined(separator: " · ")
@@ -325,7 +333,8 @@ struct CodexUsageIndicators: View {
             title: display.title,
             value: value,
             caption: style == .detail && !display.lines.isEmpty ? display.lines.joined(separator: " · ") : caption,
-            lines: [used, unavailable].compactMap { $0 } + display.lines,
+            footnote: footnote.isEmpty ? nil : footnote,
+            lines: [remaining, used, unavailable].compactMap { $0 } + display.lines,
             kind: .spending,
             identifier: spendIdentifier ?? "\(identifierPrefix)-spend",
             style: style, onActivate: onActivate

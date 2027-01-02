@@ -56,7 +56,7 @@ const categoryDefs = [
     icon: '📦',
     tabs: [
       { key: 'aiProviders', labelKey: 'settings.aiProviders.directory.title', anyPermissions: ['ai-provider.manage'] },
-      { key: 'manus-api-key', labelKey: 'settings.aiProviders.manus.title', anyPermissions: ['ai-provider.manage'] },
+      { key: 'manus-api-key', labelKey: 'settings.tabs.manus', anyPermissions: ['ai-provider.manage'] },
       { key: 'ai-provider-env', labelKey: 'settings.aiProviderManagement.tabs.env', anyPermissions: ['config.read'] },
       { key: 'ai-provider-roles', labelKey: 'settings.aiProviderManagement.tabs.roles', anyPermissions: ['config.read'] },
     ],
@@ -229,7 +229,7 @@ export function Settings({ onClose, onSettingsChanged, initialTab = 'general', a
             />
           </Suspense>
         </div>
-        {principal && (
+        {principal && activeTab !== 'message-presets' && (
           <footer className="settings-footer">
             {logoutError && <pre className="settings-logout-error" role="alert">{logoutError}</pre>}
             <button type="button" className="settings-btn settings-btn-danger" disabled={accountBusy} onClick={() => void logout()}>

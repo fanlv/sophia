@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Cpu, GripVertical, MessageSquare, Plus, Terminal, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ChevronRight, GripVertical, MessageSquare, Plus, Search, Terminal, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchAvailableAIProviderList } from '../../api/aiProviders';
 import { useAuthPrincipal } from '../../auth';
@@ -49,6 +49,14 @@ function newPreset(): MessagePreset {
   const suffix = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
   return { id: `preset-${suffix}`, name: '', content: '' };
 }
+
+function presetSummary(preset: MessagePreset, untitled: string) {
+  const preview = preset.content.trim().replace(/\s+/g, ' ');
+  const characters = Array.from(preview);
+  const excerpt = characters.length > 160 ? `${characters.slice(0, 160).join('')}…` : preview;
+  return { title: preset.name?.trim() || excerpt || untitled, excerpt };
+}
+
 type PresetConfigurationField = 'aiProviderId' | 'modelId' | 'thoughtLevel';
 
 function PresetConfigurationFields({ preset, providers, disabled, canPreview, onChange }: {
@@ -143,16 +151,28 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [dragPreview, setDragPreview] = useState<{ id: string; target: PresetDropTarget | null } | null>(null);
   const [sortAnnouncement, setSortAnnouncement] = useState('');
-  const listId = useId();
+  const editorId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const editorScrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<PresetDrag | null>(null);
   const gripToFocus = useRef<HTMLButtonElement | null>(null);
-  const newPresetToFocus = useRef<string | null>(null);
+  const focusAfterNavigation = useRef<'editor' | 'name' | 'list' | null>(null);
   const canEdit = canWrite && !loading && !loadError && !saving;
+  const search = query.trim().toLocaleLowerCase();
+  const visibleMessages = search ? messages.filter(item =>
+    item.name?.toLocaleLowerCase().includes(search) || item.content.toLocaleLowerCase().includes(search),
+  ) : messages;
+  const selected = messages.find(item => item.id === selectedId) ?? visibleMessages[0];
+  const activeId = selected?.id;
 
   useEffect(() => {
     if (!canRead || !userId) return;
@@ -166,7 +186,9 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
         if (request.signal.aborted) return;
         setRevision(body.revision);
         setMessages(body.config.messages);
-        setExpandedId(null);
+        setQuery('');
+        setSelectedId(null);
+        setDetailOpen(false);
         setDirty(false);
         setNotice(null);
       } catch (error) {
@@ -213,6 +235,24 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     gripToFocus.current?.focus();
     gripToFocus.current = null;
   }, [messages]);
+  useLayoutEffect(() => {
+    if (editorScrollRef.current) editorScrollRef.current.scrollTop = 0;
+  }, [activeId]);
+  useLayoutEffect(() => {
+    const target = focusAfterNavigation.current;
+    focusAfterNavigation.current = null;
+    if (!target) return;
+    const row = listRef.current?.querySelector<HTMLButtonElement>('.preset-summary[aria-current]');
+    const listVisible = Boolean(listRef.current?.getClientRects().length);
+    if (target === 'name') {
+      if (listVisible) row?.scrollIntoView({ block: 'nearest' });
+      nameRef.current?.focus();
+    } else if (target === 'list' && listVisible) {
+      (row ?? searchRef.current)?.focus();
+    } else if (target === 'editor' && !listVisible) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [activeId, detailOpen, messages]);
 
   const changeMessages = (next: MessagePreset[]) => {
     setMessages(next);
@@ -222,9 +262,16 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
 
   const addPreset = () => {
     const preset = newPreset();
-    newPresetToFocus.current = preset.id;
-    setExpandedId(preset.id);
+    focusAfterNavigation.current = 'name';
+    setQuery('');
+    setSelectedId(preset.id);
+    setDetailOpen(true);
     changeMessages([...messages, preset]);
+  };
+
+  const searchPresets = (value: string) => {
+    setQuery(value);
+    setSelectedId(null);
   };
 
   const save = async () => {
@@ -255,9 +302,17 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     const next = [...messages];
     const [preset] = next.splice(index, 1);
     next.splice(target, 0, preset);
+    if (activeId) setSelectedId(activeId);
     gripToFocus.current = grip ?? null;
     setSortAnnouncement(t('settings.messagePresets.moved', { position: target + 1, total: next.length }));
     changeMessages(next);
+  };
+
+  const moveVisiblePreset = (index: number, offset: number, grip?: HTMLButtonElement) => {
+    const item = visibleMessages[index];
+    const neighbor = visibleMessages[index + offset];
+    if (!item || !neighbor) return;
+    movePreset(messages.indexOf(item), messages.indexOf(neighbor), grip);
   };
 
   const beginDrag = (event: PointerEvent<HTMLButtonElement>, id: string) => {
@@ -276,7 +331,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     if (drag.frame || Math.abs(drag.y - drag.startY) < 5) return;
     const list = listRef.current;
     if (!list) return;
-    const scroller = list.closest<HTMLElement>('.settings-content');
+    const scroller = list.parentElement;
     let previousFrameTime: number | undefined;
     const tick = (time: number) => {
       if (!list.isConnected) {
@@ -328,139 +383,169 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
     movePreset(from, insert > from ? insert - 1 : insert);
   };
 
-  const updatePreset = (index: number, fields: Partial<Omit<MessagePreset, 'id'>>) => {
-    changeMessages(messages.map((item, i) => i === index ? { ...item, ...fields } : item));
+  const updatePreset = (id: string, fields: Partial<Omit<MessagePreset, 'id'>>) => {
+    setSelectedId(id);
+    changeMessages(messages.map(item => item.id === id ? { ...item, ...fields } : item));
   };
 
-  const empty = messages.length === 0;
-  const showGrip = canWrite && messages.length > 1;
+  const showGrip = canWrite && visibleMessages.length > 1;
   const showFooter = canWrite && !loading && !loadError && (dirty || notice !== null);
-  const addButton = (prominent: boolean) => (
-    <button type="button" className={`settings-btn${prominent ? ' settings-btn-primary' : ''}`} onClick={addPreset} disabled={!canEdit}>
-      <Plus size={15} aria-hidden="true" />{t('settings.messagePresets.add')}
-    </button>
-  );
+  const untitled = t('settings.messagePresets.untitled');
+  const selectedTitle = selected ? presetSummary(selected, untitled).title : '';
+  const selectedIndex = selected ? visibleMessages.indexOf(selected) : -1;
+  const provider = selected?.aiProviderId ? findMessagePresetAIProvider(providers, selected.aiProviderId) : undefined;
+  const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(provider, selected?.modelId, selected?.thoughtLevel);
+  const configuration = [provider?.display_name || selected?.aiProviderId, modelName, thoughtLevelName].filter(Boolean).join(' · ');
+  const PresetIcon = selected?.content.trimStart().startsWith('/') ? Terminal : MessageSquare;
+
+  const removeSelected = () => {
+    if (!selected) return;
+    focusAfterNavigation.current = 'list';
+    setSelectedId((visibleMessages[selectedIndex + 1] ?? visibleMessages[selectedIndex - 1])?.id ?? null);
+    setDetailOpen(false);
+    changeMessages(messages.filter(item => item.id !== selected.id));
+  };
 
   if (!canRead) return null;
 
   return (
-    <div className="preset-settings" data-testid="message-preset-settings">
+    <div className="preset-settings" data-testid="message-preset-settings" data-detail-open={detailOpen && selected ? true : undefined}>
       {providerLoadError && <div className="settings-message error" role="alert">{providerLoadError}</div>}
       {loading && <div className="preset-empty" role="status">{t('common.loading')}</div>}
       {!loading && loadError && <div className="settings-message error" role="alert">{loadError}</div>}
-      {!loading && !loadError && empty && (
-        <div className="preset-empty">
-          <MessageSquare size={20} aria-hidden="true" />
-          <strong>{t('settings.messagePresets.empty')}</strong>
-          {canWrite && addButton(true)}
-        </div>
-      )}
-      {!loading && !loadError && !empty && (
-        <>
-          {canWrite && <div className="preset-toolbar">{addButton(false)}</div>}
-          <div className="preset-list" ref={listRef} data-dragging={dragPreview ? true : undefined}>
-            {messages.map((item, index) => {
-              const expanded = expandedId === item.id;
-              const editorId = `${listId}-${encodeURIComponent(item.id)}`;
-              const preview = item.content.trim().replace(/\s+/g, ' ');
-              const characters = Array.from(preview);
-              const excerpt = characters.length > 160 ? `${characters.slice(0, 160).join('')}…` : preview;
-              const title = item.name?.trim() || excerpt || t('settings.messagePresets.untitled');
-              const provider = item.aiProviderId ? findMessagePresetAIProvider(providers, item.aiProviderId) : undefined;
-              const { modelName, thoughtLevelName } = aiProviderConfigurationLabels(provider, item.modelId, item.thoughtLevel);
-              const configuration = [provider?.display_name || item.aiProviderId, modelName, thoughtLevelName].filter(Boolean).join(' · ');
-              const PresetIcon = preview.startsWith('/') ? Terminal : MessageSquare;
-
-              return (
-                <div className="preset-row" key={item.id} data-preset-id={item.id}
-                  data-drag-source={dragPreview?.id === item.id ? true : undefined}
-                  data-drop-edge={dragPreview?.target?.id === item.id ? dragPreview.target.edge : undefined}>
-                  <div className="preset-row-heading">
-                    {showGrip && (
-                      <button type="button" className="preset-drag-grip" disabled={!canEdit}
-                        aria-label={t('settings.messagePresets.reorder', { name: title })}
-                        title={t('settings.messagePresets.reorder', { name: title })} aria-keyshortcuts="ArrowUp ArrowDown"
-                        onPointerDown={event => beginDrag(event, item.id)} onPointerMove={trackDrag} onPointerUp={dropPreset}
-                        onLostPointerCapture={event => endDrag(event.pointerId)}
-                        onKeyDown={event => {
-                          if (event.key === 'Escape' && dragRef.current) {
-                            event.preventDefault();
-                            endDrag(dragRef.current.pointerId);
-                          } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                            event.preventDefault();
-                            if (!dragRef.current) movePreset(index, index + (event.key === 'ArrowUp' ? -1 : 1), event.currentTarget);
-                          }
-                        }}>
-                        <GripVertical size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                    <button type="button" className="preset-summary" aria-expanded={expanded} aria-controls={editorId}
-                      onClick={() => setExpandedId(expanded ? null : item.id)}>
-                      <span className="preset-summary-icon"><PresetIcon size={16} aria-hidden="true" /></span>
-                      <span className="preset-summary-text">
-                        <strong className="preset-title">{title}</strong>
-                        {!expanded && excerpt && excerpt !== title && <span className="preset-preview">{excerpt}</span>}
-                        {!expanded && configuration && (
-                          <span className="preset-meta"><Cpu size={13} aria-hidden="true" /><span>{configuration}</span></span>
-                        )}
-                      </span>
-                      <ChevronDown className="preset-chevron" size={15} aria-hidden="true" />
-                    </button>
-                    {canWrite && (
-                      <AIProviderActionMenu label={t('settings.messagePresets.actionsFor', { name: title })}>
-                        {index > 0 && (
-                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, index - 1)}>
-                            <ArrowUp size={14} aria-hidden="true" />{t('settings.agent.moveUp')}
-                          </button>
-                        )}
-                        {index < messages.length - 1 && (
-                          <button type="button" disabled={!canEdit} onClick={() => movePreset(index, index + 1)}>
-                            <ArrowDown size={14} aria-hidden="true" />{t('settings.agent.moveDown')}
-                          </button>
-                        )}
-                        <button type="button" className="ai-provider-destructive-action" disabled={!canEdit} onClick={() => {
-                          if (expanded) setExpandedId(null);
-                          changeMessages(messages.filter(entry => entry.id !== item.id));
-                        }}>
-                          <Trash2 size={14} aria-hidden="true" />{t('common.delete')}
-                        </button>
-                      </AIProviderActionMenu>
-                    )}
-                  </div>
-                  <div className="preset-editor" id={editorId} hidden={!expanded}>
-                    {expanded && (
-                      <>
-                        <input
-                          ref={(input) => {
-                            if (input && item.id === newPresetToFocus.current) {
-                              newPresetToFocus.current = null;
-                              input.focus();
+      {!loading && !loadError && (
+        <div className="preset-workspace">
+          <section className="preset-library" aria-label={t('settings.tabs.messagePresets')}>
+            <div className="preset-toolbar">
+              <div className="preset-search">
+                <Search size={15} aria-hidden="true" />
+                <input ref={searchRef} type="search" className="settings-input" value={query}
+                  aria-label={t('settings.messagePresets.search')} placeholder={t('settings.messagePresets.search')}
+                  onChange={event => searchPresets(event.target.value)} />
+                {query && (
+                  <button type="button" aria-label={t('common.clearSearch')} title={t('common.clearSearch')} onClick={() => {
+                    searchPresets('');
+                    searchRef.current?.focus();
+                  }}><X size={14} aria-hidden="true" /></button>
+                )}
+              </div>
+              {canWrite && (
+                <button type="button" className="settings-btn settings-btn-primary" onClick={addPreset} disabled={!canEdit}
+                  aria-label={t('settings.messagePresets.add')} title={t('settings.messagePresets.add')}>
+                  <Plus size={15} aria-hidden="true" />{t('common.add')}
+                </button>
+              )}
+            </div>
+            <div className="preset-list-scroll">
+              <div className="preset-list" role="list" ref={listRef} data-dragging={dragPreview ? true : undefined}>
+                {visibleMessages.map((item, index) => {
+                  const { title, excerpt } = presetSummary(item, untitled);
+                  const previewId = excerpt && excerpt !== title ? `${editorId}-${encodeURIComponent(item.id)}-preview` : undefined;
+                  return (
+                    <div className="preset-row" key={item.id} role="listitem" data-preset-id={item.id}
+                      data-active={activeId === item.id ? true : undefined}
+                      data-drag-source={dragPreview?.id === item.id ? true : undefined}
+                      data-drop-edge={dragPreview?.target?.id === item.id ? dragPreview.target.edge : undefined}>
+                      {showGrip && (
+                        <button type="button" className="preset-drag-grip" disabled={!canEdit}
+                          aria-label={t('settings.messagePresets.reorder', { name: title })}
+                          title={t('settings.messagePresets.reorder', { name: title })} aria-keyshortcuts="ArrowUp ArrowDown"
+                          onPointerDown={event => beginDrag(event, item.id)} onPointerMove={trackDrag} onPointerUp={dropPreset}
+                          onLostPointerCapture={event => endDrag(event.pointerId)}
+                          onKeyDown={event => {
+                            if (event.key === 'Escape' && dragRef.current) {
+                              event.preventDefault();
+                              endDrag(dragRef.current.pointerId);
+                            } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                              event.preventDefault();
+                              if (!dragRef.current) moveVisiblePreset(index, event.key === 'ArrowUp' ? -1 : 1, event.currentTarget);
                             }
-                          }}
-                          className="settings-input"
-                          aria-label={t('settings.messagePresets.namePlaceholder')}
-                          value={item.name || ''}
-                          readOnly={!canWrite}
-                          disabled={saving}
-                          placeholder={t('settings.messagePresets.namePlaceholder')}
-                          onChange={(event) => updatePreset(index, { name: event.target.value })}
-                        />
-                        <label className="form-field">
-                          {t('settings.messagePresets.contentPlaceholder')}
-                          <textarea className="settings-input" value={item.content} readOnly={!canWrite}
-                            disabled={saving} rows={3} onChange={(event) => updatePreset(index, { content: event.target.value })} />
-                        </label>
-                        <PresetConfigurationFields preset={item} providers={providers} disabled={!canEdit} canPreview={canPreview}
-                          onChange={fields => updatePreset(index, fields)} />
-                      </>
-                    )}
+                          }}>
+                          <GripVertical size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                      <button type="button" className="preset-summary" aria-current={activeId === item.id ? true : undefined}
+                        aria-label={title} aria-describedby={previewId} aria-controls={editorId} title={title} onClick={() => {
+                          if (activeId !== item.id || !detailOpen) focusAfterNavigation.current = 'editor';
+                          setSelectedId(item.id);
+                          setDetailOpen(true);
+                        }}>
+                        <span className="preset-summary-text">
+                          <strong className="preset-title">{title}</strong>
+                          {previewId && <span className="preset-preview" id={previewId}>{excerpt}</span>}
+                        </span>
+                        <ChevronRight className="preset-chevron" size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {!visibleMessages.length && (
+                <div className="preset-empty" role="status">
+                  {search ? <Search size={20} aria-hidden="true" /> : <MessageSquare size={20} aria-hidden="true" />}
+                  <strong>{t(search ? 'settings.messagePresets.noMatches' : 'settings.messagePresets.empty')}</strong>
+                </div>
+              )}
+            </div>
+          </section>
+          <section className="preset-detail" id={editorId} aria-labelledby={`${editorId}-title`}>
+            {selected ? (
+              <>
+                <header className="preset-detail-header">
+                  <button type="button" className="settings-btn preset-back" aria-label={t('settings.messagePresets.backToList')}
+                    title={t('settings.messagePresets.backToList')} onClick={() => {
+                      focusAfterNavigation.current = 'list';
+                      setDetailOpen(false);
+                    }}><ArrowLeft size={17} aria-hidden="true" /></button>
+                  <span className="preset-detail-icon"><PresetIcon size={17} aria-hidden="true" /></span>
+                  <div className="preset-detail-heading">
+                    <h2 id={`${editorId}-title`} ref={headingRef} tabIndex={-1} title={selectedTitle}>{selectedTitle}</h2>
+                    {configuration && <span className="preset-meta" title={configuration}>{configuration}</span>}
+                  </div>
+                  {canWrite && (
+                    <AIProviderActionMenu key={selected.id} label={t('settings.messagePresets.actionsFor', { name: selectedTitle })}>
+                      {selectedIndex > 0 && (
+                        <button type="button" disabled={!canEdit} onClick={() => moveVisiblePreset(selectedIndex, -1)}>
+                          <ArrowUp size={14} aria-hidden="true" />{t('settings.agent.moveUp')}
+                        </button>
+                      )}
+                      {selectedIndex >= 0 && selectedIndex < visibleMessages.length - 1 && (
+                        <button type="button" disabled={!canEdit} onClick={() => moveVisiblePreset(selectedIndex, 1)}>
+                          <ArrowDown size={14} aria-hidden="true" />{t('settings.agent.moveDown')}
+                        </button>
+                      )}
+                      <button type="button" className="ai-provider-destructive-action" disabled={!canEdit} onClick={removeSelected}>
+                        <Trash2 size={14} aria-hidden="true" />{t('common.delete')}
+                      </button>
+                    </AIProviderActionMenu>
+                  )}
+                </header>
+                <div className="preset-editor-scroll" ref={editorScrollRef}>
+                  <div className="preset-editor" key={selected.id}>
+                    <label className="form-field">
+                      {t('settings.messagePresets.namePlaceholder')}
+                      <input ref={nameRef} className="settings-input" value={selected.name || ''} readOnly={!canWrite}
+                        disabled={saving} onChange={event => updatePreset(selected.id, { name: event.target.value })} />
+                    </label>
+                    <label className="form-field">
+                      {t('settings.messagePresets.contentPlaceholder')}
+                      <textarea className="settings-input" value={selected.content} readOnly={!canWrite}
+                        disabled={saving} rows={8} onChange={event => updatePreset(selected.id, { content: event.target.value })} />
+                    </label>
+                    <PresetConfigurationFields preset={selected} providers={providers} disabled={!canEdit} canPreview={canPreview}
+                      onChange={fields => updatePreset(selected.id, fields)} />
                   </div>
                 </div>
-              );
-            })}
-          </div>
+              </>
+            ) : (
+              <div className="preset-empty">
+                <MessageSquare size={24} aria-hidden="true" />
+                <strong id={`${editorId}-title`}>{t('settings.messagePresets.select')}</strong>
+              </div>
+            )}
+          </section>
           <span className="preset-sort-announcement" role="status">{sortAnnouncement}</span>
-        </>
+        </div>
       )}
       {showFooter && (
         <footer className="preset-footer">
