@@ -35,6 +35,9 @@ struct AIProviderAccountsView: View {
     @State private var pending = false
     @State private var loadError = ""
     @State private var usageError = ""
+    @State private var manusModels: [AIProviderAccountModelsSnapshot.ModelCandidate]?
+    @State private var manusModelsError = ""
+    @State private var copiedModelID = ""
     @State private var filter = ""
     @State private var profileForm: ProfileForm?
     @State private var deleting: AIProviderSavedAccount?
@@ -79,6 +82,9 @@ struct AIProviderAccountsView: View {
             snapshot = nil
             usage = nil
             usageAccount = nil
+            manusModels = nil
+            manusModelsError = ""
+            copiedModelID = ""
             secret = ""
             sessionJwt = ""
             didSaveManusKey = false
@@ -140,15 +146,22 @@ struct AIProviderAccountsView: View {
                     aiProviderID: "manus",
                     canWrite: model.can("config.write"),
                     environmentID: environment?.id,
-                    readyHint: "勾选后，Manus 运行时与「查看用量」请求将通过 Sophia 代理发送。",
-                    enabledHint: "已启用：Manus 运行时与「查看用量」请求将通过 Sophia 代理发送。",
+                    readyHint: "勾选后，Manus 运行时、「查看用量」与「获取模型列表」请求将通过 Sophia 代理发送。",
+                    enabledHint: "已启用：Manus 运行时、「查看用量」与「获取模型列表」请求将通过 Sophia 代理发送。",
                     unavailableHint: "需先在「代理」设置中启用 Sophia 代理，就绪后即可勾选。",
                     stoppedHint: "已勾选，但 Sophia 代理当前未运行；请在「代理」设置中启动，或取消勾选以恢复直连。"
                 ) { _ in
                     usageError = ""
                     if usage?.manus?.warning != nil { usage = nil }
+                    manusModelsError = ""
                     Task { await onChanged() }
                 }
+            }
+            if let snapshot {
+                AIProviderSettingsCard {
+                    manusModelsSection(snapshot: snapshot)
+                }
+                .accessibilityIdentifier("manus-models-card")
             }
             if usage != nil || !usageError.isEmpty {
                 AIProviderSettingsCard { usageSection }
@@ -344,13 +357,13 @@ struct AIProviderAccountsView: View {
             : ""
         let daysLeft = expiresAt > 0 ? max(1, Int(ceil((Double(expiresAt) - now) / 86_400))) : 0
         let subtitle: String = if !jwtConfigured {
-            "配置 Manus 登录态 session_id JWT 后，可点击「查看用量」显示今天 / 本周 / 本月消耗金额。".localizedForApp
+            "配置 Manus 登录态 session_id JWT 后，可查看当前用户消耗并获取可用模型列表。".localizedForApp
         } else if expired {
             AppLanguage.localizedFormat("会话 JWT 已于 %@ 过期，请重新获取并保存。", expiryDateText)
         } else if expiresAt > 0 {
             AppLanguage.localizedFormat("有效期至 %@（约剩余 %@ 天）。", expiryDateText, String(daysLeft))
         } else {
-            "会话 JWT 保存在所选执行环境，仅用于查询当前用户消耗。".localizedForApp
+            "会话 JWT 保存在所选执行环境，用于查询当前用户消耗与可用模型列表。".localizedForApp
         }
         let iconColor = expired ? SophiaTheme.failed : (jwtConfigured ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
         let iconBg = expired ? SophiaTheme.failed.opacity(0.12) : (jwtConfigured ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated)
@@ -378,6 +391,10 @@ struct AIProviderAccountsView: View {
                         }
                         .accessibilityIdentifier("manus-jwt-view-usage")
                     }
+                    Button { Task { await loadManusModels() } } label: {
+                        Label("获取模型列表", systemImage: "cpu")
+                    }
+                    .accessibilityIdentifier("manus-jwt-fetch-models")
                     Divider()
                     Button(role: .destructive) { clearingSessionJwt = true } label: {
                         Label("移除 JWT", systemImage: "trash")
@@ -429,7 +446,7 @@ struct AIProviderAccountsView: View {
             .disabled(!canSaveManusJwt)
             .accessibilityIdentifier("manus-session-jwt-save")
             if didSaveManusJwt && loadError.isEmpty {
-                Label("会话 JWT 已保存，点击「查看用量」即可查看当前用户消耗。", systemImage: "checkmark.circle")
+                Label("会话 JWT 已保存，可点击「查看用量」或「获取模型列表」。", systemImage: "checkmark.circle")
                     .font(.sophia(.detail))
                     .foregroundStyle(SophiaTheme.accentDeep)
             }
@@ -490,6 +507,192 @@ struct AIProviderAccountsView: View {
             }
         }
         .accessibilityIdentifier("manus-internal-cost")
+    }
+
+    private func manusModelsSection(snapshot: AIProviderAccountSnapshot) -> some View {
+        let jwtConfigured = snapshot.sessionJwtConfigured == true
+        let loaded = manusModels
+        let hasModels = (loaded?.isEmpty == false)
+        let subtitle: String = if !jwtConfigured {
+            "配置会话 JWT 后，可获取当前账号可用的 Manus 模型列表。".localizedForApp
+        } else if let loaded {
+            loaded.isEmpty
+                ? "当前账号暂无可选模型。".localizedForApp
+                : AppLanguage.localizedFormat("已获取 %d 个候选模型，点击模型 ID 可复制。", loaded.count)
+        } else {
+            "通过已保存的会话 JWT 获取当前账号可选的主模型与子模型列表。".localizedForApp
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "cpu")
+                    .font(.sophia(.headline, weight: .semibold))
+                    .foregroundStyle(hasModels ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                    .frame(width: 40, height: 40)
+                    .background(hasModels ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: .rect(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("可用模型列表")
+                        .font(.sophia(.control, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                    Text(subtitle)
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    Task { await loadManusModels() }
+                } label: {
+                    Label((loaded == nil ? "获取模型列表" : "刷新模型列表").localizedForApp, systemImage: "arrow.clockwise")
+                        .font(.sophia(.detail, weight: .semibold))
+                        .foregroundStyle(jwtConfigured ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .background(jwtConfigured ? SophiaTheme.accent.opacity(0.12) : SophiaTheme.elevated, in: .rect(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .disabled(pending || !jwtConfigured)
+                .accessibilityIdentifier("manus-fetch-models-button")
+            }
+            if !manusModelsError.isEmpty {
+                AIProviderSettingsMessageView(kind: .failure, text: manusModelsError)
+                    .textSelection(.enabled)
+            }
+            if let loaded {
+                aiProviderSettingsDivider()
+                if loaded.isEmpty {
+                    aiProviderSettingsHint("接口未返回可用模型候选，可能当前账号尚未开通模型选择或会话 JWT 不在团队空间。")
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(loaded) { item in
+                            manusModelRow(item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func manusModelRow(_ item: AIProviderAccountModelsSnapshot.ModelCandidate) -> some View {
+        let tierScore = [
+            item.codingTier?.isEmpty == false ? item.codingTier : nil,
+            item.codingScore.map { $0.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US"))) },
+        ].compactMap { $0 }.joined(separator: " · ")
+        let priceText: String? = if let input = item.inputPrice, let output = item.outputPrice {
+            "\(formatModelPrice(input)) / \(formatModelPrice(output))"
+        } else {
+            nil
+        }
+        let contextText: String? = if let tokens = item.contextTokens, tokens > 0 {
+            AppLanguage.localizedFormat("上下文 %@", formatContextTokens(tokens))
+        } else {
+            nil
+        }
+        let speedModes = item.speedModes ?? []
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: item.displayName)
+                    .font(.sophia(.control, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.primaryText)
+                Spacer(minLength: 4)
+                if !tierScore.isEmpty {
+                    Text(verbatim: tierScore)
+                        .font(.sophia(.detail, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(SophiaTheme.accentDeep)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(SophiaTheme.accent.opacity(0.12), in: Capsule())
+                }
+            }
+            if item.subModelSelectable || !speedModes.isEmpty {
+                HStack(spacing: 6) {
+                    if item.subModelSelectable {
+                        Text("可作子模型")
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(SophiaTheme.surface, in: Capsule())
+                    }
+                    ForEach(speedModes, id: \.self) { mode in
+                        Text(verbatim: formatSpeedBadge(item, mode: mode))
+                            .font(.sophia(.detail))
+                            .monospacedDigit()
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(SophiaTheme.surface, in: Capsule())
+                    }
+                }
+            }
+            HStack(alignment: .center, spacing: 8) {
+                Button {
+                    UIPasteboard.general.string = item.id
+                    copiedModelID = item.id
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(verbatim: item.id)
+                            .font(.sophia(.detail, design: .monospaced))
+                            .foregroundStyle(SophiaTheme.primaryText)
+                            .lineLimit(1)
+                        Text((copiedModelID == item.id ? "已复制" : "复制").localizedForApp)
+                            .font(.sophia(.detail))
+                            .foregroundStyle(SophiaTheme.secondaryText)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(SophiaTheme.surface, in: .rect(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("manus-model-copy-\(item.id)")
+                Spacer(minLength: 4)
+                let meta = [contextText, priceText].compactMap { $0 }.joined(separator: " · ")
+                if !meta.isEmpty {
+                    Text(verbatim: meta)
+                        .font(.sophia(.detail))
+                        .monospacedDigit()
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(SophiaTheme.elevated, in: .rect(cornerRadius: 10))
+    }
+
+    private func formatContextTokens(_ tokens: Int64) -> String {
+        if tokens >= 1_000_000 {
+            let millions = Double(tokens) / 1_000_000.0
+            if millions.rounded() == millions {
+                return "\(Int(millions))M"
+            }
+            return String(format: "%.1fM", millions)
+        }
+        if tokens >= 1_000 {
+            return "\(Int((Double(tokens) / 1_000.0).rounded()))K"
+        }
+        return String(tokens)
+    }
+
+    private func formatModelPrice(_ value: Double) -> String {
+        let formatted = value.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US")))
+        return "$\(formatted)"
+    }
+
+    private func formatSpeedBadge(_ item: AIProviderAccountModelsSnapshot.ModelCandidate, mode: String) -> String {
+        let formatMult: (Double) -> String = {
+            $0.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US"))) + "x"
+        }
+        if mode == "ultrafast" {
+            if let mult = item.ultrafastMultiplier { return "Ultra Fast \(formatMult(mult))" }
+            return "Ultra Fast"
+        }
+        if mode == "fast" {
+            if let mult = item.fastMultiplier { return "Fast \(formatMult(mult))" }
+            return "Fast"
+        }
+        return mode
     }
 
     private var accountContent: some View {
@@ -921,6 +1124,9 @@ struct AIProviderAccountsView: View {
                 usage = nil
                 usageAccount = nil
                 usageError = ""
+                manusModels = nil
+                manusModelsError = ""
+                copiedModelID = ""
                 didSaveManusKey = false
                 didSaveManusJwt = false
             }
@@ -969,6 +1175,24 @@ struct AIProviderAccountsView: View {
         }
     }
 
+    private func loadManusModels() async {
+        guard !pending else { return }
+        pending = true
+        manusModels = nil
+        manusModelsError = ""
+        defer { pending = false }
+        let generation = model.currentConnectionGeneration
+        do {
+            let next = try await model.apiClient().forAIProviderSettings(in: environment?.id).aiProviderAccountModels(provider: provider.id)
+            guard generation == model.currentConnectionGeneration else { return }
+            manusModels = next.models
+        } catch {
+            guard generation == model.currentConnectionGeneration else { return }
+            manusModels = nil
+            manusModelsError = aiProviderSettingsErrorDetail(error)
+        }
+    }
+
     private func mutate(_ action: String, account: String? = nil, name: String? = nil, secret: String? = nil) async {
         guard !pending, let snapshot else { return }
         pending = true
@@ -988,6 +1212,9 @@ struct AIProviderAccountsView: View {
             usage = nil
             usageAccount = nil
             usageError = ""
+            manusModels = nil
+            manusModelsError = ""
+            copiedModelID = ""
             if action == "save_session_jwt" || action == "clear_session_jwt" {
                 self.sessionJwt = ""
             } else {

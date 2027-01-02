@@ -1524,6 +1524,106 @@
   color: var(--muted);
 }
 
+.manus-models-body {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.manus-models-list {
+  display: grid;
+  gap: 8px;
+}
+
+.manus-model-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-menu);
+  background: var(--elevated);
+  min-width: 0;
+}
+
+.manus-model-head,
+.manus-model-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.manus-model-head > strong {
+  font-size: var(--text-control);
+  color: var(--fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.manus-model-badges,
+.manus-model-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.manus-model-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.manus-model-badge[data-tone='accent'] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-deep);
+}
+
+.manus-model-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.manus-model-id:hover {
+  color: var(--fg);
+  border-color: var(--accent-deep);
+}
+
+.manus-model-id > code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manus-model-meta {
+  font-size: var(--text-caption);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .manus-key-help-row {
   display: flex;
   align-items: center;
@@ -1570,11 +1670,13 @@
 }
 
 @container (max-width: 420px) {
-  .manus-proxy-card .manus-key-status {
+  .manus-proxy-card .manus-key-status,
+  .manus-models-card .manus-key-status {
     flex-wrap: wrap;
   }
 
-  .manus-proxy-card .manus-key-status-actions {
+  .manus-proxy-card .manus-key-status-actions,
+  .manus-models-card .manus-key-status-actions {
     margin-inline-start: auto;
   }
 

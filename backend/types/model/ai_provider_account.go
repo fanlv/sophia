@@ -107,3 +107,24 @@ func (r *AIProviderAccountUsageResponse) AddWindow(label string, window *UsageWi
 		r.Windows = append(r.Windows, AIProviderAccountUsageWindow{Label: label, UsageWindow: *window})
 	}
 }
+
+type ManusModelCandidate struct {
+	ID                  string   `json:"id"`
+	DisplayName         string   `json:"display_name"`
+	SpeedModes          []string `json:"speed_modes,omitempty"`
+	SubModelSelectable  bool     `json:"sub_model_selectable"`
+	CodingScore         *float64 `json:"coding_score,omitempty"`
+	CodingTier          string   `json:"coding_tier,omitempty"`
+	InputPrice          *float64 `json:"input_price,omitempty"`
+	OutputPrice         *float64 `json:"output_price,omitempty"`
+	FastMultiplier      *float64 `json:"fast_multiplier,omitempty"`
+	UltrafastMultiplier *float64 `json:"ultrafast_multiplier,omitempty"`
+	ContextTokens       *int64   `json:"context_tokens,omitempty"`
+	Source              string   `json:"source,omitempty"`
+}
+
+type AIProviderAccountModelsResponse struct {
+	Code      int                   `json:"code"`
+	Models    []ManusModelCandidate `json:"models"`
+	CheckedAt int64                 `json:"checked_at"`
+}

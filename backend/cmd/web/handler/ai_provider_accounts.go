@@ -162,6 +162,32 @@ func (h *Handler) AIProviderAccountUsage(ctx context.Context, c *app.RequestCont
 	c.JSON(http.StatusOK, result)
 }
 
+func (h *Handler) AIProviderAccountModels(ctx context.Context, c *app.RequestContext) {
+	c.Header("Cache-Control", "no-store")
+	provider := c.Param("aiProviderId")
+	if env := remoteProviderEnvironment(c); env != "" {
+		h.remoteProviderSettings(ctx, c, env, environments.ProviderManage,
+			daemon.Request{Provider: provider, Query: "account-models"}, nil)
+		return
+	}
+	release, acquired := h.aiProviderExecutions.acquireExecution(provider)
+	if !acquired {
+		httputil.Conflict(c, "AI Provider account is changing")
+		return
+	}
+	defer release()
+	version := h.settingsService.GetACPEnvVersion(provider)
+	result, err := h.aiProviderAccounts.Models(ctx, provider)
+	if err == nil && h.settingsService.GetACPEnvVersion(provider) != version {
+		err = fmt.Errorf("%w while reading %s models; refresh again", accounts.ErrConflict, provider)
+	}
+	if err != nil {
+		writeAIProviderAccountError(ctx, c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func writeAIProviderAccountError(ctx context.Context, c *app.RequestContext, err error) {
 	switch {
 	case errors.Is(err, accounts.ErrInvalid):

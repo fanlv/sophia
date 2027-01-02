@@ -3756,6 +3756,46 @@ struct AIProviderAccountUsageSnapshot: Decodable, Sendable {
     }
 }
 
+struct AIProviderAccountModelsSnapshot: Decodable, Sendable {
+    struct ModelCandidate: Decodable, Sendable, Identifiable {
+        let id: String
+        let displayName: String
+        let speedModes: [String]?
+        let subModelSelectable: Bool
+        let codingScore: Double?
+        let codingTier: String?
+        let inputPrice: Double?
+        let outputPrice: Double?
+        let fastMultiplier: Double?
+        let ultrafastMultiplier: Double?
+        let contextTokens: Int64?
+        let source: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, source
+            case displayName = "display_name"
+            case speedModes = "speed_modes"
+            case subModelSelectable = "sub_model_selectable"
+            case codingScore = "coding_score"
+            case codingTier = "coding_tier"
+            case inputPrice = "input_price"
+            case outputPrice = "output_price"
+            case fastMultiplier = "fast_multiplier"
+            case ultrafastMultiplier = "ultrafast_multiplier"
+            case contextTokens = "context_tokens"
+        }
+    }
+
+    let code: Int
+    let models: [ModelCandidate]
+    let checkedAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case code, models
+        case checkedAt = "checked_at"
+    }
+}
+
 struct AIProviderAuthenticationRequest: Encodable, Sendable {
     let revision: String
     let methodID: String

@@ -20,7 +20,10 @@ import (
 	"github.com/fanlv/sophia/backend/types/model"
 )
 
-var manusInternalCostEndpoint = "https://api.manus.im/user.v1.UserService/GetInternalCostSummary"
+var (
+	manusInternalCostEndpoint    = "https://api.manus.im/user.v1.UserService/GetInternalCostSummary"
+	manusModelCandidatesEndpoint = "https://api.manus.im/api/chat/listMainModelCandidates"
+)
 
 type manusJWTClaims struct {
 	UserID    string
@@ -82,14 +85,29 @@ func redactSecret(text, secret string) string {
 	return strings.ReplaceAll(text, secret, "[redacted]")
 }
 
-func fetchManusInternalCost(ctx context.Context, env map[string]string, token string, claims manusJWTClaims) (*model.ManusInternalCost, error) {
+func newManusHTTPClient(env map[string]string) (*http.Client, httputil.AIProviderProxyConfig, error) {
 	proxy := httputil.AIProviderProxyFromEnv(env)
 	if proxy.HTTPS == "http://127.0.0.1:0" || proxy.HTTP == "http://127.0.0.1:0" {
-		return nil, errors.New("Sophia proxy is bound to Manus but is not running; start Sophia proxy in Proxy settings or uncheck Use Sophia proxy")
+		return nil, proxy, errors.New("Sophia proxy is bound to Manus but is not running; start Sophia proxy in Proxy settings or uncheck Use Sophia proxy")
 	}
 	client := proxy.Client()
 	client.Timeout = 15 * time.Second
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client, proxy, nil
+}
+
+func formatManusGatewayConflict(action string, proxy httputil.AIProviderProxyConfig) error {
+	if proxy.HTTPS == "" && proxy.HTTP == "" {
+		return fmt.Errorf("%s returned HTTP 409 (blocked by Manus gateway; enable Use Sophia proxy or configure a proxy in a supported region)", action)
+	}
+	return fmt.Errorf("%s returned HTTP 409 (blocked by Manus gateway; switch to a proxy node in a supported region)", action)
+}
+
+func fetchManusInternalCost(ctx context.Context, env map[string]string, token string, claims manusJWTClaims) (*model.ManusInternalCost, error) {
+	client, proxy, err := newManusHTTPClient(env)
+	if err != nil {
+		return nil, err
+	}
 	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, manusInternalCostEndpoint, strings.NewReader("{}"))
@@ -115,15 +133,12 @@ func fetchManusInternalCost(ctx context.Context, env map[string]string, token st
 		return nil, errors.New("read Manus internal cost response: response exceeds 1 MiB")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		detail := formatManusCostHTTPError(raw, token)
+		detail := formatManusHTTPError(raw, token)
 		if detail != "" {
 			return nil, fmt.Errorf("Manus internal cost returned HTTP %d: %s", resp.StatusCode, detail)
 		}
 		if resp.StatusCode == http.StatusConflict {
-			if proxy.HTTPS == "" && proxy.HTTP == "" {
-				return nil, errors.New("Manus internal cost returned HTTP 409 (blocked by Manus gateway; enable Use Sophia proxy or configure a proxy in a supported region)")
-			}
-			return nil, errors.New("Manus internal cost returned HTTP 409 (blocked by Manus gateway; switch to a proxy node in a supported region)")
+			return nil, formatManusGatewayConflict("Manus internal cost", proxy)
 		}
 		return nil, fmt.Errorf("Manus internal cost returned HTTP %d", resp.StatusCode)
 	}
@@ -151,7 +166,163 @@ func fetchManusInternalCost(ctx context.Context, env map[string]string, token st
 	}, nil
 }
 
-func formatManusCostHTTPError(raw []byte, token string) string {
+func fetchManusModelCandidates(ctx context.Context, env map[string]string, token string) ([]model.ManusModelCandidate, error) {
+	client, proxy, err := newManusHTTPClient(env)
+	if err != nil {
+		return nil, err
+	}
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manusModelCandidatesEndpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create Manus model candidates request: %s", redactSecret(err.Error(), token))
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %s", manusModelCandidatesEndpoint, redactSecret(err.Error(), token))
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Manus model candidates response: %s", redactSecret(err.Error(), token))
+	}
+	if len(raw) > 1<<20 {
+		return nil, errors.New("read Manus model candidates response: response exceeds 1 MiB")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		detail := formatManusHTTPError(raw, token)
+		if detail == "" && resp.StatusCode == http.StatusUnauthorized {
+			if challenge := strings.TrimSpace(resp.Header.Get("WWW-Authenticate")); challenge != "" {
+				detail = redactSecret(challenge, token)
+			}
+		}
+		if detail != "" {
+			return nil, fmt.Errorf("Manus model list returned HTTP %d: %s", resp.StatusCode, detail)
+		}
+		if resp.StatusCode == http.StatusConflict {
+			return nil, formatManusGatewayConflict("Manus model list", proxy)
+		}
+		return nil, fmt.Errorf("Manus model list returned HTTP %d", resp.StatusCode)
+	}
+
+	type rawCandidate struct {
+		ID                  string   `json:"id"`
+		DisplayName         string   `json:"displayName"`
+		SpeedModes          []string `json:"speedModes"`
+		SubModelSelectable  bool     `json:"subModelSelectable"`
+		CodingScore         *float64 `json:"codingScore"`
+		CodingTier          string   `json:"codingTier"`
+		InputPrice          *float64 `json:"inputPrice"`
+		OutputPrice         *float64 `json:"outputPrice"`
+		FastMultiplier      *float64 `json:"fastMultiplier"`
+		UltrafastMultiplier *float64 `json:"ultrafastMultiplier"`
+		ContextTokens       *int64   `json:"contextTokens"`
+		Source              string   `json:"source"`
+	}
+	var payload struct {
+		Data *struct {
+			Candidates []rawCandidate `json:"candidates"`
+		} `json:"data"`
+		Candidates []rawCandidate `json:"candidates"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("decode Manus model candidates response: %w", err)
+	}
+	var rawCandidates []rawCandidate
+	switch {
+	case payload.Data != nil:
+		rawCandidates = payload.Data.Candidates
+	case payload.Candidates != nil:
+		rawCandidates = payload.Candidates
+	default:
+		return nil, errors.New("decode Manus model candidates response: missing data.candidates")
+	}
+
+	models := make([]model.ManusModelCandidate, 0, len(rawCandidates))
+	for _, item := range rawCandidates {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			continue
+		}
+		displayName := strings.TrimSpace(item.DisplayName)
+		if displayName == "" {
+			displayName = id
+		}
+		speedModes := make([]string, 0, len(item.SpeedModes))
+		for _, mode := range item.SpeedModes {
+			if trimmed := strings.TrimSpace(mode); trimmed != "" {
+				speedModes = append(speedModes, trimmed)
+			}
+		}
+		models = append(models, model.ManusModelCandidate{
+			ID:                  id,
+			DisplayName:         displayName,
+			SpeedModes:          speedModes,
+			SubModelSelectable:  item.SubModelSelectable,
+			CodingScore:         item.CodingScore,
+			CodingTier:          strings.TrimSpace(item.CodingTier),
+			InputPrice:          item.InputPrice,
+			OutputPrice:         item.OutputPrice,
+			FastMultiplier:      item.FastMultiplier,
+			UltrafastMultiplier: item.UltrafastMultiplier,
+			ContextTokens:       item.ContextTokens,
+			Source:              strings.TrimSpace(item.Source),
+		})
+	}
+	return models, nil
+}
+
+// Models reads account-scoped selectable models on the host that holds the credentials.
+func (s *Service) Models(ctx context.Context, provider string) (model.AIProviderAccountModelsResponse, error) {
+	result := model.AIProviderAccountModelsResponse{
+		Models:    []model.ManusModelCandidate{},
+		CheckedAt: time.Now().UnixMilli(),
+	}
+	if provider != "manus" {
+		return result, fmt.Errorf("%w: %q does not support account model listing", ErrInvalid, provider)
+	}
+	state := s.snapshot("manus")
+	rawJWT := strings.TrimSpace(state.SessionJWT)
+	if rawJWT == "" {
+		return result, fmt.Errorf("%w: configure the Manus session JWT first", ErrInvalid)
+	}
+	token, _, err := parseManusSessionJWT(rawJWT)
+	if err != nil {
+		return result, err
+	}
+	env := s.EnvironmentFor("manus", model.ProxyUsage)
+	models, err := fetchManusModelCandidates(ctx, env, token)
+	if err != nil {
+		return result, err
+	}
+	if s.snapshot("manus").Revision != state.Revision {
+		return result, fmt.Errorf("%w while reading Manus models; refresh again", ErrConflict)
+	}
+	result.Models = models
+	return result, nil
+}
+
+func formatManusHTTPError(raw []byte, token string) string {
+	var apiErr struct {
+		Error *struct {
+			Name    string `json:"name"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &apiErr); err == nil && apiErr.Error != nil && (apiErr.Error.Name != "" || apiErr.Error.Message != "") {
+		parts := make([]string, 0, 2)
+		if apiErr.Error.Name != "" {
+			parts = append(parts, apiErr.Error.Name)
+		}
+		if apiErr.Error.Message != "" {
+			parts = append(parts, apiErr.Error.Message)
+		}
+		return redactSecret(strings.Join(parts, ": "), token)
+	}
 	var connectErr struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`

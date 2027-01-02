@@ -874,6 +874,14 @@ struct APIClient: @unchecked Sendable {
         }
     }
 
+    func aiProviderAccountModels(provider: String) async throws -> AIProviderAccountModelsSnapshot {
+        try await request(
+            path: "api/v1/ai-provider/\(provider)/account/models"
+        ) { response in
+            response.code == 0 ? nil : "code must equal 0; received \(response.code)"
+        }
+    }
+
     func mutateAIProviderAccount(provider: String, body: AIProviderAccountMutation) async throws {
         let _: AIProviderCodeResponse = try await request(
             path: "api/v1/ai-provider/\(provider)/account", method: "POST", body: body

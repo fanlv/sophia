@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleCheck, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { CircleCheck, Cpu, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useConfirmation } from '../../contexts/Confirmation';
 import { useAuthPrincipal } from '../../auth';
@@ -69,6 +69,26 @@ interface Usage {
   claude_extra?: { is_enabled: boolean; monthly_limit?: number; used_credits?: number; currency?: string };
 }
 
+interface ManusModelCandidate {
+  id: string;
+  display_name: string;
+  speed_modes?: string[];
+  sub_model_selectable: boolean;
+  coding_score?: number;
+  coding_tier?: string;
+  input_price?: number;
+  output_price?: number;
+  fast_multiplier?: number;
+  ultrafast_multiplier?: number;
+  context_tokens?: number;
+  source?: string;
+}
+
+interface ManusModelsResponse {
+  models: ManusModelCandidate[];
+  checked_at: number;
+}
+
 interface Props {
   provider: AccountProvider;
   request: (url: string, init?: RequestInit) => Promise<Record<string, unknown>>;
@@ -93,6 +113,8 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [usageError, setUsageError] = useState('');
+  const [manusModels, setManusModels] = useState<ManusModelCandidate[] | null>(null);
+  const [manusModelsError, setManusModelsError] = useState('');
   const [filter, setFilter] = useState('');
   const [form, setForm] = useState<{ account?: SavedAccount; name: string } | null>(null);
   const [secret, setSecret] = useState('');
@@ -119,6 +141,8 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
         setUsage(null);
         setUsageAccount('');
         setUsageError('');
+        setManusModels(null);
+        setManusModelsError('');
         setDidSaveManusKey(false);
         setDidSaveManusJwt(false);
       }
@@ -150,6 +174,22 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
     } catch (err) {
       setUsage(null);
       setUsageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const refreshManusModels = async () => {
+    setBusy('models');
+    setManusModels(null);
+    setManusModelsError('');
+    try {
+      const data = await request(base + '/models') as unknown as ManusModelsResponse;
+      if (!Array.isArray(data.models)) throw new Error(JSON.stringify(data, null, 2));
+      setManusModels(data.models);
+    } catch (err) {
+      setManusModels(null);
+      setManusModelsError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy('');
     }
@@ -189,6 +229,8 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
       setUsage(null);
       setUsageAccount('');
       setUsageError('');
+      setManusModels(null);
+      setManusModelsError('');
       await load();
       setDidSaveManusKey(isManus && action === 'save_credential' && lastSnapshot.current?.configured === true);
       setDidSaveManusJwt(isManus && action === 'save_session_jwt' && lastSnapshot.current?.session_jwt_configured === true);
@@ -259,6 +301,24 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const errorOutput = accountError && <pre className="ai-provider-install-output error" role="alert">{accountError}</pre>;
   const formatApproxUsd = (value: number) =>
     `≈ ${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)}`;
+  const formatContextTokens = (tokens: number) => {
+    if (tokens >= 1_000_000) {
+      const millions = tokens / 1_000_000;
+      return `${Number.isInteger(millions) ? millions : Number(millions.toFixed(1))}M`;
+    }
+    if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
+    return String(tokens);
+  };
+  const formatModelPrice = (value: number) => `$${Number(value.toFixed(2))}`;
+  const formatSpeedBadge = (model: ManusModelCandidate, mode: string) => {
+    if (mode === 'ultrafast') {
+      return model.ultrafast_multiplier ? `Ultra Fast ${Number(model.ultrafast_multiplier.toFixed(2))}x` : 'Ultra Fast';
+    }
+    if (mode === 'fast') {
+      return model.fast_multiplier ? `Fast ${Number(model.fast_multiplier.toFixed(2))}x` : 'Fast';
+    }
+    return mode;
+  };
   const usageSection = (usage || usageError) && (
     <div className="ai-provider-account-section ai-provider-account-usage-section">
       {usageAccount && <strong>{t('settings.aiProviders.accounts.profileUsage', { name: usageAccount })}</strong>}
@@ -443,6 +503,9 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
                         <AIProviderDirectoryIcon name="quota" />{t('settings.aiProviders.accounts.viewUsage')}
                       </button>
                     )}
+                    <button type="button" disabled={!!busy} onClick={() => void refreshManusModels()}>
+                      <RefreshIcon />{t('settings.aiProviders.manus.modelsFetch')}
+                    </button>
                     <button type="button" className="ai-provider-destructive-action" disabled={!!busy} onClick={async () => {
                       if (await confirm({ title: t('settings.aiProviders.manus.jwtRemove'), confirmLabel: clearJwtLabel, destructive: true })) {
                         void mutate('clear_session_jwt');
@@ -491,9 +554,86 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
             onChanged={() => {
               setUsageError('');
               setUsage(current => current?.manus?.warning ? null : current);
+              setManusModelsError('');
               onChanged?.(true);
             }}
           />
+        )}
+        {snapshot && (
+          <div className="manus-key-card manus-models-card">
+            <div className="manus-key-status">
+              <span className="manus-key-icon" data-configured={!!manusModels?.length}>
+                <Cpu aria-hidden="true" />
+              </span>
+              <div className="ai-provider-account-identity-copy">
+                <strong>{t('settings.aiProviders.manus.modelsTitle')}</strong>
+                <span>
+                  {!jwtConfigured
+                    ? t('settings.aiProviders.manus.modelsNeedJwt')
+                    : manusModels !== null
+                      ? manusModels.length > 0
+                        ? t('settings.aiProviders.manus.modelsLoadedCount', { count: manusModels.length })
+                        : t('settings.aiProviders.manus.modelsEmptyTitle')
+                      : t('settings.aiProviders.manus.modelsHint')}
+                </span>
+              </div>
+              <div className="manus-key-status-actions">
+                <button type="button" className="ai-provider-quiet-button" disabled={!!busy || !jwtConfigured}
+                  onClick={() => void refreshManusModels()}>
+                  {busy === 'models'
+                    ? <span className="ai-provider-check-spinner" role="status" aria-label={t('common.loading')} />
+                    : <RefreshIcon />}
+                  {t(manusModels ? 'settings.aiProviders.manus.modelsRefresh' : 'settings.aiProviders.manus.modelsFetch')}
+                </button>
+              </div>
+            </div>
+            {manusModelsError && <pre className="ai-provider-install-output error" role="alert">{manusModelsError}</pre>}
+            {manusModels !== null && (
+              <div className="manus-models-body">
+                {manusModels.length === 0 ? (
+                  <p className="ai-provider-account-note">{t('settings.aiProviders.manus.modelsEmptyHint')}</p>
+                ) : (
+                  <div className="manus-models-list" role="list">
+                    {manusModels.map(item => {
+                      const tierScore = [item.coding_tier, item.coding_score !== undefined ? String(item.coding_score) : '']
+                        .filter(Boolean).join(' · ');
+                      const priceText = item.input_price !== undefined && item.output_price !== undefined
+                        ? `${formatModelPrice(item.input_price)} / ${formatModelPrice(item.output_price)}`
+                        : '';
+                      return (
+                        <div className="manus-model-row" role="listitem" key={item.id}>
+                          <div className="manus-model-head">
+                            <strong>{item.display_name}</strong>
+                            <div className="manus-model-badges">
+                              {tierScore && <span className="manus-model-badge" data-tone="accent">{tierScore}</span>}
+                              {item.sub_model_selectable && (
+                                <span className="manus-model-badge">{t('settings.aiProviders.manus.modelSubagent')}</span>
+                              )}
+                              {item.speed_modes?.map(mode => (
+                                <span className="manus-model-badge" key={mode}>{formatSpeedBadge(item, mode)}</span>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="manus-model-foot">
+                            <button type="button" className="manus-model-id" onClick={() => void copy(item.id)}>
+                              <code>{item.id}</code>
+                              <span>{t(copied === item.id ? 'settings.aiProviders.accounts.copied' : 'settings.aiProviders.accounts.copy')}</span>
+                            </button>
+                            <div className="manus-model-meta">
+                              {item.context_tokens !== undefined && item.context_tokens > 0 && (
+                                <span>{t('settings.aiProviders.manus.modelContext', { value: formatContextTokens(item.context_tokens) })}</span>
+                              )}
+                              {priceText && <span>{priceText}</span>}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
         {usageSection && <div className="manus-key-card">{usageSection}</div>}
         <div className="manus-key-help">

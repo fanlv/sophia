@@ -139,6 +139,18 @@ func (s *providerState) settings(ctx context.Context, req Request) (any, error) 
 			err = fmt.Errorf("%w while reading %s usage; refresh again", accounts.ErrConflict, id)
 		}
 		return result, err
+	case "account-models":
+		version := s.GetACPEnvVersion(id)
+		ctx, release, err := acp.TrackRuntimeOperation(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrFileConflict, err)
+		}
+		defer release()
+		result, err := s.accounts.Models(ctx, id)
+		if err == nil && s.GetACPEnvVersion(id) != version {
+			err = fmt.Errorf("%w while reading %s models; refresh again", accounts.ErrConflict, id)
+		}
+		return result, err
 	case "account-mutate":
 		var input model.AIProviderAccountMutation
 		if err := json.Unmarshal(req.Data, &input); err != nil {

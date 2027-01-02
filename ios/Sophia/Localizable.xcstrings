@@ -1117,14 +1117,14 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No session JWT saved" } }
       }
     },
-    "会话 JWT 保存在所选执行环境，仅用于查询当前用户消耗。" : {
+    "会话 JWT 保存在所选执行环境，用于查询当前用户消耗与可用模型列表。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stored in the selected environment for reading current user spend." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stored in the selected environment for reading current user spend and available models." } }
       }
     },
-    "配置 Manus 登录态 session_id JWT 后，可点击「查看用量」显示今天 / 本周 / 本月消耗金额。" : {
+    "配置 Manus 登录态 session_id JWT 后，可查看当前用户消耗并获取可用模型列表。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a Manus session_id JWT to click View usage and display today, this week, and this month spend." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a Manus session_id JWT to view current user spend and fetch available models." } }
       }
     },
     "有效期至 %@（约剩余 %@ 天）。" : {
@@ -1167,9 +1167,9 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Save JWT" } }
       }
     },
-    "会话 JWT 已保存，点击「查看用量」即可查看当前用户消耗。" : {
+    "会话 JWT 已保存，可点击「查看用量」或「获取模型列表」。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Session JWT saved. Click View usage to load current user spend." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Session JWT saved. Click View usage or Fetch models." } }
       }
     },
     "移除 JWT" : {
@@ -1207,14 +1207,64 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No data yet" } }
       }
     },
-    "勾选后，Manus 运行时与「查看用量」请求将通过 Sophia 代理发送。" : {
+    "勾选后，Manus 运行时、「查看用量」与「获取模型列表」请求将通过 Sophia 代理发送。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "When checked, Manus runtime and View usage requests are routed through the Sophia proxy." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When checked, Manus runtime, View usage, and Fetch models requests are routed through the Sophia proxy." } }
       }
     },
-    "已启用：Manus 运行时与「查看用量」请求将通过 Sophia 代理发送。" : {
+    "已启用：Manus 运行时、「查看用量」与「获取模型列表」请求将通过 Sophia 代理发送。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Enabled: Manus runtime and View usage requests are routed through the Sophia proxy." } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Enabled: Manus runtime, View usage, and Fetch models requests are routed through the Sophia proxy." } }
+      }
+    },
+    "可用模型列表" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Available models" } }
+      }
+    },
+    "通过已保存的会话 JWT 获取当前账号可选的主模型与子模型列表。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fetch selectable main and sub-agent models using the saved session JWT." } }
+      }
+    },
+    "配置会话 JWT 后，可获取当前账号可用的 Manus 模型列表。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a session JWT to fetch the Manus models available to your account." } }
+      }
+    },
+    "获取模型列表" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fetch models" } }
+      }
+    },
+    "刷新模型列表" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh models" } }
+      }
+    },
+    "已获取 %d 个候选模型，点击模型 ID 可复制。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loaded %d candidate models. Tap a model ID to copy." } }
+      }
+    },
+    "当前账号暂无可选模型。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No selectable models for this account." } }
+      }
+    },
+    "接口未返回可用模型候选，可能当前账号尚未开通模型选择或会话 JWT 不在团队空间。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No model candidates were returned. This account may not have model selection access or the session JWT is outside the team workspace." } }
+      }
+    },
+    "可作子模型" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sub-agent" } }
+      }
+    },
+    "上下文 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Context %@" } }
       }
     },
     "需先在「代理」设置中启用 Sophia 代理，就绪后即可勾选。" : {
