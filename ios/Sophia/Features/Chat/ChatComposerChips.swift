@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-private let chatComposerCornerRadius: CGFloat = 5
+private let chatComposerCornerRadius: CGFloat = 12
+private let chatComposerBadgeCornerRadius: CGFloat = 5
 
 extension View {
     @MainActor
@@ -1288,7 +1289,7 @@ struct ChatComposerAgentFooter: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
                     .frame(minHeight: 22)
-                    .background(SophiaTheme.accent.opacity(0.1), in: .rect(cornerRadius: chatComposerCornerRadius))
+                    .background(SophiaTheme.accent.opacity(0.1), in: .rect(cornerRadius: chatComposerBadgeCornerRadius))
             }
             if agentPickerRequest != nil {
                 Image(systemName: "chevron.down")
@@ -2394,7 +2395,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
             .font(.chat(.detail, weight: .semibold))
             .foregroundStyle(SophiaTheme.accentDeep)
             .background {
-                RoundedRectangle(cornerRadius: chatComposerCornerRadius)
+                RoundedRectangle(cornerRadius: chatComposerBadgeCornerRadius)
                     .fill(SophiaTheme.planBadgeBackground)
                     .padding(.vertical, 8)
             }
