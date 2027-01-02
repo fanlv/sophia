@@ -38,7 +38,7 @@ struct UserConfigSettingsView: View {
             guard scenePhase == .active, hasLoaded, !isDirty, !isSaving else { return }
             Task { await load() }
         }
-        .sheet(isPresented: $showsLanguagePicker) {
+        .sophiaSheet(isPresented: $showsLanguagePicker) {
             LanguagePickerSheet(selection: model.appLanguage) { language in
                 model.setAppLanguage(language)
                 showsLanguagePicker = false

@@ -85,7 +85,7 @@ struct StorageHistoryCleanupSheet: View {
             }
         }
         .interactiveDismissDisabled(isBusy)
-        .sheet(isPresented: $showsAgents) {
+        .sophiaSheet(isPresented: $showsAgents) {
             SophiaChoiceSheet(
                 title: "选择Agent",
                 choices: [SophiaChoice(id: "", title: "全部Agent")] +
@@ -96,7 +96,7 @@ struct StorageHistoryCleanupSheet: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $error) { ErrorDetailView(error: $0) }
         .onDisappear { operation?.cancel() }
     }
 

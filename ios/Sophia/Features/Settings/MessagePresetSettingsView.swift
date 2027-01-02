@@ -68,7 +68,7 @@ private struct MessagePresetConfigurationFields: View {
                 )
             }
         }
-        .sheet(item: $picker) { picker in
+        .sophiaSheet(item: $picker) { picker in
             SophiaChoiceSheet(
                 title: picker.title,
                 choices: [SophiaChoice(id: "", title: "保持当前")] + choices(for: picker),
@@ -287,7 +287,7 @@ struct MessagePresetSettingsView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
-        .sheet(item: $saveError) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $saveError) { ErrorDetailView(error: $0) }
         .task(id: showsSavedFeedback) {
             guard showsSavedFeedback else { return }
             if UIAccessibility.isVoiceOverRunning {

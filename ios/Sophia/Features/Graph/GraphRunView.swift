@@ -68,7 +68,7 @@ struct GraphRunView: View {
                 await refresh(silent: true)
             }
         }
-        .sheet(isPresented: Binding(
+        .sophiaSheet(isPresented: Binding(
             get: { configurationDraft != nil },
             set: { if !$0 { configurationDraft = nil } }
         )) {
@@ -448,7 +448,7 @@ private struct GraphRunConfigurationEditorView: View {
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial)
             }
-            .sheet(isPresented: Binding(
+            .sophiaSheet(isPresented: Binding(
                 get: { editingNodeID != nil },
                 set: { if !$0 { editingNodeID = nil } }
             )) {
@@ -462,7 +462,7 @@ private struct GraphRunConfigurationEditorView: View {
                     .sophiaSheetStyle()
                 }
             }
-            .sheet(isPresented: $showsGlobalEditor) {
+            .sophiaSheet(isPresented: $showsGlobalEditor) {
                 GraphGlobalConfigurationView(
                     config: $config,
                     locksExecutionLimits: true,

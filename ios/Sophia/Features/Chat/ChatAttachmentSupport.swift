@@ -251,7 +251,7 @@ struct ChatComposerAttachmentButton: View {
                 )
             }
         }
-        .sheet(isPresented: $showsCameraPicker) {
+        .sophiaSheet(isPresented: $showsCameraPicker) {
             CameraImagePicker(
                 onImagePicked: { image in
                     showsCameraPicker = false
@@ -267,7 +267,7 @@ struct ChatComposerAttachmentButton: View {
             )
             .sophiaSheetStyle()
         }
-        .sheet(isPresented: $showsDocumentPicker) {
+        .sophiaSheet(isPresented: $showsDocumentPicker) {
             DocumentAttachmentPicker(
                 onDocumentsPicked: { urls in
                     showsDocumentPicker = false

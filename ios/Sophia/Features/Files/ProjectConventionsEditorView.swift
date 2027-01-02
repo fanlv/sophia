@@ -68,7 +68,7 @@ struct ProjectConventionsEditorView: View {
             if let directory { await loadFile(directory) }
         }
         .onDisappear { saveTask?.cancel() }
-        .sheet(isPresented: $showsDirectories, onDismiss: applyDirectoryChoice) {
+        .sophiaSheet(isPresented: $showsDirectories, onDismiss: applyDirectoryChoice) {
             ProjectConventionDirectorySheet(initialCatalog: catalog, selectedDirectoryID: directory?.id ?? "") {
                 directoryChoice = $0
             }

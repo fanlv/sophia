@@ -560,7 +560,7 @@ struct UserMessageBubble<FooterActions: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
-        .sheet(isPresented: $showsHandoffPrompt) {
+        .sophiaSheet(isPresented: $showsHandoffPrompt) {
             if let reference = message.handoffPrompt {
                 HandoffPromptSheet(reference: reference)
                     .presentationDetents([.large])
@@ -768,7 +768,7 @@ struct AssistantMessageCard<FooterActions: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sheet(isPresented: $showsTextSelection) {
+        .sophiaSheet(isPresented: $showsTextSelection) {
             AssistantTextSelectionSheet(text: message.content)
                 .presentationDetents([.large])
                 .sophiaSheetStyle()
@@ -2165,7 +2165,7 @@ struct AuthenticatedFile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(AppLanguage.localizedFormat("打开文件 %@", attachment.name))
         .disabled(downloading || appModel.phase != .connected)
-        .sheet(item: $previewDocument) { document in
+        .sophiaSheet(item: $previewDocument) { document in
             LocalFilePreview(url: document.url)
                 .sophiaSheetStyle()
         }

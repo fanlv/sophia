@@ -809,6 +809,24 @@ extension View {
             }
     }
 
+    func sophiaSheet<SheetContent: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> SheetContent
+    ) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) {
+            content().modifier(SophiaSheetSizingModifier())
+        }
+    }
+
+    func sophiaSheet<Item: Identifiable, SheetContent: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> SheetContent
+    ) -> some View {
+        sheet(item: item, onDismiss: onDismiss) { item in
+            content(item).modifier(SophiaSheetSizingModifier())
+        }
+    }
+
     func sophiaSheetStyle(onSwipeBack: (() -> Void)? = nil) -> some View {
         modifier(SophiaSheetStyleModifier(onSwipeBack: onSwipeBack))
     }
@@ -816,14 +834,17 @@ extension View {
     func sophiaResizableSheetStyle(onSwipeBack: (() -> Void)? = nil) -> some View {
         toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .modifier(SophiaResizableSheetSizingModifier())
+            .presentationDetents([.medium, .large])
             .sophiaSheetStyle(onSwipeBack: onSwipeBack)
     }
 
     func sophiaCenteredDialog(maxWidth: CGFloat = 780, maxHeight: CGFloat = 720) -> some View {
-        GeometryReader { geometry in
-            let width = min(maxWidth, max(0, geometry.size.width - 24))
-            let height = min(maxHeight, max(0, geometry.size.height - 24))
+        let size = UIDevice.current.userInterfaceIdiom == .pad
+            ? SophiaIPadDialogSizing.size
+            : CGSize(width: maxWidth, height: maxHeight)
+        return GeometryReader { geometry in
+            let width = min(size.width, max(0, geometry.size.width - 24))
+            let height = min(size.height, max(0, geometry.size.height - 24))
             self.frame(width: width, height: height)
                 .background(SophiaTheme.canvas)
                 .clipShape(.rect(cornerRadius: 18))
@@ -1071,7 +1092,7 @@ private struct SophiaConfirmationModifier<Message: View>: ViewModifier {
     @State private var confirmedAction: (() -> Void)?
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: {
+        content.sophiaSheet(isPresented: $isPresented, onDismiss: {
             let action = confirmedAction
             confirmedAction = nil
             action?()
@@ -1115,17 +1136,26 @@ extension View {
     }
 }
 
-private struct SophiaResizableSheetSizingModifier: ViewModifier {
-    @State private var selectedDetent: PresentationDetent = .large
+private struct SophiaIPadDialogSizing: PresentationSizing, CustomPresentationDetent {
+    static let size = CGSize(width: 800, height: 660)
 
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        ProposedViewSize(width: Self.size.width, height: Self.size.height)
+    }
+
+    static func height(in context: Context) -> CGFloat? {
+        min(size.height, context.maxDetentValue)
+    }
+}
+
+private struct SophiaSheetSizingModifier: ViewModifier {
     func body(content: Content) -> some View {
-        let detents: Set<PresentationDetent> = [.medium, .large]
         if UIDevice.current.userInterfaceIdiom == .pad {
             content
-                .presentationSizing(.page)
-                .presentationDetents(detents, selection: $selectedDetent)
+                .presentationSizing(SophiaIPadDialogSizing())
+                .presentationDetents([.custom(SophiaIPadDialogSizing.self)])
         } else {
-            content.presentationDetents(detents)
+            content
         }
     }
 }
@@ -1732,7 +1762,7 @@ struct SophiaChoiceSheet: View {
                 }
             }
         }
-        .sheet(item: $footnoteError) { error in
+        .sophiaSheet(item: $footnoteError) { error in
             ErrorDetailView(error: error)
         }
     }

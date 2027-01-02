@@ -825,7 +825,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
         } message: {
             Text(copyRecipients)
         }
-        .sheet(item: $jobToDelete) { row in
+        .sophiaSheet(item: $jobToDelete) { row in
             let generation = loadContext.generation
             let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
             JobDeleteConfirmationPanel(
@@ -919,10 +919,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let previousIndex = previousIDs.firstIndex(of: previewedSessionJobID) ?? 0
             self.previewedSessionJobID = jobIDs.prefix(previousIndex + 1).last
         }
-        .sheet(isPresented: $showsRunningSessions) {
+        .sophiaSheet(isPresented: $showsRunningSessions) {
             runningSessionsSheet
         }
-        .sheet(isPresented: $showsMessageLibrary) {
+        .sophiaSheet(isPresented: $showsMessageLibrary) {
             MessagePresetHistorySheet(
                 currentMessage: $draft,
                 history: sentMessageHistory,
@@ -2179,7 +2179,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .accessibilityAction(.escape) { showsRunningSessions = false }
         }
         .sophiaResizableSheetStyle()
-        .sheet(item: $sessionConfirmationError) { error in
+        .sophiaSheet(item: $sessionConfirmationError) { error in
             ErrorDetailView(error: error)
         }
     }

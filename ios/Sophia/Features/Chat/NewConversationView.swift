@@ -243,8 +243,8 @@ struct NewConversationView: View {
             guard restoredMessageDraft else { return }
             model.saveNewConversationDraft(content, in: agentID)
         }
-        .sheet(item: $localError) { ErrorDetailView(error: $0) }
-        .sheet(isPresented: $showsMessageLibrary) {
+        .sophiaSheet(item: $localError) { ErrorDetailView(error: $0) }
+        .sophiaSheet(isPresented: $showsMessageLibrary) {
             MessagePresetHistorySheet(
                 currentMessage: $message,
                 history: sentMessageHistory,

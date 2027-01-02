@@ -233,7 +233,7 @@ private struct MessageImageViewer: View {
         .task(id: path) {
             await loadOriginalImage()
         }
-        .sheet(item: $errorDetails) { error in
+        .sophiaSheet(item: $errorDetails) { error in
             ErrorDetailView(error: error)
         }
     }

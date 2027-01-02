@@ -138,7 +138,7 @@ struct AccountSecurityView: View {
             .frame(maxWidth: .infinity)
         }
         .background(SophiaTheme.canvas)
-        .sheet(item: $action) { action in
+        .sophiaSheet(item: $action) { action in
             TOTPSettingsSheet(action: action)
                 .sophiaSheetStyle()
         }

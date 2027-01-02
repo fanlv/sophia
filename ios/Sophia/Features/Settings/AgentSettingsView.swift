@@ -66,7 +66,7 @@ struct AgentSettingsView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
-        .sheet(isPresented: $isCreating) {
+        .sophiaSheet(isPresented: $isCreating) {
             AgentEditorView(
                 agent: nil,
                 aiProviders: aiProviders,
@@ -76,7 +76,7 @@ struct AgentSettingsView: View {
             .presentationDetents([.large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $editingAgent) { agent in
+        .sophiaSheet(item: $editingAgent) { agent in
             AgentEditorView(
                 agent: agent,
                 aiProviders: aiProviders,
@@ -638,7 +638,7 @@ private struct AgentEditorView: View {
                 }
             }
         }
-        .sheet(item: $picker) { target in
+        .sophiaSheet(item: $picker) { target in
             pickerSheet(target)
         }
         .interactiveDismissDisabled(isSaving)

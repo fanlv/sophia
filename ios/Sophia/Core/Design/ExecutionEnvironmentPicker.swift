@@ -206,7 +206,7 @@ struct ExecutionEnvironmentPicker: View {
             .accessibilityValue([selectionName, selected?.displayStatus].compactMap { $0 }.joined(separator: ", "))
             .accessibilityIdentifier(identifier)
         }
-        .sheet(isPresented: $isPresented) {
+        .sophiaSheet(isPresented: $isPresented) {
             SophiaChoiceSheet(
                 title: title, choices: choices, selection: selectionBinding,
                 accessibilityPrefix: choiceIdentifier ?? "\(identifier)-choice"

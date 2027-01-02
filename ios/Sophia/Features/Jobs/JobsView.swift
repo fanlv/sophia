@@ -121,7 +121,7 @@ struct JobsView: View {
         }
         .toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .sheet(isPresented: $presentsConnectionStatus) {
+        .sophiaSheet(isPresented: $presentsConnectionStatus) {
             DashboardConnectionView()
                 .environmentObject(model)
         }
@@ -195,16 +195,16 @@ struct JobsView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
-            .sheet(item: $directoryAgent) { agent in
+            .sophiaSheet(item: $directoryAgent) { agent in
                 AgentDirectoryBrowserView(
                     agentTitle: agent.displayName,
                     agentRoot: agent.workdir, environmentID: agent.environmentId
                 )
             }
-            .sheet(item: $terminalAgent) { agent in
+            .sophiaSheet(item: $terminalAgent) { agent in
                 TerminalView(target: .agent(id: agent.id, environmentID: agent.environmentId ?? "local"))
             }
-            .sheet(isPresented: $presentsProjectConventions) {
+            .sophiaSheet(isPresented: $presentsProjectConventions) {
                 ProjectConventionsEditorView()
             }
             .onChange(of: model.currentConnectionGeneration) { _, _ in
@@ -603,7 +603,7 @@ struct SessionFavoritesSheet: View {
             favoritesPage
         }
         .sophiaResizableSheetStyle()
-        .sheet(item: $model.presentedError) { error in
+        .sophiaSheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
     }
@@ -818,10 +818,10 @@ struct TaskListSheet: View {
             taskListPage
         }
         .sophiaResizableSheetStyle()
-        .sheet(item: $model.presentedError) { error in
+        .sophiaSheet(item: $model.presentedError) { error in
             ErrorDetailView(error: error)
         }
-        .sheet(isPresented: $presentsListAgentSelector) {
+        .sophiaSheet(isPresented: $presentsListAgentSelector) {
             AgentLaunchPicker(
                 agents: model.agents,
                 selectedAgentID: model.selectedAgentID,
@@ -834,7 +834,7 @@ struct TaskListSheet: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $actionPresentation) { presentation in
+        .sophiaSheet(item: $actionPresentation) { presentation in
             let job = presentation.job
             JobActionsSheet(
                 job: job,

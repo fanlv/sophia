@@ -145,7 +145,7 @@ struct CodexAccountsSettingsView: View {
                 if scenePhase == .active { await load() }
             }
         }
-        .sheet(item: $page, onDismiss: { clearFiles() }) { presentedPage in
+        .sophiaSheet(item: $page, onDismiss: { clearFiles() }) { presentedPage in
             sheet(for: page ?? presentedPage)
         }
         .sophiaConfirmation("删除", isPresented: $confirmsDelete, presenting: deleteAccount, confirmTitle: "删除",

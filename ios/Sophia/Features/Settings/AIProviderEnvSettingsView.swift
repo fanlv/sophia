@@ -121,7 +121,7 @@ struct AIProviderEnvSettingsView: View {
         .background(SophiaTheme.canvas)
         .task { await initialLoad() }
         .onChange(of: activeKey) { _, _ in message = nil }
-        .sheet(isPresented: $showsTargetPicker) {
+        .sophiaSheet(isPresented: $showsTargetPicker) {
             SophiaChoiceSheet(
                 title: "选择 AI 提供商",
                 choices: targets.map { target in
@@ -143,7 +143,7 @@ struct AIProviderEnvSettingsView: View {
             .sophiaSheetStyle()
             .task { await loadAIProviderUsageSummaries() }
         }
-        .sheet(isPresented: $showsCLISourcePicker) {
+        .sophiaSheet(isPresented: $showsCLISourcePicker) {
             if let target = activeTarget, !target.cliExecutableEnv.isEmpty {
                 SophiaChoiceSheet(
                     title: "选择 CLI 来源",

@@ -25,7 +25,7 @@ struct AgentDirectoryToolbarButton: View {
         .accessibilityLabel(directoryAccessibilityLabel ?? "查看当前Agent目录".localizedForApp)
         .accessibilityHint(remembersHomeDirectory ? "" : agentRoot ?? "当前Agent没有可浏览的目录。".localizedForApp)
         .accessibilityIdentifier(identifier)
-        .sheet(isPresented: $presentsDirectory) {
+        .sophiaSheet(isPresented: $presentsDirectory) {
             AgentDirectoryBrowserView(
                 agentTitle: agentTitle,
                 agentRoot: agentRoot ?? "",
@@ -104,7 +104,7 @@ struct AgentDirectoryBrowserView: View {
         }
         .environment(\.agentDirectoryReloadToken, directoryReloadToken)
         .task(id: environmentRefresh) { await loadEnvironments() }
-        .sheet(isPresented: $showsAuthorizedRoots) {
+        .sophiaSheet(isPresented: $showsAuthorizedRoots) {
             SophiaChoiceSheet(
                 title: "授权根目录",
                 choices: authorizedRoots.map { SophiaChoice(id: $0, title: $0) },
@@ -116,7 +116,7 @@ struct AgentDirectoryBrowserView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(isPresented: $showsInstructionsDirectories, onDismiss: openSelectedInstructions) {
+        .sophiaSheet(isPresented: $showsInstructionsDirectories, onDismiss: openSelectedInstructions) {
             ProjectConventionDirectorySheet { directory in
                 instructionTarget = directory
             }
@@ -1144,7 +1144,7 @@ final class AgentFileExport: Identifiable {
 
 extension View {
     func agentFileExportSheet(_ request: Binding<AgentFileExport?>) -> some View {
-        sheet(item: request) { file in
+        sophiaSheet(item: request) { file in
             AgentFileExportPicker(file: file) { request.wrappedValue = nil }
         }
     }

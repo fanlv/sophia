@@ -45,7 +45,7 @@ struct AIProviderRoleSettingsView: View {
         .task {
             if settings == nil { await load() }
         }
-        .sheet(item: $picker) { role in
+        .sophiaSheet(item: $picker) { role in
             SophiaChoiceSheet(
                 title: role.title,
                 choices: agentChoices(for: role),

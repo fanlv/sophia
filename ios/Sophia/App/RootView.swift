@@ -52,7 +52,7 @@ struct RootView: View {
                 presentsSessionFavorites = false
             }
         }
-        .sheet(item: Binding(
+        .sophiaSheet(item: Binding(
             get: {
                 let showsJobList = presentsTaskList || presentsSessionFavorites
                 return showsJobList && model.canPresentDashboard ? nil : model.presentedError
@@ -61,7 +61,7 @@ struct RootView: View {
         )) { error in
             ErrorDetailView(error: error)
         }
-        .sheet(item: $model.presentedPushArchive) { archive in
+        .sophiaSheet(item: $model.presentedPushArchive) { archive in
             PushArchiveSheet(messageID: archive.messageID, archive: model.pushArchive)
                 .id(archive.id)
                 .sophiaSheetStyle()
@@ -270,7 +270,7 @@ private struct MainView: View {
             onOpenStatsAgent: openStatsAgent
         )
         .environment(\.conversationAgentPickerRequest, canChooseConversationAgent ? $agentPickerRequest : nil)
-        .sheet(item: $agentPickerRequest) { request in
+        .sophiaSheet(item: $agentPickerRequest) { request in
             AgentLaunchPicker(
                 agents: model.agents,
                 selectedAgentID: request.selectedAgentID,
@@ -283,14 +283,14 @@ private struct MainView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
+        .sophiaSheet(isPresented: $presentsTaskList, onDismiss: taskListDismissed) {
             TaskListSheet(
                 showsOnlyActiveJobs: $showsOnlyActiveJobs,
                 onSelectJob: selectFromTaskList,
                 onJobDeleted: taskListJobDeleted
             )
         }
-        .sheet(isPresented: $presentsSessionFavorites, onDismiss: sessionFavoritesDismissed) {
+        .sophiaSheet(isPresented: $presentsSessionFavorites, onDismiss: sessionFavoritesDismissed) {
             SessionFavoritesSheet(topFavoriteID: $topFavoriteID) { route in
                 guard presentsSessionFavorites, jobsPath.isEmpty else { return }
                 selectedFavoriteRoute = (route, model.currentConnectionGeneration)

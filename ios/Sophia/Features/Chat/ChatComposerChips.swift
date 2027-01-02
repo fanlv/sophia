@@ -1010,7 +1010,7 @@ struct ChatModelConfigurationPicker: View {
     }
 
     var body: some View {
-        trigger.sheet(isPresented: $isPresented) { configurationSheet }
+        trigger.sophiaSheet(isPresented: $isPresented) { configurationSheet }
     }
 
     private var trigger: some View {
@@ -1088,7 +1088,7 @@ struct ChatModelConfigurationPicker: View {
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .sophiaSheetStyle()
         .accessibilityAction(.escape) { isPresented = false }
-        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $error) { ErrorDetailView(error: $0) }
         .task(id: current) {
             if current == .aiProvider { await loadProviderDetails?() }
         }
@@ -2244,7 +2244,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
             guard !appModel.isRunningUITests else { return }
             await refresh(provider)
         }
-        .sheet(isPresented: $showsCodexSheet) {
+        .sophiaSheet(isPresented: $showsCodexSheet) {
             CodexAccountSwitchSheet(
                 environmentID: environmentID ?? "local", environmentName: environmentName,
                 canSwitchAccounts: canSwitchAccounts, currentUsage: codex, usageLoading: loading,

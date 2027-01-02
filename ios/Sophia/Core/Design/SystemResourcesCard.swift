@@ -86,7 +86,7 @@ struct SystemResourcesCard: View {
         .statsCard(contentPadding: 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("stats-system-resources")
-        .sheet(item: $presentedError) { error in
+        .sophiaSheet(item: $presentedError) { error in
             ErrorDetailView(error: error)
         }
     }
@@ -207,7 +207,7 @@ struct SystemResourcesCard: View {
         .accessibilityValue(metrics.map { "\($0.title) \($0.accessibilityValue ?? $0.caption ?? unavailableText)" }.joined(separator: " · "))
         .accessibilityHint("查看用量详情")
         .accessibilityIdentifier("stats-system-summary")
-        .sheet(isPresented: $isDetailsExpanded) { resourcePanel }
+        .sophiaSheet(isPresented: $isDetailsExpanded) { resourcePanel }
     }
 
     private func summaryIcon(_ icon: String, size: CGFloat) -> some View {
@@ -296,7 +296,7 @@ struct SystemResourcesCard: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .sheet(item: $presentedError) { error in
+            .sophiaSheet(item: $presentedError) { error in
                 ErrorDetailView(error: error)
             }
         }

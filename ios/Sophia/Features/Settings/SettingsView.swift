@@ -40,7 +40,7 @@ struct SettingsView: View {
         .background(SophiaTheme.canvas)
         .sophiaNavigationTitle("设置")
         .sophiaPlainNavigationBackButton()
-        .sheet(isPresented: $showsServerSwitcher) {
+        .sophiaSheet(isPresented: $showsServerSwitcher) {
             ServerSwitcherSheet { bookmark in
                 Task { await model.switchServer(to: bookmark) }
             }
@@ -704,7 +704,7 @@ private struct ExecutionEnvironmentSettingsView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
-        .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }) {
+        .sophiaSheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }) {
             ExecutionEnvironmentPairingView()
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
@@ -886,7 +886,7 @@ private struct ExecutionEnvironmentPairingView: View {
             .background(SophiaTheme.canvas)
             .sophiaNavigationTitle("添加环境")
             .interactiveDismissDisabled(busy)
-            .sheet(item: $errorDetail) { ErrorDetailView(error: $0) }
+            .sophiaSheet(item: $errorDetail) { ErrorDetailView(error: $0) }
         }
         .task(id: model.connectionRevision) { await loadEntryAddress() }
     }
@@ -1111,7 +1111,7 @@ private struct ExecutionEnvironmentDetailView: View {
         .accessibilityLabel("环境图标".localizedForApp)
         .accessibilityValue(title.localizedForApp)
         .accessibilityIdentifier("execution-environment-icon")
-        .sheet(isPresented: $showsIconPicker) {
+        .sophiaSheet(isPresented: $showsIconPicker) {
             ExecutionEnvironmentIconSheet(selection: selection) { icon in
                 guard icon != selection else { return }
                 Task { await update(.init(icon: icon)) }

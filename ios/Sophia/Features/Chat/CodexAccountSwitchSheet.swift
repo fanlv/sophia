@@ -60,7 +60,7 @@ struct CodexAccountSwitchSheet: View {
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .sophiaSheetStyle(onSwipeBack: close)
         .interactiveDismissDisabled(switching)
-        .sheet(item: $errorDetail) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $errorDetail) { ErrorDetailView(error: $0) }
         .task(id: loadAttempt) {
             if canSwitchAccounts { await load() }
         }

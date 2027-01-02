@@ -64,7 +64,7 @@ struct ConnectionView: View {
         }) {
             Text("HTTP 会让登录凭证和对话内容在局域网中以明文传输。只应连接你信任的网络。")
         }
-        .sheet(isPresented: $showsServerSwitcher) {
+        .sophiaSheet(isPresented: $showsServerSwitcher) {
             ServerSwitcherSheet { bookmark in
                 Task { await model.switchServer(to: bookmark) }
             }

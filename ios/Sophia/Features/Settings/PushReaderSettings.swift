@@ -140,7 +140,7 @@ struct PushReaderSettingsButton: View {
         .foregroundStyle(palette.link)
         .accessibilityLabel("阅读设置")
         .accessibilityIdentifier("push-reader-settings")
-        .sheet(isPresented: $isPresented) {
+        .sophiaSheet(isPresented: $isPresented) {
             NavigationStack {
                 Form {
                     Picker("外观", selection: $preferences.appearance) {

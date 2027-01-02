@@ -80,12 +80,12 @@ struct ScheduledTasksView: View {
         .navigationDestination(isPresented: $isCreating) {
             editor(schedule: nil)
         }
-        .sheet(item: $editingSchedule) { schedule in
+        .sophiaSheet(item: $editingSchedule) { schedule in
             NavigationStack { editor(schedule: schedule) }
                 .presentationDetents([.large])
                 .sophiaSheetStyle()
         }
-        .sheet(item: $actionSchedule, onDismiss: {
+        .sophiaSheet(item: $actionSchedule, onDismiss: {
             if let pending = pendingEditSchedule {
                 pendingEditSchedule = nil
                 editingSchedule = pending
@@ -128,7 +128,7 @@ struct ScheduledTasksView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $pendingEnable) { schedule in
+        .sophiaSheet(item: $pendingEnable) { schedule in
             SophiaConfirmationPanel(
                 title: Text("确认执行配置"), confirmTitle: Text("确认并启用"),
                 confirmIdentifier: "schedule-confirm-enable", cancelIdentifier: "schedule-cancel-enable",
@@ -150,7 +150,7 @@ struct ScheduledTasksView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $error) {
+        .sophiaSheet(item: $error) {
             ErrorDetailView(error: $0)
         }
     }
@@ -574,7 +574,7 @@ private struct ScheduleActionsSheet: View {
                 }
             }
         }
-        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $error) { ErrorDetailView(error: $0) }
         .animation(.snappy(duration: 0.28), value: content)
     }
 
@@ -880,8 +880,8 @@ private struct ScheduleEditorView: View {
             }
         }
         .interactiveDismissDisabled(isSaving)
-        .sheet(item: $error) { ErrorDetailView(error: $0) }
-        .sheet(item: $picker) { target in
+        .sophiaSheet(item: $error) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $picker) { target in
             pickerContent(target)
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()
@@ -1591,7 +1591,7 @@ private struct ScheduleWorkflowConfiguration: View {
                 loadError = PresentedError(title: "读取工作流配置失败", detail: detail)
             }
         }
-        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $error) { ErrorDetailView(error: $0) }
     }
 
     private func nodeRow(_ node: GraphNode) -> some View {
@@ -1735,7 +1735,7 @@ private struct TimerHistoryView: View {
         .task(id: query) {
             if loadedQuery != query { await load(reset: true) }
         }
-        .sheet(isPresented: $isChoosingSchedule) {
+        .sophiaSheet(isPresented: $isChoosingSchedule) {
             SophiaChoiceSheet(
                 title: "选择定时器", choices: scheduleChoices, selection: $scheduleID,
                 accessibilityPrefix: "timer-history-choice"
@@ -1743,10 +1743,10 @@ private struct TimerHistoryView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(item: $selectedExecution) { execution in
+        .sophiaSheet(item: $selectedExecution) { execution in
             TimerExecutionDetailSheet(execution: execution, calendar: executionCalendar(for: execution))
         }
-        .sheet(item: $error) {
+        .sophiaSheet(item: $error) {
             ErrorDetailView(error: $0)
         }
     }

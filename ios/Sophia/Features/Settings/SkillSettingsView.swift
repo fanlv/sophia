@@ -184,7 +184,7 @@ struct SkillSettingsView: View {
                     .accessibilityIdentifier("skill-feedback")
             }
         }
-        .sheet(item: $sheet) { sheet in
+        .sophiaSheet(item: $sheet) { sheet in
             sheetContent(sheet)
         }
         .sophiaConfirmation("卸载这个技能？", isPresented: removalAlertBinding, presenting: pendingRemoval,

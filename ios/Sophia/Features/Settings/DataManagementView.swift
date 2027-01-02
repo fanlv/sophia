@@ -67,7 +67,7 @@ struct DataManagementView: View {
             if !ids.isEmpty { await cleanup(ids, from: source) }
         }
         .onDisappear { cleaningIDs = [] }
-        .sheet(item: $historyTarget) { target in
+        .sophiaSheet(item: $historyTarget) { target in
             StorageHistoryCleanupSheet(target: target, agents: report?.agents ?? []) { reload() }
                 .presentationDetents([.medium, .large])
                 .sophiaSheetStyle()

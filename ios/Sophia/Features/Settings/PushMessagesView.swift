@@ -110,7 +110,7 @@ struct PushMessagesView: View {
             selectFirstUnread()
             initialSelectionPending = false
         }
-        .sheet(item: $presentedError) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $presentedError) { ErrorDetailView(error: $0) }
     }
 
     private func selectFirstUnread() {
@@ -341,7 +341,7 @@ private struct PushMessageDetailView: View {
                                     .sharedBackgroundVisibility(.hidden)
                                 }
                         }
-                        .sheet(item: $fullScreenError) { ErrorDetailView(error: $0) }
+                        .sophiaSheet(item: $fullScreenError) { ErrorDetailView(error: $0) }
                     }
             } else if let result, result.request == request, case .failure(let error) = result.value {
                 AIProviderSettingsLoadFailure(detail: (error as? APIError)?.detail ?? String(reflecting: error)) { revision += 1 }
@@ -361,7 +361,7 @@ private struct PushMessageDetailView: View {
         .background(SophiaTheme.canvas)
         .sophiaNavigationTitle(archive.snapshot?.messages[id].map { fileName($0.title) } ?? Text("推送正文"))
         .sophiaPlainNavigationBackButton()
-        .sheet(item: $presentedError) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $presentedError) { ErrorDetailView(error: $0) }
         .onChange(of: request) { previous, current in
             if previous.account != current.account || previous.createdAt != current.createdAt {
                 fullScreenPosition = nil
@@ -872,7 +872,7 @@ private struct PushMessageArticle: View {
                 if visible { showsOutline = false }
             }
         }
-        .sheet(isPresented: $showsOutline) {
+        .sophiaSheet(isPresented: $showsOutline) {
             NavigationStack {
                 PushMessageOutlinePanel(outline: outline, position: position, palette: palette) { showsOutline = false }
                     .padding(16)

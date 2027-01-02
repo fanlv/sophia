@@ -281,7 +281,7 @@ struct AIProviderCatalogSettingsView: View {
         }
         .background(SophiaTheme.canvas)
         .task { await initialLoad() }
-        .sheet(item: $presentation, onDismiss: { presentationDidDismiss() }) { presentation in
+        .sophiaSheet(item: $presentation, onDismiss: { presentationDidDismiss() }) { presentation in
             presentationSheet(presentation)
         }
     }
@@ -2445,7 +2445,7 @@ private struct CustomAIProviderEditorSheet: View {
             }
             .interactiveDismissDisabled(isSaving)
         }
-        .sheet(item: $error) { ErrorDetailView(error: $0) }
+        .sophiaSheet(item: $error) { ErrorDetailView(error: $0) }
     }
 
     private var basicsCard: some View {

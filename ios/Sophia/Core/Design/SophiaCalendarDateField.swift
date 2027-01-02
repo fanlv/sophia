@@ -57,7 +57,7 @@ struct SophiaCalendarDateField: View {
         ) {
             showsCalendar = true
         }
-        .sheet(isPresented: $showsCalendar) {
+        .sophiaSheet(isPresented: $showsCalendar) {
             SophiaCalendarSheet(
                 title: title,
                 value: value,
@@ -97,7 +97,7 @@ struct SophiaTimeField: View {
             draft = selection
             showsTime = true
         }
-        .sheet(isPresented: $showsTime) {
+        .sophiaSheet(isPresented: $showsTime) {
             SophiaDateSelectionSheet(title: title, height: 330) {
                 VStack(spacing: 8) {
                     DatePicker(LocalizedStringKey(title), selection: $draft, displayedComponents: .hourAndMinute)

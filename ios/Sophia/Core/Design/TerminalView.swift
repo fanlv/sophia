@@ -63,7 +63,7 @@ struct TerminalToolbarButton: View {
             .buttonStyle(.plain)
             .accessibilityLabel("打开终端".localizedForApp)
             .accessibilityIdentifier(identifier)
-            .sheet(isPresented: $presentsTerminal) {
+            .sophiaSheet(isPresented: $presentsTerminal) {
                 TerminalView(target: target)
             }
         }
@@ -92,7 +92,7 @@ struct TerminalView: View {
                 }
             }
             .sophiaSheetRoot(Text("终端")) { dismiss() }
-            .sheet(item: $error) { error in
+            .sophiaSheet(item: $error) { error in
                 ErrorDetailView(error: error)
             }
         }

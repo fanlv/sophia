@@ -104,7 +104,7 @@ struct ServerSwitcherSheet: View {
                             onConfirm: confirmPlainHTTPSwitch) { _ in
             Text("HTTP 会让登录凭证和对话内容在局域网中以明文传输。只应连接你信任的网络。")
         }
-        .sheet(item: $sheetError) { error in
+        .sophiaSheet(item: $sheetError) { error in
             ErrorDetailView(error: error)
         }
     }

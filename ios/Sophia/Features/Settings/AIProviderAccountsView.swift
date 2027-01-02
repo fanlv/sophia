@@ -94,7 +94,7 @@ struct AIProviderAccountsView: View {
             await load()
         }
         .onChange(of: refreshKey) { _, _ in Task { await load() } }
-        .sheet(isPresented: $showsConnection) {
+        .sophiaSheet(isPresented: $showsConnection) {
             NavigationStack {
                 AIProviderAccountConnectionView(provider: provider.id) {
                     await load()

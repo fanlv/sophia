@@ -21,7 +21,7 @@ struct ChatVoiceInputButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("开始录音")
         .accessibilityIdentifier("chat-voice-input")
-        .sheet(isPresented: $presentsRecorder) {
+        .sophiaSheet(isPresented: $presentsRecorder) {
             let language = locale.language.languageCode?.identifier == "zh" ? "zh-CN" : "en-US"
             ChatVoiceRecordingSheet(locale: Locale(identifier: language)) { transcript in
                 let separator = draft.last.map { $0.isWhitespace ? "" : "\n" } ?? ""
@@ -71,7 +71,7 @@ private struct ChatVoiceRecordingSheet: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .sheet(item: $errorDetails) { ErrorDetailView(error: $0) }
+            .sophiaSheet(item: $errorDetails) { ErrorDetailView(error: $0) }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(468), .large])
         .sophiaSheetStyle(onSwipeBack: close)

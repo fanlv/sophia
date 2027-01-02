@@ -105,7 +105,7 @@ struct GraphWorkflowLaunchView: View {
             savedConfig = nil
             Task { await loadWorkflow(id: id) }
         }
-        .sheet(isPresented: $showsWorkflowPicker) {
+        .sophiaSheet(isPresented: $showsWorkflowPicker) {
             GraphWorkflowTemplatePicker(
                 workflows: workflows,
                 selectedWorkflowID: selectedWorkflowID,
@@ -114,7 +114,7 @@ struct GraphWorkflowLaunchView: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
-        .sheet(isPresented: $showsGlobalEditor) {
+        .sophiaSheet(isPresented: $showsGlobalEditor) {
             if let binding = configBinding {
                 GraphGlobalConfigurationView(
                     config: binding,
@@ -124,7 +124,7 @@ struct GraphWorkflowLaunchView: View {
                     .sophiaSheetStyle()
             }
         }
-        .sheet(isPresented: Binding(
+        .sophiaSheet(isPresented: Binding(
             get: { editingNodeID != nil },
             set: { if !$0 { editingNodeID = nil } }
         )) {
@@ -136,7 +136,7 @@ struct GraphWorkflowLaunchView: View {
                     .sophiaSheetStyle()
             }
         }
-        .sheet(item: $localError) {
+        .sophiaSheet(item: $localError) {
             ErrorDetailView(error: $0)
         }
     }
@@ -1246,7 +1246,7 @@ struct GraphGlobalConfigurationView: View {
                     save()
                 }
             }
-            .sheet(item: $pathPickerVariable) { variable in
+            .sophiaSheet(item: $pathPickerVariable) { variable in
                 DirectoryPathPickerView(
                     variableName: variable.rawValue,
                     rootDirectory: resolvedDirectoryRoot ?? "",
@@ -1608,7 +1608,7 @@ struct GraphNodeConfigurationView: View {
                     save()
                 }
             }
-            .sheet(item: $picker) { picker in
+            .sophiaSheet(item: $picker) { picker in
                 SophiaChoiceSheet(
                     title: picker.title,
                     choices: choices(for: picker),

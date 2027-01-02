@@ -1067,6 +1067,24 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["总计"].exists)
     }
 
+    func testIPadProjectConventionsUsesStandardSheetWidth() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        launchDashboard()
+
+        app.openHomeAction("home-project-conventions")
+        let titleBar = app.navigationBars["项目约定"]
+        XCTAssertTrue(titleBar.waitForExistence(timeout: 5))
+        XCTAssertEqual(titleBar.frame.width, 800, accuracy: 2)
+
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "项目约定弹窗"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        titleBar.buttons["project-conventions-close"].tap()
+        XCTAssertTrue(titleBar.waitForNonExistence(timeout: 3))
+    }
+
     func testTaskListScrollsInSheet() {
         app.launchArguments = ["--ui-testing-long-task-list"]
         app.launch()
@@ -1076,8 +1094,8 @@ final class SophiaUITests: XCTestCase {
         let scrollView = app.scrollViews["task-list-scroll"]
         XCTAssertTrue(scrollView.exists)
         if UIDevice.current.userInterfaceIdiom == .pad {
-            XCTAssertGreaterThanOrEqual(titleBar.frame.width, min(640, app.frame.width * 0.8))
-            XCTAssertGreaterThan(scrollView.frame.height, app.frame.height * 0.6)
+            XCTAssertEqual(titleBar.frame.width, 800, accuracy: 2)
+            XCTAssertEqual(scrollView.frame.maxY - titleBar.frame.minY, 640, accuracy: 22)
         } else if app.frame.height > app.frame.width {
             let initialTop = titleBar.frame.minY
             XCTAssertGreaterThan(initialTop, app.frame.minY + app.frame.height / 3)

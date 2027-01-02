@@ -363,7 +363,7 @@ struct JobChatView<HomeActions: View>: View {
                 ? "正在执行的 AI 提供商将收到停止请求。"
                 : "正在执行的 AI 提供商将收到停止请求，后续排队消息会保留并暂停，需手动继续。").localizedForApp)
         }
-        .sheet(isPresented: $showsMessageLibrary) {
+        .sophiaSheet(isPresented: $showsMessageLibrary) {
             MessagePresetHistorySheet(
                 currentMessage: $draft,
                 history: sentMessageHistory,
