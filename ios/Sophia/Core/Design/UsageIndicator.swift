@@ -61,6 +61,7 @@ struct UsageIndicator: View {
     var kind: Kind = .window
     let identifier: String
     var style: Style = .composer
+    var onActivate: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
     @State private var showsTip = false
@@ -79,7 +80,7 @@ struct UsageIndicator: View {
 
     private var indicatorButton: some View {
         Button {
-            showsTip = true
+            if let onActivate { onActivate() } else { showsTip = true }
         } label: {
             Group {
                 if kind == .spending {
@@ -97,7 +98,7 @@ struct UsageIndicator: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(value ?? "")
-        .accessibilityHint("查看用量详情".localized(in: locale))
+        .accessibilityHint((onActivate == nil ? "查看用量详情" : "切换 Codex 账号").localized(in: locale))
         .accessibilityIdentifier(identifier)
         .popover(isPresented: $showsTip, arrowEdge: .bottom) {
             let content = VStack(alignment: .leading, spacing: 6) {
@@ -224,6 +225,7 @@ struct CodexUsageIndicators: View {
     let identifierPrefix: String
     var spendIdentifier: String? = nil
     var style: UsageIndicator.Style = .composer
+    var onActivate: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
 
@@ -297,21 +299,16 @@ struct CodexUsageIndicators: View {
             let date = AIProviderUsageFormat.quotaDate($0, includesDate: window.limitWindowSeconds >= 86_400)
             return String(format: "%@ 重置".localized(in: locale), locale: locale, date)
         }
-        let caption: String? = switch style {
-        case .composer, .account: amount
-        case .bar: reset
-        case .detail: AIProviderUsageFormat.trimmed([remaining, reset].compactMap { $0 }.joined(separator: " · "))
-        }
         return UsageIndicator(
             label: label.isEmpty ? "—" : label,
             percent: style == .bar ? window.usedPercent : percent,
             title: title,
             value: used,
-            caption: caption,
+            caption: compact ? amount : reset,
             showsPercentage: showsQuotaProgress,
-            lines: [used, remaining, reset].compactMap { $0 },
+            lines: [used, style == .account ? remaining : nil, reset].compactMap { $0 },
             identifier: "\(identifierPrefix)-\(key)",
-            style: style
+            style: style, onActivate: onActivate
         )
     }
 
@@ -319,7 +316,7 @@ struct CodexUsageIndicators: View {
         let display = CodexSpendDisplay(spend, locale: locale, showsPercentage: showsQuotaProgress, wholeUnitsInSummary: style == .composer)
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
         let unavailable = used == nil && display.summary == nil ? "暂未提供用量".localized(in: locale) : nil
-        let label = style == .detail || spend.reached == true ? display.title : ""
+        let label = spend.reached == true ? display.title : ""
         let caption = display.summary ?? unavailable
         let value = [used, caption].compactMap { $0 }.joined(separator: " · ")
         return UsageIndicator(
@@ -331,7 +328,7 @@ struct CodexUsageIndicators: View {
             lines: [used, unavailable].compactMap { $0 } + display.lines,
             kind: .spending,
             identifier: spendIdentifier ?? "\(identifierPrefix)-spend",
-            style: style
+            style: style, onActivate: onActivate
         )
     }
 }

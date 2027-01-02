@@ -2134,7 +2134,6 @@ struct AIProviderUsageStrip<Configuration: View>: View {
     @ViewBuilder let configuration: Configuration
 
     @State private var showsCodexSheet = false
-    @State private var showsCodexUsage = false
     @State private var showsUsageError = false
     @State private var refreshRevision: UInt = 0
     @State private var loadedScope: String?
@@ -2197,7 +2196,6 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         .onChange(of: command) { _, _ in showsCodexSheet = false }
         .onChange(of: usageScope) { _, _ in
             detail = nil
-            showsCodexUsage = false
             showsUsageError = false
         }
     }
@@ -2324,7 +2322,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
                 CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex",
-                                     spendIdentifier: "chat-codex-spend-limit")
+                                     spendIdentifier: "chat-codex-spend-limit", onActivate: openCodexSheet)
             } else if !loading && requestError == nil && usage != nil {
                 Text("暂未提供用量")
                     .font(.chat(.compact))
@@ -2367,64 +2365,16 @@ struct AIProviderUsageStrip<Configuration: View>: View {
     private func codexPlan(_ usage: CodexAIProviderUsage?) -> some View {
         let plan = AIProviderUsageFormat.codexPlan(usage?.planType, locale: locale)
         if canSwitchAccounts || plan != nil || AIProviderUsageFormat.trimmed(usage?.email) != nil || (usage?.resetCredits ?? 0) > 0 {
-            let name = plan ?? "Codex 账号".localized(in: locale)
-            HStack(spacing: 0) {
-                Button { showsCodexUsage = true } label: {
-                    Text(name)
-                        .lineLimit(1)
-                        .padding(.horizontal, 7)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityHint("查看用量详情")
-                .accessibilityIdentifier("composer-codex-plan")
-                .popover(isPresented: $showsCodexUsage, arrowEdge: .bottom) {
-                    codexUsagePopover(name: name, usage: usage)
-                }
-                Button(action: openCodexSheet) {
-                    Image(systemName: "chevron.down")
-                        .font(.chat(.micro, weight: .semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("切换 Codex 账号")
-                .accessibilityValue(plan ?? "")
-                .accessibilityIdentifier("composer-codex-account-switcher")
+            Button(action: openCodexSheet) {
+                planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(.chat(.detail, weight: .semibold))
-            .foregroundStyle(SophiaTheme.accentDeep)
-            .background {
-                RoundedRectangle(cornerRadius: chatComposerBadgeCornerRadius)
-                    .fill(SophiaTheme.planBadgeBackground)
-                    .padding(.vertical, 8)
-            }
+            .accessibilityLabel("切换 Codex 账号")
+            .accessibilityValue(plan ?? "")
+            .accessibilityIdentifier("composer-codex-account-switcher")
         }
-    }
-
-    private func codexUsagePopover(name: String, usage: CodexAIProviderUsage?) -> some View {
-        let content = VStack(alignment: .leading, spacing: 8) {
-            Text(name)
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.primaryText)
-            if let usage, usage.hasQuotaDetails {
-                CodexUsageIndicators(usage: usage, identifierPrefix: "composer-codex-plan-usage", style: .detail)
-            } else {
-                Text("暂未提供用量")
-                    .font(.sophia(.detail))
-                    .foregroundStyle(SophiaTheme.secondaryText)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        return ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }
-        }
-        .frame(width: 240)
-        .presentationCompactAdaptation(.popover)
-        .presentationBackground(SophiaTheme.surface)
     }
 
     private func claudeContent(_ value: ClaudeAIProviderUsage) -> some View {
@@ -2586,12 +2536,21 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         }
     }
 
-    private func planLabel(_ value: String) -> some View {
-        Text(value)
-            .lineLimit(1)
-            .font(.chat(.detail, weight: .semibold))
-            .foregroundStyle(SophiaTheme.secondaryText)
-            .accessibilityLabel("\("套餐".localizedForApp) \(value)")
+    private func planLabel(_ value: String, tinted: Bool = false, showsChevron: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Text(value).lineLimit(1)
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .font(.chat(.micro, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.chat(.detail, weight: .semibold))
+        .foregroundStyle(tinted ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+        .padding(.horizontal, tinted ? 7 : 0)
+        .padding(.vertical, tinted ? 5 : 0)
+        .background(tinted ? SophiaTheme.planBadgeBackground : Color.clear, in: .rect(cornerRadius: chatComposerBadgeCornerRadius))
+        .accessibilityLabel("\("套餐".localizedForApp) \(value)")
     }
 
     private func antigravityQuotaGroup(
