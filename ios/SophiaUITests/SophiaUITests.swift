@@ -7,6 +7,9 @@ final class SophiaUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
     }
 
     func testOnboardingValidatesAddressAndShowsCompleteError() {
@@ -38,33 +41,46 @@ final class SophiaUITests: XCTestCase {
         launchDashboard()
 
         XCTAssertFalse(app.tabBars.firstMatch.exists)
-        let homeBar = app.navigationBars["Sophia Studio"]
-        let title = homeBar.buttons["home-agent-title"]
-        let connectionStatus = homeBar.buttons["connection-status-button"]
-        let settings = homeBar.buttons["home-settings-button"]
+        let title = app.buttons["home-agent-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let sidebarToggle = app.buttons["group-chat-sidebar-toggle"]
+        let usesWorkspace = sidebarToggle.exists
+        let homeBar = app.navigationBars["Sophia Studio"]
+        let controls: XCUIElement = usesWorkspace ? app : homeBar
+        let connectionStatus = controls.buttons["connection-status-button"]
+        let settings = controls.buttons["home-settings-button"]
+        let compact = controls.buttons["home-compact-messages"]
         XCTAssertEqual(title.label, "Sophia Studio")
         XCTAssertTrue(title.isHittable)
         XCTAssertTrue(connectionStatus.exists)
         XCTAssertTrue(settings.isHittable)
-        let compact = homeBar.buttons["home-compact-messages"]
         XCTAssertTrue(compact.isHittable)
-        XCTAssertLessThan(title.frame.midX, compact.frame.midX)
-        XCTAssertEqual(compact.frame.midY, settings.frame.midY, accuracy: 1)
-        XCTAssertEqual(settings.frame.midX - compact.frame.midX, 44, accuracy: 2)
-        XCTAssertFalse(homeBar.buttons["new-conversation-button"].exists)
-        XCTAssertEqual(homeBar.buttons.count, 4)
+        if usesWorkspace {
+            XCTAssertLessThan(sidebarToggle.frame.midX, title.frame.midX)
+            XCTAssertLessThan(compact.frame.midY, connectionStatus.frame.midY)
+            XCTAssertLessThan(connectionStatus.frame.midY, settings.frame.midY)
+        } else {
+            XCTAssertLessThan(title.frame.midX, compact.frame.midX)
+            XCTAssertEqual(compact.frame.midY, settings.frame.midY, accuracy: 1)
+            XCTAssertEqual(settings.frame.midX - compact.frame.midX, 44, accuracy: 2)
+            XCTAssertEqual(homeBar.buttons.count, 4)
+        }
+        XCTAssertFalse(app.buttons["new-conversation-button"].exists)
 
         let workflow = app.buttons["new-graph-workflow-button"]
         XCTAssertFalse(app.buttons["home-more-menu"].exists)
         var previousFrame: CGRect?
-        for identifier in [
+        let shortcutIDs = usesWorkspace ? [
+            "new-graph-workflow-button", "home-scheduled-tasks-button", "home-stats-button",
+            "task-list-button", "chat-agent-files", "chat-terminal"
+        ] : [
             "task-list-button", "new-graph-workflow-button", "home-scheduled-tasks-button", "home-stats-button",
             "chat-terminal", "chat-agent-files"
-        ] {
+        ]
+        for identifier in shortcutIDs {
             let button = app.buttons[identifier]
             XCTAssertTrue(button.exists, identifier)
-            XCTAssertGreaterThanOrEqual(button.frame.minY, homeBar.frame.maxY - 1)
+            if !usesWorkspace { XCTAssertGreaterThanOrEqual(button.frame.minY, homeBar.frame.maxY - 1) }
             if let previousFrame {
                 XCTAssertTrue(button.frame.midY > previousFrame.midY + 1 ||
                     (abs(button.frame.midY - previousFrame.midY) <= 1 && button.frame.minX >= previousFrame.maxX - 1), identifier)
@@ -471,6 +487,48 @@ final class SophiaUITests: XCTestCase {
         add(screenshot)
     }
 
+    func testIPadWorkspaceKeepsDraftWhenTogglingSidebar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--ui-testing-group-chat-keyboard"]
+        app.launch()
+
+        let toggle = app.buttons["group-chat-sidebar-toggle"]
+        let sidebar = app.descendants(matching: .any)["group-chat-sidebar"].firstMatch
+        let timeline = app.scrollViews["group-chat-timeline"]
+        let composerCard = app.descendants(matching: .any)["group-chat-composer-card"].firstMatch
+        let composer = app.textViews["group-chat-composer"]
+        let runningSession = app.buttons["running-chat-session-session-30"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        // Match the simulated display to the app before comparing element frames.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        if toggle.label == "展开侧栏" { toggle.tap() }
+        XCTAssertTrue(runningSession.waitForExistence(timeout: 5))
+        let expandedSidebarWidth = sidebar.frame.width
+        XCTAssertEqual(timeline.frame.minX, sidebar.frame.maxX, accuracy: 1)
+        XCTAssertEqual(composerCard.frame.minX - timeline.frame.minX, 9, accuracy: 1)
+        XCTAssertEqual(app.frame.maxX - composerCard.frame.maxX, 9, accuracy: 1)
+
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "iPad workspace"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        composer.tap()
+        composer.typeText("iPad draft")
+        toggle.tap()
+        XCTAssertTrue(runningSession.waitForNonExistence(timeout: 3))
+        XCTAssertLessThan(sidebar.frame.width, expandedSidebarWidth)
+        XCTAssertEqual(composerCard.frame.minX - timeline.frame.minX, 9, accuracy: 1)
+        XCTAssertEqual(app.frame.maxX - composerCard.frame.maxX, 9, accuracy: 1)
+        XCTAssertEqual(composer.value as? String, "iPad draft")
+        XCTAssertTrue(app.buttons["running-chat-sessions-view-all"].isHittable)
+        toggle.tap()
+        XCTAssertTrue(runningSession.waitForExistence(timeout: 3))
+        XCTAssertEqual(composer.value as? String, "iPad draft")
+    }
+
     func testGroupChatReplyDeleteIsReachableWithTokenUsage() {
         app.launchArguments = ["--ui-testing-group-chat-keyboard"]
         app.launch()
@@ -505,8 +563,10 @@ final class SophiaUITests: XCTestCase {
 
         let preview = timeline.buttons["group-chat-preview-job-30:session-30:message-30"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
-        XCTAssertEqual(preview.frame.minX - timeline.frame.minX, 14, accuracy: 1)
-        XCTAssertEqual(timeline.frame.maxX - preview.frame.maxX, 26, accuracy: 1)
+        let usesWorkspace = app.buttons["group-chat-sidebar-toggle"].exists
+        let columnInset = !usesWorkspace && UIDevice.current.userInterfaceIdiom == .pad ? max(0, (timeline.frame.width - 780) / 2) : 0
+        XCTAssertEqual(preview.frame.minX - timeline.frame.minX, columnInset + (usesWorkspace ? 9 : 14), accuracy: 1)
+        XCTAssertEqual(timeline.frame.maxX - preview.frame.maxX, columnInset + (usesWorkspace ? 9 : 26), accuracy: 1)
         XCTAssertTrue(preview.label.contains("Group timeline message 30"))
         XCTAssertTrue(preview.label.contains("我会先检查现有界面"))
         XCTAssertTrue(preview.label.contains("运行中"))
@@ -525,19 +585,37 @@ final class SophiaUITests: XCTestCase {
         let trigger = app.buttons["group-chat-user-message-navigation"]
         let list = app.scrollViews["group-chat-user-message-navigation-list"]
         let composer = app.textViews["group-chat-composer"]
+        XCTAssertTrue(trigger.waitForExistence(timeout: 5))
+        XCTAssertTrue(composer.exists)
+        let usesWorkspace = app.buttons["group-chat-sidebar-toggle"].exists
         func entry(_ number: Int) -> XCUIElement {
             list.buttons["group-chat-user-message-navigation-job-\(number):session-\(number):message-\(number)"]
         }
-        XCTAssertTrue(trigger.waitForExistence(timeout: 5))
-        XCTAssertTrue(composer.exists)
-        XCTAssertGreaterThan(trigger.frame.height, 60)
-        XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
-        let initialY = trigger.frame.midY
-        let handle = trigger.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: -12, dy: -100)))
-        XCTAssertEqual(trigger.frame.midY, initialY - 100, accuracy: 8)
-        XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
-        XCTAssertFalse(list.exists)
+        func swipeDownInList() {
+            if usesWorkspace {
+                // XCTest can report an empty gesture area for a scroll view inside a popover.
+                let frame = list.frame
+                let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                    dx: frame.midX - app.frame.minX, dy: frame.minY - app.frame.minY + 20
+                ))
+                let end = start.withOffset(CGVector(dx: 0, dy: frame.height - 40))
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            } else {
+                list.swipeDown(velocity: .fast)
+            }
+        }
+        if usesWorkspace {
+            XCTAssertLessThanOrEqual(trigger.frame.maxY, app.scrollViews["group-chat-timeline"].frame.minY)
+        } else {
+            XCTAssertGreaterThan(trigger.frame.height, 60)
+            XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
+            let initialY = trigger.frame.midY
+            let handle = trigger.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: -12, dy: -100)))
+            XCTAssertEqual(trigger.frame.midY, initialY - 100, accuracy: 8)
+            XCTAssertEqual(trigger.frame.maxX, app.frame.maxX, accuracy: 1)
+            XCTAssertFalse(list.exists)
+        }
 
         let composerLocation = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
             dx: composer.frame.midX - app.frame.minX,
@@ -552,15 +630,16 @@ final class SophiaUITests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         composerLocation.tap()
-        XCTAssertFalse(list.exists)
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
 
         trigger.tap()
+        XCTAssertTrue(entry(30).waitForExistence(timeout: 3))
         let firstRecent = entry(11)
         let earlier = entry(10)
         XCTAssertFalse(earlier.exists)
         for _ in 0..<5 {
-            list.swipeDown(velocity: .fast)
+            swipeDownInList()
             if earlier.waitForExistence(timeout: 2) { break }
         }
         XCTAssertTrue(earlier.exists)
@@ -569,7 +648,7 @@ final class SophiaUITests: XCTestCase {
 
         let oldest = entry(1)
         for _ in 0..<3 {
-            list.swipeDown(velocity: .fast)
+            swipeDownInList()
             if oldest.isHittable { break }
         }
         XCTAssertTrue(oldest.isHittable)
@@ -1672,7 +1751,12 @@ final class SophiaUITests: XCTestCase {
         if let configurationID {
             let configuration = app.buttons[configurationID]
             XCTAssertTrue(configuration.waitForExistence(timeout: 3))
-            XCTAssertGreaterThanOrEqual(configuration.frame.minY + 1, row.maxY)
+            if UIDevice.current.userInterfaceIdiom == .pad && configuration.frame.midY < row.maxY {
+                XCTAssertEqual(configuration.frame.midY, row.midY, accuracy: 2)
+                XCTAssertLessThanOrEqual(configuration.frame.maxX, controls[2].frame.minX)
+            } else {
+                XCTAssertGreaterThanOrEqual(configuration.frame.minY + 1, row.maxY)
+            }
         }
 
         guard let screenshot else { return }

@@ -257,26 +257,43 @@
   flex-shrink: 0;
 }
 
-.usage-inline-switch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 22px;
+.ai-provider-usage-inline .codex-plan-controls {
+  position: relative;
+  isolation: isolate;
   padding: 0;
-  border: 0;
+}
+
+.codex-plan-controls::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  height: 20px;
+  margin-block: auto;
   border-radius: 6px;
+  background: var(--accent-soft);
+  z-index: -1;
+}
+
+.codex-plan-controls > button {
+  min-height: 22px;
+  border-radius: 6px;
+}
+
+.codex-plan-controls > .usage-tip-anchor {
+  padding-inline: 6px 2px;
+}
+
+.usage-inline-switch {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 6px 0 2px;
+  border: 0;
   background: transparent;
+  color: inherit;
   cursor: pointer;
 }
 
-.usage-inline-switch .usage-inline-plan {
-  gap: 4px;
-  padding-inline: 6px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-}
-
-.usage-inline-switch:hover .usage-inline-plan {
+.codex-plan-controls > button:hover {
   color: var(--accent-hover);
 }
 
@@ -286,7 +303,7 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .usage-inline-switch {
+  .codex-plan-controls > button {
     min-width: 44px;
     min-height: 44px;
   }

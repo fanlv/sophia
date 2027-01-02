@@ -84,6 +84,7 @@ struct ChatUserMessageNavigator: View {
     let currentID: String?
     let accessibilityPrefix: String
     let loadingEarlier: Bool
+    var usesToolbar = false
     let onOpen: () -> Void
     let onLoadEarlier: (() -> Void)?
     let onSelect: (String) -> Void
@@ -101,10 +102,43 @@ struct ChatUserMessageNavigator: View {
     private var rowHeight: CGFloat { max(44, scaledRowHeight) }
 
     private var shouldAutoCollapse: Bool {
-        isOpen && !scrollPhase.isScrolling && !loadingEarlier && !voiceOverEnabled
+        !usesToolbar && isOpen && !scrollPhase.isScrolling && !loadingEarlier && !voiceOverEnabled
     }
 
     var body: some View {
+        Group {
+            if usesToolbar {
+                toolbarControl
+            } else {
+                edgeControl
+            }
+        }
+        .task(id: shouldAutoCollapse) {
+            guard shouldAutoCollapse else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            setOpen(false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { setOpen(false) }
+        }
+        .onDisappear { setOpen(false) }
+    }
+
+    private var toolbarControl: some View {
+        toolbarButton("跳转到用户消息", icon: "list.bullet.indent",
+                      identifier: "\(accessibilityPrefix)-user-message-navigation") {
+            onOpen()
+            setOpen(true)
+        }
+        .popover(isPresented: Binding(get: { isOpen }, set: setOpen), arrowEdge: .top) {
+            panel(listHeight: CGFloat(min(7, max(1, entries.count))) * rowHeight)
+                .frame(width: 320)
+                .presentationBackground(SophiaTheme.surface)
+        }
+    }
+
+    private var edgeControl: some View {
         GeometryReader { geometry in
             let buttonTravel = max(0, geometry.size.height - Self.buttonHeight)
             let position = movedButtonPosition(by: buttonDragOffset, travel: buttonTravel)
@@ -133,16 +167,6 @@ struct ChatUserMessageNavigator: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
-        .task(id: shouldAutoCollapse) {
-            guard shouldAutoCollapse else { return }
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            setOpen(false)
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { setOpen(false) }
-        }
-        .onDisappear { setOpen(false) }
     }
 
     private func toggleButton(travel: CGFloat) -> some View {
@@ -261,13 +285,15 @@ struct ChatUserMessageNavigator: View {
                 if !loading && earlierAnchor?.firstID == entries.first?.id { earlierAnchor = nil }
             }
         }
-        .padding(Self.panelPadding)
-        .background(SophiaTheme.surface, in: shape)
+        .padding(usesToolbar ? 10 : Self.panelPadding)
+        .background(usesToolbar ? .clear : SophiaTheme.surface, in: shape)
         .overlay {
-            shape.strokeBorder(SophiaTheme.divider)
-                .allowsHitTesting(false)
+            if !usesToolbar {
+                shape.strokeBorder(SophiaTheme.divider)
+                    .allowsHitTesting(false)
+            }
         }
-        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+        .shadow(color: Color.black.opacity(usesToolbar ? 0 : 0.12), radius: 8, y: 2)
         .accessibilityAction(.escape) { setOpen(false) }
     }
 

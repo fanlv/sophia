@@ -73,6 +73,8 @@
     </dict>
     <key>UIApplicationSupportsIndirectInputEvents</key>
     <true/>
+    <key>UIRequiresFullScreen~ipad</key>
+    <true/>
     <key>UIAppFonts</key>
     <array>
         <string>NotoSansSC-Regular.ttf</string>
@@ -87,8 +89,6 @@
     </array>
     <key>UISupportedInterfaceOrientations~ipad</key>
     <array>
-        <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationPortraitUpsideDown</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>

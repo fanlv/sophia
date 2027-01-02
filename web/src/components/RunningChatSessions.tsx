@@ -1,4 +1,4 @@
-import { EyeOff } from 'lucide-react';
+import { CircleCheck, EyeOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -127,6 +127,7 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
     const agentName = session.agent.name || t('groupChat.runningSessions.agent');
     const sessionTitle = session.title.trim() || t('groupChat.runningSessions.untitled');
     const pending = session.status === 'pending';
+    const status = ended ? 'ended' : pending ? 'pending' : stale ? 'stale' : 'running';
     const pendingLabel = session.waitReason && pendingLabels[session.waitReason];
     const confirmLabel = t('groupChat.runningSessions.confirm', { title: sessionTitle });
     return (
@@ -142,12 +143,15 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
             <span className="running-chat-session-title">{sessionTitle}</span>
             <span className="running-chat-session-meta">
               <span className="running-chat-session-agent">{agentName}</span>
-              {ended ? <span className="running-chat-session-ended">{t('groupChat.runningSessions.ended')}</span>
-                : pending ? <span className="running-chat-session-pending">{t(pendingLabel || 'groupChat.runningSessions.pending')}</span>
-                  : <>
-                    {(stale || !preview) && <span>{t(stale ? 'groupChat.runningSessions.lastRunning' : 'groupChat.runningSessions.running')}</span>}
-                    <DurationBadge startedAt={session.startedAt} />
-                  </>}
+              <span className="running-chat-session-status" data-status={status}>
+                <span className="running-chat-status-dot" aria-hidden="true" />
+                {ended ? <span>{t('groupChat.runningSessions.ended')}</span>
+                  : pending ? <span>{t(pendingLabel || 'groupChat.runningSessions.pending')}</span>
+                    : <>
+                      {(stale || !preview) && <span>{t(stale ? 'groupChat.runningSessions.lastRunning' : 'groupChat.runningSessions.running')}</span>}
+                      <DurationBadge startedAt={session.startedAt} />
+                    </>}
+              </span>
             </span>
           </span>
         </button>
@@ -155,7 +159,10 @@ export function RunningChatSessions({ cards, stale, onSelect, onConfirm }: {
           <label className="group-chat-button running-chat-confirm" title={confirmLabel}>
             <input type="checkbox" aria-label={confirmLabel} checked={!!confirmation} disabled={!!confirmation || !session.completionVersion}
               onChange={event => { if (event.target.checked) void hideCards([{ card, index }]); }} />
-            {!preview && <span className="running-chat-confirm-label">{t('groupChat.runningSessions.markRead')}</span>}
+            <span className="running-chat-confirm-content" aria-hidden="true">
+              <CircleCheck size={16} />
+              {!preview && <span>{t('groupChat.runningSessions.markRead')}</span>}
+            </span>
             {hiding && <EyeOff size={16} className="running-chat-hidden-icon" aria-hidden="true" />}
           </label>
         )}

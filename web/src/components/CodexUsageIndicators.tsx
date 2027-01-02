@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   codexSpendUsed, formatCodexSpendAmount, formatCodexWindowLabel, formatQuotaDate, formatResetAt, formatWindowLabel, isCodexEnterprisePlan,
@@ -7,9 +6,9 @@ import {
 import { HoverTip, UsageBar, UsageRingGraphic } from './UsageRing';
 import './CodexUsageIndicators.css';
 
-type UsageDisplay = 'bar' | 'account';
+type UsageDisplay = 'bar' | 'account' | 'summary';
 type CodexUsageIndicatorsProps = { usage: CodexUsage } & (
-  | { display: 'composer'; showPercentages: boolean; openAccounts: () => void }
+  | { display: 'composer'; showPercentages: boolean }
   | { display: UsageDisplay }
 );
 
@@ -18,19 +17,12 @@ function percentLabel(percent: number, locale: string | undefined) {
     .format(Math.max(0, Math.min(100, percent)) / 100);
 }
 
-function CodexUsageTrigger({ label, openAccounts, children }: { label: string; openAccounts: () => void; children: ReactNode }) {
-  return <button type="button" className="usage-tip-anchor" aria-label={label} aria-haspopup="dialog" onClick={openAccounts}>
-    {children}
-  </button>;
-}
-
 export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
   const { usage, display } = props;
   const { t, i18n } = useTranslation();
   const showResetCredits = display === 'account' && (usage.reset_credits > 0 || usage.primary_window || usage.secondary_window);
   const credits = t('settings.codexAccounts.resetCardSummary', { count: usage.reset_credits });
   const expiries = usage.reset_credit_expiries ?? [];
-  const openAccounts = display === 'composer' ? props.openAccounts : undefined;
   const showQuotaProgress = !isCodexEnterprisePlan(usage.plan_type);
 
   return <>
@@ -48,6 +40,7 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
         ? t('aiProviderUsage.resetAt', { time: formatResetAt(window) })
         : undefined;
       const description = [label, used, remaining, reset].filter(Boolean).join(' · ');
+      if (display === 'summary') return <span key={index} className="usage-tip-line">{description}</span>;
       if (display === 'bar') return <HoverTip key={index} ariaLabel={description} tip={<>
           <span className="usage-tip-line usage-tip-head">{label}{used && ` · ${used}`}</span>
           {reset && <span className="usage-tip-line">{reset}</span>}
@@ -63,9 +56,7 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
         labelOutside={!labelInRing}
         caption={labelInRing && showAmount ? amount : undefined} />
         : <span className="usage-lane-label codex-window-label">{label}</span>;
-      return openAccounts
-        ? <CodexUsageTrigger key={index} label={description} openAccounts={openAccounts}>{indicator}</CodexUsageTrigger>
-        : <HoverTip key={index} ariaLabel={description} tip={description}>{indicator}</HoverTip>;
+      return <HoverTip key={index} ariaLabel={description} tip={description}>{indicator}</HoverTip>;
     })}
     {showResetCredits && (
       <span className="codex-switch-credits">
@@ -77,13 +68,13 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
     {usage.spend_limit && <CodexSpendIndicator
       spend={usage.spend_limit}
       showPercentage={showQuotaProgress}
-      openAccounts={openAccounts}
+      display={display}
     />}
   </>;
 }
 
-function CodexSpendIndicator({ spend, showPercentage, openAccounts }: {
-  spend: CodexSpendLimit; showPercentage: boolean; openAccounts?: () => void;
+function CodexSpendIndicator({ spend, showPercentage, display }: {
+  spend: CodexSpendLimit; showPercentage: boolean; display: UsageDisplay | 'composer';
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -115,25 +106,27 @@ function CodexSpendIndicator({ spend, showPercentage, openAccounts }: {
   const value = [percentLine, usedLine ?? capLine].filter(Boolean).join(' · ') || unavailable;
   const reset = spend.reset_at != null && spend.reset_at > 0
     ? t('aiProviderUsage.resetAt', { time: formatQuotaDate(spend.reset_at) }) : undefined;
-  const summary = (openAccounts ? spendAmounts(true) : amounts).caption || unavailable || (openAccounts && remainingLine);
+  const compact = display === 'composer';
+  const summary = (compact ? spendAmounts(true) : amounts).caption || unavailable || (compact && remainingLine);
   const ariaLabel = [title, value, remainingLine, reset].filter(Boolean).join(' · ');
+  const tip = <>
+    <span className="usage-tip-line usage-tip-head">{title}</span>
+    {remainingLine && <span className="usage-tip-line">{remainingLine}</span>}
+    {percentLine && <span className="usage-tip-line">{percentLine}</span>}
+    {usedLine && <span className="usage-tip-line">{usedLine}</span>}
+    {capLine && <span className="usage-tip-line">{capLine}</span>}
+    {unavailable && <span className="usage-tip-line">{unavailable}</span>}
+    {reset && <span className="usage-tip-line">{reset}</span>}
+  </>;
+  if (display === 'summary') return tip;
+
   const content = <span className="codex-spending">
     {spend.reached && <span>{title}</span>}
     {summary && <strong>{summary}</strong>}
     {percentText && <UsageRingGraphic labelOutside label={percentText} percent={percent} />}
-    {!openAccounts && (remainingLine || reset) && (
+    {!compact && (remainingLine || reset) && (
       <span className="codex-spending-details">{[remainingLine, reset].filter(Boolean).join(' · ')}</span>
     )}
   </span>;
-  return openAccounts
-    ? <CodexUsageTrigger label={ariaLabel} openAccounts={openAccounts}>{content}</CodexUsageTrigger>
-    : <HoverTip ariaLabel={ariaLabel} tip={<>
-      <span className="usage-tip-line usage-tip-head">{title}</span>
-      {remainingLine && <span className="usage-tip-line">{remainingLine}</span>}
-      {percentLine && <span className="usage-tip-line">{percentLine}</span>}
-      {usedLine && <span className="usage-tip-line">{usedLine}</span>}
-      {capLine && <span className="usage-tip-line">{capLine}</span>}
-      {unavailable && <span className="usage-tip-line">{unavailable}</span>}
-      {reset && <span className="usage-tip-line">{reset}</span>}
-    </>}>{content}</HoverTip>;
+  return <HoverTip ariaLabel={ariaLabel} tip={tip}>{content}</HoverTip>;
 }

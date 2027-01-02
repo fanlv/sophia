@@ -54,7 +54,6 @@ struct JobsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Binding var path: [Destination]
-    @Environment(\.conversationAgentPickerRequest) private var agentPickerRequest
     @Binding var homeSelection: HomeSelection?
     @Binding var presentsTaskList: Bool
     @Binding var presentsSessionFavorites: Bool
@@ -176,11 +175,11 @@ struct JobsView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .background(SophiaTheme.canvas)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    connectionStatusButton
-                }
-                .sharedBackgroundVisibility(.hidden)
                 if !showsGroupChatHome {
+                    ToolbarItem(placement: .topBarLeading) {
+                        connectionStatusButton
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .topBarTrailing) {
                         toolbarButton("新建对话", icon: "plus", identifier: "new-conversation-button") {
                             guard let scope = homeScope else { return }
@@ -241,7 +240,6 @@ struct JobsView: View {
     @ViewBuilder
     private var homeContent: some View {
         if showsGroupChatHome {
-            let title = model.mainAgent.map { Text(verbatim: $0.displayName) } ?? Text("对话")
             GroupChatHomeView(
                 isVisible: path.isEmpty,
                 onOpen: { route in
@@ -250,31 +248,9 @@ struct JobsView: View {
                     path.append(.job(route))
                 },
                 onOpenSettings: openSettings,
-                homeActions: { homeActions }
+                homeActions: groupChatHomeActions
             )
             .id(model.groupChatScope)
-            .sophiaNavigationTitle(title, accessibilityIdentifier: "home-agent-title") {
-                if let agentPickerRequest {
-                    Button {
-                        sophiaDismissKeyboard()
-                        agentPickerRequest.wrappedValue = ConversationAgentPickerRequest(selectedAgentID: model.mainAgent?.id)
-                    } label: {
-                        HStack(spacing: 6) {
-                            title
-                            Image(systemName: "chevron.down")
-                                .font(.sophia(.compact, weight: .semibold))
-                                .foregroundStyle(SophiaTheme.secondaryText)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("切换 Agent")
-                } else {
-                    title.accessibilityAddTraits(.isHeader)
-                }
-            }
         } else if let selection = activeHomeSelection, let chat = selection.chat {
             JobChatView(
                 route: chat.route,
@@ -461,37 +437,40 @@ struct JobsView: View {
     }
 
     private var connectionStatusButton: some View {
-        let status = DashboardConnectionStatus(state: model.connectionState, isRefreshing: model.isRefreshing)
-        return Button {
+        DashboardConnectionButton(status: DashboardConnectionStatus(state: model.connectionState, isRefreshing: model.isRefreshing)) {
             sophiaDismissKeyboard()
             presentsConnectionStatus = true
-        } label: {
-            ConnectionStatusIcon(status: status.connection)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("连接状态")
-        .accessibilityValue(status.accessibilityValue)
-        .accessibilityIdentifier("connection-status-button")
+    }
+
+    @ViewBuilder
+    private func groupChatHomeActions(_ placement: GroupChatHomeActionPlacement) -> some View {
+        switch placement {
+        case .shortcuts:
+            homeActions
+        case .pages:
+            workflowAction
+            scheduledTasksAction
+            statsAction
+        case .taskList:
+            if model.can("job.read") {
+                TaskListToolbarButton { presentsTaskList = true }
+            }
+        case .projectConventions:
+            projectConventionsAction
+        case .favorites:
+            favoritesAction
+        case .connectionStatus:
+            connectionStatusButton
+        }
     }
 
     @ViewBuilder
     private var homeActions: some View {
         Group {
             TaskListToolbarButton { presentsTaskList = true }
-
-            if model.can("job.read") {
-                toolbarButton("收藏的会话", icon: "star", identifier: "session-favorites-button", caption: "收藏") {
-                    sophiaDismissKeyboard()
-                    presentsSessionFavorites = true
-                }
-            }
-
-            toolbarButton("创建 Graph Workflow 任务", icon: "point.3.connected.trianglepath.dotted", identifier: "new-graph-workflow-button", caption: "工作流") {
-                sophiaDismissKeyboard()
-                path.append(.graphLaunch)
-            }
+            favoritesAction
+            workflowAction
         }
         .disabled(activeHomeSelection?.isCreating == true)
 
@@ -523,19 +502,47 @@ struct JobsView: View {
             .disabled(selection.isCreating)
         }
 
+        projectConventionsAction
+        scheduledTasksAction
+        statsAction
+    }
+
+    @ViewBuilder
+    private var favoritesAction: some View {
+        if model.can("job.read") {
+            toolbarButton("收藏的会话", icon: "star", identifier: "session-favorites-button", caption: "收藏") {
+                sophiaDismissKeyboard()
+                presentsSessionFavorites = true
+            }
+        }
+    }
+
+    private var workflowAction: some View {
+        toolbarButton("创建 Graph Workflow 任务", icon: "point.3.connected.trianglepath.dotted", identifier: "new-graph-workflow-button", caption: "工作流") {
+            sophiaDismissKeyboard()
+            path.append(.graphLaunch)
+        }
+    }
+
+    @ViewBuilder
+    private var projectConventionsAction: some View {
         if model.can("file.read") {
             toolbarButton("项目约定", icon: "doc.text", identifier: "home-project-conventions", caption: "约定") {
                 sophiaDismissKeyboard()
                 presentsProjectConventions = true
             }
         }
+    }
 
+    private var scheduledTasksAction: some View {
         toolbarButton("定时任务", icon: "calendar.badge.clock", identifier: "home-scheduled-tasks-button", caption: "定时") {
             sophiaDismissKeyboard()
             scheduledTasksSelection = ScheduledTasksView.Selection()
             path.append(.scheduledTasks)
         }
+    }
 
+    private var statsAction: some View {
         toolbarButton("使用统计", icon: "chart.xyaxis.line", identifier: "home-stats-button", caption: "统计") {
             sophiaDismissKeyboard()
             path.append(.stats)
@@ -1840,6 +1847,37 @@ private struct JobModeGlyph: Shape {
             path.closeSubpath()
         }
         return path
+    }
+}
+
+private struct DashboardConnectionButton: View {
+    @Environment(\.homeActionLabelStyle) private var style
+    let status: DashboardConnectionStatus
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if style == .sidebar {
+                HStack(spacing: 10) {
+                    ConnectionStatusIcon(status: status.connection, size: 18)
+                        .frame(width: 24)
+                    Text(verbatim: status.connection.label)
+                        .font(.sophia(.detail))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            } else {
+                ConnectionStatusIcon(status: status.connection)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("连接状态")
+        .accessibilityValue(status.accessibilityValue)
+        .accessibilityIdentifier("connection-status-button")
     }
 }
 

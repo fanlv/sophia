@@ -162,15 +162,31 @@
   color: var(--muted);
 }
 
-.running-chat-session-pending {
-  color: var(--warn);
-  font-size: var(--text-caption);
+.running-chat-session-status {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
 }
 
-.running-chat-session-ended {
-  color: var(--muted);
-  font-size: var(--text-caption);
-  white-space: nowrap;
+.running-chat-status-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.running-chat-session-status[data-status='running'] .running-chat-status-dot {
+  color: var(--success);
+}
+
+.running-chat-session-status[data-status='pending'] {
+  color: var(--warn);
+}
+
+.running-chat-session-status[data-status='pending'] > span:last-child {
+  overflow-wrap: anywhere;
 }
 
 .running-chat-confirm.group-chat-button {
@@ -179,38 +195,37 @@
   flex: none;
   place-items: center;
   width: auto;
-  min-height: 32px;
+  min-height: 40px;
   white-space: nowrap;
   font-size: var(--text-caption);
   margin-inline-end: 6px;
-  padding: 0;
+  padding: 0 6px;
   color: var(--accent-deep);
 }
 
 .running-chat-preview .running-chat-confirm.group-chat-button {
-  width: 32px;
+  width: 36px;
 }
 
-.running-chat-confirm input,
-.running-chat-confirm-label,
+.running-chat-confirm-content,
 .running-chat-hidden-icon {
   grid-area: 1 / 1;
 }
 
-.running-chat-confirm input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  outline: none;
-  accent-color: var(--accent);
-  cursor: inherit;
+.running-chat-confirm-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-.running-chat-list .running-chat-confirm input {
+.running-chat-confirm input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   opacity: 0;
+  cursor: inherit;
 }
 
 .running-chat-confirm:has(:disabled) {
@@ -224,8 +239,7 @@
   pointer-events: none;
 }
 
-.running-chat-card[data-hiding] .running-chat-confirm-label,
-.running-chat-preview .running-chat-card[data-hiding] .running-chat-confirm input {
+.running-chat-card[data-hiding] .running-chat-confirm-content {
   animation: running-chat-check 360ms ease-out forwards;
 }
 

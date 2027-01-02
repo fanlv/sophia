@@ -7,6 +7,7 @@ import { useCodexAccountUsage } from '../hooks/useCodexAccountUsage';
 import { codexPlanLabel, notifyCodexAccountChanged, notifyCodexUsageChanged, type CodexUsage } from '../utils/aiProviderUsage';
 import { CodexUsageIndicators } from './CodexUsageIndicators';
 import { FormDialog } from './FormDialog';
+import { HoverTip } from './UsageRing';
 
 export function CodexAccountSwitcher({ usage, showPercentages, canSwitch, environmentId, environmentName }: {
   usage: CodexUsage | null;
@@ -19,30 +20,33 @@ export function CodexAccountSwitcher({ usage, showPercentages, canSwitch, enviro
   const [open, setOpen] = useState(false);
   const label = t('settings.codexAccounts.switchTitle');
   const plan = codexPlanLabel(usage?.plan_type, t);
+  const unavailable = t('aiProviderUsage.codexUsageUnavailable');
+  const hasUsageDetails = usage && (usage.primary_window || usage.secondary_window || usage.spend_limit);
   const email = usage?.email?.trim();
-  const openAccounts = () => setOpen(true);
 
   return <>
-    {(canSwitch || plan || email || (usage?.reset_credits ?? 0) > 0) && <button
-      type="button"
-      className="usage-inline-switch"
-      aria-label={label}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      title={email ? [label, email].join(' · ') : label}
-      onClick={openAccounts}
-    >
-      <span className="usage-inline-plan">
+    {(canSwitch || plan || email || (usage?.reset_credits ?? 0) > 0) && <span className="usage-inline-plan codex-plan-controls">
+      <HoverTip tip={hasUsageDetails ? <CodexUsageIndicators usage={usage} display="summary" /> : unavailable}>
         {plan || t('aiProviderUsage.codexAccount')}
+      </HoverTip>
+      <button
+        type="button"
+        className="usage-inline-switch"
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={email ? [label, email].join(' · ') : label}
+        onClick={() => setOpen(true)}
+      >
         <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="m3 4.5 3 3 3-3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </span>
-    </button>}
-    {usage && !usage.primary_window && !usage.secondary_window && !usage.spend_limit && (
-      <span className="usage-lane-label">{t('aiProviderUsage.codexUsageUnavailable')}</span>
+      </button>
+    </span>}
+    {usage && !hasUsageDetails && (
+      <span className="usage-lane-label">{unavailable}</span>
     )}
-    {usage && <CodexUsageIndicators usage={usage} display="composer" showPercentages={showPercentages} openAccounts={openAccounts} />}
+    {usage && <CodexUsageIndicators usage={usage} display="composer" showPercentages={showPercentages} />}
     {open && createPortal(
       <CodexAccountSwitchDialog environmentId={environmentId} environmentName={environmentName}
         canSwitch={canSwitch} usage={usage} onClose={() => setOpen(false)} />,

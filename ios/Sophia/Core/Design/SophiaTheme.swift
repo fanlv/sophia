@@ -255,19 +255,15 @@ struct SophiaRefreshButton: View {
     }
 }
 
-/// 聊天页的布局尺度。
-///
-/// 用户气泡的宽度上限此前写死一个手机档的磅值：在 iPhone 上它比气泡行实际能给出的空间还大，
-/// 真正决定宽度的是同一行里让位给复制按钮和时间戳的挤压，所以看不出问题；但 iPad 的内容宽度
-/// 是手机的两三倍，那个上限就成了硬约束 —— 一条消息只排几个字就折行，右侧留下大片空白，
-/// 而对侧的 AI 提供商卡片是满宽的，两边观感完全不对等。
-///
-/// 所以宽度上限按内容宽度取比例，再夹进一对端点：下限维持手机上原有的观感，上限控制单行的
-/// 阅读长度，不让宽屏上的一行长到读起来要来回扫视。想整体调气泡宽窄只改这里的三个数字。
+/// 聊天页共用的阅读宽度、内边距和触控尺寸。
 enum SophiaChatMetrics {
     static let timelineHorizontalPadding: CGFloat = 14
+    static let workspaceHorizontalPadding: CGFloat = 9
     static let footerActionSize: CGFloat = 44
     static let footerActionMinimumWidth: CGFloat = 24
+    @MainActor static var readingColumnMaxWidth: CGFloat {
+        UIDevice.current.userInterfaceIdiom == .pad ? 780 : .infinity
+    }
 
     /// 气泡占内容宽度的比例。余下的空间留给同一行的复制按钮、时间戳和左侧留白。
     private static let bubbleWidthRatio: CGFloat = 0.72
@@ -1269,31 +1265,55 @@ func sophiaDismissKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
+enum HomeActionLabelStyle {
+    case iconOnly, stacked, sidebar
+}
+
 extension EnvironmentValues {
-    @Entry var showsHomeActionCaptions = false
+    @Entry var homeActionLabelStyle = HomeActionLabelStyle.iconOnly
 }
 
 struct ToolbarActionLabel: View {
-    @Environment(\.showsHomeActionCaptions) private var showsCaptions
+    @Environment(\.homeActionLabelStyle) private var style
     let icon: String
     let caption: LocalizedStringKey?
     var width: CGFloat = 44
     var iconColor = SophiaTheme.accent
 
+    @ViewBuilder
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.sophia(.regular, weight: .semibold))
-                .foregroundStyle(iconColor)
-            if showsCaptions, let caption {
+        if style == .sidebar, let caption {
+            HStack(spacing: 10) {
+                iconImage.frame(width: 24)
                 Text(caption)
-                    .font(.sophia(.compact))
+                    .font(.sophia(.detail))
                     .foregroundStyle(SophiaTheme.primaryText)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .lineLimit(2)
             }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(.hoverEffect, .rect(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .hoverEffect(.highlight)
+        } else {
+            VStack(spacing: 3) {
+                iconImage
+                if style == .stacked, let caption {
+                    Text(caption)
+                        .font(.sophia(.compact))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .frame(minWidth: width, minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .frame(minWidth: width, minHeight: 44)
-        .contentShape(Rectangle())
+    }
+
+    private var iconImage: some View {
+        Image(systemName: icon)
+            .font(.sophia(.regular, weight: .semibold))
+            .foregroundStyle(iconColor)
     }
 }
 
@@ -1321,7 +1341,7 @@ struct HomeActionBar<Content: View>: View {
         WrappingHStack(spacing: 0, rowAlignment: .center, distributeEvenly: true) {
             content
         }
-        .environment(\.showsHomeActionCaptions, true)
+        .environment(\.homeActionLabelStyle, .stacked)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.bottom, 4)

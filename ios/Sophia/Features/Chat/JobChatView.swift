@@ -410,6 +410,7 @@ struct JobChatView<HomeActions: View>: View {
                     isDeletedAgent: jobAgent?.deleted == true,
                     dismissKeyboard: { composerFocused = false }
                 )
+                .chatReadingColumn()
                 .background { homeSessionBackground(for: .overview) }
             }
             sessionBar
@@ -498,6 +499,7 @@ struct JobChatView<HomeActions: View>: View {
             }
             .sophiaSegmentedTrack()
             .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+            .chatReadingColumn()
             .disabled(isImportingAttachments || changingACPConfiguration)
             .overlay(alignment: .bottom) { Divider() }
         }
@@ -975,6 +977,7 @@ struct JobChatView<HomeActions: View>: View {
                     timelineContentWidth = width
                 }
                 .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
+                .chatReadingColumn()
                 .padding(.vertical, 18)
                 // 至少撑满可视区并把自然内容放在顶部。这样短会话不会被初始的底部滚动
                 // 锚点整体下推；长会话仍可依靠该锚点打开在最新消息处。

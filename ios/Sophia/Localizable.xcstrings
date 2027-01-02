@@ -1,6 +1,15 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "会话动态" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Session activity" } } }
+    },
+    "展开侧栏" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Expand sidebar" } } }
+    },
+    "收起侧栏" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Collapse sidebar" } } }
+    },
     "计划" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Schedule" } } }

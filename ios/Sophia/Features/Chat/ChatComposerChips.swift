@@ -197,8 +197,15 @@ struct ChatReplyPreview: View {
 }
 
 extension View {
-    func chatComposerDock() -> some View {
-        padding(.horizontal, 12)
+    func chatReadingColumn(maxWidth: CGFloat? = nil) -> some View {
+        frame(maxWidth: maxWidth ?? SophiaChatMetrics.readingColumnMaxWidth)
+            .frame(maxWidth: .infinity)
+    }
+
+    func chatComposerDock(horizontalPadding: CGFloat? = nil, maxWidth: CGFloat? = nil) -> some View {
+        let defaultPadding = UIDevice.current.userInterfaceIdiom == .pad ? SophiaChatMetrics.timelineHorizontalPadding : 12
+        return padding(.horizontal, horizontalPadding ?? defaultPadding)
+            .chatReadingColumn(maxWidth: maxWidth)
             .padding(.top, 6)
             .padding(.bottom, 16)
             .background(.thinMaterial)
@@ -692,6 +699,7 @@ struct ChatComposerReferences: Equatable {
 }
 
 struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ViewBuilder let machine: Machine
     @ViewBuilder let actions: Actions
     @ViewBuilder let send: Send
@@ -699,18 +707,20 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
 
     var body: some View {
         let rowInsets = EdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 4)
+        let prefersInlineDetails = UIDevice.current.userInterfaceIdiom == .pad && !dynamicTypeSize.isAccessibilitySize
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
-            ChatComposerToolbarLayout {
+            ChatComposerToolbarLayout(prefersInlineDetails: prefersInlineDetails) {
                 machine
                 actions
                 send
+                details
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.resizesComposerActions, false)
+                    .layoutValue(key: ChatComposerToolbarControl.self, value: .details)
             }
             .environment(\.resizesComposerActions, true)
             .padding(rowInsets)
-            details
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(rowInsets)
         }
         .clipShape(.rect(bottomLeadingRadius: chatComposerCornerRadius, bottomTrailingRadius: chatComposerCornerRadius))
     }
@@ -721,58 +731,61 @@ private extension EnvironmentValues {
 }
 
 enum ChatComposerToolbarControl: LayoutValueKey {
-    case action, environment, resources
+    case action, environment, resources, details
 
     static let defaultValue = Self.action
 }
 
 private struct ChatComposerToolbarLayout: Layout {
     static let actionSize: ClosedRange<CGFloat> = 34...48
+    let prefersInlineDetails: Bool
     private let spacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let row = row(for: proposal.width, subviews: subviews)
-        return CGSize(width: row.width, height: row.sizes.map(\.height).max() ?? 0)
+        layout(for: proposal.width, subviews: subviews).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let row = row(for: bounds.width, subviews: subviews)
-        var x = bounds.minX
+        let frames = layout(for: bounds.width, subviews: subviews).frames
         for index in subviews.indices {
-            if index == row.firstAction { x += row.freeSpace }
-            let size = row.sizes[index]
-            subviews[index].place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
-                                  proposal: ProposedViewSize(size))
-            x += size.width + spacing
+            let frame = frames[index]
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.midY), anchor: .leading,
+                                  proposal: ProposedViewSize(frame.size))
         }
     }
 
-    private func row(
+    private func layout(
         for availableWidth: CGFloat?, subviews: Subviews
-    ) -> (width: CGFloat, sizes: [CGSize], freeSpace: CGFloat, firstAction: Int?) {
+    ) -> (size: CGSize, frames: [CGRect]) {
         var sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let gaps = CGFloat(max(0, subviews.count - 1)) * spacing
-        let idealWidth = sizes.reduce(gaps) { $0 + $1.width }
-        let width = availableWidth.flatMap { $0.isFinite ? $0 : nil } ?? idealWidth
+        let details = subviews.firstIndex { $0[ChatComposerToolbarControl.self] == .details }
+        let actions = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] == .action }
+        let context = subviews.indices.filter { $0 != details && subviews[$0][ChatComposerToolbarControl.self] != .action }
+        let detailsWidth = details.map { sizes[$0].width } ?? 0
+        let controlGaps = CGFloat(max(0, context.count + actions.count - 1)) * spacing
+        let idealWidth = (context + actions).reduce(controlGaps) { $0 + sizes[$1].width }
+        let width = availableWidth.flatMap { $0.isFinite ? $0 : nil } ?? max(idealWidth, detailsWidth)
         let maxEnvironmentWidth = max(44, min(360, width * 0.25))
         if let index = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == .environment }),
            sizes[index].width > maxEnvironmentWidth {
             sizes[index] = subviews[index].sizeThatFits(ProposedViewSize(width: maxEnvironmentWidth, height: nil))
         }
-        let contentWidth = max(0, width - gaps)
-        let actions = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] == .action }
-        let context = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] != .action }
         let contextWidth = context.reduce(CGFloat.zero) { $0 + sizes[$1].width }
+        // Keep the shortcuts at least 44pt wide when the model and usage fit beside the machine controls.
+        let fitsInline = prefersInlineDetails && detailsWidth > 0
+            && contextWidth + detailsWidth + CGFloat(actions.count) * 44 + controlGaps + spacing <= width
+        let leadingWidth = contextWidth + (fitsInline ? detailsWidth : 0)
+        let contentWidth = max(0, width - controlGaps - (fitsInline ? spacing : 0))
         let minimumContextWidth = context.reduce(CGFloat.zero) { $0 + subviews[$1].sizeThatFits(.zero).width }
         let actionCount = CGFloat(max(1, actions.count))
-        let preferredSize = max(Self.actionSize.lowerBound, (contentWidth - contextWidth) / actionCount)
-        let maximumSize = (contentWidth - minimumContextWidth) / actionCount
+        let preferredSize = max(Self.actionSize.lowerBound, (contentWidth - leadingWidth) / actionCount)
+        let maximumSize = (contentWidth - minimumContextWidth - (fitsInline ? detailsWidth : 0)) / actionCount
         let buttonSize = max(0, min(Self.actionSize.upperBound, preferredSize, maximumSize))
         for index in actions {
             sizes[index] = CGSize(width: buttonSize, height: buttonSize)
         }
 
-        var occupied = contextWidth + CGFloat(actions.count) * buttonSize
+        var occupied = leadingWidth + CGFloat(actions.count) * buttonSize
         for role in [ChatComposerToolbarControl.resources, .environment] where occupied > contentWidth {
             guard let index = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == role }) else { continue }
             let remaining = max(0, contentWidth - (occupied - sizes[index].width))
@@ -780,7 +793,24 @@ private struct ChatComposerToolbarLayout: Layout {
             occupied += fitted.width - sizes[index].width
             sizes[index] = fitted
         }
-        return (width, sizes, max(0, contentWidth - occupied), actions.first)
+        let inlineDetails = fitsInline ? details.map { [$0] } ?? [] : []
+        let firstRow = context + inlineDetails + actions
+        let rowHeight = firstRow.map { sizes[$0].height }.max() ?? 0
+        var frames = Array(repeating: CGRect.zero, count: subviews.count)
+        var x: CGFloat = 0
+        for index in firstRow {
+            if index == actions.first { x += max(0, contentWidth - occupied) }
+            let size = sizes[index]
+            frames[index] = CGRect(x: x, y: (rowHeight - size.height) / 2, width: size.width, height: size.height)
+            x += size.width + spacing
+        }
+        var height = rowHeight
+        if let details, !fitsInline {
+            let size = subviews[details].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            frames[details] = CGRect(x: 0, y: rowHeight, width: width, height: size.height)
+            height += size.height
+        }
+        return (CGSize(width: width, height: height), frames)
     }
 }
 
@@ -2103,6 +2133,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
     @ViewBuilder let configuration: Configuration
 
     @State private var showsCodexSheet = false
+    @State private var showsCodexUsage = false
     @State private var showsUsageError = false
     @State private var refreshRevision: UInt = 0
     @State private var loadedScope: String?
@@ -2165,6 +2196,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         .onChange(of: command) { _, _ in showsCodexSheet = false }
         .onChange(of: usageScope) { _, _ in
             detail = nil
+            showsCodexUsage = false
             showsUsageError = false
         }
     }
@@ -2291,7 +2323,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
                         .foregroundStyle(SophiaTheme.secondaryText)
                 }
                 CodexUsageIndicators(usage: value, identifierPrefix: "chat-codex",
-                                     spendIdentifier: "chat-codex-spend-limit", onActivate: openCodexSheet)
+                                     spendIdentifier: "chat-codex-spend-limit")
             } else if !loading && requestError == nil && usage != nil {
                 Text("暂未提供用量")
                     .font(.chat(.compact))
@@ -2334,16 +2366,64 @@ struct AIProviderUsageStrip<Configuration: View>: View {
     private func codexPlan(_ usage: CodexAIProviderUsage?) -> some View {
         let plan = AIProviderUsageFormat.codexPlan(usage?.planType, locale: locale)
         if canSwitchAccounts || plan != nil || AIProviderUsageFormat.trimmed(usage?.email) != nil || (usage?.resetCredits ?? 0) > 0 {
-            Button(action: openCodexSheet) {
-                planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+            let name = plan ?? "Codex 账号".localized(in: locale)
+            HStack(spacing: 0) {
+                Button { showsCodexUsage = true } label: {
+                    Text(name)
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint("查看用量详情")
+                .accessibilityIdentifier("composer-codex-plan")
+                .popover(isPresented: $showsCodexUsage, arrowEdge: .bottom) {
+                    codexUsagePopover(name: name, usage: usage)
+                }
+                Button(action: openCodexSheet) {
+                    Image(systemName: "chevron.down")
+                        .font(.chat(.micro, weight: .semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("切换 Codex 账号")
+                .accessibilityValue(plan ?? "")
+                .accessibilityIdentifier("composer-codex-account-switcher")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("切换 Codex 账号")
-            .accessibilityValue(plan ?? "")
-            .accessibilityIdentifier("composer-codex-account-switcher")
+            .font(.chat(.detail, weight: .semibold))
+            .foregroundStyle(SophiaTheme.accentDeep)
+            .background {
+                RoundedRectangle(cornerRadius: chatComposerCornerRadius)
+                    .fill(SophiaTheme.planBadgeBackground)
+                    .padding(.vertical, 8)
+            }
         }
+    }
+
+    private func codexUsagePopover(name: String, usage: CodexAIProviderUsage?) -> some View {
+        let content = VStack(alignment: .leading, spacing: 8) {
+            Text(name)
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(SophiaTheme.primaryText)
+            if let usage, usage.hasQuotaDetails {
+                CodexUsageIndicators(usage: usage, identifierPrefix: "composer-codex-plan-usage", style: .detail)
+            } else {
+                Text("暂未提供用量")
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        return ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(width: 240)
+        .presentationCompactAdaptation(.popover)
+        .presentationBackground(SophiaTheme.surface)
     }
 
     private func claudeContent(_ value: ClaudeAIProviderUsage) -> some View {
@@ -2505,21 +2585,12 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         }
     }
 
-    private func planLabel(_ value: String, tinted: Bool = false, showsChevron: Bool = false) -> some View {
-        HStack(spacing: 4) {
-            Text(value).lineLimit(1)
-            if showsChevron {
-                Image(systemName: "chevron.down")
-                    .font(.chat(.micro, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
-        }
-        .font(.chat(.detail, weight: .semibold))
-        .foregroundStyle(tinted ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-        .padding(.horizontal, tinted ? 7 : 0)
-        .padding(.vertical, tinted ? 5 : 0)
-        .background(tinted ? SophiaTheme.planBadgeBackground : Color.clear, in: .rect(cornerRadius: chatComposerCornerRadius))
-        .accessibilityLabel("\("套餐".localizedForApp) \(value)")
+    private func planLabel(_ value: String) -> some View {
+        Text(value)
+            .lineLimit(1)
+            .font(.chat(.detail, weight: .semibold))
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .accessibilityLabel("\("套餐".localizedForApp) \(value)")
     }
 
     private func antigravityQuotaGroup(

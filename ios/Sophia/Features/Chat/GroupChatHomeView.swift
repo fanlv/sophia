@@ -6,16 +6,22 @@ private let groupChatPageRows = 80
 // smaller layout window; paging and the navigator still see the whole head.
 private let groupChatInitialRows = 20
 
+enum GroupChatHomeActionPlacement {
+    case shortcuts, pages, taskList, projectConventions, favorites, connectionStatus
+}
+
 struct GroupChatHomeView<HomeActions: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
+    @Environment(\.conversationAgentPickerRequest) private var agentPickerRequest
+    @SceneStorage("group-chat-shows-sidebar") private var showsSidebar = true
     @State private var composerFocused = false
     let isVisible: Bool
     let onOpen: (ChatRoute) -> Void
     let onOpenSettings: () -> Void
-    @ViewBuilder let homeActions: () -> HomeActions
+    @ViewBuilder let homeActions: (GroupChatHomeActionPlacement) -> HomeActions
 
     @State private var history = History()
     @State private var livePages: [GroupChatPage] = []
@@ -617,24 +623,34 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HomeActionBar {
-                homeActions()
-                conversationActions
-            }
-            chatContent
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isVisible {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 0) {
-                        if canRead || canSend { compactModeButton }
-                        toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", action: onOpenSettings)
-                    }
+        chatContent
+    }
+
+    private var agentTitle: Text {
+        model.mainAgent.map { Text(verbatim: $0.displayName) } ?? Text("对话")
+    }
+
+    @ViewBuilder
+    private var agentTitleLabel: some View {
+        if let agentPickerRequest {
+            Button {
+                composerFocused = false
+                agentPickerRequest.wrappedValue = ConversationAgentPickerRequest(selectedAgentID: model.mainAgent?.id)
+            } label: {
+                HStack(spacing: 6) {
+                    agentTitle
+                    Image(systemName: "chevron.down")
+                        .font(.sophia(.compact, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.secondaryText)
+                        .accessibilityHidden(true)
                 }
-                .sharedBackgroundVisibility(.hidden)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("切换 Agent")
+        } else {
+            agentTitle.accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -661,10 +677,14 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     @ViewBuilder
-    private var conversationActions: some View {
+    private var conversationTerminalButton: some View {
         if let terminalTarget {
             TerminalToolbarButton(target: terminalTarget, identifier: "chat-terminal")
         }
+    }
+
+    @ViewBuilder
+    private var conversationFilesButton: some View {
         if reply != nil || !needsToolAgent || target != nil {
             AgentDirectoryToolbarButton(
                 agentTitle: reply?.agent.name ?? target?.displayName ?? "查看目录".localizedForApp,
@@ -707,75 +727,51 @@ struct GroupChatHomeView<HomeActions: View>: View {
             compactMessages: model.usesCompactHomeMessages
         )
         return GeometryReader { geometry in
-            let compact = geometry.size.height < 400
-            VStack(spacing: 0) {
-                if !cards.isEmpty {
-                    runningSessionsBar(cards)
+            let usesWorkspace = UIDevice.current.userInterfaceIdiom == .pad
+                && geometry.size.width >= 780 && !dynamicTypeSize.isAccessibilitySize
+            HStack(spacing: 0) {
+                if usesWorkspace {
+                    workspaceSidebar(cards)
+                        .frame(width: showsSidebar ? 216 : 64)
+                    Divider().overlay(SophiaTheme.divider)
                 }
-                GeometryReader { viewport in
-                    timelineView(viewportSize: viewport.size, presentation: rowPresentation, previews: previews)
-                }
-                .overlay {
-                    if history.rows.isEmpty, previews.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
-                        Group {
-                            if !connection.isConnected, connection.phase == .booting || connection.isReconnecting {
-                                SophiaChatSkeleton(title: "正在连接", alignment: .bottom)
-                            } else if !connection.isConnected || !canRead || !history.pages.isEmpty {
-                                GeometryReader { timeline in
-                                    timelineStatusCard(connection.isConnected ? .empty : .disconnected, compact: compact)
-                                        .padding(.horizontal, 16)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        .padding(.bottom, timeline.size.height * 0.24)
-                                }
-                            } else if canFetchTimeline, loadContext.active {
-                                SophiaChatSkeleton(title: "正在加载消息…", alignment: .bottom)
-                            }
+                VStack(spacing: 0) {
+                    if usesWorkspace {
+                        workspaceHeader
+                    } else {
+                        HomeActionBar {
+                            homeActions(.shortcuts)
+                            conversationTerminalButton
+                            conversationFilesButton
                         }
-                        .allowsHitTesting(false)
                     }
-                }
-                if let loadError {
-                    SophiaErrorRow(
-                        title: "消息加载失败", preview: (loadError as? APIError)?.summary.localized(in: locale),
-                        identifier: "group-chat-load-error"
-                    ) { model.present(loadError) }
-                    .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
-                    .padding(.vertical, 4)
-                }
-                if showsComposer {
-                    if let sendError {
-                        SophiaErrorRow(
-                            title: "未能确认发送", preview: "原稿和附件已保留，可以重试。".localized(in: locale),
-                            identifier: "group-chat-send-error"
-                        ) { model.present(sendError) }
-                        .padding(.horizontal, SophiaChatMetrics.timelineHorizontalPadding)
-                        .padding(.vertical, 4)
-                    }
-                    VStack(spacing: 8) {
-                        homeQueuePanel
-                        composer
-                    }
-                        .tracksChatComposerVisibility()
-                        .chatComposerDock()
+                    chatPane(
+                        isConnected: connection.isConnected,
+                        isConnecting: connection.phase == .booting || connection.isReconnecting,
+                        cards: cards, usesWorkspace: usesWorkspace, presentation: rowPresentation, previews: previews
+                    )
                 }
             }
+            .sophiaNavigationTitle(agentTitle, accessibilityIdentifier: "home-agent-title") { agentTitleLabel }
+            .toolbar {
+                if isVisible && !usesWorkspace {
+                    ToolbarItem(placement: .topBarLeading) {
+                        homeActions(.connectionStatus)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        HStack(spacing: 0) {
+                            if canRead || canSend { compactModeButton }
+                            toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", action: onOpenSettings)
+                        }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+            .toolbarVisibility(usesWorkspace ? .hidden : .visible, for: .navigationBar)
         }
         .onChange(of: confirmedIDs) { _, ids in
             if !ids.isEmpty { localMessages.removeAll { ids.contains($0.id) } }
-        }
-        .overlay {
-            if showsMessageNavigator {
-                ChatUserMessageNavigator(
-                    entries: history.userLinks,
-                    currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
-                    accessibilityPrefix: "group-chat",
-                    loadingEarlier: isLoadingOlder,
-                    onOpen: { composerFocused = false },
-                    onLoadEarlier: canLoadEarlierFromNavigator ? { loadEarlier(fromNavigator: true) } : nil,
-                    onSelect: revealUserMessage
-                )
-                .id(loadContext.generation)
-            }
         }
         .background(SophiaTheme.canvas)
         .fullScreenCover(item: $webDestination) { destination in
@@ -941,13 +937,100 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func timelineView(
-        viewportSize: CGSize, presentation: RowPresentation, previews: [LocalMessage]
+    private func chatPane(
+        isConnected: Bool, isConnecting: Bool, cards: [ChatSessionCard], usesWorkspace: Bool,
+        presentation: RowPresentation, previews: [LocalMessage]
     ) -> some View {
-        let horizontalPadding = SophiaChatMetrics.timelineHorizontalPadding
+        let horizontalPadding = usesWorkspace ? SophiaChatMetrics.workspaceHorizontalPadding : SophiaChatMetrics.timelineHorizontalPadding
+        let maxWidth = usesWorkspace ? CGFloat.infinity : SophiaChatMetrics.readingColumnMaxWidth
+        return GeometryReader { geometry in
+            let compact = geometry.size.height < 400
+            VStack(spacing: 0) {
+                if !usesWorkspace && !cards.isEmpty {
+                    runningSessionsBar(cards)
+                        .chatReadingColumn()
+                }
+                GeometryReader { viewport in
+                    timelineView(viewportSize: viewport.size, presentation: presentation, previews: previews,
+                                 usesWorkspace: usesWorkspace, horizontalPadding: horizontalPadding, maxWidth: maxWidth)
+                }
+                .overlay {
+                    if history.rows.isEmpty, previews.isEmpty, !hasEarlierHistory, loadError == nil, !compact || !composerFocused {
+                        Group {
+                            if !isConnected && isConnecting {
+                                SophiaChatSkeleton(title: "正在连接", alignment: .bottom)
+                            } else if !isConnected || !canRead || !history.pages.isEmpty {
+                                GeometryReader { timeline in
+                                    timelineStatusCard(isConnected ? .empty : .disconnected, compact: compact)
+                                        .padding(.horizontal, 16)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .padding(.bottom, timeline.size.height * 0.24)
+                                }
+                            } else if canFetchTimeline, loadContext.active {
+                                SophiaChatSkeleton(title: "正在加载消息…", alignment: .bottom)
+                            }
+                        }
+                        .chatReadingColumn(maxWidth: maxWidth)
+                        .allowsHitTesting(false)
+                    }
+                }
+                if let loadError {
+                    SophiaErrorRow(
+                        title: "消息加载失败", preview: (loadError as? APIError)?.summary.localized(in: locale),
+                        identifier: "group-chat-load-error"
+                    ) { model.present(loadError) }
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, 4)
+                    .chatReadingColumn(maxWidth: maxWidth)
+                }
+                if showsComposer {
+                    if let sendError {
+                        SophiaErrorRow(
+                            title: "未能确认发送", preview: "原稿和附件已保留，可以重试。".localized(in: locale),
+                            identifier: "group-chat-send-error"
+                        ) { model.present(sendError) }
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.vertical, 4)
+                        .chatReadingColumn(maxWidth: maxWidth)
+                    }
+                    VStack(spacing: 8) {
+                        homeQueuePanel
+                        composer
+                    }
+                    .tracksChatComposerVisibility()
+                    .chatComposerDock(horizontalPadding: usesWorkspace ? horizontalPadding : nil, maxWidth: maxWidth)
+                }
+            }
+        }
+        .overlay {
+            if !usesWorkspace && showsMessageNavigator {
+                messageNavigator()
+            }
+        }
+    }
+
+    private func messageNavigator(usesToolbar: Bool = false) -> some View {
+        ChatUserMessageNavigator(
+            entries: history.userLinks,
+            currentID: navigatorTargetID ?? (timelineEdges.atBottom ? nil : visibleUserMessageID),
+            accessibilityPrefix: "group-chat",
+            loadingEarlier: isLoadingOlder,
+            usesToolbar: usesToolbar,
+            onOpen: { composerFocused = false },
+            onLoadEarlier: canLoadEarlierFromNavigator ? { loadEarlier(fromNavigator: true) } : nil,
+            onSelect: revealUserMessage
+        )
+        .id(loadContext.generation)
+    }
+
+    private func timelineView(
+        viewportSize: CGSize, presentation: RowPresentation, previews: [LocalMessage],
+        usesWorkspace: Bool, horizontalPadding: CGFloat, maxWidth: CGFloat
+    ) -> some View {
         let compactMessages = presentation.compactMessages
-        let trailingPadding = compactMessages && showsMessageNavigator ? ChatUserMessageNavigator.handleWidth + 2 : horizontalPadding
-        let width = max(0, viewportSize.width - horizontalPadding - trailingPadding)
+        let reservesNavigatorSpace = compactMessages && !usesWorkspace && showsMessageNavigator
+        let trailingPadding = reservesNavigatorSpace ? ChatUserMessageNavigator.handleWidth + 2 : horizontalPadding
+        let width = max(0, min(viewportSize.width, maxWidth) - horizontalPadding - trailingPadding)
         let rows = visibleRows.filter { row in
             row.role == "user" || row.state == "streaming" || row.content.contains { !$0.isWhitespace }
                 || row.activity?.isEmpty == false || row.error?.isEmpty == false
@@ -1001,13 +1084,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     .padding(.trailing, trailingPadding)
                     .padding(.top, compactMessages ? 0 : 14)
                     .padding(.bottom, 14)
-                    .frame(maxWidth: .infinity)
+                    .chatReadingColumn(maxWidth: maxWidth)
 
                     Color.clear.frame(height: 1).id("group-chat-bottom").accessibilityHidden(true)
                 }
-                // Lay out short histories at the bottom of the measured viewport.
-                // SwiftUI's undersized-content inset can lag behind a keyboard resize.
-                .frame(minHeight: viewportSize.height, alignment: compactMessages ? .top : .bottom)
+                // Size short histories explicitly so keyboard changes use the measured viewport.
+                .frame(minHeight: viewportSize.height, alignment: compactMessages || usesWorkspace ? .top : .bottom)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(isFollowing ? .bottom : nil, for: .sizeChanges)
@@ -1574,6 +1656,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
             composerToolbar
                 .disabled(!canSend)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("group-chat-composer-card")
     }
 
     private var composerToolbar: some View {
@@ -1789,11 +1873,151 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
     }
 
-    private func runningSessionsBar(_ cards: [ChatSessionCard]) -> some View {
-        let viewAll = Button {
-            sophiaDismissKeyboard()
-            showsRunningSessions = true
-        } label: {
+    private var workspaceHeader: some View {
+        HStack(spacing: 0) {
+            agentTitleLabel
+                .font(.sophia(.regular, weight: .semibold))
+                .foregroundStyle(SophiaTheme.primaryText)
+                .lineLimit(1)
+                .accessibilityIdentifier("home-agent-title")
+            Spacer(minLength: 8)
+            if showsMessageNavigator {
+                messageNavigator(usesToolbar: true)
+            }
+        }
+        .padding(.horizontal, SophiaChatMetrics.workspaceHorizontalPadding)
+        .frame(height: 60)
+        .background(SophiaTheme.canvas)
+        .overlay(alignment: .bottom) { Divider().overlay(SophiaTheme.divider).allowsHitTesting(false) }
+    }
+
+    private func workspaceSidebar(_ cards: [ChatSessionCard]) -> some View {
+        let homeControls = showsSidebar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 2))
+        return VStack(spacing: 0) {
+            HStack(spacing: 9) {
+                if showsSidebar {
+                    MainAgentLogoView(size: 32)
+                    Text(verbatim: "Sophia")
+                        .font(.sophia(.reading, weight: .semibold))
+                        .foregroundStyle(SophiaTheme.primaryText)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                toolbarButton(showsSidebar ? "收起侧栏" : "展开侧栏", icon: "sidebar.left",
+                              identifier: "group-chat-sidebar-toggle") {
+                    showsSidebar.toggle()
+                }
+            }
+            .padding(.leading, showsSidebar ? 14 : 0)
+            .padding(.trailing, showsSidebar ? 8 : 0)
+            .frame(maxWidth: .infinity)
+            .frame(height: 60)
+
+            ScrollView {
+                VStack(spacing: 10) {
+                    VStack(spacing: 2) {
+                        homeControls {
+                            toolbarButton("群聊", icon: "bubble.left.and.bubble.right", identifier: "group-chat-home-button", caption: "群聊") {
+                                composerFocused = false
+                                if !isFollowing { followLatest() }
+                            }
+                            .background(SophiaTheme.accent.opacity(0.10), in: .rect(cornerRadius: 8))
+                            .accessibilityAddTraits(.isSelected)
+                            if canRead || canSend { compactModeButton }
+                        }
+                        homeActions(.pages)
+                    }
+
+                    if canRead || model.can("file.read") || (model.can("terminal.open") && terminalTarget != nil) {
+                        Divider().overlay(SophiaTheme.divider)
+                        VStack(spacing: 2) {
+                            if showsSidebar {
+                                Text("工具")
+                                    .font(.sophia(.compact, weight: .semibold))
+                                    .foregroundStyle(SophiaTheme.secondaryText)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 8)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            homeActions(.taskList)
+                            if model.can("file.read") { conversationFilesButton }
+                            homeActions(.projectConventions)
+                            conversationTerminalButton
+                        }
+                    }
+
+                    if canRead {
+                        Divider().overlay(SophiaTheme.divider)
+                        VStack(spacing: 2) {
+                            homeActions(.favorites)
+                            if showsSidebar {
+                                sidebarSessionActivity(cards)
+                            } else if !cards.isEmpty {
+                                toolbarButton("全部会话", icon: "clock", identifier: "running-chat-sessions-view-all",
+                                              action: showSessions)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+
+            Divider().overlay(SophiaTheme.divider)
+            VStack(spacing: 2) {
+                homeActions(.connectionStatus)
+                toolbarButton("设置", icon: "gearshape", identifier: "home-settings-button", caption: "设置", action: onOpenSettings)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .environment(\.homeActionLabelStyle, showsSidebar ? .sidebar : .iconOnly)
+        .background {
+            SophiaTheme.elevated.opacity(0.72).ignoresSafeArea(.container, edges: [.top, .leading, .bottom])
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("group-chat-sidebar")
+    }
+
+    private func sidebarSessionActivity(_ cards: [ChatSessionCard]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text("会话动态")
+                    .font(.sophia(.detail, weight: .semibold))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if cards.count > 1 {
+                    viewAllSessionsButton
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 8)
+
+            if cards.isEmpty {
+                Text("暂无运行中的会话")
+                    .font(.sophia(.compact))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .padding(.horizontal, 8)
+            } else {
+                sessionRows(Array(cards.prefix(5)), inSidebar: true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityValue(cards.isEmpty ? Text("") : sessionSummary(cards))
+        .accessibilityIdentifier("running-chat-sessions")
+    }
+
+    private func showSessions() {
+        sophiaDismissKeyboard()
+        showsRunningSessions = true
+    }
+
+    private var viewAllSessionsButton: some View {
+        Button(action: showSessions) {
             HStack(spacing: 3) {
                 Text("查看全部")
                 Image(systemName: "chevron.right")
@@ -1807,7 +2031,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("running-chat-sessions-view-all")
+    }
 
+    private func runningSessionsBar(_ cards: [ChatSessionCard]) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
@@ -1815,7 +2041,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             layout {
                 if cards.count > 1 {
                     runningSessionsPreview(cards)
-                    viewAll.fixedSize()
+                    viewAllSessionsButton.fixedSize()
                 } else if let card = cards.first {
                     runningSessionCard(card, preview: true)
                 }
@@ -1967,22 +2193,29 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 .font(.sophia(.detail, weight: .semibold))
                 .foregroundStyle(SophiaTheme.secondaryText)
                 .padding(.horizontal, 6)
-                LazyVStack(spacing: 0) {
-                    ForEach(cards) { card in
-                        if card.id != cards.first?.id {
-                            Divider().overlay(SophiaTheme.divider).padding(.leading, 48)
-                        }
-                        runningSessionCard(card, preview: false)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                    }
-                }
-                .sophiaRecordListStyle()
+                sessionRows(cards, inSidebar: false)
             }
         }
     }
 
-    private func runningSessionCard(_ card: ChatSessionCard, preview: Bool) -> some View {
+    private func sessionRows(_ cards: [ChatSessionCard], inSidebar: Bool) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(cards) { card in
+                if card.id != cards.first?.id {
+                    Divider().overlay(SophiaTheme.divider)
+                        .padding(.leading, inSidebar ? 32 : 48)
+                        .padding(.trailing, 8)
+                }
+                runningSessionCard(card, preview: inSidebar, inSidebar: inSidebar)
+                    .padding(.leading, inSidebar ? 8 : 12)
+                    .padding(.trailing, inSidebar ? 2 : 8)
+                    .padding(.vertical, inSidebar ? 5 : 8)
+            }
+        }
+        .sophiaRecordListStyle(cornerRadius: inSidebar ? 10 : 14)
+    }
+
+    private func runningSessionCard(_ card: ChatSessionCard, preview: Bool, inSidebar: Bool = false) -> some View {
         let session = card.session
         let hiding = card.ended ? hidingSessionCards.first { $0.card.id == card.id } : nil
         let trimmedTitle = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1995,6 +2228,9 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .font(.sophia(.compact))
             .foregroundStyle(SophiaTheme.secondaryText)
             .lineLimit(1)
+        let statusColor = card.ended ? SophiaTheme.secondaryText
+            : session.isPending ? SophiaTheme.statusColor("pending")
+            : runningSessionsStale ? SophiaTheme.secondaryText : SophiaTheme.success
         let detailLabel = Group {
             if card.ended {
                 Text("已结束")
@@ -2018,7 +2254,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
         }
         .font(.sophia(.compact))
-        .multilineTextAlignment(.trailing)
+        .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
 
         let open = Button {
@@ -2036,7 +2272,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             }
         } label: {
             HStack(spacing: 6) {
-                if !preview || session.agent.avatarUrl?.isEmpty == false {
+                if inSidebar || !preview || session.agent.avatarUrl?.isEmpty == false {
                     AgentAvatarView(name: agentName, url: session.agent.avatarUrl,
                                     tint: SophiaTheme.agentTint(session.agent.id, color: session.agent.color),
                                     size: preview ? 18 : 24)
@@ -2051,10 +2287,19 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     titleLabel
-                        .lineLimit(preview && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                        .lineLimit(preview && !dynamicTypeSize.isAccessibilitySize ? (inSidebar ? 2 : 1) : nil)
                     HStack(spacing: 4) {
                         agentLabel
-                        Text(verbatim: "·").foregroundStyle(SophiaTheme.secondaryText)
+                        if inSidebar || !preview {
+                            Circle()
+                                .fill(statusColor)
+                                .frame(width: 5, height: 5)
+                                .accessibilityHidden(true)
+                        } else {
+                            Text(verbatim: "·")
+                                .foregroundStyle(SophiaTheme.secondaryText)
+                                .accessibilityHidden(true)
+                        }
                         detailLabel.layoutPriority(1)
                     }
                     .font(.sophia(.compact))
@@ -2074,18 +2319,27 @@ struct GroupChatHomeView<HomeActions: View>: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("running-chat-session-\(session.sessionId.isEmpty ? session.jobId : session.sessionId)")
 
-        return HStack(spacing: 0) {
+        return HStack(spacing: inSidebar ? 2 : 0) {
             open.disabled(hiding != nil)
             if card.ended {
                 let confirmLabel = AppLanguage.localizedFormat("确认已阅「%@」", title)
                 Button {
                     hideSessionCards([card.id])
                 } label: {
-                    Text("标为已读")
-                        .font(.sophia(.compact, weight: .semibold))
-                        .foregroundStyle(SophiaTheme.accentDeep)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.sophia(.detail, weight: .semibold))
+                        if !preview && !dynamicTypeSize.isAccessibilitySize {
+                            Text("标为已读")
+                                .font(.sophia(.compact, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(session.completionVersion == nil ? SophiaTheme.secondaryText : SophiaTheme.accentDeep)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.hoverEffect, .rect(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
