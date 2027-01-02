@@ -41,7 +41,7 @@ struct QuotaMeter: View {
 
 struct UsageIndicator: View {
     enum Kind {
-        case window, resetCredit, spending
+        case window, spending
     }
 
     enum Style {
@@ -127,35 +127,27 @@ struct UsageIndicator: View {
     }
 
     private var compact: some View {
-        HStack(spacing: 4) {
-            if kind == .resetCredit {
-                if style == .composer {
-                    ChatComposerActionIcon(icon: "ticket")
-                } else {
-                    Text(title)
-                }
-            } else {
-                let labelInRing = style == .composer && percent != nil && label.count <= 3
-                if percent != nil {
-                    let accountColor = used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success
-                    UsageRing(percent: used, color: style == .account ? accountColor : fillColor, diameter: labelInRing ? 20 : 18) {
-                        if labelInRing {
-                            Text(label)
-                                .font(.chat(.tiny, weight: .semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
+        let labelInRing = style == .composer && percent != nil && label.count <= 3
+        return HStack(spacing: 4) {
+            if percent != nil {
+                let accountColor = used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success
+                UsageRing(percent: used, color: style == .account ? accountColor : fillColor, diameter: labelInRing ? 20 : 18) {
+                    if labelInRing {
+                        Text(label)
+                            .font(.chat(.tiny, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
-                if !labelInRing {
-                    Text(label).foregroundStyle(SophiaTheme.secondaryText)
-                }
-                if let caption {
-                    Text(caption)
-                        .fontWeight(style == .composer ? .semibold : .regular)
-                        .monospacedDigit()
-                        .foregroundStyle(style == .composer && used >= 80 ? fillColor : SophiaTheme.primaryText)
-                }
+            }
+            if !labelInRing {
+                Text(label).foregroundStyle(SophiaTheme.secondaryText)
+            }
+            if let caption {
+                Text(caption)
+                    .fontWeight(style == .composer ? .semibold : .regular)
+                    .monospacedDigit()
+                    .foregroundStyle(style == .composer && used >= 80 ? fillColor : SophiaTheme.primaryText)
             }
         }
         .font(style == .composer ? .chat(.detail) : .sophia(.detail))
@@ -259,7 +251,6 @@ struct CodexUsageIndicators: View {
             }
         } else {
             windows
-            if style == .composer, usage.showsResetCredits { resetCreditIndicator }
             if let spend = usage.spendLimit { spendIndicator(spend) }
         }
     }
@@ -275,23 +266,21 @@ struct CodexUsageIndicators: View {
         let title = AppLanguage.localizedFormat("重置卡 %d 张", usage.resetCredits)
         let identifier = "\(identifierPrefix)-reset-credits"
         let expiries = usage.resetCreditExpiries ?? []
-        if style == .account, expiries.isEmpty {
+        if expiries.isEmpty {
             Text(title)
                 .font(.sophia(.detail))
                 .foregroundStyle(SophiaTheme.secondaryText)
                 .accessibilityIdentifier(identifier)
         } else {
             UsageIndicator(
-                label: String(usage.resetCredits),
-                percent: usage.resetCredits > 0 ? 100 : 0,
+                label: title,
+                percent: nil,
                 title: title,
                 lines: expiries.map {
                     AppLanguage.localizedFormat("%@ 到期", AIProviderUsageFormat.quotaDate($0, includesDate: true))
                 },
-                kind: .resetCredit,
                 identifier: identifier,
-                style: style,
-                onActivate: onActivate
+                style: .account
             )
         }
     }

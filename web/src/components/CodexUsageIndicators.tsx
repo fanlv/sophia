@@ -1,4 +1,3 @@
-import { Ticket } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,8 +27,7 @@ function CodexUsageTrigger({ label, openAccounts, children }: { label: string; o
 export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
   const { usage, display } = props;
   const { t, i18n } = useTranslation();
-  const hasRateWindow = Boolean(usage.primary_window || usage.secondary_window);
-  const showResetCredits = usage.reset_credits > 0 || hasRateWindow;
+  const showResetCredits = display === 'account' && (usage.reset_credits > 0 || usage.primary_window || usage.secondary_window);
   const credits = t('settings.codexAccounts.resetCardSummary', { count: usage.reset_credits });
   const expiries = usage.reset_credit_expiries ?? [];
   const openAccounts = display === 'composer' ? props.openAccounts : undefined;
@@ -69,12 +67,7 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
         ? <CodexUsageTrigger key={index} label={description} openAccounts={openAccounts}>{indicator}</CodexUsageTrigger>
         : <HoverTip key={index} ariaLabel={description} tip={description}>{indicator}</HoverTip>;
     })}
-    {showResetCredits && openAccounts && (
-      <CodexUsageTrigger label={credits} openAccounts={openAccounts}>
-        <Ticket className="codex-composer-credits" size={14} aria-hidden="true" />
-      </CodexUsageTrigger>
-    )}
-    {showResetCredits && display === 'account' && (
+    {showResetCredits && (
       <span className="codex-switch-credits">
         {expiries.length > 0 ? <HoverTip ariaLabel={credits} scrollable tip={expiries.map((expiry, index) => (
           <span key={index} className="usage-tip-line">{t('aiProviderUsage.creditExpiry', { time: formatQuotaDate(expiry) })}</span>

@@ -424,7 +424,7 @@
     "tokenUsageVendorLabel": "厂商上报，Token 数量 {{count}}",
     "tokenUsageLocalLabel": "本地估算，Token 数量 {{count}}",
     "roundTokens": "toks: {{amount}}",
-    "manusDevice": "Manus 执行环境",
+    "manusDevice": "Manus ENV",
     "credits": "积分",
     "taskCost": "任务累计 {{total}} {{unit}}",
     "taskAndTurnCost": "本轮 {{delta}} · 任务累计 {{total}} {{unit}}",

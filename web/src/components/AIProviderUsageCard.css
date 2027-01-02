@@ -16,13 +16,8 @@
   min-width: 0;
 }
 
-.usage-readings:has(.codex-composer-credits) {
+.ai-provider-usage-inline[data-provider='codex'] .usage-readings {
   gap: 3px;
-}
-
-.usage-readings > .usage-tip-anchor:has(> .codex-composer-credits) {
-  min-width: var(--inline-control-height);
-  min-height: var(--inline-control-height);
 }
 
 .usage-readings > * {

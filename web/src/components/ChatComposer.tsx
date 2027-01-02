@@ -86,55 +86,57 @@ export function ChatComposerToolbar({
 
   return (
     <div className="chat-input-footer chat-composer-toolbar" data-testid="chat-input-footer">
-      <div className="chat-input-context">
-        {environment}
-        {canReadStats && <SystemStatsSummary environmentId={statsEnvironmentId} />}
-        <div className="chat-input-actions">
-          <MessagePresetHistoryMenu {...history} />
-          {onSelectAttachments && (
-            <>
-              <input
-                ref={input}
-                type="file"
-                hidden
-                multiple
-                disabled={attachmentsDisabled}
-                onChange={(event) => {
-                  void onSelectAttachments(event.currentTarget.files);
-                  event.currentTarget.value = '';
-                }}
-              />
-              <button
-                className="chat-btn upload-btn"
-                type="button"
-                disabled={attachmentsDisabled}
-                aria-label={uploadLabel}
-                title={uploadLabel}
-                onClick={() => input.current?.click()}
-              >
-                <AttachmentIcon />
-              </button>
-            </>
-          )}
-          {actions}
-          {send && (
-            <button
-              className="chat-btn send-btn"
-              type={send.onClick ? 'button' : 'submit'}
-              onClick={send.onClick}
-              disabled={send.disabled}
-              aria-label={send.label}
-              title={send.label}
-              data-testid={send.testId}
-            >
-              <ArrowUp size={18} strokeWidth={2.2} aria-hidden="true" />
-            </button>
-          )}
+      <div className="chat-input-controls">
+        <div className="chat-input-context">
+          {environment}
+          {canReadStats && <SystemStatsSummary environmentId={statsEnvironmentId} />}
+        </div>
+        <div className="chat-input-options" aria-busy={configurationPending}>
+          {configuration}
+          <AIProviderUsageCard {...usage} />
         </div>
       </div>
-      <div className="chat-input-options" aria-busy={configurationPending}>
-        {configuration}
-        <AIProviderUsageCard {...usage} />
+      <div className="chat-input-actions">
+        <MessagePresetHistoryMenu {...history} />
+        {onSelectAttachments && (
+          <>
+            <input
+              ref={input}
+              type="file"
+              hidden
+              multiple
+              disabled={attachmentsDisabled}
+              onChange={(event) => {
+                void onSelectAttachments(event.currentTarget.files);
+                event.currentTarget.value = '';
+              }}
+            />
+            <button
+              className="chat-btn upload-btn"
+              type="button"
+              disabled={attachmentsDisabled}
+              aria-label={uploadLabel}
+              title={uploadLabel}
+              onClick={() => input.current?.click()}
+            >
+              <AttachmentIcon />
+            </button>
+          </>
+        )}
+        {actions}
+        {send && (
+          <button
+            className="chat-btn send-btn"
+            type={send.onClick ? 'button' : 'submit'}
+            onClick={send.onClick}
+            disabled={send.disabled}
+            aria-label={send.label}
+            title={send.label}
+            data-testid={send.testId}
+          >
+            <ArrowUp size={18} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

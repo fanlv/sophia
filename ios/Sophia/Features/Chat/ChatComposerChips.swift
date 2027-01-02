@@ -753,6 +753,11 @@ private struct ChatComposerToolbarLayout: Layout {
         let gaps = CGFloat(max(0, subviews.count - 1)) * spacing
         let idealWidth = sizes.reduce(gaps) { $0 + $1.width }
         let width = availableWidth.flatMap { $0.isFinite ? $0 : nil } ?? idealWidth
+        let maxEnvironmentWidth = max(44, min(360, width * 0.25))
+        if let index = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == .environment }),
+           sizes[index].width > maxEnvironmentWidth {
+            sizes[index] = subviews[index].sizeThatFits(ProposedViewSize(width: maxEnvironmentWidth, height: nil))
+        }
         let contentWidth = max(0, width - gaps)
         let actions = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] == .action }
         let context = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] != .action }
@@ -871,7 +876,7 @@ struct ChatModelConfigurationPicker: View {
             case .aiProvider: "AI 提供商"
             case .model: "模型"
             case .thoughtLevel: "思考等级"
-            case .manusDevice: "Manus 执行环境"
+            case .manusDevice: "Manus ENV"
             }
         }
     }
@@ -1259,24 +1264,19 @@ struct ComposerMetadataChip: View {
     let icon: String
     let text: String
     let accessibilityLabel: String
-    var isPicker = false
-    var lineLimit: Int? = 2
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: UIImage(systemName: icon) == nil ? "questionmark.square.dashed" : icon)
                 .font(.chat(.detail, weight: .medium))
             Text(text)
-                .font(.chat(isPicker ? .detail : .compact, weight: .medium))
-                .lineLimit(lineLimit)
+                .font(.chat(.compact, weight: .medium))
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .truncationMode(isPicker ? .tail : .middle)
+                .truncationMode(.middle)
         }
-        .foregroundStyle(isPicker ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
-        .padding(.horizontal, isPicker ? 4 : 0)
+        .foregroundStyle(SophiaTheme.secondaryText)
         .frame(minHeight: 28)
-        .background(isPicker ? SophiaTheme.elevated : Color.clear, in: .rect(cornerRadius: chatComposerCornerRadius))
-        .frame(minWidth: isPicker ? 44 : nil, minHeight: isPicker ? 44 : nil)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -2275,7 +2275,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         Group {
             codexPlan(value)
             if let value {
-                if !value.hasQuotaDetails && !value.showsResetCredits && requestError == nil {
+                if !value.hasQuotaDetails && requestError == nil {
                     Text("暂未提供用量".localized(in: locale))
                         .font(.chat(.compact))
                         .foregroundStyle(SophiaTheme.secondaryText)
@@ -2323,7 +2323,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
     @ViewBuilder
     private func codexPlan(_ usage: CodexAIProviderUsage?) -> some View {
         let plan = AIProviderUsageFormat.codexPlan(usage?.planType, locale: locale)
-        if canSwitchAccounts || plan != nil || AIProviderUsageFormat.trimmed(usage?.email) != nil {
+        if canSwitchAccounts || plan != nil || AIProviderUsageFormat.trimmed(usage?.email) != nil || (usage?.resetCredits ?? 0) > 0 {
             Button(action: openCodexSheet) {
                 planLabel(plan ?? "Codex 账号".localized(in: locale), tinted: true, showsChevron: true)
                     .frame(minWidth: 44, minHeight: 44)

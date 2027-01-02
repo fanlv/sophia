@@ -207,6 +207,7 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     const history = footer.getByRole('button', { name: 'Presets and history', exact: true })
     const send = footer.getByRole('button', { name: 'Send', exact: true })
     const actions = footer.locator('.chat-input-actions')
+    const scrollableControls = footer.locator('.chat-input-controls')
     const contextStrip = footer.locator('.chat-input-context')
     const resourceReadings = contextStrip.locator('.system-stats-summary-metric > span')
     const usage = footer.getByTestId('ai-provider-usage-card')
@@ -254,16 +255,21 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       expect(gap).toBeLessThanOrEqual(4)
       if (width === wideWidth) await expect(resourceReadings.first()).toBeVisible()
       if (width === narrowWidth) await expect(resourceReadings.first()).toBeHidden()
-      await expect(refresh).toBeInViewport({ ratio: 1 })
-      await expect(send).toBeInViewport({ ratio: 1 })
       const [contextBox, configurationBox, usageBox] = await Promise.all([
         contextStrip.boundingBox(), trigger.boundingBox(), usage.boundingBox(),
       ])
-      expect(configurationBox!.y).toBeGreaterThanOrEqual(contextBox!.y + contextBox!.height)
-      if (width === wideWidth) {
-        expect(usageBox!.y + usageBox!.height / 2).toBeCloseTo(configurationBox!.y + configurationBox!.height / 2, 0)
+      for (const box of [contextBox, configurationBox, usageBox]) {
+        expect(box!.y + box!.height / 2).toBeCloseTo(frames[0].centerY, 0)
       }
-      if (width === narrowWidth) expect(usageBox!.y).toBeGreaterThanOrEqual(configurationBox!.y + configurationBox!.height)
+      expect(configurationBox!.x).toBeGreaterThanOrEqual(contextBox!.x + contextBox!.width)
+      expect(usageBox!.x).toBeGreaterThanOrEqual(configurationBox!.x + configurationBox!.width)
+      await expect(send).toBeInViewport({ ratio: 1 })
+      await refresh.scrollIntoViewIfNeeded()
+      await expect(refresh).toBeInViewport({ ratio: 0.98 })
+      await expect(send).toBeInViewport({ ratio: 1 })
+      if (width === narrowWidth) {
+        expect(await scrollableControls.evaluate(row => row.scrollLeft)).toBeGreaterThan(0)
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
     expect(actionWidths.at(-1)!).toBeLessThan(actionWidths[0])

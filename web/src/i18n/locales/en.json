@@ -429,7 +429,7 @@
     "tokenUsageVendorLabel": "Vendor-reported token count: {{count}}",
     "tokenUsageLocalLabel": "Locally estimated token count: {{count}}",
     "roundTokens": "toks: {{amount}}",
-    "manusDevice": "Manus environment",
+    "manusDevice": "Manus ENV",
     "credits": "credits",
     "taskCost": "Task total {{total}} {{unit}}",
     "taskAndTurnCost": "This turn {{delta}} · Task total {{total}} {{unit}}",

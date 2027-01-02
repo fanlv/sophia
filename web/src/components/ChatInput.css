@@ -165,6 +165,8 @@
   padding: 5px 8px;
 }
 
+.chat-input-footer,
+.chat-input-controls,
 .chat-input-context,
 .chat-input-options,
 .chat-input-metrics,
@@ -174,21 +176,23 @@
   gap: var(--composer-button-gap);
 }
 
-.chat-input-options {
-  flex-wrap: wrap;
+.chat-input-controls {
+  min-width: 0;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
 }
 
-.chat-input-options > * {
-  max-width: 100%;
-}
-
-.chat-input-options:empty {
-  display: none;
-}
-
+.chat-input-context,
+.chat-input-options,
 .chat-input-actions {
   flex: none;
-  margin-inline-start: auto;
+}
+
+.chat-input-controls:not(:has(.chat-input-context > *, .chat-input-options > *)),
+.chat-input-context:empty,
+.chat-input-options:empty {
+  display: none;
 }
 
 .chat-input-actions .chat-btn {
@@ -197,9 +201,8 @@
 }
 
 .chat-input-context > .execution-environment-picker-composer {
-  flex: 0 1 auto;
   min-width: 44px;
-  max-width: min(360px, 55%);
+  max-width: min(360px, 25cqi);
 }
 
 .chat-input-context > .execution-environment-picker-composer > .model-tag {
@@ -217,7 +220,7 @@
   outline-offset: -2px;
 }
 
-@container (max-width: 360px) {
+@container (max-width: 480px) {
   .chat-input-context .system-stats-summary-metric > span {
     display: none;
   }
@@ -229,9 +232,13 @@
 }
 
 .chat-input-options > .chat-model-configuration > .model-tag {
-  max-width: 100%;
+  max-width: clamp(var(--inline-control-height), 36cqi, 360px);
   color: var(--fg);
   font-weight: 500;
+}
+
+.chat-input-options :is(.usage-readings, .codex-spending) {
+  flex-wrap: nowrap;
 }
 
 @media (max-width: 768px), (pointer: coarse) {

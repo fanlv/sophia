@@ -195,8 +195,7 @@ struct ExecutionEnvironmentPicker: View {
                 isPresented = true
             } label: {
                 if usesComposerStyle {
-                    ComposerMetadataChip(icon: ExecutionEnvironmentIcon.symbol(for: displayedID, environment: selected),
-                                         text: selectionName, accessibilityLabel: title.localizedForApp, isPicker: true, lineLimit: 1)
+                    composerTriggerLabel
                 } else {
                     triggerLabel
                 }
@@ -215,6 +214,27 @@ struct ExecutionEnvironmentPicker: View {
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
         }
+    }
+
+    private var composerTriggerLabel: some View {
+        HStack(spacing: 4) {
+            ExecutionEnvironmentIcon(id: displayedID, environment: selected)
+                .frame(width: 16)
+            Text(verbatim: selectionName)
+                .font(.sophia(.compact))
+                .lineLimit(1)
+                .foregroundStyle(SophiaTheme.secondaryText)
+            Image(systemName: "chevron.down")
+                .font(.chat(.tiny, weight: .semibold))
+                .foregroundStyle(SophiaTheme.secondaryText)
+                .frame(width: 14)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 6)
+        .frame(minWidth: 44, minHeight: 28)
+        .background(SophiaTheme.elevated, in: .rect(cornerRadius: 6))
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private var triggerLabel: some View {

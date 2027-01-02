@@ -23,7 +23,7 @@ export function CodexAccountSwitcher({ usage, showPercentages, canSwitch, enviro
   const openAccounts = () => setOpen(true);
 
   return <>
-    {(canSwitch || plan || email) && <button
+    {(canSwitch || plan || email || (usage?.reset_credits ?? 0) > 0) && <button
       type="button"
       className="usage-inline-switch"
       aria-label={label}
@@ -39,7 +39,7 @@ export function CodexAccountSwitcher({ usage, showPercentages, canSwitch, enviro
         </svg>
       </span>
     </button>}
-    {usage && !usage.primary_window && !usage.secondary_window && !usage.spend_limit && usage.reset_credits <= 0 && (
+    {usage && !usage.primary_window && !usage.secondary_window && !usage.spend_limit && (
       <span className="usage-lane-label">{t('aiProviderUsage.codexUsageUnavailable')}</span>
     )}
     {usage && <CodexUsageIndicators usage={usage} display="composer" showPercentages={showPercentages} openAccounts={openAccounts} />}

@@ -201,7 +201,7 @@
 }
 
 @media (pointer: coarse) {
-  .usage-tip-anchor:has(.usage-ring, .codex-composer-credits) {
+  .usage-tip-anchor:has(.usage-ring) {
     min-width: 44px;
     min-height: 44px;
   }

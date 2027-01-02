@@ -547,24 +547,24 @@ test('single-session composer switches Codex accounts and sends with preset conf
     await expect(quota.locator('svg text')).toHaveText(period)
     await expect(quota.locator('.usage-ring-caption')).toHaveText(amount)
   }
-  const resetCredits = footer.getByRole('button', { name: 'Banked resets · 0' })
-  await expect(resetCredits.locator('svg')).toBeVisible()
-  await expect(resetCredits).toHaveText('')
-  const context = footer.locator('.chat-input-context')
-  const options = footer.locator('.chat-input-options')
-  const [contextBox, optionsBox] = await Promise.all([context.boundingBox(), options.boundingBox()])
-  expect(optionsBox!.y).toBeGreaterThanOrEqual(contextBox!.y + contextBox!.height)
-  const controls = context.locator('.system-stats-summary, .model-tag, .chat-btn')
-  const centers = await controls.evaluateAll(items => items.map(item => {
-    const bounds = item.getBoundingClientRect()
-    return bounds.top + bounds.height / 2
+  const resetCredits = footer.getByRole('button', { name: /Banked resets/ })
+  await expect(resetCredits).toHaveCount(0)
+  const controls = footer.locator(
+    '.system-stats-summary, .chat-input-context .model-tag, .chat-model-configuration > .model-tag, .usage-readings > button, .refresh-button, .chat-btn',
+  )
+  const frames = await controls.evaluateAll(items => items.map(item => {
+    const { left, right, top, height } = item.getBoundingClientRect()
+    return { left, right, centerY: top + height / 2 }
   }))
-  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+  for (const [index, frame] of frames.slice(1).entries()) {
+    expect(frame.centerY).toBeCloseTo(frames[0].centerY, 0)
+    expect(frame.left).toBeGreaterThanOrEqual(frames[index].right)
+  }
   const planBadge = footer.locator('.usage-inline-switch > .usage-inline-plan')
   await expect(planBadge).toHaveText('Plus')
   await expect(planBadge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
-  for (const name of [/5h.*12% used/, /7d.*34% used/, /Banked resets · 0/, /Personal spending limit/]) {
+  for (const name of [/5h.*12% used/, /7d.*34% used/, /Personal spending limit/]) {
     await footer.getByRole('button', { name }).click()
     await expect(codexDialog).toBeVisible()
     await codexDialog.getByRole('button', { name: 'Close', exact: true }).click()
@@ -586,6 +586,7 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(codexDialog).toBeHidden()
   await expect(planBadge).toHaveText('Enterprise')
   await expect(planBadge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(resetCredits).toHaveCount(0)
   await expect(footer.locator('.codex-spending')).toHaveText('$61 / $100')
   const [planBox, spendBox] = await Promise.all([
     footer.locator('.usage-inline-switch').boundingBox(),

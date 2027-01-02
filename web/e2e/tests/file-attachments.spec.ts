@@ -92,7 +92,8 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await expect(groupComposer.locator(sendAfterActions)).toBeVisible()
   const history = groupComposer.getByRole('button', { name: 'Presets and history', exact: true })
   const [usageBox, historyBox] = await Promise.all([groupUsage.boundingBox(), history.boundingBox()])
-  expect(usageBox!.y).toBeGreaterThanOrEqual(historyBox!.y + historyBox!.height)
+  expect(usageBox!.y + usageBox!.height / 2).toBeCloseTo(historyBox!.y + historyBox!.height / 2, 0)
+  expect(historyBox!.x - (usageBox!.x + usageBox!.width)).toBeCloseTo(4, 0)
   const groupInputStyle = await groupComposer.getByRole('textbox', { name: 'Message', exact: true }).evaluate(input => {
     const style = getComputedStyle(input)
     return { height: style.height, padding: style.padding }
