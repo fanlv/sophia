@@ -98,3 +98,6 @@ web/e2e/test-results/*
 !web/e2e/test-results/go.mod
 
 .codebuddy/*
+
+# MCP tool result cache (runtime artifact)
+.manus/
