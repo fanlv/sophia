@@ -3077,6 +3077,8 @@ struct GraphNode: Codable, Identifiable, Hashable, Sendable {
 }
 
 struct GraphNodeConfiguration: Codable, Hashable, Sendable {
+    var shellProxyMode: String? = nil
+    var hookProxyMode: String? = nil
     var script: String? = nil
     var prompt: String? = nil
     var agentId: String? = nil
@@ -4132,6 +4134,51 @@ struct AIProviderEnvSaveResponse: Decodable, Sendable {
 
 enum AIProviderProxyState: String, Decodable, Sendable {
     case uninstalled, disabled, starting, ready, maintenance, error
+}
+
+enum ProxyRouteMode: String, Codable, CaseIterable, Sendable {
+    case inherit, sophia, direct
+
+    var label: String {
+        switch self {
+        case .inherit: "继承"
+        case .sophia: "Sophia 代理"
+        case .direct: "直连"
+        }
+    }
+}
+
+struct ProxyRoute: Decodable, Identifiable, Sendable {
+    let purpose: String
+    let mode: ProxyRouteMode
+    let effective: String
+    let error: String?
+
+    var id: String { purpose }
+
+    var title: String {
+        switch purpose {
+        case "model": "模型执行"
+        case "login": "登录与凭据刷新"
+        case "usage": "用量与额度"
+        case "release": "安装、升级与版本检查"
+        case "apns": "APNs"
+        case "lark": "飞书 / Lark"
+        case "wechat": "微信"
+        case "shell": "工作流 Shell"
+        case "hook": "通知 Hook"
+        default: purpose
+        }
+    }
+
+    var effectiveLabel: String {
+        ProxyRouteMode(rawValue: effective)?.label ?? "环境变量中的代理"
+    }
+}
+
+struct ProxyRoutingRequest: Encodable, Sendable {
+    let purpose: String
+    let mode: ProxyRouteMode
 }
 
 struct AIProviderProxyBindingStatus: Decodable, Equatable, Sendable {

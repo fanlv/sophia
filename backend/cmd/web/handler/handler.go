@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,6 +132,8 @@ type Handler struct {
 	codexAccounts            *codexaccounts.Service
 	settingsService          config.SettingsService
 	aiProviderProxy          *aiproviderproxy.Service
+	larkTransport            *http.Transport
+	wechatTransport          *http.Transport
 	promptService            prompt.Service
 	graphService             graph.Service
 	jobService               job.Service
@@ -323,6 +326,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	}
 
 	proxySvc := aiproviderproxy.New(ctx, !startupCheck)
+	environmentService.SetScriptProxyRouting(proxySvc.ScriptEnv)
 	ss, err := config.NewSettingsService(proxySvc.EnvAddress)
 	if err != nil {
 		return nil, err
@@ -331,7 +335,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	acp.InitEnvProvider(accountService.Environment)
+	accountService.SetProxyRouting(proxySvc.ApplyProviderRoute)
+	acp.InitEnvProvider(proxySvc.ProviderEnv(model.ProxyModel, accountService.Environment))
 
 	var h *Handler
 	gs, err := graph.NewService(graph.Execution{
@@ -358,7 +363,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	}
 
 	// Keep saved account credentials out of downloaded installation scripts.
-	acpProbeCache, err := probe.NewCacheService(aiproviderinstall.ReleaseEnv(ss.GetACPEnvVars, proxySvc.Summary))
+	acpProbeCache, err := probe.NewCacheService(proxySvc.ProviderEnv(model.ProxyRelease,
+		aiproviderinstall.ReleaseEnv(ss.GetACPEnvVars, proxySvc.Summary)))
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +395,8 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		aiProviderExecutions:  newAIProviderExecutionGate(),
 		settingsService:       ss,
 		aiProviderProxy:       proxySvc,
+		larkTransport:         proxySvc.HTTPTransport(model.ProxyLark),
+		wechatTransport:       proxySvc.HTTPTransport(model.ProxyWeChat),
 		promptService:         ps,
 		graphService:          gs,
 		jobService:            js,
@@ -407,16 +415,19 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 		scheduleDefinitions:   scheduleDefinitions,
 		usageStats:            usageStats,
 		systemStats:           systemstats.NewService(ctx, ""),
-		usageService:          usage.NewService(accountService.Environment, aiProviderCatalog),
-		aiProviderVersions:    aiProviderversion.NewService(aiProviderCatalog, aiproviderinstall.ReleaseEnv(accountService.Environment, proxySvc.Summary)),
-		acpProbeCache:         acpProbeCache,
-		skillsService:         skillsSvc,
-		authService:           authSvc,
+		usageService:          usage.NewService(proxySvc.ProviderEnv(model.ProxyUsage, accountService.Environment), aiProviderCatalog),
+		aiProviderVersions: aiProviderversion.NewService(aiProviderCatalog, proxySvc.ProviderEnv(model.ProxyRelease,
+			aiproviderinstall.ReleaseEnv(accountService.Environment, proxySvc.Summary))),
+		acpProbeCache: acpProbeCache,
+		skillsService: skillsSvc,
+		authService:   authSvc,
 	}
-	h.aiProviderAuthentication = authentication.NewService(ctx, aiProviderCatalog, ss, acpProbeCache, h.aiProviderExecutions.acquireExecution)
+	h.aiProviderAuthentication = authentication.NewService(ctx, aiProviderCatalog, ss, acpProbeCache,
+		h.aiProviderExecutions.acquireExecution, proxySvc.ProviderEnv(model.ProxyLogin, accountService.Environment))
 	h.codexAccounts, err = codexaccounts.NewService(codexaccounts.Options{
 		Root:        ctx,
 		Environment: func() map[string]string { return ss.GetACPEnvVars("codex") },
+		ProxyRoute:  proxySvc.ApplyProviderRoute,
 		Acquire:     h.acquireCodexAccountUpdate,
 		Invalidate:  h.invalidateCodexAccount,
 	})
@@ -486,7 +497,7 @@ func newHandler(ctx context.Context, startupCheck bool) (*Handler, error) {
 	if !startupCheck {
 		h.taskPush = taskpush.NewService(func(sessionHash, userID string) (bool, error) {
 			return authSvc.SessionHasPermission(sessionHash, userID, auth.PermissionJobRead)
-		}, authSvc.IsUserActive, js.Get)
+		}, authSvc.IsUserActive, js.Get, proxySvc.HTTPTransport(model.ProxyAPNS))
 		setTaskPushKeyPaths(h.taskPush.KeyFiles())
 		js.SetTaskPushSink(h.taskPush.Observe)
 		gs.SetTaskPushSink(h.taskPush.Observe)
@@ -653,10 +664,10 @@ func (h *Handler) StopIMListeners() {
 
 func (h *Handler) startLarkListener(ctx context.Context) {
 	settingsSvc := h.settingsService
-	replier := larklisten.NewReplier(settingsSvc.GetLarkConfig)
+	replier := larklisten.NewReplier(settingsSvc.GetLarkConfig, h.larkTransport)
 	h.imGateway.RegisterReplier(messaging.PlatformLark, replier)
 
-	mgr := larklisten.NewManager(h.imGateway, settingsSvc.GetLarkConfig)
+	mgr := larklisten.NewManager(h.imGateway, settingsSvc.GetLarkConfig, h.larkTransport)
 	mgr.Start(ctx)
 	h.larkManager = mgr
 }
@@ -677,7 +688,7 @@ func (h *Handler) startWeiXinListener(ctx context.Context) {
 
 	// Listener and Replier share one instance so the listener can call
 	// replier.RegisterIncoming(msg, botID) to populate msgMeta/userToken.
-	replier := wechatlisten.NewReplier(credsProvider)
+	replier := wechatlisten.NewReplier(credsProvider, h.wechatTransport)
 	h.imGateway.RegisterReplier(messaging.PlatformWeChat, replier)
 
 	mgr := wechatlisten.NewManager(h.imGateway, replier, credsProvider)

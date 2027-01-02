@@ -457,6 +457,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
 
   const applyPresetConfiguration = async (preset: MessagePreset) => {
     if (configurationPending || !hasMessagePresetConfiguration(preset)) return;
+    if ((selectedAIProvider?.ai_provider_id || selectedAIProvider?.type) === 'manus') return;
     const provider = preset.aiProviderId ? findMessagePresetAIProvider(aiProviders, preset.aiProviderId) : selectedAIProvider;
     if (!provider) {
       setAcpConfigError(t('chat.presetProviderUnavailable', { id: preset.aiProviderId || t('groupChat.provider') }));

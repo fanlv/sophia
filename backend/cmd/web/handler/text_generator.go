@@ -120,5 +120,6 @@ func (h *Handler) generateText(ctx context.Context, role model.AIProviderRoleCon
 	} else if content != "" {
 		prompt += "\n\n" + content
 	}
-	return (textgen.Generator{}).Generate(ctx, role, resolved.Bin, prompt, h.settingsService.GetACPEnvVars(role.AIProviderID))
+	env := h.aiProviderProxy.ApplyProviderRoute(role.AIProviderID, model.ProxyModel, h.settingsService.GetACPEnvVars(role.AIProviderID))
+	return (textgen.Generator{}).Generate(ctx, role, resolved.Bin, prompt, env)
 }

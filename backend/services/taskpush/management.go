@@ -51,7 +51,7 @@ func (s *Service) clientFor(key repository.APNSCredential) (*apnsClient, error) 
 	if err != nil {
 		return nil, err
 	}
-	return newAPNSClient(key.APNSKeyMetadata, path)
+	return newAPNSClient(key.APNSKeyMetadata, path, s.transport)
 }
 
 func (s *Service) configuredKeys() []repository.APNSCredential {

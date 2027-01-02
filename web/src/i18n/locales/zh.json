@@ -802,6 +802,30 @@
     "roleUsage": "当前有 {{count}} 个用户使用此角色。",
     "proxy": {
       "title": "代理",
+      "routing": "出网设置",
+      "provider": "AI 提供商",
+      "providerDefault": "提供商默认代理",
+      "scripts": "脚本默认设置",
+      "integrationsAndScripts": "通知和脚本",
+      "scriptRoute": "脚本代理",
+      "effective": "当前使用 {{route}}",
+      "mode": {
+        "inherit": "继承",
+        "sophia": "Sophia 代理",
+        "direct": "直连",
+        "environment": "环境变量中的代理"
+      },
+      "purpose": {
+        "model": "模型执行",
+        "login": "登录与凭据刷新",
+        "usage": "用量与额度",
+        "release": "安装、升级与版本检查",
+        "apns": "APNs",
+        "lark": "飞书 / Lark",
+        "wechat": "微信",
+        "shell": "工作流 Shell",
+        "hook": "通知 Hook"
+      },
       "binding": "Sophia 代理",
       "loading": "正在加载代理设置…",
       "install": "安装 Mihomo",
@@ -1082,7 +1106,6 @@
       "empty": "暂无预置消息",
       "search": "搜索预置消息",
       "noMatches": "没有匹配的预置消息",
-      "select": "选择一条预置消息",
       "backToList": "返回预置消息列表",
       "untitled": "未命名预置消息",
       "actionsFor": "{{name}} 的更多操作",

@@ -183,7 +183,7 @@ struct AIProviderEnvSettingsView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 targetCard
-                if let target = activeTarget, !target.aiProviderId.isEmpty {
+                if let target = activeTarget, !target.aiProviderId.isEmpty, !model.can("system.manage") {
                     AIProviderProxyBindingView(aiProviderID: target.aiProviderId, canWrite: canWrite, environmentID: environmentID)
                         .id(target.id)
                 }

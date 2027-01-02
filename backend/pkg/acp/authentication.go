@@ -43,8 +43,8 @@ func (c *Conn) AuthMethods() []AuthMethod {
 // is an explicit, separately cancellable action. Terminal methods are executed
 // by the user in an interactive terminal on the backend host; they are never
 // incorrectly sent to the authenticate RPC.
-func NewAuthenticationConn(ctx context.Context, aiProviderType, workdir string, output func(string), link func(string, string)) (*Conn, error) {
-	return newConn(ctx, aiProviderType, workdir, connOptions{noBrowser: true, onOutput: output, onAuthLink: link})
+func NewAuthenticationConn(ctx context.Context, aiProviderType, workdir string, output func(string), link func(string, string), env []EnvVar) (*Conn, error) {
+	return newConn(ctx, aiProviderType, workdir, connOptions{noBrowser: true, onOutput: output, onAuthLink: link, env: env})
 }
 
 func (c *Conn) Authenticate(ctx context.Context, methodID string) error {

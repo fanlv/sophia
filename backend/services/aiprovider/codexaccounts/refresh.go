@@ -16,6 +16,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/runtimeenv"
 	"github.com/fanlv/sophia/backend/types/consts"
+	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/google/uuid"
 )
 
@@ -86,7 +87,7 @@ func (s *Service) refreshStoredAccount(ctx context.Context, state *repository.Co
 		refreshCtx, cancel = context.WithDeadline(refreshCtx, deadline)
 		defer cancel()
 	}
-	stderr, refreshErr := refreshWithCodex(refreshCtx, home, env)
+	stderr, refreshErr := refreshWithCodex(refreshCtx, home, s.routeEnv(model.ProxyLogin, env))
 	defer func() {
 		if err != nil && stderr != "" {
 			err = fmt.Errorf("%w\nCodex app-server stderr: %s", err, stderr)

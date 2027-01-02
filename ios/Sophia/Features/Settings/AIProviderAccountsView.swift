@@ -135,7 +135,7 @@ struct AIProviderAccountsView: View {
                     manusJwtForm(configured: snapshot.sessionJwtConfigured == true)
                 }
             }
-            if model.can("config.read") {
+            if model.can("config.read") && !model.can("system.manage") {
                 AIProviderProxyToggleCard(
                     aiProviderID: "manus",
                     canWrite: model.can("config.write"),

@@ -452,6 +452,8 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
     resetHistoryNavigation();
     applyComposerText(text);
 
+    const currentProviderId = quotaProvider ? providerID(quotaProvider) : replyProviderId;
+    if (currentProviderId === 'manus') return;
     const firstMention = reply ? undefined : projectComposerMentions(text, true).mentions.find(item => item.kind === 'agent');
     const nextPrimaryId = firstMention?.agentId ?? '';
     const hasConfiguration = hasMessagePresetConfiguration(preset);

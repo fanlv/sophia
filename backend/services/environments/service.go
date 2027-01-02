@@ -89,9 +89,10 @@ type pendingCall struct {
 }
 
 type Service struct {
-	repo  *repository.EnvironmentRepo
-	local model.ExecutionEnvironment
-	limit *rate.Limiter
+	scriptProxyEnv func(model.ProxyPurpose, model.ProxyMode) (map[string]string, error)
+	repo           *repository.EnvironmentRepo
+	local          model.ExecutionEnvironment
+	limit          *rate.Limiter
 
 	mu        sync.Mutex
 	state     *repository.EnvironmentState

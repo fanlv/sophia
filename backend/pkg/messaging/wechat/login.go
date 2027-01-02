@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 
 	"github.com/fanlv/sophia/backend/pkg/messaging/wechat/ilink"
 
@@ -17,8 +18,8 @@ import (
 // iLink's QRCodeImgContent is the URL string that has to be encoded INTO
 // the QR image (not a ready-to-use image), so we run it through rsc.io/qr
 // here rather than leaving QR rendering to the browser.
-func StartLogin(ctx context.Context) (qrcode string, imgBase64 string, err error) {
-	resp, err := ilink.FetchQRCode(ctx)
+func StartLogin(ctx context.Context, transport http.RoundTripper) (qrcode string, imgBase64 string, err error) {
+	resp, err := ilink.FetchQRCode(ctx, transport)
 	if err != nil {
 		return "", "", fmt.Errorf("fetch qr code: %w", err)
 	}

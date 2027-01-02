@@ -25,6 +25,7 @@ import (
 	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/pkg/strutil"
+	"github.com/fanlv/sophia/backend/types/model"
 	typepath "github.com/fanlv/sophia/backend/types/path"
 
 	"github.com/fanlv/sophia/backend/types/consts"
@@ -64,6 +65,8 @@ type Outcome struct {
 // own goroutine (snapshotting any owned state) so Run can execute off-thread
 // without touching shared state.
 type Request struct {
+	ProxyMode model.ProxyMode   `json:"proxyMode,omitempty"`
+	ProxyEnv  map[string]string `json:"-"`
 	// Script is the resolved script body. Blank (or whitespace-only) is a
 	// deliberate no-op: nothing runs and nothing is emitted.
 	Script string
@@ -103,6 +106,13 @@ func Run(parent context.Context, req Request) {
 
 func RunIn(ctx context.Context, req Request, directory string) {
 	run(ctx, req, func() (string, error) { return directory, nil })
+}
+
+func ReportFailure(ctx context.Context, req Request, err error) {
+	logger.Warnf(ctx, "[hook] skipped: %s err=%v", req.LogFields, err)
+	if req.Emit != nil {
+		req.Emit(Outcome{ExitCode: -1, Message: err.Error(), Failed: true})
+	}
 }
 
 func run(parent context.Context, req Request, temporaryDirectory func() (string, error)) {
@@ -155,6 +165,9 @@ func run(parent context.Context, req Request, temporaryDirectory func() (string,
 		cmd.Dir = req.Workdir
 	}
 	cmd.Env = buildEnv(req)
+	if req.ProxyEnv != nil {
+		cmd.Env = executil.WithProxyEnvironment(cmd.Env, req.ProxyEnv)
+	}
 	cmd.WaitDelay = 3 * time.Second
 
 	var stdout, stderr bytes.Buffer

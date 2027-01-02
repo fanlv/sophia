@@ -176,7 +176,7 @@ func formatManusCostHTTPError(raw []byte, token string) string {
 // Read on the execution host, using the same credential selection and proxy
 // environment as ACP. Neither the key nor a key file's contents go in argv.
 func (s *Service) manusUsage(ctx context.Context, state record, result model.AIProviderAccountUsageResponse) (model.AIProviderAccountUsageResponse, error) {
-	env := s.Environment("manus")
+	env := s.EnvironmentFor("manus", model.ProxyUsage)
 	hasAPIKey := effectiveValue(env, "MANUS_API_KEY_FILE") != "" || effectiveValue(env, "MANUS_API_KEY") != ""
 	rawJWT := strings.TrimSpace(state.SessionJWT)
 	hasJWT := rawJWT != ""

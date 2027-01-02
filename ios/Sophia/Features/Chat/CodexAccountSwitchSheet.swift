@@ -45,29 +45,19 @@ struct CodexAccountSwitchSheet: View {
         return loaded.response
     }
 
-    private var alternatives: [CodexAccount] {
-        guard let snapshot else { return [] }
-        return snapshot.accounts.filter { $0.id != snapshot.current.managedId }
-    }
-
-    private var currentTitle: String {
-        let location = environmentID == "local" ? "本机".localized(in: locale) : environmentName
-        return [location, "当前账号".localized(in: locale)].compactMap { $0 }.joined(separator: " · ")
+    private var location: String? {
+        environmentID == "local" ? "本机".localized(in: locale) : AIProviderUsageFormat.trimmed(environmentName)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView(.vertical) { accountSections }
-            .sophiaSheetRoot(Text("切换 Codex 账号"), onDismiss: close)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    toolbarButton("关闭", icon: "xmark", identifier: "codex-account-switch-close", action: close)
-                        .disabled(switching)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
+                .scrollBounceBehavior(.basedOnSize)
+                .sophiaSheetRoot(Text("切换 Codex 账号"), onDismiss: close)
+                .toolbarBackground(SophiaTheme.canvas, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
         }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.82), .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .sophiaSheetStyle(onSwipeBack: close)
         .interactiveDismissDisabled(switching)
         .sheet(item: $errorDetail) { ErrorDetailView(error: $0) }
@@ -79,44 +69,54 @@ struct CodexAccountSwitchSheet: View {
     }
 
     private var accountSections: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 16) {
             if let failure {
                 let onRetry: (() -> Void)? = snapshot == nil ? { retry() } : nil
                 errorRow(failure, id: "accounts", onRetry: onRetry)
             }
             if switching {
-                status("正在切换账号…")
+                status("正在切换账号…", isLoading: true)
             }
             if canSwitchAccounts {
                 managedSections
             } else {
-                section(currentTitle) { card(nil, current: true, in: nil) }
+                currentSection(nil, in: nil)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: 520, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 24)
+        .padding(.top, 6)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
     private var managedSections: some View {
         if let snapshot {
             if let current = snapshot.current.account {
-                section(currentTitle) { card(current, current: true, in: snapshot) }
+                currentSection(current, in: snapshot)
             }
-            if alternatives.isEmpty {
+            let saved = snapshot.accounts.filter { $0.id != snapshot.current.managedId }
+            if saved.isEmpty {
                 let message: LocalizedStringKey = snapshot.current.account == nil ? "暂无 Codex 账号" : "没有其他已保存的账号"
                 status(message)
             } else {
-                section("其他已保存的账号".localized(in: locale)) {
-                    ForEach(alternatives) { account in
-                        card(account, current: false, in: snapshot)
+                section("其他已保存的账号") {
+                    LazyVStack(spacing: 0) {
+                        ForEach(saved) { account in
+                            VStack(spacing: 0) {
+                                if account.id != saved.first?.id {
+                                    Divider().overlay(SophiaTheme.divider).padding(.horizontal, 12)
+                                }
+                                accountRow(account, current: false, in: snapshot)
+                            }
+                        }
                     }
+                    .sophiaRecordListStyle()
                 }
             }
         } else if failure == nil {
-            status("正在加载 Codex 账号…")
+            status("正在加载 Codex 账号…", isLoading: true)
         }
     }
 
@@ -125,18 +125,48 @@ struct CodexAccountSwitchSheet: View {
         dismiss()
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: title)
-                .font(.sophia(.detail, weight: .semibold))
-                .foregroundStyle(SophiaTheme.secondaryText)
-                .padding(.horizontal, 6)
-                .accessibilityAddTraits(.isHeader)
-            LazyVStack(spacing: 12, content: content)
+    private func currentSection(_ account: CodexAccount?, in snapshot: CodexAccountsResponse?) -> some View {
+        section("当前账号", location: location) {
+            accountRow(account, current: true, in: snapshot)
+                .background {
+                    LinearGradient(
+                        colors: [SophiaTheme.accent.opacity(0.13), SophiaTheme.accent.opacity(0.03)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                }
+                .sophiaRecordListStyle()
         }
     }
 
-    private func card(_ account: CodexAccount?, current: Bool, in snapshot: CodexAccountsResponse?) -> some View {
+    private func section<Content: View>(
+        _ title: LocalizedStringKey, location: String? = nil, @ViewBuilder content: () -> Content
+    ) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 7) {
+            layout {
+                Text(title)
+                    .font(.sophia(.detail, weight: .semibold))
+                    .layoutPriority(1)
+                    .accessibilityAddTraits(.isHeader)
+                if let location {
+                    Label {
+                        Text(verbatim: location).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    } icon: {
+                        Image(systemName: ExecutionEnvironmentIcon.symbol(for: environmentID))
+                    }
+                    .font(.sophia(.detail))
+                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
+                }
+            }
+            .foregroundStyle(SophiaTheme.secondaryText)
+            .padding(.horizontal, 4)
+            content()
+        }
+    }
+
+    private func accountRow(_ account: CodexAccount?, current: Bool, in snapshot: CodexAccountsResponse?) -> some View {
         let rowID = current ? "current" : account?.id ?? ""
         let blockedReason = current ? snapshot?.current.blockedReason : nil
         let request: UsageRequest? = if let account, let snapshot, account.authType == "chatgpt", blockedReason == nil {
@@ -157,7 +187,7 @@ struct CodexAccountSwitchSheet: View {
             .accessibilityElement(children: .combine)
         let identifier = "codex-account-switch-option-\(rowID)"
 
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 6) {
             if current {
                 identity
                     .accessibilityAddTraits(.isSelected)
@@ -187,71 +217,79 @@ struct CodexAccountSwitchSheet: View {
                 cardNote("暂未提供用量")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SophiaTheme.surface, in: .rect(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(current ? SophiaTheme.accentDeep.opacity(0.35) : SophiaTheme.fieldBorder)
-                .allowsHitTesting(false)
-        }
         .task(id: request) {
             if let request { await loadUsage(request) }
         }
     }
 
     private func accountIdentity(name: String, email: String?, plan: String?, apiKey: Bool, current: Bool) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            HStack(spacing: 10) {
-                Image(systemName: apiKey ? "key" : "person.crop.circle")
-                    .font(.sophia(.large))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: name).font(.sophia(.regular, weight: .semibold))
-                    if let email {
-                        Text(verbatim: email)
-                            .font(.sophia(.detail))
-                            .foregroundStyle(SophiaTheme.secondaryText)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            .truncationMode(.middle)
+        let details = VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: name)
+                .font(.sophia(.regular, weight: .semibold))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .truncationMode(.middle)
+            if let email {
+                Text(verbatim: email)
+                    .font(.sophia(.detail))
+                    .foregroundStyle(SophiaTheme.secondaryText)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .truncationMode(.middle)
+            }
+        }
+        let badge = plan.map {
+            Text(verbatim: $0)
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(current ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(current ? SophiaTheme.planBadgeBackground : SophiaTheme.fieldFill, in: Capsule())
+        }
+
+        return HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 10) {
+            Image(systemName: apiKey ? "key.fill" : "person.fill")
+                .font(.sophia(.large))
+                .foregroundStyle(current ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                .frame(minWidth: 36, minHeight: 36)
+                .background(current ? SophiaTheme.planBadgeBackground : SophiaTheme.elevated, in: .rect(cornerRadius: 10))
+                .accessibilityHidden(true)
+
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize {
+                    HStack(spacing: 8) {
+                        details.frame(maxWidth: .infinity, alignment: .leading)
+                        badge.fixedSize(horizontal: true, vertical: true)
                     }
                 }
+                VStack(alignment: .leading, spacing: 4) {
+                    details
+                    badge.fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 8) {
-                if let plan {
-                    Text(verbatim: plan)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(SophiaTheme.planBadgeBackground, in: .rect(cornerRadius: 9))
-                }
-                if current {
-                    Image(systemName: "checkmark")
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .accessibilityHidden(true)
-                }
-            }
-            .font(.sophia(.detail, weight: .semibold))
-            .foregroundStyle(SophiaTheme.accentDeep)
+            Image(systemName: current ? "checkmark.circle.fill" : "chevron.right")
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(current ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
+                .accessibilityHidden(true)
         }
         .foregroundStyle(SophiaTheme.primaryText)
         .frame(minHeight: 44)
     }
 
-    private func status(_ message: LocalizedStringKey) -> some View {
-        Text(message)
-            .font(.sophia(.detail))
-            .foregroundStyle(SophiaTheme.secondaryText)
-            .padding(.horizontal, 6)
+    private func status(_ message: LocalizedStringKey, isLoading: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            if isLoading {
+                ProgressView().controlSize(.small).tint(SophiaTheme.accentDeep).accessibilityHidden(true)
+            }
+            Text(message)
+                .font(.sophia(.detail))
+                .foregroundStyle(SophiaTheme.secondaryText)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
     }
 
     private func cardNote(_ message: LocalizedStringKey) -> some View {

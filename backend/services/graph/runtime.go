@@ -732,7 +732,7 @@ func shellSessionOutput(stdout, stderr string) string {
 func (s *serviceImpl) executeShellNode(ctx context.Context, run *model.GraphRun, node model.GraphNode, vars map[string]string, disabled map[string]struct{}, loopVars map[string]string) (nodeOutcome, error) {
 	workdir := effectiveConfig(run).Workdir
 	displayScript := substituteVariables(node.Config.Script, mergeLoopVars(vars, loopVars), disabled)
-	input := daemon.ShellInput{Script: graphShellHelpers + "\n" + displayScript}
+	input := daemon.ShellInput{Script: graphShellHelpers + "\n" + displayScript, ProxyMode: node.Config.ShellProxyMode}
 	for k, v := range vars {
 		if _, off := disabled[k]; off {
 			v = ""
@@ -751,16 +751,16 @@ func (s *serviceImpl) executeShellNode(ctx context.Context, run *model.GraphRun,
 	environmentID := model.ExecutionEnvironmentID(run.EnvironmentID)
 	var result daemon.ShellResult
 	var err error
-	if environmentID == model.LocalEnvironmentID {
+	if s.execution.Shell != nil {
+		result, err = s.execution.Shell(ctx, environmentID, workdir, input)
+	} else if environmentID == model.LocalEnvironmentID {
 		tmpDir, tempErr := typepath.ShellTempDir()
 		if tempErr != nil {
 			tmpDir = os.TempDir()
 		}
 		result, err = daemon.RunShell(ctx, workdir, tmpDir, input, 0)
-	} else if s.execution.Shell == nil {
-		return nodeOutcome{}, fmt.Errorf("Shell runner for execution environment %q is unavailable", environmentID)
 	} else {
-		result, err = s.execution.Shell(ctx, environmentID, workdir, input)
+		return nodeOutcome{}, fmt.Errorf("Shell runner for execution environment %q is unavailable", environmentID)
 	}
 	outcome := nodeOutcome{output: result.Stdout, stderr: result.Stderr, startedAt: result.StartedAt, finishedAt: result.FinishedAt}
 	if err != nil {

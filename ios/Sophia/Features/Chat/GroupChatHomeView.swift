@@ -1785,6 +1785,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
     }
 
     private func applyPresetConfiguration(_ preset: MessagePreset, to text: String) {
+        guard (provider?.id ?? replyProviderOverride ?? reply?.aiProviderId) != "manus" else { return }
         let nextPrimaryID = reply == nil
             ? ChatComposerReferences(text, includeAgents: true).agentIDs.first
             : primaryID

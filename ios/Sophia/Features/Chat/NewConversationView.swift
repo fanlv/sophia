@@ -565,7 +565,7 @@ struct NewConversationView: View {
     }
 
     private func applyPresetConfiguration(_ preset: MessagePreset) {
-        guard preset.hasConfiguration else { return }
+        guard aiProviderID != "manus", preset.hasConfiguration else { return }
         let provider = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: aiProviders, matching: $0) }
             ?? (preset.aiProviderId == nil ? aiProvider : nil)
         guard let provider, provider.available else {

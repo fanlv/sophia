@@ -21,6 +21,44 @@ type AIProviderProxyBindingRequest struct {
 	Bound *bool `json:"bound"`
 }
 
+type ProxyMode string
+
+const (
+	ProxyInherit ProxyMode = "inherit"
+	ProxySophia  ProxyMode = "sophia"
+	ProxyDirect  ProxyMode = "direct"
+)
+
+func (m ProxyMode) Valid() bool {
+	return m == "" || m == ProxyInherit || m == ProxySophia || m == ProxyDirect
+}
+
+type ProxyPurpose string
+
+const (
+	ProxyModel   ProxyPurpose = "model"
+	ProxyLogin   ProxyPurpose = "login"
+	ProxyUsage   ProxyPurpose = "usage"
+	ProxyRelease ProxyPurpose = "release"
+	ProxyAPNS    ProxyPurpose = "apns"
+	ProxyLark    ProxyPurpose = "lark"
+	ProxyWeChat  ProxyPurpose = "wechat"
+	ProxyShell   ProxyPurpose = "shell"
+	ProxyHook    ProxyPurpose = "hook"
+)
+
+type ProxyRoutingRequest struct {
+	Purpose ProxyPurpose `json:"purpose"`
+	Mode    ProxyMode    `json:"mode"`
+}
+
+type ProxyRoute struct {
+	Purpose   ProxyPurpose `json:"purpose"`
+	Mode      ProxyMode    `json:"mode"`
+	Effective string       `json:"effective"`
+	Error     string       `json:"error,omitempty"`
+}
+
 type AIProviderProxyNodeStatus struct {
 	ID       string               `json:"id"`
 	Name     string               `json:"name"`

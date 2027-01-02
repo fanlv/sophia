@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -33,8 +34,8 @@ const (
 var credentialsMu sync.Mutex
 
 // FetchQRCode retrieves a new QR code for login.
-func FetchQRCode(ctx context.Context) (*QRCodeResponse, error) {
-	c := newUnauthenticatedClient()
+func FetchQRCode(ctx context.Context, transport http.RoundTripper) (*QRCodeResponse, error) {
+	c := newUnauthenticatedClient(transport)
 	var resp QRCodeResponse
 	if err := c.doGet(ctx, qrCodeURL, &resp); err != nil {
 		return nil, fmt.Errorf("fetch QR code: %w", err)
@@ -48,8 +49,8 @@ func FetchQRCode(ctx context.Context) (*QRCodeResponse, error) {
 // CLI login flow) should use PollQRStatus instead; the Web login API uses
 // this to surface intermediate "scaned" states to the browser without
 // locking up the handler for the full 90s window.
-func PollQRStatusOnce(ctx context.Context, qrcode string) (*QRStatusResponse, error) {
-	c := newUnauthenticatedClient()
+func PollQRStatusOnce(ctx context.Context, qrcode string, transport http.RoundTripper) (*QRStatusResponse, error) {
+	c := newUnauthenticatedClient(transport)
 	// url.QueryEscape guards against `&`/`=`/`#`/`%` in qrcode corrupting
 	// the upstream URL structure — the iLink server returns the qrcode as
 	// a simple token today but we shouldn't rely on that.

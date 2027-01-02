@@ -728,6 +728,9 @@ export function JobChat(props: JobChatProps) {
 
   const handleApplyPreset = async (preset: MessagePreset) => {
     if (!hasMessagePresetConfiguration(preset) || changingACPConfiguration) return;
+    const currentProviderId = selectedAIProvider?.ai_provider_id || selectedAIProvider?.type || draftAIProvider ||
+      (changingEnvironment ? undefined : activeAIProviderInfo?.aiProviderId || activeAIProviderReference);
+    if (currentProviderId === 'manus') return;
     const provider = preset.aiProviderId
       ? findMessagePresetAIProvider(availableAIProviders, preset.aiProviderId)
       : selectedAIProvider;

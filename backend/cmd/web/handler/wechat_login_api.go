@@ -23,7 +23,7 @@ const loginStatusTimeout = 90 * time.Second
 // QR code the frontend can display. The returned `qrcode` handle is passed
 // back to /wechat/login/status to poll for confirmation.
 func (h *Handler) WeChatLoginStart(ctx context.Context, c *app.RequestContext) {
-	qrcode, imgBase64, err := wechatlisten.StartLogin(ctx)
+	qrcode, imgBase64, err := wechatlisten.StartLogin(ctx, h.wechatTransport)
 	if err != nil {
 		logger.Errorf(ctx, "[wechat] StartLogin failed: %v", err)
 		httputil.InternalError(c, "获取二维码失败: "+err.Error())
@@ -68,7 +68,7 @@ func (h *Handler) WeChatLoginStatus(ctx context.Context, c *app.RequestContext) 
 		default:
 		}
 
-		resp, err := ilink.PollQRStatusOnce(pollCtx, qrcode)
+		resp, err := ilink.PollQRStatusOnce(pollCtx, qrcode, h.wechatTransport)
 		if err != nil {
 			// iLink long-poll ends with a timeout when no state change
 			// occurred — surface that as "wait" to the frontend so it

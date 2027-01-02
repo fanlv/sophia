@@ -42,10 +42,23 @@ type record struct {
 }
 
 type Service struct {
-	root    string
-	env     func(string) map[string]string
-	mu      sync.RWMutex
-	records map[string]record
+	root       string
+	env        func(string) map[string]string
+	proxyRoute func(string, model.ProxyPurpose, map[string]string) map[string]string
+	mu         sync.RWMutex
+	records    map[string]record
+}
+
+func (s *Service) SetProxyRouting(route func(string, model.ProxyPurpose, map[string]string) map[string]string) {
+	s.proxyRoute = route
+}
+
+func (s *Service) EnvironmentFor(id string, purpose model.ProxyPurpose) map[string]string {
+	env := s.Environment(id)
+	if s.proxyRoute != nil {
+		return s.proxyRoute(id, purpose, env)
+	}
+	return env
 }
 
 func NewService(env func(string) map[string]string) (*Service, error) {

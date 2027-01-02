@@ -408,6 +408,14 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
 
   if (!canRead) return null;
 
+  const noMatches = Boolean(messages.length && search);
+  const emptyList = (
+    <div className="preset-empty" role="status">
+      {noMatches ? <Search size={20} aria-hidden="true" /> : <MessageSquare size={20} aria-hidden="true" />}
+      <strong>{t(noMatches ? 'settings.messagePresets.noMatches' : 'settings.messagePresets.empty')}</strong>
+    </div>
+  );
+
   return (
     <div className="preset-settings" data-testid="message-preset-settings" data-detail-open={detailOpen && selected ? true : undefined}>
       {providerLoadError && <div className="settings-message error" role="alert">{providerLoadError}</div>}
@@ -480,15 +488,10 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                   );
                 })}
               </div>
-              {!visibleMessages.length && (
-                <div className="preset-empty" role="status">
-                  {search ? <Search size={20} aria-hidden="true" /> : <MessageSquare size={20} aria-hidden="true" />}
-                  <strong>{t(search ? 'settings.messagePresets.noMatches' : 'settings.messagePresets.empty')}</strong>
-                </div>
-              )}
+              {!visibleMessages.length && emptyList}
             </div>
           </section>
-          <section className="preset-detail" id={editorId} aria-labelledby={`${editorId}-title`}>
+          <section className="preset-detail" id={editorId} aria-labelledby={selected ? `${editorId}-title` : undefined}>
             {selected ? (
               <>
                 <header className="preset-detail-header">
@@ -537,12 +540,7 @@ export function MessagePresetSettings({ onDirtyChange }: Props) {
                   </div>
                 </div>
               </>
-            ) : (
-              <div className="preset-empty">
-                <MessageSquare size={24} aria-hidden="true" />
-                <strong id={`${editorId}-title`}>{t('settings.messagePresets.select')}</strong>
-              </div>
-            )}
+            ) : emptyList}
           </section>
           <span className="preset-sort-announcement" role="status">{sortAnnouncement}</span>
         </div>

@@ -390,22 +390,25 @@ test('group chat sends mentions in parallel and retries the failed Agent', async
   await expect(composer).toHaveValue('')
 })
 
-for (const switchProvider of [false, true]) {
-  test(`group chat applies preset configuration to a quoted reply (${switchProvider ? 'switch provider' : 'same provider'})`, async ({ page }) => {
+for (const scenario of ['same provider', 'switch provider', 'keep Manus configuration']) {
+  test(`group chat applies a preset to a quoted reply (${scenario})`, async ({ page }) => {
+    const switchProvider = scenario === 'switch provider'
+    const keepManus = scenario === 'keep Manus configuration'
+    const originalProviderName = keepManus ? 'Manus' : 'Original Provider'
     const quote = {
       id: 'quoted-message', jobId: 'quoted-job', sessionId: 'quoted-session', agentId: 'agent-1',
       agent: { id: 'agent-1', name: 'Main Agent' }, workdir: '/tmp', title: 'Quoted conversation',
       role: 'assistant', content: 'Original group reply', timestamp: Date.now(),
-      aiProviderId: 'original-provider', modelId: 'original-model', thoughtLevel: 'low',
+      aiProviderId: keepManus ? 'manus' : 'original-provider', modelId: 'original-model', thoughtLevel: 'low',
     }
     const preset = {
       id: 'reply-preset', name: 'Review findings', content: 'Review the findings.',
-      aiProviderId: switchProvider ? 'preset-provider' : undefined, modelId: 'preset-model', thoughtLevel: 'high',
+      aiProviderId: switchProvider || keepManus ? 'preset-provider' : undefined, modelId: 'preset-model', thoughtLevel: 'high',
     }
     const textOnly = { id: 'text-only', name: 'Add examples', content: 'Include examples.' }
     const aiProviders = [
       { ai_provider_id: 'preset-provider', display_name: 'Preset Provider' },
-      { ai_provider_id: 'original-provider', display_name: 'Original Provider' },
+      { ai_provider_id: quote.aiProviderId, display_name: originalProviderName },
     ].map(provider => ({
       ...provider, type: provider.ai_provider_id, available: true,
       models: { currentModelId: 'original-model', availableModels: [
@@ -436,7 +439,7 @@ for (const switchProvider of [false, true]) {
     await composer.fill(draft)
     const footer = groupChat.getByTestId('chat-input-footer')
     const modelPicker = footer.getByRole('button', { name: 'Model configuration', exact: true })
-    await expect(modelPicker).toContainText('Original Provider · Original Model')
+    await expect(modelPicker).toContainText(`${originalProviderName} · Original Model`)
     const library = footer.getByRole('button', { name: 'Presets and history' })
     const presets = groupChat.getByRole('listbox', { name: 'Presets and history' })
     await library.click()
@@ -446,7 +449,8 @@ for (const switchProvider of [false, true]) {
     const content = [draft, preset.content, textOnly.content].join('\n\n')
     await expect(composer).toHaveValue(content)
     await expect(groupChat.getByTestId('message-reply-preview').getByText(quote.content, { exact: true })).toBeVisible()
-    await expect(modelPicker).toHaveText(`${switchProvider ? 'Preset Provider' : 'Original Provider'} · Preset Model · High`)
+    const modelAndThought = keepManus ? 'Original Model · Low' : 'Preset Model · High'
+    await expect(modelPicker).toHaveText(`${switchProvider ? 'Preset Provider' : originalProviderName} · ${modelAndThought}`)
 
     const [sent] = await Promise.all([
       page.waitForRequest(request => new URL(request.url()).pathname === messagePath && request.method() === 'POST'),
@@ -454,10 +458,11 @@ for (const switchProvider of [false, true]) {
     ])
     const payload = sent.postDataJSON()
     expect(payload).toMatchObject({
-      modelId: preset.modelId, acpThoughtLevel: preset.thoughtLevel,
+      modelId: keepManus ? quote.modelId : preset.modelId,
+      acpThoughtLevel: keepManus ? quote.thoughtLevel : preset.thoughtLevel,
       messages: [{ content, replyTo: quote.id, quote: quote.content }],
     })
-    expect(payload.aiProviderType).toBe(preset.aiProviderId)
+    expect(payload.aiProviderType).toBe(switchProvider ? preset.aiProviderId : undefined)
     expect(payload.sessionId).toBe(switchProvider ? undefined : quote.sessionId)
     expect(payload.messages[0].replyToSessionId).toBe(switchProvider ? quote.sessionId : undefined)
   })

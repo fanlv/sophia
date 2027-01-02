@@ -342,7 +342,7 @@ export function ACPSettings({ environmentId }: { environmentId?: string }) {
         </div>
       </section>
 
-      {currentAIProvider && principal?.permissions.includes('config.read') && (
+      {currentAIProvider && principal?.permissions.includes('config.read') && !principal.permissions.includes('system.manage') && (
         <AIProviderProxyBindingControl key={currentAIProvider.ai_provider_id} aiProviderID={currentAIProvider.ai_provider_id}
           canWrite={canWrite} environmentId={environmentId} />
       )}

@@ -86,7 +86,7 @@ func (h *Handler) SaveSettings(ctx context.Context, c *app.RequestContext) {
 		}
 		old, _ := h.settingsService.GetSettings()
 		if old == nil || old.LarkAppID != req.LarkAppID || old.LarkAppSecret != req.LarkAppSecret {
-			if err := larklisten.ValidateCredentials(ctx, req.LarkAppID, req.LarkAppSecret); err != nil {
+			if err := larklisten.ValidateCredentials(ctx, req.LarkAppID, req.LarkAppSecret, h.larkTransport); err != nil {
 				httputil.BadRequest(c, "Lark 凭据验证失败: "+err.Error())
 				return
 			}

@@ -46,7 +46,7 @@ type Client struct {
 }
 
 // NewClient creates a new iLink API client bound to the given credentials.
-func NewClient(creds *Credentials) *Client {
+func NewClient(creds *Credentials, transports ...http.RoundTripper) *Client {
 	baseURL := creds.BaseURL
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -65,18 +65,25 @@ func NewClient(creds *Credentials) *Client {
 		wechatUIN:  generateWechatUIN(),
 		limiter:    requestLimiter,
 	}
+	if len(transports) > 0 {
+		c.httpClient.Transport = transports[0]
+	}
 	return c
 }
 
 // newUnauthenticatedClient creates a client without credentials for the login
 // flow (FetchQRCode / PollQRStatus).
-func newUnauthenticatedClient() *Client {
+func newUnauthenticatedClient(transport http.RoundTripper) *Client {
 	return &Client{
 		baseURL:    defaultBaseURL,
-		httpClient: &http.Client{Timeout: 40 * time.Second},
+		httpClient: &http.Client{Timeout: 40 * time.Second, Transport: transport},
 		wechatUIN:  generateWechatUIN(),
 		limiter:    requestLimiter,
 	}
+}
+
+func (c *Client) MediaTransport() http.RoundTripper {
+	return c.httpClient.Transport
 }
 
 // BotID returns the bot's iLink user ID (the `@xxxxx_yyyyy` form).

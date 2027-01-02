@@ -1,6 +1,78 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "出网设置" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Outbound routing" } } }
+    },
+    "提供商默认代理" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Provider default proxy" } } }
+    },
+    "脚本默认设置" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Script defaults" } } }
+    },
+    "通知和脚本" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Notifications and scripts" } } }
+    },
+    "脚本代理" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Script proxy" } } }
+    },
+    "当前使用 %@" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Using %@" } } }
+    },
+    "继承" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Inherit" } } }
+    },
+    "直连" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Direct" } } }
+    },
+    "环境变量中的代理" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Proxy from environment" } } }
+    },
+    "模型执行" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Model execution" } } }
+    },
+    "登录与凭据刷新" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign-in and credential refresh" } } }
+    },
+    "用量与额度" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Usage and quota" } } }
+    },
+    "安装、升级与版本检查" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Install, upgrade, and check versions" } } }
+    },
+    "APNs" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "APNs" } } }
+    },
+    "飞书 / Lark" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Feishu / Lark" } } }
+    },
+    "微信" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "WeChat" } } }
+    },
+    "工作流 Shell" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workflow Shell" } } }
+    },
+    "通知 Hook" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Notification hook" } } }
+    },
     "会话动态" : {
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Session activity" } } }
     },

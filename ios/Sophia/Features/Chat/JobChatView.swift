@@ -1830,6 +1830,9 @@ struct JobChatView<HomeActions: View>: View {
     private func applyPresetConfiguration(_ preset: MessagePreset) async {
         guard resumeSessionID == nil, preset.hasConfiguration, chat.canSwitchAIProvider,
               appModel.can("job.execute"), !changingACPConfiguration else { return }
+        let currentProviderID = selectedAIProvider?.id ?? chat.draftAIProvider?.id
+            ?? (changesEnvironment ? nil : chat.aiProviderDisplayInfo?.aiProviderId ?? chat.aiProviderReferenceForDisplay)
+        guard currentProviderID != "manus" else { return }
         let provider = preset.aiProviderId.flatMap { MessagePreset.aiProvider(in: providerCatalog, matching: $0) }
             ?? (preset.aiProviderId == nil ? selectedAIProvider : nil)
         guard let provider, provider.available else {

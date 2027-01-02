@@ -36,7 +36,7 @@ func (s *Service) SubscriptionUsage(ctx context.Context, provider string) (model
 	if state.Secret == "" && provider != "opencode" {
 		return response, fmt.Errorf("%w: configure the %s subscription credential first", ErrInvalid, entry.Name)
 	}
-	proxy := httputil.AIProviderProxyFromEnv(s.env(provider))
+	proxy := httputil.AIProviderProxyFromEnv(s.EnvironmentFor(provider, model.ProxyUsage))
 	client := proxy.Client()
 	client.Timeout = 15 * time.Second
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

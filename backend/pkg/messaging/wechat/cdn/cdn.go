@@ -108,7 +108,7 @@ func Upload(ctx context.Context, client *ilink.Client, data []byte, toUserID str
 			BaseURL, url.QueryEscape(uploadResp.UploadParam), url.QueryEscape(filekeyHex))
 	}
 
-	downloadParam, err := postEncrypted(ctx, encrypted, cdnURL)
+	downloadParam, err := postEncrypted(ctx, encrypted, cdnURL, client.MediaTransport())
 	if err != nil {
 		return nil, fmt.Errorf("CDN upload: %w", err)
 	}
@@ -149,7 +149,7 @@ func HexDecodedAsBase64(hexKey string) string {
 }
 
 // Download downloads and decrypts a file from the WeChat CDN.
-func Download(ctx context.Context, encryptQueryParam, aesKeyBase64 string) ([]byte, error) {
+func Download(ctx context.Context, encryptQueryParam, aesKeyBase64 string, transports ...http.RoundTripper) ([]byte, error) {
 	aesKey, err := ParseAESKey(aesKeyBase64)
 	if err != nil {
 		return nil, fmt.Errorf("parse AES key: %w", err)
@@ -166,7 +166,11 @@ func Download(ctx context.Context, encryptQueryParam, aesKeyBase64 string) ([]by
 		return nil, fmt.Errorf("create download request: %w", err)
 	}
 
-	resp, err := httpClient.Do(req)
+	client := httpClient
+	if len(transports) > 0 {
+		client = cdnClient(transports[0])
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download from CDN: %w", err)
 	}
@@ -257,14 +261,21 @@ func Decrypt(ciphertext, key []byte) ([]byte, error) {
 	return plaintext[:len(plaintext)-padLen], nil
 }
 
-func postEncrypted(ctx context.Context, encrypted []byte, cdnURL string) (string, error) {
+func cdnClient(transport http.RoundTripper) *http.Client {
+	if transport == nil {
+		return httpClient
+	}
+	return &http.Client{Timeout: httpClient.Timeout, Transport: transport}
+}
+
+func postEncrypted(ctx context.Context, encrypted []byte, cdnURL string, transport http.RoundTripper) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cdnURL, bytes.NewReader(encrypted))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 
-	resp, err := httpClient.Do(req)
+	resp, err := cdnClient(transport).Do(req)
 	if err != nil {
 		return "", err
 	}

@@ -94,9 +94,10 @@ type GraphNode struct {
 }
 
 type GraphNodeConfig struct {
-	Script  string `json:"script,omitempty"`
-	Prompt  string `json:"prompt,omitempty"`
-	AgentID string `json:"agentId,omitempty"`
+	Script         string    `json:"script,omitempty"`
+	ShellProxyMode ProxyMode `json:"shellProxyMode,omitempty"`
+	Prompt         string    `json:"prompt,omitempty"`
+	AgentID        string    `json:"agentId,omitempty"`
 	// The provider fields preserve workflows saved before nodes could select an Agent.
 	AIProviderType     string               `json:"aiProviderType,omitempty"`
 	ModelID            string               `json:"modelId,omitempty"`
@@ -116,7 +117,8 @@ type GraphNodeConfig struct {
 	// non-empty) and by End nodes whose EndHookMode is "custom". It never
 	// produces variables, never changes node status, and never fails the run —
 	// a non-zero exit / timeout is logged and ignored.
-	HookScript string `json:"hookScript,omitempty"`
+	HookScript    string    `json:"hookScript,omitempty"`
+	HookProxyMode ProxyMode `json:"hookProxyMode,omitempty"`
 	// EndHookMode selects an End node's hook behavior: "default" runs the global
 	// settings script (settings.EndHookScript), "custom" runs this node's HookScript,
 	// "off" disables it. Empty is treated as "default". End nodes only.

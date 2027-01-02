@@ -1013,7 +1013,19 @@ struct APIClient: @unchecked Sendable {
     }
 
     private func proxyPath(environmentID: String?) -> String {
-        environmentID.map { "api/v1/execution-environments/\($0)/proxy" } ?? "api/v1/system/ai-provider-proxy"
+        guard let environmentID, environmentID != "local" else { return "api/v1/system/ai-provider-proxy" }
+        return "api/v1/execution-environments/\(environmentID)/proxy"
+    }
+
+    func proxyRoutes(environmentID: String?, provider: String?) async throws -> [ProxyRoute] {
+        try await request(path: proxyPath(environmentID: environmentID) + "/routing",
+                          query: provider.map { [URLQueryItem(name: "provider", value: $0)] } ?? [],
+                          cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    func saveProxyRoute(_ body: ProxyRoutingRequest, environmentID: String?, provider: String?) async throws -> [ProxyRoute] {
+        try await request(path: proxyPath(environmentID: environmentID) + "/routing", method: "PUT",
+                          query: provider.map { [URLQueryItem(name: "provider", value: $0)] } ?? [], body: body)
     }
 
     func startAIProviderProxyOperation(_ body: AIProviderProxyAction, environmentID: String? = nil) async throws -> AIProviderProxyStatus {

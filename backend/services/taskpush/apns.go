@@ -55,7 +55,7 @@ func validateAPNSMetadata(cfg model.APNSKeyMetadata) error {
 	return nil
 }
 
-func newAPNSClient(cfg model.APNSKeyMetadata, keyFile string) (*apnsClient, error) {
+func newAPNSClient(cfg model.APNSKeyMetadata, keyFile string, baseTransport *http.Transport) (*apnsClient, error) {
 	if err := validateAPNSMetadata(cfg); err != nil {
 		return nil, err
 	}
@@ -67,7 +67,10 @@ func newAPNSClient(cfg model.APNSKeyMetadata, keyFile string) (*apnsClient, erro
 	if err != nil {
 		return nil, err
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport.(*http.Transport)
+	}
+	transport := baseTransport.Clone()
 	transport.ForceAttemptHTTP2 = true
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	return &apnsClient{

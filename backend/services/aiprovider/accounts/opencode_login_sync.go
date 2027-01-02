@@ -72,7 +72,7 @@ func (s *Service) openCodeLoginCommand(ctx context.Context, action string) (*exe
 	if err != nil {
 		return nil, fmt.Errorf("%w: find OpenCode CLI: %v", ErrInvalid, err)
 	}
-	env := s.Environment("opencode")
+	env := s.EnvironmentFor("opencode", model.ProxyLogin)
 	if effectiveValue(env, "OPENCODE_DB") == ":memory:" {
 		return nil, fmt.Errorf("%w: OpenCode uses an in-memory database", ErrInvalid)
 	}

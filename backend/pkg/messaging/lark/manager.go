@@ -2,6 +2,7 @@ package lark
 
 import (
 	"context"
+	"net/http"
 	"runtime/debug"
 	"sync"
 
@@ -15,15 +16,17 @@ type Manager struct {
 	parentCtx context.Context
 	handler   messaging.EventHandler
 	configFn  ConfigProvider
+	transport *http.Transport
 	listener  *Listener
 	appID     string
 	secret    string
 }
 
-func NewManager(handler messaging.EventHandler, configFn ConfigProvider) *Manager {
+func NewManager(handler messaging.EventHandler, configFn ConfigProvider, transport *http.Transport) *Manager {
 	return &Manager{
-		handler:  handler,
-		configFn: configFn,
+		handler:   handler,
+		configFn:  configFn,
+		transport: transport,
 	}
 }
 
@@ -68,6 +71,7 @@ func (m *Manager) startLocked() {
 	m.appID, m.secret = appID, appSecret
 
 	listener := NewListener(m.handler, m.configFn)
+	listener.transport = m.transport
 	m.listener = listener
 
 	go func() {
@@ -82,6 +86,13 @@ func (m *Manager) startLocked() {
 			}
 		}
 	}()
+}
+
+func (m *Manager) Reconnect() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLocked()
+	m.startLocked()
 }
 
 func (m *Manager) stopLocked() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -126,6 +127,7 @@ type Listener struct {
 	brand          string
 	handler        messaging.EventHandler
 	client         *larkws.Client
+	transport      *http.Transport
 	// stopped is set by Stop() so late-arriving in-flight events are dropped
 	// instead of being dispatched after Manager.Restart().
 	stopped atomic.Bool
@@ -213,7 +215,7 @@ func (l *Listener) Start(ctx context.Context) error {
 
 	logger.Info("[lark] connecting WebSocket: appId=%s", appID)
 
-	return l.startWebSocket(ctx)
+	return l.startWebSocket(ctx, appID, appSecret)
 }
 
 func (l *Listener) handleIMMessage(ctx context.Context, raw *rawEvent) {
@@ -252,11 +254,15 @@ func (l *Listener) handleIMMessage(ctx context.Context, raw *rawEvent) {
 
 // newLarkClient constructs an OpenAPI client for the given brand. Shared by
 // Listener (for resource downloads) and Replier (for sending messages).
-func newLarkClient(appID, appSecret, brand string) (*lark.Client, error) {
+func newLarkClient(appID, appSecret, brand string, transport http.RoundTripper) (*lark.Client, error) {
 	if appID == "" || appSecret == "" {
 		return nil, fmt.Errorf("lark credentials not configured")
 	}
-	return lark.NewClient(appID, appSecret, lark.WithOpenBaseUrl(resolveOpenDomain(brand))), nil
+	options := []lark.ClientOptionFunc{lark.WithOpenBaseUrl(resolveOpenDomain(brand))}
+	if transport != nil {
+		options = append(options, lark.WithHttpClient(&http.Client{Transport: transport, Timeout: 30 * time.Second}))
+	}
+	return lark.NewClient(appID, appSecret, options...), nil
 }
 
 type larkClientCache struct {
@@ -266,14 +272,14 @@ type larkClientCache struct {
 	secret string
 }
 
-func (c *larkClientCache) Get(configFn ConfigProvider, brand string) (*lark.Client, error) {
+func (c *larkClientCache) Get(configFn ConfigProvider, brand string, transport http.RoundTripper) (*lark.Client, error) {
 	appID, appSecret := configFn()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.client != nil && c.id == appID && c.secret == appSecret {
 		return c.client, nil
 	}
-	client, err := newLarkClient(appID, appSecret, brand)
+	client, err := newLarkClient(appID, appSecret, brand, transport)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +297,10 @@ func resolveOpenDomain(brand string) string {
 }
 
 func (l *Listener) newOpenClient() (*lark.Client, error) {
-	return l.openClient.Get(l.configProvider, l.brand)
+	if l.transport == nil {
+		return l.openClient.Get(l.configProvider, l.brand, nil)
+	}
+	return l.openClient.Get(l.configProvider, l.brand, l.transport)
 }
 
 func parseLarkMillis(raw string) time.Time {

@@ -1,10 +1,15 @@
 package lark
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
+	"net/http"
+	"net/url"
 	"reflect"
 	"strconv"
 	"sync"
@@ -41,7 +46,7 @@ const (
 // writeMessage methods via go:linkname: the SDK still owns endpoint discovery,
 // frame decoding and event dispatch, but Sophia owns cancellation, ping and
 // reconnect backoff.
-func (l *Listener) startWebSocket(ctx context.Context) error {
+func (l *Listener) startWebSocket(ctx context.Context, appID, appSecret string) error {
 	if l.client == nil {
 		return fmt.Errorf("lark websocket client not initialized")
 	}
@@ -52,7 +57,7 @@ func (l *Listener) startWebSocket(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := larkWSConnect(l.client, ctx)
+		err := l.connectWebSocket(ctx, appID, appSecret)
 		if err != nil {
 			if _, ok := err.(*larkws.ClientError); ok {
 				return err
@@ -88,6 +93,82 @@ func (l *Listener) startWebSocket(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// The SDK hard-codes the global HTTP client and global WebSocket dialer.
+// Establish the connection with the integration's transport and hand it to
+// the SDK for frame handling, event dispatch and connection teardown.
+func (l *Listener) connectWebSocket(ctx context.Context, appID, appSecret string) error {
+	if l.transport == nil {
+		return larkWSConnect(l.client, ctx)
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	body, err := json.Marshal(map[string]string{"AppID": appID, "AppSecret": appSecret})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(dialCtx, http.MethodPost,
+		resolveOpenDomain(l.brand)+larkws.GenEndpointUri, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("locale", "zh")
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Transport: l.transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return larkws.NewServerError(resp.StatusCode, resp.Status)
+	}
+	var endpoint larkws.EndpointResp
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&endpoint); err != nil {
+		return fmt.Errorf("decode Lark WebSocket endpoint: %w", err)
+	}
+	switch endpoint.Code {
+	case larkws.OK:
+	case larkws.SystemBusy, larkws.InternalError:
+		return larkws.NewServerError(endpoint.Code, endpoint.Msg)
+	default:
+		return larkws.NewClientError(endpoint.Code, endpoint.Msg)
+	}
+	if endpoint.Data == nil {
+		return fmt.Errorf("Lark WebSocket endpoint is missing")
+	}
+	target, err := url.Parse(endpoint.Data.Url)
+	if err != nil || target.Scheme != "wss" || target.Hostname() == "" || target.User != nil {
+		return fmt.Errorf("Lark returned an invalid WebSocket endpoint")
+	}
+	dialer := *ws.DefaultDialer
+	dialer.Proxy = l.transport.Proxy
+	conn, handshake, err := dialer.DialContext(dialCtx, target.String(), nil)
+	if err != nil {
+		if handshake != nil {
+			defer handshake.Body.Close()
+			return larkWSHandshakeError(handshake)
+		}
+		// The negotiated URL includes authentication material.
+		return fmt.Errorf("Lark WebSocket connection failed: %s", redactSensitiveParams(err.Error()))
+	}
+	mu := larkWSMutex(l.client)
+	mu.Lock()
+	value := reflect.ValueOf(l.client).Elem()
+	forceExported(value.FieldByName("conn")).Set(reflect.ValueOf(conn))
+	forceExported(value.FieldByName("connUrl")).Set(reflect.ValueOf(target))
+	forceExported(value.FieldByName("connID")).SetString(target.Query().Get(larkws.DeviceID))
+	forceExported(value.FieldByName("serviceID")).SetString(target.Query().Get(larkws.ServiceID))
+	if config := endpoint.Data.ClientConfig; config != nil {
+		forceExported(value.FieldByName("pingInterval")).SetInt(int64(time.Duration(config.PingInterval) * time.Second))
+	}
+	mu.Unlock()
+	logger.Infof(ctx, "[lark] connected to WebSocket host %s", target.Hostname())
+	go larkWSReceiveMessages(l.client, ctx)
+	return nil
 }
 
 // retryBackoff computes an exponential backoff duration with jitter:
@@ -214,3 +295,9 @@ func larkWSDisconnect(client *larkws.Client, ctx context.Context)
 
 //go:linkname larkWSWriteMessage github.com/larksuite/oapi-sdk-go/v3/ws.(*Client).writeMessage
 func larkWSWriteMessage(client *larkws.Client, messageType int, data []byte) error
+
+//go:linkname larkWSReceiveMessages github.com/larksuite/oapi-sdk-go/v3/ws.(*Client).receiveMessageLoop
+func larkWSReceiveMessages(client *larkws.Client, ctx context.Context)
+
+//go:linkname larkWSHandshakeError github.com/larksuite/oapi-sdk-go/v3/ws.parseErr
+func larkWSHandshakeError(resp *http.Response) error

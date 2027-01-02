@@ -101,7 +101,7 @@ func (s *Service) savedUsageClient(accountID, revision string) (*usage.CodexClie
 	if err != nil {
 		return nil, err
 	}
-	return subscriptionUsageClient(account.Auth, env)
+	return subscriptionUsageClient(account.Auth, s.routeEnv(model.ProxyUsage, env))
 }
 
 func (s *Service) RedeemReset(ctx context.Context, request model.CodexAccountResetRequest) (model.CodexAccountResetResponse, error) {
@@ -167,7 +167,7 @@ func (s *Service) currentUsageClient(liveRevision string) (*usage.CodexClient, e
 	if files.Auth == nil {
 		return nil, fmt.Errorf("%w: no current Codex login", ErrConflict)
 	}
-	return subscriptionUsageClient(*files.Auth, env)
+	return subscriptionUsageClient(*files.Auth, s.routeEnv(model.ProxyUsage, env))
 }
 
 func subscriptionUsageClient(raw string, env map[string]string) (*usage.CodexClient, error) {

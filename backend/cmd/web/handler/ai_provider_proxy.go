@@ -13,11 +13,97 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/fanlv/sophia/backend/pkg/daemon"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
+	"github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/aiproviderproxy"
 	"github.com/fanlv/sophia/backend/services/environments"
 	"github.com/fanlv/sophia/backend/types/model"
 )
+
+func (h *Handler) AIProviderProxyRouting(ctx context.Context, c *app.RequestContext) {
+	environmentID := model.ExecutionEnvironmentID(c.Param("id"))
+	provider := strings.TrimSpace(c.Query("provider"))
+	remote := environmentID != model.LocalEnvironmentID
+	if remote && !h.requireEnvironment(c, environmentID, environments.ProviderManage) {
+		return
+	}
+	saving := string(c.Method()) == http.MethodPut
+	var input model.ProxyRoutingRequest
+	if saving {
+		if err := c.BindJSON(&input); err != nil {
+			httputil.BadRequest(c, "invalid proxy routing request: "+err.Error())
+			return
+		}
+		if provider != "" && input.Purpose == model.ProxyModel {
+			release, err := h.beginProviderChange(ctx, environmentID, provider, false)
+			if err != nil {
+				httputil.Conflict(c, err.Error())
+				return
+			}
+			defer release()
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	if remote {
+		req := daemon.Request{Operation: daemon.OpProviderProxy, Query: "routing", Provider: provider}
+		if saving {
+			req.Query = "save-routing"
+			req.Data, _ = json.Marshal(input)
+		}
+		var routes []model.ProxyRoute
+		if err := h.environments.Call(ctx, environmentID, req, &routes); err != nil {
+			httputil.MapError(c, err, append(slices.Clone(environmentErrors),
+				httputil.ErrorMapping{Err: daemon.ErrFileConflict, Status: http.StatusConflict}))
+			return
+		}
+		if saving && input.Purpose == model.ProxyModel {
+			h.acpAIProviderService.DeleteByAIProviderIdentifiersInEnvironment(environmentID, probe.ACPAIProviderEnvLookupKeys(provider))
+		}
+		c.JSON(http.StatusOK, routes)
+		return
+	}
+	if provider != "" {
+		_, found, err := h.aiProviderCatalog.ResolveBinding(ctx, provider, "")
+		if err != nil {
+			httputil.InternalError(c, err.Error())
+			return
+		}
+		if !found {
+			httputil.NotFound(c, "AI provider does not exist")
+			return
+		}
+	}
+	if saving {
+		changed, err := h.aiProviderProxy.SetRoute(provider, true, input)
+		if err != nil {
+			httputil.BadRequest(c, err.Error())
+			return
+		}
+		if changed {
+			switch input.Purpose {
+			case model.ProxyModel:
+				h.acpAIProviderService.DeleteByAIProviderIdentifiers(probe.ACPAIProviderEnvLookupKeys(provider))
+				h.acpProbeCache.InvalidateAIProvider(provider)
+			case model.ProxyRelease:
+				h.aiProviderVersions.Invalidate()
+			case model.ProxyLark:
+				if h.larkManager != nil {
+					h.larkManager.Reconnect()
+				}
+			}
+		}
+	}
+	var inherited func(model.ProxyPurpose) map[string]string
+	if provider != "" {
+		inherited = func(purpose model.ProxyPurpose) map[string]string {
+			if purpose == model.ProxyRelease {
+				return install.ReleaseEnv(h.settingsService.GetACPEnvVars, h.aiProviderProxy.Summary)(provider)
+			}
+			return h.settingsService.GetACPEnvVars(provider)
+		}
+	}
+	c.JSON(http.StatusOK, h.aiProviderProxy.Routing(provider, true, inherited))
+}
 
 func (h *Handler) AIProviderProxyStatus(_ context.Context, c *app.RequestContext) {
 	status := h.aiProviderProxy.Status()

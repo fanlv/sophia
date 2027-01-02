@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 
 	"github.com/fanlv/sophia/backend/pkg/messaging"
@@ -13,8 +14,9 @@ import (
 )
 
 type Replier struct {
-	configFn ConfigProvider
-	brand    string
+	configFn  ConfigProvider
+	brand     string
+	transport http.RoundTripper
 
 	// Cache the SDK client so we reuse the SDK's internal tenant_access_token
 	// cache across calls. Rebuilding lark.Client on every SendText/ReplyText
@@ -24,8 +26,12 @@ type Replier struct {
 
 var _ messaging.Replier = (*Replier)(nil)
 
-func NewReplier(configFn ConfigProvider) *Replier {
-	return &Replier{configFn: configFn, brand: os.Getenv(envBrand)}
+func NewReplier(configFn ConfigProvider, transports ...http.RoundTripper) *Replier {
+	r := &Replier{configFn: configFn, brand: os.Getenv(envBrand)}
+	if len(transports) > 0 {
+		r.transport = transports[0]
+	}
+	return r
 }
 
 func (r *Replier) SendText(ctx context.Context, chatID, content string) error {
@@ -86,7 +92,7 @@ func (r *Replier) ReplyText(ctx context.Context, messageID, content string) erro
 }
 
 func (r *Replier) newClient() (*lark.Client, error) {
-	return r.client.Get(r.configFn, r.brand)
+	return r.client.Get(r.configFn, r.brand, r.transport)
 }
 
 type postContent struct {

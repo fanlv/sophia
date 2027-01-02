@@ -84,6 +84,8 @@ struct AIProviderProxySettingsView: View {
             LazyVStack(spacing: 12) {
                 if let status {
                     coreCard(status)
+                    ProxyRoutingSettingsView(environmentID: environmentID,
+                                             statusKey: status.status.rawValue + (status.address ?? ""))
                     if !busy, let operation { operationProgress(operation) }
                     subscriptionsCard(status)
                     ForEach(status.subscriptions) { subscription in
@@ -566,12 +568,158 @@ struct AIProviderProxySettingsView: View {
 }
 
 @MainActor
+private struct ProxyRoutingSettingsView: View {
+    let environmentID: String?
+    let statusKey: String
+    @EnvironmentObject private var model: AppModel
+    @State private var catalog: [AIProviderCatalogItem]?
+    @State private var provider = ""
+    @State private var catalogFailure: String?
+    @State private var refresh = 0
+
+    var body: some View {
+        if model.can("ai-provider.read") {
+            AIProviderSettingsCard("出网设置", systemImage: "network") {
+                if let catalog, !catalog.isEmpty {
+                    Picker("AI 提供商", selection: $provider) {
+                        ForEach(catalog) { item in
+                            Text(item.displayName).tag(item.aiProviderId)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("proxy-route-provider")
+                } else if let catalogFailure {
+                    AIProviderSettingsLoadFailure(detail: catalogFailure) { Task { await loadCatalog() } }
+                } else if catalog == nil {
+                    AIProviderSettingsLoadingView(title: "正在加载代理设置…")
+                }
+            }
+            .task(id: model.currentConnectionGeneration) { await loadCatalog() }
+
+            if !provider.isEmpty {
+                if model.can("config.read") {
+                    AIProviderProxyBindingView(aiProviderID: provider, canWrite: model.can("config.write"),
+                                               environmentID: environmentID, title: "提供商默认代理") {
+                        refresh += 1
+                    }
+                    .id(provider)
+                }
+                ProxyRouteRows(title: "出网设置", environmentID: environmentID, provider: provider,
+                               refreshKey: "\(statusKey)/\(refresh)")
+                    .id(provider)
+            }
+        }
+        ProxyRouteRows(title: environmentID == nil || environmentID == "local" ? "通知和脚本" : "脚本默认设置",
+                       environmentID: environmentID, provider: nil, refreshKey: statusKey)
+    }
+
+    private func loadCatalog() async {
+        let generation = model.currentConnectionGeneration
+        do {
+            let client = try model.apiClient().forAIProviderSettings(in: environmentID)
+            let response = try await client.aiProviderCatalogItems()
+            guard !Task.isCancelled, generation == model.currentConnectionGeneration else { return }
+            let items = (response.aiProviders ?? []).filter { $0.lifecycle != "deleted" }
+            catalog = items
+            if !items.contains(where: { $0.aiProviderId == provider }) {
+                provider = (items.first(where: { $0.installed }) ?? items.first)?.aiProviderId ?? ""
+            }
+            catalogFailure = nil
+        } catch {
+            guard !Task.isCancelled, generation == model.currentConnectionGeneration else { return }
+            catalogFailure = (error as? APIError)?.detail ?? String(describing: error)
+        }
+    }
+}
+
+@MainActor
+private struct ProxyRouteRows: View {
+    let title: String
+    let environmentID: String?
+    let provider: String?
+    let refreshKey: String
+    @EnvironmentObject private var model: AppModel
+    @State private var routes: [ProxyRoute]?
+    @State private var failure: String?
+    @State private var saving = false
+    @State private var revision = 0
+
+    var body: some View {
+        AIProviderSettingsCard(title) {
+            if let routes {
+                ForEach(routes) { route in
+                    if route.id != routes.first?.id { aiProviderSettingsDivider() }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(route.title.localizedForApp, selection: Binding(
+                            get: { route.mode },
+                            set: { save(route, mode: $0) }
+                        )) {
+                            ForEach(ProxyRouteMode.allCases, id: \.self) { mode in
+                                Text(mode.label.localizedForApp).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(saving)
+                        .accessibilityIdentifier("proxy-route-\(route.purpose)")
+                        aiProviderSettingsHint(AppLanguage.localizedFormat("当前使用 %@", route.effectiveLabel.localizedForApp))
+                        if let error = route.error { proxyError(error, model: model) }
+                    }
+                }
+            } else if failure == nil {
+                AIProviderSettingsLoadingView(title: "正在加载代理设置…")
+            }
+            if let failure {
+                AIProviderSettingsLoadFailure(detail: failure) { Task { await load() } }
+            }
+        }
+        .task(id: "\(model.currentConnectionGeneration)/\(refreshKey)") { await load() }
+    }
+
+    private func load() async {
+        guard !saving else { return }
+        let generation = model.currentConnectionGeneration
+        let version = revision
+        do {
+            let next = try await model.apiClient().proxyRoutes(environmentID: environmentID, provider: provider)
+            guard !Task.isCancelled, version == revision, generation == model.currentConnectionGeneration else { return }
+            routes = next
+            failure = nil
+        } catch {
+            guard !Task.isCancelled, version == revision, generation == model.currentConnectionGeneration else { return }
+            failure = (error as? APIError)?.detail ?? String(describing: error)
+        }
+    }
+
+    private func save(_ route: ProxyRoute, mode: ProxyRouteMode) {
+        guard !saving, route.mode != mode else { return }
+        revision += 1
+        saving = true
+        let generation = model.currentConnectionGeneration
+        Task {
+            defer { saving = false }
+            do {
+                let next = try await model.apiClient().saveProxyRoute(.init(purpose: route.purpose, mode: mode),
+                                                                     environmentID: environmentID, provider: provider)
+                guard !Task.isCancelled, generation == model.currentConnectionGeneration else { return }
+                routes = next
+                failure = nil
+            } catch {
+                guard !Task.isCancelled, generation == model.currentConnectionGeneration else { return }
+                model.present(error)
+            }
+        }
+    }
+}
+
+@MainActor
 struct AIProviderProxyBindingView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     let aiProviderID: String
     let canWrite: Bool
     let environmentID: String?
+    var title = "Sophia 代理"
+    var onChanged: (() -> Void)? = nil
     @State private var binding: AIProviderProxyBindingStatus?
     @State private var saving = false
     @State private var failure: String?
@@ -581,7 +729,7 @@ struct AIProviderProxyBindingView: View {
         let state = binding?.status ?? (failure == nil ? nil : AIProviderProxyState.error)
         AIProviderSettingsCard {
             proxyHeader(
-                proxyHeading("Sophia 代理", systemImage: "network", status: state?.label ?? "正在加载代理设置…",
+                proxyHeading(title, systemImage: "network", status: state?.label ?? "正在加载代理设置…",
                              color: state?.color ?? SophiaTheme.secondaryText, version: nil),
                 action: bindingAction
             ) { EmptyView() }
@@ -648,6 +796,7 @@ struct AIProviderProxyBindingView: View {
                 binding = next
                 warning = result.warning
                 failure = nil
+                onChanged?()
             } catch {
                 if !Task.isCancelled, connection == model.currentConnectionGeneration { model.present(error) }
             }

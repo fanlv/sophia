@@ -15,12 +15,15 @@ import (
 
 	"github.com/fanlv/sophia/backend/pkg/executil"
 	"github.com/fanlv/sophia/backend/pkg/shellhook"
+	"github.com/fanlv/sophia/backend/types/model"
 	"github.com/gorilla/websocket"
 )
 
 type ShellInput struct {
-	Script string
-	Env    []string
+	Script    string
+	Env       []string
+	ProxyMode model.ProxyMode   `json:"proxyMode,omitempty"`
+	ProxyEnv  map[string]string `json:"-"`
 }
 
 type ShellResult struct {
@@ -72,6 +75,9 @@ func RunShell(ctx context.Context, workdir, tempDir string, input ShellInput, li
 	executil.ConfigureProcessTreeCancellation(cmd)
 	cmd.Dir = workdir
 	cmd.Env = append(os.Environ(), input.Env...)
+	if input.ProxyEnv != nil {
+		cmd.Env = executil.WithProxyEnvironment(cmd.Env, input.ProxyEnv)
+	}
 	cmd.Env = append(cmd.Env, "SOPHIA_CONTROL="+controlPath, "QUARTET_CONTROL="+controlPath)
 	cmd.WaitDelay = 3 * time.Second
 	var stdout, stderr shellOutput
@@ -133,9 +139,12 @@ func (r Runner) runScript(ctx context.Context, req Request, conn *websocket.Conn
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	switch req.Operation {
-	case OpShell:
+	case OpShell, OpShellWithProxy:
 		var input ShellInput
 		if err := json.Unmarshal(req.Data, &input); err != nil {
+			return WriteReply(conn, nil, err)
+		}
+		if input.ProxyEnv, err = r.scriptProxyEnv(model.ProxyShell, input.ProxyMode); err != nil {
 			return WriteReply(conn, nil, err)
 		}
 		if err := startCommand(conn, cancel); err != nil {
@@ -145,9 +154,12 @@ func (r Runner) runScript(ctx context.Context, req Request, conn *websocket.Conn
 		input.Env = append(input.Env, r.businessEnvironment()...)
 		value, err := RunShell(ctx, dir, tempDir, input, outputLimit)
 		return WriteReply(conn, value, err)
-	case OpHook:
+	case OpHook, OpHookWithProxy:
 		var input shellhook.Request
 		if err := json.Unmarshal(req.Data, &input); err != nil {
+			return WriteReply(conn, nil, err)
+		}
+		if input.ProxyEnv, err = r.scriptProxyEnv(model.ProxyHook, input.ProxyMode); err != nil {
 			return WriteReply(conn, nil, err)
 		}
 		if err := startCommand(conn, cancel); err != nil {
@@ -165,6 +177,16 @@ func (r Runner) runScript(ctx context.Context, req Request, conn *websocket.Conn
 	default:
 		return WriteReply(conn, nil, fmt.Errorf("unknown script operation %q", req.Operation))
 	}
+}
+
+func (r Runner) scriptProxyEnv(purpose model.ProxyPurpose, mode model.ProxyMode) (map[string]string, error) {
+	if r.providersState != nil && r.providersState.proxy != nil {
+		return r.providersState.proxy.ScriptEnv(purpose, mode)
+	}
+	if mode == "" || mode == model.ProxyInherit {
+		return nil, nil
+	}
+	return nil, fmt.Errorf("script proxy routing is unavailable")
 }
 
 func startCommand(conn *websocket.Conn, cancel context.CancelFunc) error {

@@ -101,6 +101,7 @@ struct UsageIndicator: View {
                 }
             }
             .frame(minWidth: 44, minHeight: 44, alignment: style == .account ? .leading : .center)
+            .frame(maxWidth: style == .account && kind == .spending ? .infinity : nil, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -153,7 +154,7 @@ struct UsageIndicator: View {
             }
             if let caption {
                 Text(caption)
-                    .fontWeight(style == .composer ? .semibold : .regular)
+                    .fontWeight(.semibold)
                     .monospacedDigit()
                     .foregroundStyle(style == .composer && used >= 80 ? fillColor : SophiaTheme.primaryText)
             }
@@ -164,10 +165,8 @@ struct UsageIndicator: View {
     }
 
     private var spending: some View {
-        let amounts = HStack(spacing: 5) {
-            if !label.isEmpty { Text(label).foregroundStyle(SophiaTheme.secondaryText) }
-            if let caption { Text(caption).fontWeight(.semibold) }
-        }
+        let name = Text(label).foregroundStyle(SophiaTheme.secondaryText)
+        let amount = caption.map { Text($0).fontWeight(.semibold) }
         let progress = HStack(spacing: 4) {
             if let percent {
                 UsageRing(percent: percent, color: fillColor, diameter: 18) { EmptyView() }
@@ -175,14 +174,38 @@ struct UsageIndicator: View {
                     .foregroundStyle(used >= 80 ? fillColor : SophiaTheme.primaryText)
             }
         }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 7) {
-                amounts
-                progress
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                amounts
-                progress
+        return Group {
+            if style == .account {
+                let figures = HStack(spacing: 5) {
+                    amount
+                    if percent != nil { progress }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        name
+                        Spacer(minLength: 0)
+                        figures
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name
+                        figures
+                    }
+                }
+            } else {
+                let amounts = HStack(spacing: 5) {
+                    if !label.isEmpty { name }
+                    amount
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 7) {
+                        amounts
+                        progress
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        amounts
+                        progress
+                    }
+                }
             }
         }
         .font(style == .composer ? .chat(.detail) : .sophia(.compact))
@@ -241,17 +264,19 @@ struct CodexUsageIndicators: View {
 
     var body: some View {
         if style == .account {
-            VStack(alignment: .leading, spacing: 4) {
-                if usage.primaryWindow != nil || usage.secondaryWindow != nil {
-                    WrappingHStack(spacing: 18, rowSpacing: 4) {
-                        windows
-                    }
-                }
+            VStack(alignment: .leading, spacing: 2) {
                 if let spend = usage.spendLimit { spendIndicator(spend) }
                 if usage.showsResetCredits {
-                    resetCreditIndicator.frame(maxWidth: .infinity, alignment: .trailing)
+                    WrappingHStack(spacing: 12, rowSpacing: 4, rowAlignment: .center, distributeEvenly: true) {
+                        windows
+                        resetCreditIndicator
+                    }
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(SophiaTheme.fieldFill, in: .rect(cornerRadius: 10))
         } else {
             windows
             if let spend = usage.spendLimit { spendIndicator(spend) }
@@ -324,7 +349,7 @@ struct CodexUsageIndicators: View {
         let remaining = style == .account ? display.remainingLine : nil
         let unavailable = used == nil && display.summary == nil && remaining == nil ? "暂未提供用量".localized(in: locale) : nil
         let footnote = style == .account ? [remaining, display.resetLine].compactMap { $0 }.joined(separator: " · ") : ""
-        let label = spend.reached == true ? display.title : ""
+        let label = style == .account || spend.reached == true ? display.title : ""
         let caption = display.summary ?? unavailable
         let value = [used, caption].compactMap { $0 }.joined(separator: " · ")
         return UsageIndicator(

@@ -248,6 +248,9 @@ func (v *validator) validateNodeConfigs() {
 		if n.Config.TimeoutSeconds != nil && *n.Config.TimeoutSeconds < 0 {
 			v.nodeErr(n.ID, fmt.Sprintf("node timeout must be >= 0 (0 = unlimited), got %d", *n.Config.TimeoutSeconds))
 		}
+		if !n.Config.ShellProxyMode.Valid() || !n.Config.HookProxyMode.Valid() {
+			v.nodeErr(n.ID, "script proxy mode must be inherit, sophia, or direct")
+		}
 	}
 }
 

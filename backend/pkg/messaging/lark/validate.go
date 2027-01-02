@@ -13,7 +13,7 @@ import (
 
 var validateHTTPClient = &http.Client{Timeout: 15 * time.Second}
 
-func ValidateCredentials(ctx context.Context, appID, appSecret string) error {
+func ValidateCredentials(ctx context.Context, appID, appSecret string, transport http.RoundTripper) error {
 	brand := os.Getenv(envBrand)
 	url := resolveOpenDomain(brand) + "/open-apis/auth/v3/tenant_access_token/internal/"
 	body, err := json.Marshal(map[string]string{
@@ -33,7 +33,11 @@ func ValidateCredentials(ctx context.Context, appID, appSecret string) error {
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
-	resp, err := validateHTTPClient.Do(req)
+	client := validateHTTPClient
+	if transport != nil {
+		client = &http.Client{Transport: transport, Timeout: validateHTTPClient.Timeout}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}

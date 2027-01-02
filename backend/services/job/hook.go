@@ -143,10 +143,10 @@ func (s *serviceImpl) fireEndHook(ctx context.Context, job *model.Job, round int
 	}
 	logCtx := context.WithoutCancel(ctx)
 	safe.Go(logCtx, func() {
-		if environmentID == model.LocalEnvironmentID {
-			shellhook.Run(logCtx, req)
-		} else if policy.Run != nil {
+		if policy.Run != nil {
 			policy.Run(logCtx, environmentID, req)
+		} else if environmentID == model.LocalEnvironmentID {
+			shellhook.Run(logCtx, req)
 		}
 	})
 }

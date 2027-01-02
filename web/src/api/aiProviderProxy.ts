@@ -1,5 +1,23 @@
 import { readAPIResponse } from './response';
-import { aiProviderEnvironmentPath } from './executionEnvironments';
+import { aiProviderEnvironmentPath, aiProviderSettingsPath } from './executionEnvironments';
+
+export const proxyModes = ['inherit', 'sophia', 'direct'] as const;
+export type ProxyMode = typeof proxyModes[number];
+export type ProxyPurpose = 'model' | 'login' | 'usage' | 'release' | 'apns' | 'lark' | 'wechat' | 'shell' | 'hook';
+
+export interface ProxyRoute {
+  purpose: ProxyPurpose;
+  mode: ProxyMode;
+  effective: 'sophia' | 'direct' | 'environment';
+  error?: string;
+}
+
+interface ProxyCatalogItem {
+  ai_provider_id: string;
+  display_name: string;
+  lifecycle: string;
+  installed: boolean;
+}
 
 export interface AIProviderProxySummary {
   status: 'uninstalled' | 'disabled' | 'starting' | 'ready' | 'maintenance' | 'error';
@@ -57,9 +75,31 @@ export interface ProxyAction {
   node_id?: string;
 }
 
-const systemProxyPath = (id?: string) => id ? `/api/v1/execution-environments/${encodeURIComponent(id)}/proxy` : '/api/v1/system/ai-provider-proxy';
+const systemProxyPath = (id?: string) => id && id !== 'local'
+  ? `/api/v1/execution-environments/${encodeURIComponent(id)}/proxy` : '/api/v1/system/ai-provider-proxy';
 const bindingPath = (aiProviderID: string, environmentId?: string) =>
   aiProviderEnvironmentPath(`/${encodeURIComponent(aiProviderID)}/proxy`, environmentId);
+
+function routingPath(environmentId?: string, provider?: string) {
+  const query = provider ? `?provider=${encodeURIComponent(provider)}` : '';
+  return systemProxyPath(environmentId) + '/routing' + query;
+}
+
+export async function fetchProxyCatalog(signal: AbortSignal, environmentId?: string) {
+  const response = await fetch(aiProviderSettingsPath('/api/v1/ai-provider/catalog', environmentId), { signal });
+  const catalog = await readAPIResponse<{ aiProviders: ProxyCatalogItem[] }>(response);
+  return catalog.aiProviders.filter(provider => provider.lifecycle !== 'deleted');
+}
+
+export async function fetchProxyRoutes(signal: AbortSignal, environmentId?: string, provider?: string) {
+  return readAPIResponse<ProxyRoute[]>(await fetch(routingPath(environmentId, provider), { signal, cache: 'no-store' }));
+}
+
+export async function saveProxyRoute(purpose: ProxyPurpose, mode: ProxyMode, signal: AbortSignal, environmentId?: string, provider?: string) {
+  return readAPIResponse<ProxyRoute[]>(await fetch(routingPath(environmentId, provider), {
+    method: 'PUT', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, mode }),
+  }));
+}
 
 export async function fetchAIProviderProxy(signal: AbortSignal, environmentId?: string) {
   return readAPIResponse<AIProviderProxyStatus>(await fetch(systemProxyPath(environmentId), { signal, cache: 'no-cache' }));

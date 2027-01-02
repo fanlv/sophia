@@ -1,11 +1,25 @@
 package httputil
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
 	"golang.org/x/net/http/httpproxy"
 )
+
+const UnavailableProxyAddress = "http://127.0.0.1:0"
+
+func IsUnavailableProxy(address string) bool {
+	return address == UnavailableProxyAddress
+}
+
+func ValidateProxyAddress(address string) error {
+	if IsUnavailableProxy(address) {
+		return errors.New("Sophia proxy is unavailable in this execution environment")
+	}
+	return nil
+}
 
 // AIProviderProxyConfig resolves the standard AI Provider variables for requests made by
 // the backend and for commands that perform their own network requests.
@@ -42,7 +56,11 @@ func (config AIProviderProxyConfig) ProxyFunc() func(*http.Request) (*url.URL, e
 		HTTPProxy: config.HTTP, HTTPSProxy: config.HTTPS, NoProxy: config.Bypass,
 	}).ProxyFunc()
 	return func(request *http.Request) (*url.URL, error) {
-		return rules(request.URL)
+		proxy, err := rules(request.URL)
+		if err == nil && proxy != nil {
+			err = ValidateProxyAddress(proxy.String())
+		}
+		return proxy, err
 	}
 }
 

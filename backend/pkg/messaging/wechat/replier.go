@@ -3,6 +3,7 @@ package wechat
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -44,6 +45,7 @@ type msgMeta struct {
 // the handler.
 type Replier struct {
 	credsProvider CredentialsProvider
+	transport     http.RoundTripper
 
 	clientsMu sync.RWMutex
 	clients   map[string]*ilink.Client // ilink_bot_id → client
@@ -74,11 +76,14 @@ var _ messaging.MediaReplier = (*Replier)(nil)
 // credentials without re-constructing the Replier. The persisted user-token
 // map (see token_store.go) is loaded eagerly so proactive SendText calls
 // keep working across restarts.
-func NewReplier(credsProvider CredentialsProvider) *Replier {
+func NewReplier(credsProvider CredentialsProvider, transports ...http.RoundTripper) *Replier {
 	r := &Replier{
 		credsProvider: credsProvider,
 		clients:       make(map[string]*ilink.Client),
 		done:          make(chan struct{}),
+	}
+	if len(transports) > 0 {
+		r.transport = transports[0]
 	}
 	r.ensureUserTokenBot(primaryBotID(credsProvider()))
 	return r
@@ -279,7 +284,7 @@ func (r *Replier) clientFor(botID string) (*ilink.Client, error) {
 	if existing, ok := r.clients[botID]; ok {
 		return existing, nil
 	}
-	client := ilink.NewClient(matched)
+	client := ilink.NewClient(matched, r.transport)
 	r.clients[botID] = client
 	return client, nil
 }
@@ -301,7 +306,7 @@ func (r *Replier) primaryClient() (*ilink.Client, error) {
 	if existing, ok := r.clients[c.ILinkBotID]; ok {
 		return existing, nil
 	}
-	client := ilink.NewClient(c)
+	client := ilink.NewClient(c, r.transport)
 	r.clients[c.ILinkBotID] = client
 	return client, nil
 }

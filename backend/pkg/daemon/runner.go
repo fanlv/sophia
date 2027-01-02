@@ -55,12 +55,12 @@ func (r Runner) Serve(ctx context.Context, req Request, conn *websocket.Conn) er
 	case OpResolveWorkdir:
 		dir, err := r.resolveWorkdir(req)
 		return WriteReply(conn, dir, err)
-	case OpShell, OpHook:
+	case OpShell, OpHook, OpShellWithProxy, OpHookWithProxy:
 		return r.runScript(ctx, req, conn)
 	case OpProviders:
 		return WriteReply(conn, r.providers(ctx, req.Query == "capabilities"), nil)
 	case OpProviderProxy:
-		return r.manageProxy(req, conn)
+		return r.manageProxy(ctx, req, conn)
 	case OpProviderAccount:
 		return r.providerAccount(ctx, req, conn)
 	case OpProviderSettings:

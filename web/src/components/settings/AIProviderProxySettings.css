@@ -102,6 +102,34 @@
   border-top: 1px solid var(--border);
 }
 
+.ai-provider-proxy-provider,
+.ai-provider-proxy-route label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem);
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-provider-proxy-routes {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-provider-proxy-route {
+  min-width: 0;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-provider-proxy-route:last-child {
+  border-bottom: 0;
+}
+
+.ai-provider-proxy-route select,
+.ai-provider-proxy-provider select {
+  min-width: 0;
+}
+
 .ai-provider-proxy-facts {
   color: var(--fg);
   font-size: var(--text-control);

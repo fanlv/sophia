@@ -88,18 +88,22 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 		return Runner{}, err
 	}
 	state.proxy = aiproviderproxy.NewAt(ctx, filepath.Join(stateDir, "proxy"))
+	state.accounts.SetProxyRouting(state.proxy.ApplyProviderRoute)
 	// Match the local installer. Keep configured proxies, but leave saved
 	// account credentials out of downloaded install and upgrade scripts.
-	state.probe = probe.NewMemoryCacheService(aiproviderinstall.ReleaseEnv(state.environment, state.proxy.Summary))
-	state.versions = versioncheck.NewService(state.catalog, aiproviderinstall.ReleaseEnv(state.GetACPEnvVars, state.proxy.Summary))
+	state.probe = probe.NewMemoryCacheService(state.proxy.ProviderEnv(model.ProxyRelease,
+		aiproviderinstall.ReleaseEnv(state.environment, state.proxy.Summary)))
+	state.versions = versioncheck.NewService(state.catalog, state.proxy.ProviderEnv(model.ProxyRelease,
+		aiproviderinstall.ReleaseEnv(state.GetACPEnvVars, state.proxy.Summary)))
 	state.auth = authentication.NewService(ctx, state.catalog, state, state.probe, func(id string) (func(), bool) {
 		_, release, err := acp.TrackRuntimeOperation(ctx, id)
 		return release, err == nil
-	})
+	}, state.proxy.ProviderEnv(model.ProxyLogin, state.GetACPEnvVars))
 	state.codex, err = codexaccounts.NewService(codexaccounts.Options{
 		Root:           ctx,
 		RepositoryFile: filepath.Join(stateDir, "codex-accounts.json"),
 		Environment:    func() map[string]string { return state.accounts.Environment("codex") },
+		ProxyRoute:     state.proxy.ApplyProviderRoute,
 		Acquire: func(ctx context.Context, force bool) (func(), error) {
 			return state.beginMaintenance(ctx, "codex", force)
 		},
@@ -114,9 +118,9 @@ func NewRunner(ctx context.Context, stateDir string) (Runner, error) {
 	if err := state.codex.Initialize(ctx); err != nil {
 		return Runner{}, fmt.Errorf("recover local Codex account: %w", err)
 	}
-	state.usage = usage.NewService(state.GetACPEnvVars, state.catalog)
+	state.usage = usage.NewService(state.proxy.ProviderEnv(model.ProxyUsage, state.GetACPEnvVars), state.catalog)
 	acp.SetEnvProvider(func(id string) []acp.EnvVar {
-		return providerProcessEnv(id, state.GetACPEnvVars(id))
+		return providerProcessEnv(id, state.proxy.ApplyProviderRoute(id, model.ProxyModel, state.GetACPEnvVars(id)))
 	})
 	probe.SetEnvVersionProvider(state.GetACPEnvVersion)
 	return Runner{StateDir: stateDir, sshPort: sshPort, providersState: state, skills: skills.NewService(ctx), stats: systemstats.NewService(ctx, stateDir)}, nil
@@ -137,7 +141,7 @@ func (r Runner) effectiveEnv(id string) map[string]string {
 	if r.providersState == nil {
 		return nil
 	}
-	return r.providersState.accounts.Environment(id)
+	return r.providersState.accounts.EnvironmentFor(id, model.ProxyModel)
 }
 
 func (r Runner) providerRuntime(req Request) (acp.RuntimeDefinition, error) {

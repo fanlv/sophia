@@ -21,6 +21,7 @@ import (
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	aiproviderinstall "github.com/fanlv/sophia/backend/services/aiprovider/install"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
+	"github.com/fanlv/sophia/backend/services/aiprovider/runtimeenv"
 	"github.com/fanlv/sophia/backend/types/consts"
 	"github.com/fanlv/sophia/backend/types/model"
 )
@@ -47,14 +48,15 @@ type Service struct {
 	root     context.Context
 	catalog  *catalog.Service
 	settings Environment
+	loginEnv func(string) map[string]string
 	cache    *probe.CacheService
 	acquire  func(string) (func(), bool)
 	mu       sync.Mutex
 	attempts map[string]*attempt
 }
 
-func NewService(root context.Context, catalog *catalog.Service, settings Environment, cache *probe.CacheService, acquire func(string) (func(), bool)) *Service {
-	return &Service{root: root, catalog: catalog, settings: settings, cache: cache, acquire: acquire, attempts: make(map[string]*attempt)}
+func NewService(root context.Context, catalog *catalog.Service, settings Environment, cache *probe.CacheService, acquire func(string) (func(), bool), loginEnv func(string) map[string]string) *Service {
+	return &Service{root: root, catalog: catalog, settings: settings, cache: cache, acquire: acquire, loginEnv: loginEnv, attempts: make(map[string]*attempt)}
 }
 
 func (s *Service) binding(ctx context.Context, aiProviderID, revision string) (model.AIProviderRuntimeBinding, error) {
@@ -94,7 +96,12 @@ func (s *Service) connect(ctx context.Context, binding model.AIProviderRuntimeBi
 	if err != nil {
 		return nil, err
 	}
-	return pkgacp.NewAuthenticationConn(ctx, binding.RuntimeKey, workdir, output, link)
+	effective := (runtimeenv.Resolver{}).Effective(binding.AIProviderID, s.loginEnv(binding.AIProviderID))
+	env := make([]pkgacp.EnvVar, 0, len(effective))
+	for key, value := range effective {
+		env = append(env, pkgacp.EnvVar{Key: key, Value: value})
+	}
+	return pkgacp.NewAuthenticationConn(ctx, binding.RuntimeKey, workdir, output, link, env)
 }
 
 func (s *Service) Info(ctx context.Context, aiProviderID string) (model.AIProviderAuthResponse, error) {
@@ -154,7 +161,7 @@ func (s *Service) methods(binding model.AIProviderRuntimeBinding, advertised []p
 			}
 			args := append(append([]string(nil), binding.Definition.ACPArgs...), method.Args...)
 			view.Command = executil.ShellCommand(program, args, method.Env)
-			for key := range s.settings.GetACPEnvVars(binding.AIProviderID) {
+			for key := range s.loginEnv(binding.AIProviderID) {
 				view.Environment = append(view.Environment, key)
 			}
 			sort.Strings(view.Environment)

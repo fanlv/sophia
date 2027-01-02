@@ -1670,6 +1670,7 @@ struct GraphNodeConfigurationView: View {
         case "shell":
             GraphEditorCard("Shell", systemImage: "terminal") {
                 graphMultilineField("脚本", text: configBinding(\.script), prompt: "输入 Shell 脚本", monospaced: true)
+                scriptProxyField(\.shellProxyMode, identifier: "graph-shell-proxy-mode")
                 graphFieldDivider
                 outputFields
                 graphFieldDivider
@@ -1685,6 +1686,7 @@ struct GraphNodeConfigurationView: View {
                 timeoutField
                 graphFieldDivider
                 graphMultilineField("完成后 Hook", text: configBinding(\.hookScript), prompt: "可选 Shell 脚本", monospaced: true)
+                scriptProxyField(\.hookProxyMode, identifier: "graph-hook-proxy-mode")
             }
         case "clarify":
             sessionCard
@@ -1845,6 +1847,7 @@ struct GraphNodeConfigurationView: View {
             if config.endHookMode == "custom" {
                 graphFieldDivider
                 graphMultilineField("Hook 脚本", text: configBinding(\.hookScript), prompt: "输入 Shell 脚本", monospaced: true)
+                scriptProxyField(\.hookProxyMode, identifier: "graph-hook-proxy-mode")
             }
             graphFieldHint("结束 Hook 的输出会被忽略，失败只记录日志，不改变工作流结果。")
         }
@@ -1868,6 +1871,17 @@ struct GraphNodeConfigurationView: View {
             )
         case .endHook: configBinding(\.endHookMode, default: "default")
         }
+    }
+
+    private func scriptProxyField(_ path: WritableKeyPath<GraphNodeConfiguration, String?>, identifier: String) -> some View {
+        let mode = configBinding(path, default: ProxyRouteMode.inherit.rawValue)
+        return Picker("脚本代理", selection: mode) {
+            ForEach(ProxyRouteMode.allCases, id: \.self) { item in
+                Text(item.label.localizedForApp).tag(item.rawValue)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier(identifier)
     }
 
     private func choices(for picker: GraphNodePicker) -> [SophiaChoice] {

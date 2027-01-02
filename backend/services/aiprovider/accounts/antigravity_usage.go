@@ -23,7 +23,7 @@ func (s *Service) AntigravityUsage(ctx context.Context) (model.AIProviderAccount
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	env := s.Environment("agy")
+	env := s.EnvironmentFor("agy", model.ProxyUsage)
 	output, err := runUsageCommand(ctx, program, env, "--version")
 	if err != nil {
 		return result, fmt.Errorf("agy --version: %w", err)

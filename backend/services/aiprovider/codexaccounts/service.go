@@ -31,6 +31,7 @@ type Options struct {
 	Root           context.Context
 	RepositoryFile string
 	Environment    func() map[string]string
+	ProxyRoute     func(string, model.ProxyPurpose, map[string]string) map[string]string
 	Acquire        func(ctx context.Context, force bool) (func(), error)
 	Invalidate     func(context.Context) error
 }
@@ -98,6 +99,13 @@ func (s *Service) home() (string, map[string]string, error) {
 	}
 	home, err := typepath.CodexHome(env)
 	return home, env, err
+}
+
+func (s *Service) routeEnv(purpose model.ProxyPurpose, env map[string]string) map[string]string {
+	if s.options.ProxyRoute != nil {
+		return s.options.ProxyRoute("codex", purpose, env)
+	}
+	return env
 }
 
 func (s *Service) List(ctx context.Context) (*model.CodexAccountResponse, error) {

@@ -822,6 +822,30 @@
     "roleUsage_other": "{{count}} users currently have this role.",
     "proxy": {
       "title": "Proxy",
+      "routing": "Outbound routing",
+      "provider": "AI provider",
+      "providerDefault": "Provider default proxy",
+      "scripts": "Script defaults",
+      "integrationsAndScripts": "Notifications and scripts",
+      "scriptRoute": "Script proxy",
+      "effective": "Using {{route}}",
+      "mode": {
+        "inherit": "Inherit",
+        "sophia": "Sophia proxy",
+        "direct": "Direct",
+        "environment": "Proxy from environment"
+      },
+      "purpose": {
+        "model": "Model execution",
+        "login": "Sign-in and credential refresh",
+        "usage": "Usage and quota",
+        "release": "Install, upgrade, and check versions",
+        "apns": "APNs",
+        "lark": "Feishu / Lark",
+        "wechat": "WeChat",
+        "shell": "Workflow Shell",
+        "hook": "Notification hook"
+      },
       "binding": "Sophia proxy",
       "loading": "Loading proxy settings…",
       "install": "Install Mihomo",
@@ -1098,7 +1122,6 @@
       "empty": "No message presets yet",
       "search": "Search presets",
       "noMatches": "No matching presets",
-      "select": "Select a message preset",
       "backToList": "Back to preset list",
       "untitled": "Untitled preset",
       "actionsFor": "More actions for {{name}}",

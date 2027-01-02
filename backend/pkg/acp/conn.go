@@ -14,6 +14,7 @@ import (
 	acpsdk "github.com/caelis-labs/acp-go-sdk"
 
 	"github.com/fanlv/sophia/backend/pkg/executil"
+	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/json"
 	"github.com/fanlv/sophia/backend/pkg/logger"
 	"github.com/fanlv/sophia/backend/types/consts"
@@ -108,6 +109,7 @@ type connOptions struct {
 	noBrowser  bool
 	onOutput   func(string)
 	onAuthLink func(string, string)
+	env        []EnvVar
 }
 
 // Pid returns the subprocess PID, or 0 if the process is not running.
@@ -419,6 +421,9 @@ func newConn(ctx context.Context, aiProviderType, workdir string, options connOp
 		program = parts[0]
 		args = parts[1:]
 	}
+	if options.env != nil {
+		runtimeEnv, overrideEnv = options.env, true
+	}
 	definition := RuntimeDefinition{Program: program, Args: args, EnvKey: envKey, Env: runtimeEnv, OverrideEnv: overrideEnv}
 	target, remote := ctx.Value(processDialerKey{}).(processTarget)
 	if remote {
@@ -533,6 +538,11 @@ func startProcess(ctx context.Context, definition RuntimeDefinition, workdir str
 		for _, e := range extras {
 			if e.Key == "" {
 				continue
+			}
+			if executil.IsProxyVariable(e.Key) {
+				if err := httputil.ValidateProxyAddress(e.Value); err != nil {
+					return nil, nil, nil, err
+				}
 			}
 			cmd.Env = append(cmd.Env, e.Key+"="+e.Value)
 			count++

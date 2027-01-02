@@ -40,6 +40,8 @@ const (
 	OpStageAttachment  = "stage-attachment"
 	OpShell            = "shell"
 	OpHook             = "hook"
+	OpShellWithProxy   = "shell-with-proxy"
+	OpHookWithProxy    = "hook-with-proxy"
 	OpGenerateText     = "generate-text"
 	OpProviderUsage    = "provider-usage"
 	OpProviderVersion  = "provider-version"

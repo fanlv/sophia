@@ -50,6 +50,7 @@ type Listener struct {
 	handler       messaging.EventHandler
 	replier       *Replier
 	credsProvider CredentialsProvider
+	transport     http.RoundTripper
 
 	// monitor is set once Start() has spun up the long-poll loop. Stored so
 	// external callers (Manager.IsExpired → WeChatAccounts API) can peek at
@@ -88,6 +89,9 @@ func NewListener(handler messaging.EventHandler, replier *Replier, credsProvider
 		replier:       replier,
 		credsProvider: credsProvider,
 	}
+	if replier != nil {
+		l.transport = replier.transport
+	}
 	for _, opt := range opts {
 		opt(l)
 	}
@@ -119,7 +123,7 @@ func (l *Listener) Start(ctx context.Context) error {
 	}
 
 	primary := creds[0]
-	client := ilink.NewClient(primary)
+	client := ilink.NewClient(primary, l.transport)
 	botID := primary.ILinkBotID
 
 	monitor, err := ilink.NewMonitor(client, func(ctx context.Context, _ *ilink.Client, msg ilink.WeixinMessage) {
@@ -198,7 +202,7 @@ func (l *Listener) handleIncoming(ctx context.Context, client *ilink.Client, bot
 
 	messageIDStr := strconv.FormatInt(msg.MessageID, 10)
 	receivedAt := time.Now()
-	content := extractContent(ctx, messageIDStr, msg)
+	content := extractContent(ctx, messageIDStr, msg, l.transport)
 	raw, _ := json.Marshal(msg)
 
 	out := &messaging.Message{
@@ -239,7 +243,7 @@ func isContextTokenRefreshMessage(msg ilink.WeixinMessage) bool {
 // This keeps Content human-readable while making local attachments discoverable
 // to downstream prompts. Any download failure degrades to a plain placeholder
 // so a broken CDN never swallows the rest of the message.
-func extractContent(ctx context.Context, messageID string, msg ilink.WeixinMessage) string {
+func extractContent(ctx context.Context, messageID string, msg ilink.WeixinMessage, transports ...http.RoundTripper) string {
 	if len(msg.ItemList) == 0 {
 		return ""
 	}
@@ -252,7 +256,7 @@ func extractContent(ctx context.Context, messageID string, msg ilink.WeixinMessa
 				parts = append(parts, item.TextItem.Text)
 			}
 		case ilink.ItemTypeImage:
-			parts = append(parts, renderImageItem(ctx, messageID, idx, item.ImageItem))
+			parts = append(parts, renderImageItem(ctx, messageID, idx, item.ImageItem, transports...))
 		case ilink.ItemTypeVoice:
 			// Preserve WeChat's built-in speech-to-text when present. If the audio
 			// payload cannot be downloaded, avoid appending a useless [voice](#)
@@ -262,14 +266,14 @@ func extractContent(ctx context.Context, messageID string, msg ilink.WeixinMessa
 			if hasTranscript {
 				parts = append(parts, item.VoiceItem.Text)
 			}
-			rendered := renderVoiceItem(ctx, messageID, idx, item.VoiceItem)
+			rendered := renderVoiceItem(ctx, messageID, idx, item.VoiceItem, transports...)
 			if !hasTranscript || !strings.HasSuffix(rendered, "(#)") {
 				parts = append(parts, rendered)
 			}
 		case ilink.ItemTypeFile:
-			parts = append(parts, renderFileItem(ctx, messageID, idx, item.FileItem))
+			parts = append(parts, renderFileItem(ctx, messageID, idx, item.FileItem, transports...))
 		case ilink.ItemTypeVideo:
-			parts = append(parts, renderVideoItem(ctx, messageID, idx, item.VideoItem))
+			parts = append(parts, renderVideoItem(ctx, messageID, idx, item.VideoItem, transports...))
 		default:
 			// Unknown item types (ItemTypeNone=0, or new iLink-side additions
 			// like link cards / mini-programs / stickers). Fall through to a
@@ -308,7 +312,7 @@ func escapeMarkdownLinkText(s string) string {
 // renderImageItem downloads the image payload from the WeChat CDN and returns
 // "![image](/abs/path)". On any failure (missing media, decrypt error, disk
 // write error) it degrades to a markdown-shaped placeholder "![image](#)".
-func renderImageItem(ctx context.Context, messageID string, itemIdx int, img *ilink.ImageItem) string {
+func renderImageItem(ctx context.Context, messageID string, itemIdx int, img *ilink.ImageItem, transports ...http.RoundTripper) string {
 	if img == nil || img.Media == nil || img.Media.EncryptQueryParam == "" {
 		return "![image](#)"
 	}
@@ -323,7 +327,7 @@ func renderImageItem(ctx context.Context, messageID string, itemIdx int, img *il
 		return "![image](#)"
 	}
 
-	data, err := cdn.Download(ctx, img.Media.EncryptQueryParam, aesKey)
+	data, err := cdn.Download(ctx, img.Media.EncryptQueryParam, aesKey, transports...)
 	if err != nil {
 		logger.Warn("[wechat] download image failed: msg=%s idx=%d err=%v", messageID, itemIdx, err)
 		return "![image](#)"
@@ -342,7 +346,7 @@ func renderImageItem(ctx context.Context, messageID string, itemIdx int, img *il
 // renderFileItem downloads a generic file attachment and returns
 // a markdown link "[foo.pdf](</abs/path>)". On failure it degrades to
 // "[foo.pdf](#)" so the AI Provider still sees the intended filename.
-func renderFileItem(ctx context.Context, messageID string, itemIdx int, f *ilink.FileItem) string {
+func renderFileItem(ctx context.Context, messageID string, itemIdx int, f *ilink.FileItem, transports ...http.RoundTripper) string {
 	name := "未知文件"
 	if f != nil && f.FileName != "" {
 		name = f.FileName
@@ -352,7 +356,7 @@ func renderFileItem(ctx context.Context, messageID string, itemIdx int, f *ilink
 		return renderMarkdownFileLink(name, "")
 	}
 
-	data, err := cdn.Download(ctx, f.Media.EncryptQueryParam, f.Media.AESKey)
+	data, err := cdn.Download(ctx, f.Media.EncryptQueryParam, f.Media.AESKey, transports...)
 	if err != nil {
 		logger.Warn("[wechat] download file failed: msg=%s idx=%d name=%s err=%v", messageID, itemIdx, name, err)
 		return renderMarkdownFileLink(name, "")
@@ -375,7 +379,7 @@ func renderFileItem(ctx context.Context, messageID string, itemIdx int, f *ilink
 // markdown link in the form "[voice.mp3](</abs/path>)". Voice items carry no
 // filename, so we pick one based on the encode_type. On any failure it
 // degrades to "[voice.mp3](#)".
-func renderVoiceItem(ctx context.Context, messageID string, itemIdx int, v *ilink.VoiceItem) string {
+func renderVoiceItem(ctx context.Context, messageID string, itemIdx int, v *ilink.VoiceItem, transports ...http.RoundTripper) string {
 	ext := voiceExtFromEncodeType(0)
 	if v != nil {
 		ext = voiceExtFromEncodeType(v.EncodeType)
@@ -386,7 +390,7 @@ func renderVoiceItem(ctx context.Context, messageID string, itemIdx int, v *ilin
 		return renderMarkdownFileLink(name, "")
 	}
 
-	data, err := cdn.Download(ctx, v.Media.EncryptQueryParam, v.Media.AESKey)
+	data, err := cdn.Download(ctx, v.Media.EncryptQueryParam, v.Media.AESKey, transports...)
 	if err != nil {
 		logger.Warn("[wechat] download voice failed: msg=%s idx=%d err=%v", messageID, itemIdx, err)
 		return renderMarkdownFileLink(name, "")
@@ -426,12 +430,12 @@ func voiceExtFromEncodeType(encodeType int) string {
 // a markdown link in the form "[video.mp4](</abs/path>)". VideoItem carries no
 // filename so we sniff the extension from the decrypted bytes. On any failure
 // it degrades to "[video.mp4](#)".
-func renderVideoItem(ctx context.Context, messageID string, itemIdx int, v *ilink.VideoItem) string {
+func renderVideoItem(ctx context.Context, messageID string, itemIdx int, v *ilink.VideoItem, transports ...http.RoundTripper) string {
 	if v == nil || v.Media == nil || v.Media.EncryptQueryParam == "" || v.Media.AESKey == "" {
 		return renderMarkdownFileLink("video.mp4", "")
 	}
 
-	data, err := cdn.Download(ctx, v.Media.EncryptQueryParam, v.Media.AESKey)
+	data, err := cdn.Download(ctx, v.Media.EncryptQueryParam, v.Media.AESKey, transports...)
 	if err != nil {
 		logger.Warn("[wechat] download video failed: msg=%s idx=%d err=%v", messageID, itemIdx, err)
 		return renderMarkdownFileLink("video.mp4", "")

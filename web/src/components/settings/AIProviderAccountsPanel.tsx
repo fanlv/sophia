@@ -83,7 +83,7 @@ export function AIProviderAccountsPanel({ provider, request, availability, refre
   const { t } = useTranslation();
   const confirm = useConfirmation();
   const permissions = useAuthPrincipal()?.permissions;
-  const canReadProxy = Boolean(permissions?.includes('config.read'));
+  const canReadProxy = Boolean(permissions?.includes('config.read') && !permissions.includes('system.manage'));
   const canWriteProxy = Boolean(permissions?.includes('config.write'));
   const base = '/api/v1/ai-provider/' + encodeURIComponent(provider.id) + '/account';
   const isManus = provider.id === 'manus';

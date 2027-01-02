@@ -298,8 +298,9 @@
 }
 
 .preset-editor textarea {
+  block-size: clamp(10rem, 31dvh, 18rem);
   resize: vertical;
-  font-family: var(--font-mono);
+  font-family: ui-monospace, 'SF Mono', monospace;
   line-height: 1.5;
 }
 
@@ -361,6 +362,12 @@
   color: var(--accent-deep);
 }
 
+@container message-presets (width > 40rem) {
+  .preset-workspace:has(.preset-detail > .preset-empty) .preset-list-scroll > .preset-empty {
+    display: none;
+  }
+}
+
 @container message-presets (max-width: 40rem) {
   .preset-workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -370,6 +377,10 @@
   .preset-settings[data-detail-open] .preset-library,
   .preset-detail-icon {
     display: none;
+  }
+
+  .preset-editor textarea {
+    block-size: 9rem;
   }
 
   .preset-detail-header > .preset-back {

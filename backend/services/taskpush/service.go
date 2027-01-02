@@ -36,6 +36,7 @@ type Service struct {
 	authorize    func(sessionHash, userID string) (bool, error)
 	userIsActive func(userID string) bool
 	lookupJob    func(jobID string) (*model.Job, bool)
+	transport    *http.Transport
 
 	// Job callbacks use the atomic snapshot so credential writes and in-flight
 	// HTTP requests never delay job completion. The management lock protects
@@ -51,7 +52,7 @@ type Service struct {
 	wake     chan struct{}
 }
 
-func NewService(authorize func(string, string) (bool, error), userIsActive func(string) bool, lookupJob func(string) (*model.Job, bool)) *Service {
+func NewService(authorize func(string, string) (bool, error), userIsActive func(string) bool, lookupJob func(string) (*model.Job, bool), transport *http.Transport) *Service {
 	repo, repoErr := repository.NewTaskPushRepo()
 	messages, messagesErr := repository.NewPushMessageRepo()
 	service := &Service{
@@ -59,7 +60,8 @@ func NewService(authorize func(string, string) (bool, error), userIsActive func(
 		messages: messages, messagesErr: messagesErr,
 		messageIndex: pushMessageIndex{epoch: uuid.NewString(), accountVersions: make(map[string]uint64)},
 		authorize:    authorize, userIsActive: userIsActive, lookupJob: lookupJob,
-		observed: make(map[string]model.TaskPushEvent), wake: make(chan struct{}, 1),
+		transport: transport,
+		observed:  make(map[string]model.TaskPushEvent), wake: make(chan struct{}, 1),
 	}
 	service.initializeKeys()
 	return service

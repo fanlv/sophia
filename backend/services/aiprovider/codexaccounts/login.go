@@ -89,7 +89,7 @@ func (s *Service) Login(request model.CodexAccountMutation) (model.CodexAccountL
 	cmd := executil.CommandContext(ctx, program, "login", "--device-auth")
 	executil.ConfigureProcessTreeCancellation(cmd)
 	cmd.Dir = home
-	cmd.Env = executil.AIProviderEnv(cmd, env)
+	cmd.Env = executil.AIProviderEnv(cmd, s.routeEnv(model.ProxyLogin, env))
 	cmd.Env = append(cmd.Env, consts.EnvKeyCodexHome+"="+home)
 	cmd.Stdout, cmd.Stderr = loginOutput{s, attempt}, loginOutput{s, attempt}
 	if err := cmd.Start(); err != nil {
