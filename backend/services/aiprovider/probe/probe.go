@@ -1178,23 +1178,23 @@ func isAlnum(c byte) bool {
 }
 
 // DiscoverSession reads provider capabilities without mutating any shared selector cache.
-func DiscoverSession(ctx context.Context, runtime, dir string) (*model.SessionModelState, *model.SessionThoughtLevelState, error) {
+func DiscoverSession(ctx context.Context, runtime, dir string) (*model.SessionModelState, *model.SessionModeState, *model.SessionThoughtLevelState, error) {
 	ctx, release, err := beginProbe(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer release()
 
 	conn, err := pkgacp.NewProbeConn(ctx, runtime, dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer conn.Close()
 	resp, err := conn.NewSession(ctx, dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return modelsFromSessionResponse(resp), thoughtLevelsFromSessionResponse(resp), nil
+	return modelsFromSessionResponse(resp), modesFromSessionResponse(resp), thoughtLevelsFromSessionResponse(resp), nil
 }
 
 // PreviewSessionConfiguration applies a pending selection to a disposable session.

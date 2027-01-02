@@ -207,11 +207,6 @@ type ManusPlanEntry struct {
 	Status  string `json:"status"`
 }
 
-type ManusProject struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 type ManusConfirmation struct {
 	ID          string   `json:"id"`
 	Kind        string   `json:"kind"`

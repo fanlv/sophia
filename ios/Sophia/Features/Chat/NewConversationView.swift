@@ -144,6 +144,11 @@ struct NewConversationView: View {
     private var manusDeviceScope: ManusDeviceSelection.Scope {
         .init(connectionGeneration: model.currentConnectionGeneration, environmentID: environmentID, agentID: agentID)
     }
+    private var defaultManusDeviceID: String? {
+        guard let aiProvider, let defaultProvider = agent?.defaultAIProvider,
+              aiProvider.id == defaultProvider || aiProvider.type == defaultProvider else { return nil }
+        return agent?.defaultAcpMode
+    }
     private var workdirLookup: AgentWorkdirLookup? {
         guard changesEnvironment, model.connectionState.isConnected else { return nil }
         return .forAgent(agent, environmentID: environmentID, revision: model.connectionRevision)
@@ -190,7 +195,7 @@ struct NewConversationView: View {
     private var currentCreatePayload: CreateJobIntentPayload? {
         guard let agent, let aiProvider else { return nil }
         return CreateJobIntentPayload(
-            acpMode: aiProvider.manusDeviceID(manusDevice.selectedID(in: manusDeviceScope)),
+            acpMode: aiProvider.manusDeviceID(manusDevice.selectedID(in: manusDeviceScope), defaultID: defaultManusDeviceID),
             agentID: agent.id,
             aiProviderType: aiProvider.type,
             modelID: modelID,
@@ -422,7 +427,8 @@ struct NewConversationView: View {
                     thoughtLevel: .init(selection: thoughtLevelID,
                                         name: thoughtLevelChoices.first { $0.id == thoughtLevelID }?.title.localizedForApp,
                                         choices: thoughtLevelChoices, select: selectThoughtLevel, isLoading: isLinkingThoughtLevels),
-                    device: ChatModelConfigurationPicker.manusDevice(aiProvider, selection: $manusDevice, scope: manusDeviceScope),
+                    device: ChatModelConfigurationPicker.manusDevice(aiProvider, selection: $manusDevice, scope: manusDeviceScope,
+                                                                     defaultModeID: defaultManusDeviceID),
                     dismissKeyboard: { composerFocused = false },
                     loadProviderDetails: loadAIProviderUsageSummaries
                 )

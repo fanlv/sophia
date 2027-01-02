@@ -365,16 +365,16 @@ func (s *PromptSlot) SendPromptWithOptions(ctx context.Context, text string, man
 			(!s.conn.SupportsPromptExtension(ManusTaskMeta) || !s.conn.SupportsPromptExtension(ManusModelSelectionMeta)) {
 			return PromptResult{}, errors.New("upgrade manus-acp on this execution environment to select a custom Manus model")
 		}
-		if s.conn.SupportsPromptExtension(ManusTaskMeta) {
-			raw, err := stdjson.Marshal(manus)
-			if err != nil {
-				return PromptResult{}, err
+			if s.conn.SupportsPromptExtension(ManusTaskMeta) {
+				raw, err := stdjson.Marshal(manus)
+				if err != nil {
+					return PromptResult{}, err
+				}
+				meta = map[string]stdjson.RawMessage{ManusTaskMeta: raw}
+			} else if len(manus.Outputs) > 0 {
+				return PromptResult{}, errors.New("upgrade manus-acp on this execution environment to use structured output")
 			}
-			meta = map[string]stdjson.RawMessage{ManusTaskMeta: raw}
-		} else if manus.ProjectID != "" || len(manus.Outputs) > 0 {
-			return PromptResult{}, errors.New("upgrade manus-acp on this execution environment to use projects or structured output")
-		}
-		c := s.conn.client
+			c := s.conn.client
 		c.mu.Lock()
 		if h := c.handlers[s.sid]; h != nil {
 			h.manus = manus

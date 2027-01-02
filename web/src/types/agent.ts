@@ -9,8 +9,8 @@ export interface AgentSummary {
   bindingVersion?: number;
   defaultAIProvider?: string;
   defaultModel?: string;
+  defaultAcpMode?: string;
   defaultThoughtLevel?: string;
-  manusProjectId?: string;
   avatarUrl?: string;
   isMain?: boolean;
   color?: string;

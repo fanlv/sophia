@@ -273,15 +273,18 @@ export function JobChat(props: JobChatProps) {
     && matchesAIProviderReference(selectedAIProvider, activeAIProviderReference)));
   const aiProviderSendDisabled = !selectedAIProvider || selectedAIProvider.available === false;
   const latestSessionMeta = latestSessionId ? getSessionMeta(latestSessionId) : null;
+  const agentDefaultManusMode = selectedAIProvider && agent?.defaultAIProvider &&
+    matchesAIProviderReference(selectedAIProvider, agent.defaultAIProvider)
+    ? agent.defaultAcpMode : undefined;
   const manusDevice = useManusDevice(
     canChooseAIProvider && !aiProviderSendDisabled ? selectedAIProvider : null,
     JSON.stringify([existingJobId, providerEnvironment]),
     usesSessionConfiguration ? {
       modeId: latestSessionId ? latestSessionMeta?.acpMode : jobInitialACPMode,
       name: latestSessionMeta?.manusEnvironment,
-    } : undefined,
+    } : (agentDefaultManusMode ? { defaultModeId: agentDefaultManusMode } : undefined),
   );
-  const draftManusMode = manusDevice?.draftModeId;
+  const outgoingManusMode = usesSessionConfiguration ? manusDevice?.draftModeId : (manusDevice?.value ?? agentDefaultManusMode);
   const usageAIProviderType = canReadAIProviders && aiProviderListLoaded
     ? selectedAIProvider?.type ?? activeAIProviderReference ?? undefined : undefined;
   const aiProviderEffectiveModelId = selectedAIProvider ? (selectedAIProvider.models?.currentModelId || selectedAIProvider.model_id) : null;
@@ -928,19 +931,19 @@ export function JobChat(props: JobChatProps) {
           fileAttachments,
           modelId: effectiveModelId,
           aiProviderType,
-          acpMode: draftManusMode,
+          acpMode: outgoingManusMode,
           acpThoughtLevel: effectiveThoughtLevelId,
           executionTarget,
         });
         return;
       }
       sendMessage(content, effectiveModelId, isGraph ? activeSessionId : null, imageUrls, fileAttachments, aiProviderType, effectiveThoughtLevelId, {
-        executionTarget, acpMode: draftManusMode,
+        executionTarget, acpMode: outgoingManusMode,
       });
     },
     [canChooseAIProvider, canExecuteJobs, jobEnable, configurationPending, missingDynamicWorkdir, sendMessage, queueMessage,
       isLoading, effectiveModelId, effectiveThoughtLevelId, isGraph, activeSessionId, selectedAIProvider, composerEnvironmentId,
-      composerWorkdir, draftManusMode, reply, setReply, resumeSessionId, sessionPending]
+      composerWorkdir, outgoingManusMode, reply, setReply, resumeSessionId, sessionPending]
   );
 
   // Send initial message — only after SSE connection is ready

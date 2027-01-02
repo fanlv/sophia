@@ -33,6 +33,7 @@ type ProviderInfo struct {
 	Installed     bool                            `json:"installed"`
 	Error         string                          `json:"error,omitempty"`
 	Models        *model.SessionModelState        `json:"models,omitempty"`
+	Modes         *model.SessionModeState         `json:"modes,omitempty"`
 	ThoughtLevels *model.SessionThoughtLevelState `json:"thoughtLevels,omitempty"`
 }
 

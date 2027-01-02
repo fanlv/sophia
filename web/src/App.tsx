@@ -782,6 +782,7 @@ function AgentApp() {
           const body: Record<string, unknown> = {
             modelId: targetAgent.defaultModel || '',
             aiProviderType: targetAgent.defaultAIProvider || '',
+            acpMode: targetAgent.defaultAcpMode,
             acpThoughtLevel: targetAgent.defaultThoughtLevel,
             mode: 'interactive',
             agentId: targetAgent.id,

@@ -297,7 +297,6 @@ func registerRoutes(s *server.Hertz, h *handler.Handler) {
 
 	agents := api.Group("/agent")
 	agents.GET("/list", h.AgentList)
-	agents.GET("/manus-projects", permit(auth.PermissionConfigWrite), h.ManusProjects)
 	agents.GET("/default-workdir", permit(auth.PermissionConfigRead), h.AgentDefaultWorkdir)
 	agents.GET("/resolve-workdir", h.AgentResolveWorkdir)
 	agents.GET("/:id/avatar", h.AgentAvatar)

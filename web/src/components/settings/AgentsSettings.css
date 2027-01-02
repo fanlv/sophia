@@ -397,12 +397,8 @@
   margin-block-start: 6px;
 }
 
-.ws-form-manus-project {
+.ws-form-manus-env {
   grid-column: 1 / -1;
-}
-
-.ws-form-manus-project > .timer-button {
-  justify-self: start;
 }
 
 .ws-form-error {

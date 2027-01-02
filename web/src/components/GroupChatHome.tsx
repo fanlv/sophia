@@ -311,7 +311,14 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
   });
   const choices = choicesByAgent[primaryId];
   const { provider, models, modelId } = agentConfiguration(target, providers, choices);
-  const manusDevice = useManusDevice(reply ? undefined : provider, JSON.stringify([primaryId, targetEnvironmentId]));
+  const defaultManusMode = target && provider &&
+    (target.defaultAIProvider === providerID(provider) || target.defaultAIProvider === provider.type)
+    ? target.defaultAcpMode : undefined;
+  const manusDevice = useManusDevice(
+    reply ? undefined : provider,
+    JSON.stringify([primaryId, targetEnvironmentId]),
+    defaultManusMode ? { defaultModeId: defaultManusMode } : undefined,
+  );
   const activeReplyChoices = reply && replyConfigurationChoices?.replyId === reply.id ? replyConfigurationChoices : undefined;
   const originalReplyProvider = reply && providerCatalog.find(item =>
     providerID(item) === reply.aiProviderId || item.type === reply.aiProviderId);
@@ -546,10 +553,13 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
         const enabled = list?.jobEnable;
         const config = id === target?.id ? { provider, modelId, thoughtLevel }
           : agentConfiguration(agent, catalog.filter(item => item.available !== false), choicesByAgent[mentionedIds.length ? id : '']);
+        const defaultAgentMode = agent && config.provider &&
+          (agent.defaultAIProvider === providerID(config.provider) || agent.defaultAIProvider === config.provider.type)
+          ? agent.defaultAcpMode : undefined;
         const create = agent && directory && config.provider && enabled ? {
           groupChat: true, agentId: id, mode: 'interactive', bindingVersion: agent.bindingVersion, aiProviderType: providerID(config.provider),
           modelId: config.modelId, acpThoughtLevel: config.thoughtLevel,
-          acpMode: id === target?.id ? manusDevice?.value : undefined,
+          acpMode: id === target?.id ? (manusDevice?.value ?? defaultAgentMode) : defaultAgentMode,
           environmentId: homeEnvironment || undefined,
           workdir: environmentId !== agentEnvironment ? directory : undefined,
         } : undefined;

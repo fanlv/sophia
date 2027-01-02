@@ -422,7 +422,17 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
   }, [canExecuteJobs, canReadAIProviders, providerCatalogRequest]);
 
   const selectedAIProvider = aiProvidersLoaded ? aiProviders[selectedIndex] ?? null : null;
-  const manusDevice = useManusDevice(selectedAIProvider, JSON.stringify([agent?.id, environmentId]));
+  const agentPrefs = loadAgentPrefs(agent?.id);
+  const agentDefaultProvider = agent?.defaultAIProvider || agentPrefs.defaultAIProvider;
+  const agentDefaultManusMode = selectedAIProvider && agentDefaultProvider &&
+    (agentDefaultProvider === (selectedAIProvider.ai_provider_id || selectedAIProvider.type) || agentDefaultProvider === selectedAIProvider.type)
+    ? (agent?.defaultAcpMode || agentPrefs.defaultAcpMode)
+    : undefined;
+  const manusDevice = useManusDevice(
+    selectedAIProvider,
+    JSON.stringify([agent?.id, environmentId]),
+    agentDefaultManusMode ? { defaultModeId: agentDefaultManusMode } : undefined,
+  );
 
   const handleSelectAIProvider = (id: string) => {
     const idx = aiProviders.findIndex(aiProvider => (aiProvider.ai_provider_id || aiProvider.type) === id);
@@ -578,6 +588,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
 
     submittingRef.current = true;
     try {
+      const effectiveAcpMode = manusDevice?.value ?? agentDefaultManusMode;
       const accepted = await onStartChat(
         contentToSend,
         selectedAIProvider.models?.currentModelId || selectedAIProvider.model_id,
@@ -585,7 +596,7 @@ export function ChatPage({ onStartChat, isInitializing, refreshKey, agent, onSel
         imageUrls.length > 0 ? imageUrls : undefined,
         fileAttachments.length > 0 ? fileAttachments : undefined,
         selectedAIProvider.thoughtLevels?.currentThoughtLevelId,
-        environmentSelection || manusDevice ? { environmentId, workdir: newLocation ? composerWorkdir : undefined, acpMode: manusDevice?.value } : undefined,
+        environmentSelection || effectiveAcpMode ? { environmentId, workdir: newLocation ? composerWorkdir : undefined, acpMode: effectiveAcpMode } : undefined,
       );
       if (!accepted) return;
     } finally {

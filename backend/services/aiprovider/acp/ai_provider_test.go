@@ -207,7 +207,7 @@ func TestFingerprint_DriftBySameCountDifferentHash(t *testing.T) {
 
 func TestManusTurnForPrompt(t *testing.T) {
 	t.Run("non-manus provider returns base unchanged", func(t *testing.T) {
-		base := &pkgacp.ManusTurn{ProjectID: "proj-1"}
+		base := &pkgacp.ManusTurn{Outputs: []string{"summary"}}
 		a := &ACPAIProvider{
 			aiProviderType: "claude",
 			sessionID:      "sess-1",
@@ -219,7 +219,7 @@ func TestManusTurnForPrompt(t *testing.T) {
 	})
 
 	t.Run("manus builtin profile does not set MainModelID", func(t *testing.T) {
-		base := &pkgacp.ManusTurn{ProjectID: "proj-1"}
+		base := &pkgacp.ManusTurn{Outputs: []string{"summary"}}
 		a := &ACPAIProvider{
 			aiProviderType: "manus",
 			sessionID:      "sess-1",
@@ -243,7 +243,7 @@ func TestManusTurnForPrompt(t *testing.T) {
 	})
 
 	t.Run("manus custom model clones base and preserves fields", func(t *testing.T) {
-		base := &pkgacp.ManusTurn{ProjectID: "proj-1", Interactive: true}
+		base := &pkgacp.ManusTurn{Outputs: []string{"summary"}, Interactive: true}
 		a := &ACPAIProvider{
 			aiProviderType: "manus-acp",
 			sessionID:      "sess-1",
@@ -256,7 +256,7 @@ func TestManusTurnForPrompt(t *testing.T) {
 		if base.MainModelID != "" {
 			t.Fatal("base.MainModelID was mutated")
 		}
-		if got.ProjectID != "proj-1" || !got.Interactive || got.MainModelID != "gpt-5.4" {
+		if len(got.Outputs) != 1 || got.Outputs[0] != "summary" || !got.Interactive || got.MainModelID != "gpt-5.4" {
 			t.Fatalf("unexpected cloned turn: %+v", got)
 		}
 	})

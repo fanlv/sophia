@@ -19,20 +19,25 @@ export interface ChoiceOption {
   leading?: ReactNode;
   trailing?: ReactNode;
   description?: string;
+  descriptionNode?: ReactNode;
+  inlineDescription?: boolean;
+  spanFull?: boolean;
   disabled?: boolean;
   action?: { label: string; pressed: boolean; icon: ReactNode; run: () => void };
 }
 
-interface ChoiceGroup {
+export interface ChoiceGroup {
   id: string;
   label?: string;
+  count?: number;
+  layout?: 'list' | 'compact-grid';
   options: ChoiceOption[];
 }
 
 export function ChoicePicker({
   id, label, value, onChange, disabled, options = [], groups, emptyLabel, valueLabel, valueTitle, leading, trailing,
   className, preferBelow = false, mobileTitle, iconGrid = false, menuHeader, menuStatus, menuFooter,
-  dismissOnSelection = true, optionsLocked = false, closeLabel, onOpen,
+  dismissOnSelection = true, optionsLocked = false, closeLabel, activeSectionId, onOpen,
 }: ChoicePickerProps & {
   options?: ChoiceOption[];
   groups?: ChoiceGroup[];
@@ -49,11 +54,12 @@ export function ChoicePicker({
   dismissOnSelection?: boolean;
   optionsLocked?: boolean;
   closeLabel?: string;
+  activeSectionId?: string;
   onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const choices = groups?.flatMap(group => group.options) ?? options;
-  const sectionId = groups?.at(-1)?.id;
+  const sectionId = activeSectionId ?? groups?.at(-1)?.id;
   const selected = choices.find(item => item.value === value);
   const defaults: ChoiceOption[] = emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : [];
   if (defaults.length && value && !selected) defaults.push({ value, label: valueLabel || value });
@@ -151,6 +157,20 @@ export function ChoicePicker({
     };
   }, [isOpen, isMobile, preferBelow, choices.length, className, sectionId]);
 
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const optionsEl = optionsRef.current;
+    if (!optionsEl) return;
+    const activeItem = optionsEl.querySelector<HTMLElement>('.model-dropdown-item[aria-pressed="true"]');
+    if (!activeItem) return;
+    const elRect = optionsEl.getBoundingClientRect();
+    const itemRect = activeItem.getBoundingClientRect();
+    if (itemRect.top < elRect.top + 8 || itemRect.bottom > elRect.bottom - 8) {
+      const targetTop = optionsEl.scrollTop + (itemRect.top - elRect.top) - (optionsEl.clientHeight - itemRect.height) / 2;
+      optionsEl.scrollTop = Math.max(0, targetTop);
+    }
+  }, [isOpen, sectionId]);
+
   const moveOptionFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && !(iconGrid && horizontal)) return;
@@ -175,7 +195,8 @@ export function ChoicePicker({
 
   const renderOption = (option: ChoiceOption, groupId?: string, index?: number) => {
     const active = value === option.value;
-    const descriptionId = groupId && option.description ? `${menuId}-${groupId}-${index}` : undefined;
+    const hasDescription = Boolean(option.descriptionNode ?? option.description);
+    const descriptionId = groupId && hasDescription ? `${menuId}-${groupId}-${index}` : undefined;
     const check = (
       <span className="choice-picker-check" aria-hidden="true">
         {active && <Check className="model-dropdown-check" size={14} />}
@@ -198,18 +219,21 @@ export function ChoicePicker({
           if (dismissOnSelection) closeAndFocus();
         }}
       >
-        {groupId && check}
         {option.leading}
-        {!iconGrid && <span className="model-dropdown-info">
+        {!iconGrid && <span className={`model-dropdown-info${option.inlineDescription ? ' model-dropdown-info--inline' : ''}`}>
           <span className="model-dropdown-name">{option.label}</span>
-          {option.description && <span className="model-dropdown-provider" id={descriptionId}>{option.description}</span>}
+          {hasDescription && (
+            <span className="model-dropdown-provider" id={descriptionId}>
+              {option.descriptionNode ?? option.description}
+            </span>
+          )}
         </span>}
         {option.trailing}
-        {!groupId && check}
+        {check}
       </button>
     );
     return groupId ? (
-      <div key={option.value} className="choice-picker-option-row">
+      <div key={option.value} className={`choice-picker-option-row${option.spanFull ? ' choice-picker-option-row--span-full' : ''}`}>
         {button}
         {option.action && (
           <button type="button" className="choice-picker-row-action" aria-label={option.action.label}
@@ -222,9 +246,22 @@ export function ChoicePicker({
   };
 
   const items = isOpen && (groups ? groups.map(group => (
-    <section key={group.id} className="choice-picker-group" aria-label={group.label}>
-      {group.label && <h3 className="choice-picker-group-title">{group.label}</h3>}
-      {group.options.map((option, index) => renderOption(option, group.id, index))}
+    <section
+      key={group.id}
+      className={`choice-picker-group${group.layout === 'compact-grid' ? ' choice-picker-group--compact-grid' : ''}`}
+      aria-label={group.label}
+    >
+      {group.label && (
+        <h3 className="choice-picker-group-title">
+          <span>{group.label}</span>
+          {group.count !== undefined && (
+            <span className="choice-picker-group-count" aria-hidden="true">{group.count}</span>
+          )}
+        </h3>
+      )}
+      <div className="choice-picker-group-items">
+        {group.options.map((option, index) => renderOption(option, group.id, index))}
+      </div>
     </section>
   )) : [...defaults, ...options].map(option => renderOption(option)));
   const sheetTitle = isMobile ? mobileTitle : undefined;

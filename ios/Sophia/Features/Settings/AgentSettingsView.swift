@@ -6,7 +6,7 @@ private enum AgentEditorPicker: String, Identifiable {
     case aiProvider
     case model
     case thoughtLevel
-    case manusProject
+    case manusEnv
 
     var id: String { rawValue }
 }
@@ -489,13 +489,6 @@ private struct AgentEditorView: View {
         let modelID: String
     }
 
-    private struct ManusProjectsRequest: Equatable {
-        let environmentID: String
-        let workdir: String
-        let connectionRevision: UInt64
-        let refresh: Int
-    }
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -516,9 +509,7 @@ private struct AgentEditorView: View {
     @State private var defaultAIProviderID: String
     @State private var defaultModelID: String
     @State private var defaultThoughtLevel: String
-    @State private var manusProjectID: String
-    @State private var manusResult: (request: ManusProjectsRequest, projects: [ManusProjects.Project], error: String?)?
-    @State private var manusRefresh = 0
+    @State private var defaultACPMode: String
     @State private var instructions: String
     @State private var avatarSelection: PhotosPickerItem?
     @State private var avatarData: Data?
@@ -543,7 +534,7 @@ private struct AgentEditorView: View {
         _environmentID = State(initialValue: summary?.environmentId ?? "local")
         _defaultAIProviderID = State(initialValue: summary?.defaultAIProvider ?? "")
         _defaultModelID = State(initialValue: summary?.defaultModel ?? "")
-        _manusProjectID = State(initialValue: summary?.manusProjectId ?? "")
+        _defaultACPMode = State(initialValue: summary?.defaultAcpMode ?? "")
         _defaultThoughtLevel = State(initialValue: summary?.defaultThoughtLevel ?? "")
         _instructions = State(initialValue: agent?.instructions ?? "")
     }
@@ -604,14 +595,11 @@ private struct AgentEditorView: View {
     }
     private var isLoadingThoughtLevels: Bool { thoughtRequest != nil && currentThoughtResult == nil }
     private var usesManus: Bool { (selectedAIProvider?.aiProviderId ?? defaultAIProviderID) == "manus" }
-    private var manusRequest: ManusProjectsRequest? {
-        guard canWrite, usesManus else { return nil }
-        return ManusProjectsRequest(environmentID: environmentID, workdir: environmentID == "local" ? "" : workdirInput,
-                                    connectionRevision: model.connectionRevision, refresh: manusRefresh)
-    }
-    private var currentManusResult: (request: ManusProjectsRequest, projects: [ManusProjects.Project], error: String?)? {
-        guard let manusResult, manusResult.request == manusRequest else { return nil }
-        return manusResult
+    private var manusEnvChoices: [SophiaChoice] {
+        (selectedAIProvider?.modes?.availableModes ?? []).map { mode in
+            let formatted = AIProviderSummary.formatManusDeviceName(mode.name)
+            return SophiaChoice(id: mode.id, title: formatted.title, detail: formatted.detail)
+        }
     }
     private var avatarURL: String? {
         avatarData == nil ? agent?.avatarUrl : nil
@@ -708,9 +696,6 @@ private struct AgentEditorView: View {
         .task(id: providerRequest) { [request = providerRequest] in
             if let request { await loadProviderCatalog(request) }
         }
-        .task(id: manusRequest) { [request = manusRequest] in
-            if let request { await loadManusProjects(request) }
-        }
         .task(id: workdirLookup) {
             guard let lookup = workdirLookup else { return }
             do {
@@ -784,9 +769,7 @@ private struct AgentEditorView: View {
                     environmentID = value
                     providerCatalog = nil
                     thoughtResult = nil
-                    manusProjectID = ""
-                    manusRefresh = 0
-                    manusResult = nil
+                    defaultACPMode = ""
                     if !dynamicWorkdir { workdir = value == "local" ? suggestedWorkdir : "" }
                     defaultAIProviderID = ""
                     defaultModelID = ""
@@ -953,20 +936,16 @@ private struct AgentEditorView: View {
 
             if usesManus {
                 AIProviderSettingsSelectionRow(
-                    title: "Manus 项目",
-                    value: currentManusResult?.projects.first { $0.id == manusProjectID }?.name
-                        ?? (manusProjectID.isEmpty ? "使用适配器默认设置".localizedForApp : manusProjectID),
-                    placeholder: manusProjectID.isEmpty,
-                    identifier: "agent-editor-manus-project"
-                ) { picker = .manusProject }
-                .disabled(!canWrite || currentManusResult == nil)
-                if canWrite && currentManusResult == nil { aiProviderSettingsHint("正在加载项目…") }
-                aiProviderSettingsHint("新任务沿用所选项目的资料和指令，已有任务保持原绑定。")
-                if let error = currentManusResult?.error {
-                    aiProviderSettingsHint(error).textSelection(.enabled)
-                    Button("重试") { manusRefresh += 1 }
-                        .accessibilityIdentifier("agent-editor-manus-refresh")
-                }
+                    title: "Manus ENV",
+                    value: manusEnvChoices.first { $0.id == defaultACPMode }?.title
+                        ?? (defaultACPMode.isEmpty ? "使用 AI 提供商默认" : defaultACPMode),
+                    placeholder: defaultACPMode.isEmpty,
+                    valueLineLimit: nil,
+                    identifier: "agent-editor-manus-env"
+                ) { picker = .manusEnv }
+                .disabled(!canSelectModelDefaults)
+                .opacity(canSelectModelDefaults ? 1 : 0.55)
+                aiProviderSettingsHint("新任务默认在所选 Manus ENV 执行，发送消息前可在模型配置中改选。")
             }
             aiProviderSettingsHint("发送消息前可以改选 AI 提供商、模型和思考级别。")
 
@@ -1035,8 +1014,8 @@ private struct AgentEditorView: View {
                     set: { selection in
                         guard selection != (selectedAIProvider?.aiProviderId ?? defaultAIProviderID) else { return }
                         thoughtResult = nil
-                        manusResult = nil
                         defaultModelID = ""
+                        defaultACPMode = ""
                         defaultThoughtLevel = ""
                         defaultAIProviderID = selection
                     }
@@ -1062,13 +1041,12 @@ private struct AgentEditorView: View {
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
-        case .manusProject:
+        case .manusEnv:
             SophiaChoiceSheet(
-                title: "Manus 项目",
-                choices: [SophiaChoice(id: "", title: "使用适配器默认设置".localizedForApp)]
-                    + (currentManusResult?.projects ?? []).map { SophiaChoice(id: $0.id, title: $0.name.isEmpty ? $0.id : $0.name, detail: $0.id) },
-                selection: $manusProjectID,
-                accessibilityPrefix: "agent-editor-manus-project-choice"
+                title: "Manus ENV",
+                choices: [SophiaChoice(id: "", title: "使用 AI 提供商默认")] + manusEnvChoices,
+                selection: $defaultACPMode,
+                accessibilityPrefix: "agent-editor-manus-env-choice"
             )
             .presentationDetents([.medium, .large])
             .sophiaSheetStyle()
@@ -1106,7 +1084,7 @@ private struct AgentEditorView: View {
                     instructions: instructions,
                     avatarBase64: avatarData?.base64EncodedString(),
                     environmentId: environmentID,
-                    manusProjectId: manusProjectID
+                    defaultAcpMode: usesManus ? defaultACPMode : ""
                 ))
                 onSaved(saved.summary)
                 dismiss()
@@ -1183,18 +1161,6 @@ private struct AgentEditorView: View {
         } catch {
             guard !Task.isCancelled, request == thoughtRequest else { return }
             thoughtResult = (request, nil, aiProviderSettingsErrorDetail(error))
-        }
-    }
-
-    private func loadManusProjects(_ request: ManusProjectsRequest) async {
-        do {
-            try await Task.sleep(for: .milliseconds(250))
-            let response = try await model.apiClient().manusProjects(environmentID: request.environmentID, workdir: request.workdir)
-            guard !Task.isCancelled, request == manusRequest else { return }
-            manusResult = (request, response.projects ?? [], nil)
-        } catch {
-            guard !Task.isCancelled, request == manusRequest else { return }
-            manusResult = (request, [], aiProviderSettingsErrorDetail(error))
         }
     }
 

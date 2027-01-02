@@ -596,7 +596,6 @@ func nodeSessionOverrides(ctx context.Context, run *model.GraphRun, node model.G
 		}
 		overrides.NodeAgentID = snapshot.AgentID
 		overrides.NodeAgentInstructionsAsset = snapshot.AgentInstructionsAsset
-		overrides.NodeManusProjectID = snapshot.ManusProjectID
 		overrides.AIProviderType = snapshot.AIProviderType
 		overrides.ModelID = snapshot.ModelID
 		overrides.ACPMode = snapshot.ACPMode

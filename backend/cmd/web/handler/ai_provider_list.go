@@ -172,11 +172,11 @@ func (h *Handler) remoteAIProviderList(ctx context.Context, c *app.RequestContex
 		if !found || !info.Installed {
 			continue
 		}
-		items = append(items, model.AIProviderInfo{AIProviderID: info.ID, Type: info.ID, DisplayName: info.Name,
-			Revision: catalog.BindingForBuiltin(builtin).Revision, Available: info.Error == "", Error: info.Error, Capabilities: []string{"acp"},
-			IconURL: IconCacheURL(builtin.IconURL), Models: info.Models, ThoughtLevels: info.ThoughtLevels})
-	}
-	principal, _ := CurrentPrincipal(c)
+			items = append(items, model.AIProviderInfo{AIProviderID: info.ID, Type: info.ID, DisplayName: info.Name,
+				Revision: catalog.BindingForBuiltin(builtin).Revision, Available: info.Error == "", Error: info.Error, Capabilities: []string{"acp"},
+				IconURL: IconCacheURL(builtin.IconURL), Models: info.Models, Modes: info.Modes, ThoughtLevels: info.ThoughtLevels})
+		}
+		principal, _ := CurrentPrincipal(c)
 	p := h.environmentPrincipal(c)
 	canExecute := h.authService.HasPermission(principal, auth.PermissionJobExecute) && h.environments.Can(id, p.id, environments.Execute, p.admin)
 	c.JSON(http.StatusOK, model.AIProviderListResponse{AIProviderList: items, JobEnable: canExecute})

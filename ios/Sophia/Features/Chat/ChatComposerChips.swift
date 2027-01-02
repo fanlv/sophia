@@ -944,28 +944,11 @@ struct ChatModelConfigurationPicker: View {
 
     static func manusDevice(_ provider: AIProviderSummary?, selection: Binding<ManusDeviceSelection>,
                             scope: ManusDeviceSelection.Scope, currentID: String? = nil,
-                            currentName: String? = nil) -> Section? {
-        guard let defaultID = provider?.manusDeviceID(""), let modes = provider?.modes?.availableModes else { return nil }
-        let separator = " · "
-        let desktopPrefix = "Desktop\(separator)"
-        let cloudPrefix = "Cloud Computer\(separator)"
+                            currentName: String? = nil, defaultModeID: String? = nil) -> Section? {
+        guard let modes = provider?.modes?.availableModes, !modes.isEmpty,
+              let defaultID = provider?.manusDeviceID("", defaultID: defaultModeID) else { return nil }
         let choices = modes.map { mode in
-            var name = mode.name
-            if name.hasPrefix(desktopPrefix) {
-                let device = name.dropFirst(desktopPrefix.count)
-                if let divider = device.range(of: separator) {
-                    name = String(device[..<divider.lowerBound])
-                    let path = device[divider.upperBound...]
-                    if let folder = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last {
-                        name += " • \(folder)"
-                    }
-                } else {
-                    name = String(device)
-                }
-            } else if name.hasPrefix(cloudPrefix) {
-                name = String(name.dropFirst(cloudPrefix.count))
-            }
-            return SophiaChoice(id: mode.id, title: name)
+            SophiaChoice(id: mode.id, title: AIProviderSummary.formatManusDeviceName(mode.name).title)
         }
         let draftID = selection.wrappedValue.selectedID(in: scope)
         let name = AIProviderUsageFormat.trimmed(currentName)

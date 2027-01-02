@@ -56,6 +56,7 @@ export function registerAgentColors(
     color?: string | null;
     defaultAIProvider?: string | null;
     defaultModel?: string | null;
+    defaultAcpMode?: string | null;
     defaultThoughtLevel?: string | null;
 
   }> | undefined | null,
@@ -70,6 +71,7 @@ export function registerAgentColors(
       serverPrefsRegistry.set(w.id, {
         defaultAIProvider: w.defaultAIProvider || undefined,
         defaultModel: w.defaultModel || undefined,
+        defaultAcpMode: w.defaultAcpMode || undefined,
         defaultThoughtLevel: w.defaultThoughtLevel || undefined,
 
       });
@@ -101,6 +103,7 @@ function hslToHex(h: number, s: number, l: number): string {
 export interface AgentPrefs {
   defaultAIProvider?: string;
   defaultModel?: string;
+  defaultAcpMode?: string;
   defaultThoughtLevel?: string;
 
 }
@@ -170,6 +173,7 @@ export function registerAgentPrefs(wsId: string, prefs: AgentPrefs) {
   serverPrefsRegistry.set(wsId, {
     defaultAIProvider: prefs.defaultAIProvider || undefined,
     defaultModel: prefs.defaultModel || undefined,
+    defaultAcpMode: prefs.defaultAcpMode || undefined,
     defaultThoughtLevel: prefs.defaultThoughtLevel || undefined,
 
   });
@@ -211,10 +215,11 @@ export async function migrateAgentPrefsToServer(
   const sharedRaw: AgentPrefs = {
     defaultAIProvider: typeof agent?.defaultAIProvider === 'string' && agent.defaultAIProvider ? agent.defaultAIProvider : undefined,
     defaultModel: typeof agent?.defaultModel === 'string' && agent.defaultModel ? agent.defaultModel : undefined,
+    defaultAcpMode: typeof agent?.defaultAcpMode === 'string' && agent.defaultAcpMode ? agent.defaultAcpMode : undefined,
     defaultThoughtLevel: typeof agent.defaultThoughtLevel === 'string' ? agent.defaultThoughtLevel : undefined,
 
   };
-  if (sharedRaw.defaultAIProvider || sharedRaw.defaultModel || sharedRaw.defaultThoughtLevel) {
+  if (sharedRaw.defaultAIProvider || sharedRaw.defaultModel || sharedRaw.defaultAcpMode || sharedRaw.defaultThoughtLevel) {
     registerAgentPrefs(wsId, sharedRaw);
     try { localStorage.removeItem(prefsKey(wsId)); } catch { /* ignore */ }
     return sharedRaw;
@@ -243,6 +248,7 @@ export async function migrateAgentPrefsToServer(
   const migrated = {
     defaultAIProvider: saved?.defaultAIProvider || local.defaultAIProvider,
     defaultModel: saved?.defaultModel || local.defaultModel,
+    defaultAcpMode: saved?.defaultAcpMode || undefined,
     defaultThoughtLevel: saved?.defaultThoughtLevel || undefined,
 
   };

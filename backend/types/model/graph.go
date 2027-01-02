@@ -229,7 +229,6 @@ type GraphRunSnapshot struct {
 type GraphAIProviderSnapshot struct {
 	AgentID                string                      `json:"agentId,omitempty"`
 	AgentInstructionsAsset string                      `json:"agentInstructionsAsset,omitempty"`
-	ManusProjectID         string                      `json:"manusProjectId,omitempty"`
 	AIProviderType         string                      `json:"aiProviderType"`
 	AIProviderID           string                      `json:"aiProviderId,omitempty"`
 	Revision               string                      `json:"revision,omitempty"`

@@ -11,7 +11,7 @@ type AgentConfig struct {
 	Description         string    `json:"description,omitempty"`
 	DefaultAIProvider   string    `json:"defaultAIProvider,omitempty"`
 	DefaultModel        string    `json:"defaultModel,omitempty"`
-	ManusProjectID      string    `json:"manusProjectId,omitempty"`
+	DefaultACPMode      string    `json:"defaultAcpMode,omitempty"`
 	DefaultThoughtLevel string    `json:"defaultThoughtLevel,omitempty"`
 	Color               string    `json:"color,omitempty"`
 	Favorite            bool      `json:"favorite,omitempty"`
@@ -50,7 +50,7 @@ type AgentSettingsRequest struct {
 	Workdir             *string `json:"workdir,omitempty"`
 	DefaultAIProvider   *string `json:"defaultAIProvider,omitempty"`
 	DefaultModel        *string `json:"defaultModel,omitempty"`
-	ManusProjectID      *string `json:"manusProjectId,omitempty"`
+	DefaultACPMode      *string `json:"defaultAcpMode,omitempty"`
 	DefaultThoughtLevel *string `json:"defaultThoughtLevel,omitempty"`
 	Instructions        *string `json:"instructions,omitempty"`
 	AvatarBase64        *string `json:"avatarBase64,omitempty"`

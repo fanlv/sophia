@@ -203,15 +203,20 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 			return nil, err
 		}
 	}
-	provider, modelID, thoughtLevel := req.AIProviderType, req.ModelID, req.ACPThoughtLevel
+	provider, modelID, acpMode, thoughtLevel := req.AIProviderType, req.ModelID, req.ACPMode, req.ACPThoughtLevel
 	if provider == "" {
 		provider = ws.DefaultAIProvider
 		if modelID == "" {
 			modelID = ws.DefaultModel
 		}
+		if acpMode == "" {
+			acpMode = ws.DefaultACPMode
+		}
 		if thoughtLevel == "" {
 			thoughtLevel = ws.DefaultThoughtLevel
 		}
+	} else if provider == ws.DefaultAIProvider && acpMode == "" {
+		acpMode = ws.DefaultACPMode
 	}
 	if provider == "" {
 		return nil, fmt.Errorf("select an AI Provider or set a default for Agent %q", ws.Title)
@@ -225,12 +230,11 @@ func (h *Handler) buildJob(ctx context.Context, req *model.CreateJobRequest) (*m
 	job.Mode = req.Mode
 	job.InitialAIProviderID = provider
 	job.FirstModelID = modelID
-	job.InitialACPMode = req.ACPMode
+	job.InitialACPMode = acpMode
 	job.InitialACPThoughtLevel = thoughtLevel
 	if h.agents != nil {
 		job.Agent = entry.Identity()
 		job.AgentInstructionsAsset = entry.Config.InstructionsAsset
-		job.ManusProjectID = entry.Config.ManusProjectID
 		if err := h.captureJobInstructions(job); err != nil {
 			return nil, err
 		}
@@ -250,7 +254,6 @@ func (h *Handler) captureJobInstructions(j *model.Job) error {
 		}
 		j.Agent = entry.Identity()
 		j.AgentInstructionsAsset = entry.Config.InstructionsAsset
-		j.ManusProjectID = entry.Config.ManusProjectID
 	}
 	if _, err := h.agents.Instructions(j.AgentID, j.AgentInstructionsAsset); err != nil {
 		return fmt.Errorf("load Agent %q AGENTS.md: %w", j.AgentID, err)

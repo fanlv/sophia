@@ -374,10 +374,7 @@
     "minute": "分钟"
   },
   "manus": {
-    "project": "Manus 项目",
-    "defaultProject": "使用适配器默认设置",
-    "load": "加载项目",
-    "projectHint": "新任务沿用所选项目的资料和指令，已有任务保持原绑定。",
+    "envHint": "新任务默认在所选 Manus ENV 执行，发送消息前可在模型配置中改选。",
     "plan": "执行计划",
     "question": "Manus 需要你的回答",
     "terminalExecute": "确认执行命令",

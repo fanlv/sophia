@@ -911,7 +911,6 @@ func (s *serviceImpl) CreateRunJob(ctx context.Context, req *model.StartGraphRun
 	j.OwnerID = ownerID
 	j.Agent = entry.Identity()
 	j.AgentInstructionsAsset = entry.Config.InstructionsAsset
-	j.ManusProjectID = entry.Config.ManusProjectID
 	j.EnvironmentID = model.ExecutionEnvironmentID(entry.Directory.EnvironmentID)
 	j.AgentBindingVersion = entry.Directory.Version
 	if s.execution.Snapshot != nil {

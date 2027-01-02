@@ -3,15 +3,12 @@ package handler
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	pkgacp "github.com/fanlv/sophia/backend/pkg/acp"
 	"github.com/fanlv/sophia/backend/pkg/httputil"
 	"github.com/fanlv/sophia/backend/pkg/logger"
-	"github.com/fanlv/sophia/backend/pkg/workdir"
-	"github.com/fanlv/sophia/backend/services/agent"
 	"github.com/fanlv/sophia/backend/services/aiprovider/catalog"
 	"github.com/fanlv/sophia/backend/services/aiprovider/probe"
 	"github.com/fanlv/sophia/backend/services/auth"
@@ -69,7 +66,7 @@ func (h *Handler) reportManusEnvironment(ctx context.Context, s *model.Session, 
 	})
 }
 
-func (h *Handler) manusTurn(ctx context.Context, s *model.Session, ss session.Service, handler agui.EventHandler, projectID string) *pkgacp.ManusTurn {
+func (h *Handler) manusTurn(ctx context.Context, s *model.Session, ss session.Service, handler agui.EventHandler) *pkgacp.ManusTurn {
 	// Send only invalidations over the existing stream. The decision ID and
 	// command never enter a shared stream, a public snapshot or job history.
 	changed := func() {
@@ -82,7 +79,7 @@ func (h *Handler) manusTurn(ctx context.Context, s *model.Session, ss session.Se
 			Name:      "manus_changed", Value: map[string]any{},
 		})
 	}
-	turn := &pkgacp.ManusTurn{Interactive: true, ProjectID: projectID}
+	turn := &pkgacp.ManusTurn{Interactive: true}
 	if graph, ok := handler.(interface{ ManusOutputNames() []string }); ok {
 		turn.Outputs = graph.ManusOutputNames()
 	}
@@ -152,61 +149,4 @@ func (h *Handler) ManusConfirm(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	c.JSON(http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (h *Handler) ManusProjects(ctx context.Context, c *app.RequestContext) {
-	env := model.ExecutionEnvironmentID(strings.TrimSpace(c.Query("environmentId")))
-	if env == "" {
-		env = model.LocalEnvironmentID
-	}
-	if !h.requireEnvironment(c, env, environments.Execute) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(h.withExecutionEnvironment(h.withEnvironmentPrincipal(ctx, c), env), 20*time.Second)
-	defer cancel()
-	dir := agent.DefaultWorkdir()
-	if env != model.LocalEnvironmentID {
-		input := strings.TrimSpace(c.Query("workdir"))
-		if input == "" {
-			input = "$HOME"
-		}
-		var err error
-		dir, err = h.agents.ResolveDirectory(ctx, env, input, workdir.IsTemplate(input))
-		if err != nil {
-			httputil.BadRequest(c, err.Error())
-			return
-		}
-	}
-	binding, found, err := h.aiProviderCatalog.ResolveBinding(ctx, "manus", "")
-	if err != nil {
-		httputil.InternalError(c, err.Error())
-		return
-	}
-	if !found {
-		httputil.NotFound(c, "Manus provider not found")
-		return
-	}
-	release, ok := h.aiProviderExecutions.acquireExecution(providerExecutionKey(env, "manus"))
-	if !ok {
-		httputil.Conflict(c, "Manus provider maintenance in progress")
-		return
-	}
-	defer release()
-	if err := registerAIProviderRuntimeBinding(binding); err != nil {
-		httputil.InternalError(c, err.Error())
-		return
-	}
-	conn, err := pkgacp.NewProbeConn(ctx, binding.RuntimeKey, dir)
-	if err != nil {
-		httputil.InternalError(c, err.Error())
-		return
-	}
-	defer conn.Close()
-	projects, err := conn.ManusProjects(ctx)
-	if err != nil {
-		httputil.InternalError(c, err.Error())
-		return
-	}
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, map[string]any{"projects": projects})
 }

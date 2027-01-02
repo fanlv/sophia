@@ -10,7 +10,7 @@
 | `general` | 实例头像、文件和分享链接入口、交接提示词调试 | `GET /config/settings/get` → `PATCH /config/settings/general` | `avatar_url`、`file_link_origin`、`debug_handoff_prompts` 中要改的字段 |
 | `language` | Web 使用的服务端语言 | `GET /config/settings/get` → `PUT /config/settings/language` | `{"language":"zh"}` 或 `{"language":"en"}` |
 | `shell-notifications` | 对话和工作流完成 Hook，是否在有实时查看者时跳过 | `GET /config/settings/get` → `PATCH /config/settings/general` | `end_hook_script`、`end_hook_skip_when_watched` 中要改的字段 |
-| `agent --id <agent-id>` | Agent 标题、说明、指令、环境、目录和默认 AI 提供商及模型 | `GET /agent/:id` → `PATCH /agent/:id` | `expectedVersion` 加 `title`、`description`、`instructions`、`environmentId`、`workdir`、`defaultAIProvider`、`defaultModel`、`defaultThoughtLevel`、`manusProjectId` 或 `avatarBase64` |
+| `agent --id <agent-id>` | Agent 标题、说明、指令、环境、目录和默认 AI 提供商及模型 | `GET /agent/:id` → `PATCH /agent/:id` | `expectedVersion` 加 `title`、`description`、`instructions`、`environmentId`、`workdir`、`defaultAIProvider`、`defaultModel`、`defaultAcpMode`、`defaultThoughtLevel` 或 `avatarBase64` |
 | `agent-roles` | 标题生成、群聊回复和 IM 会话分工 | `GET /config/settings/agent-roles` → `PUT /config/settings/agent-roles` | `{"agentIds":{"titleGeneration":"<agent-id>"}}`，也可用 `groupReply` 或 `imSession` |
 | `message-presets` | 全局消息预设的内容、顺序、模型和思考等级 | `GET /config/message-presets/global` → `PUT /config/message-presets/global` | `{"revision":"<revision>","messages":[...]}` |
 | `prompt --key <key>` | 群聊 Prompt、`SOUL`、`USER` 和 `MEMORY` | `POST /prompt/get` → `POST /prompt/save` | `{"prompt":"完整文本"}`。`--key` 接受 `group_chat_prompt`、`SOUL`、`USER` 或 `MEMORY` |

@@ -1,11 +1,11 @@
-import { useId, useState, useSyncExternalStore } from 'react';
+import { useId, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Star } from 'lucide-react';
+import { Box, Cloud, Laptop, Loader2, Star } from 'lucide-react';
 import { useAuthPrincipal } from '../auth';
 import type { ACPThoughtLevel, AIProviderInfo, ModelInfoACP } from '../types';
 import { modelDisplayName } from '../utils/aiProviderDisplay';
 import { isImageUrl, resolveIconSrc } from '../utils/url';
-import { ChoicePicker, type ChoiceOption, type ChoicePickerProps } from './ChoicePicker';
+import { ChoicePicker, type ChoiceGroup, type ChoiceOption, type ChoicePickerProps } from './ChoicePicker';
 import type { useManusDevice } from '../hooks/useManusDevice';
 import { ConfigurationIcon } from './ComposerIcons';
 
@@ -25,11 +25,88 @@ function providerOptions(aiProviders: AIProviderInfo[]) {
   }));
 }
 
+const manusTierPattern = /^[SABCD][+-]?$/;
+const manusScorePattern = /^\d{1,3}(?:\.\d+)?$/;
+const manusContextPattern = /^\d+(?:\.\d+)?[KM]$/i;
+
+function parseManusModelMetadata(description?: string) {
+  if (!description) return undefined;
+  const parts = description.split(' · ').map(part => part.trim()).filter(Boolean);
+  if (parts.length === 0) return undefined;
+  let tier: string | undefined;
+  let score: string | undefined;
+  let context: string | undefined;
+  const extras: string[] = [];
+  for (const part of parts) {
+    if (!tier && manusTierPattern.test(part)) {
+      tier = part;
+    } else if (!score && manusScorePattern.test(part)) {
+      score = part;
+    } else if (!context && manusContextPattern.test(part)) {
+      context = part.toUpperCase();
+    } else {
+      extras.push(part);
+    }
+  }
+  if (!tier && !score && !context) return undefined;
+  return { tier, score, context, extras };
+}
+
+function renderManusModelDescription(description?: string, thoughtBadge?: string): ReactNode | undefined {
+  const parsed = parseManusModelMetadata(description);
+  if (!parsed && !thoughtBadge) return undefined;
+  const ratingText = [parsed?.tier, parsed?.score].filter(Boolean).join(' ');
+  const isTopTier = parsed?.tier === 'S+' || parsed?.tier === 'S';
+  return (
+    <span className="model-meta">
+      {thoughtBadge && (
+        <span className="model-meta-badge model-meta-thought">{thoughtBadge}</span>
+      )}
+      {ratingText && (
+        <span className="model-meta-badge model-meta-rating" data-tier={isTopTier ? 'top' : undefined}>
+          {ratingText}
+        </span>
+      )}
+      {parsed?.context && (
+        <span className="model-meta-badge model-meta-context">{parsed.context}</span>
+      )}
+      {parsed && parsed.extras.length > 0 && (
+        <span className="model-meta-id">{parsed.extras.join(' · ')}</span>
+      )}
+    </span>
+  );
+}
+
+function describeManusDevice(title?: string): { description?: string; leading: ReactNode } {
+  const separator = ' · ';
+  const desktopPrefix = `Desktop${separator}`;
+  const cloudPrefix = `Cloud Computer${separator}`;
+  if (title?.startsWith(desktopPrefix)) {
+    const rest = title.slice(desktopPrefix.length);
+    const divider = rest.indexOf(separator);
+    const path = divider < 0 ? undefined : rest.slice(divider + separator.length);
+    return {
+      description: path ? `Desktop · ${path}` : 'Desktop',
+      leading: <span className="choice-picker-option-icon" aria-hidden="true"><Laptop size={14} /></span>,
+    };
+  }
+  if (title?.startsWith(cloudPrefix)) {
+    return {
+      description: 'Cloud Computer',
+      leading: <span className="choice-picker-option-icon" aria-hidden="true"><Cloud size={14} /></span>,
+    };
+  }
+  return {
+    leading: <span className="choice-picker-option-icon" aria-hidden="true"><Box size={14} /></span>,
+  };
+}
+
 function modelOptions(models: ModelInfoACP[]) {
   return models.map(model => ({
     value: model.modelId,
     label: modelDisplayName(model.name) || modelDisplayName(model.modelId),
     description: model.description,
+    descriptionNode: model.group === 'manus_custom' ? renderManusModelDescription(model.description) : undefined,
   }));
 }
 
@@ -187,7 +264,20 @@ export function ChatModelConfigurationPicker({
   if (device) {
     const selected = device.options.find(option => option.value === device.value);
     sections.push({
-      id: 'device', label: t('chat.manusDevice'), ...device,
+      id: 'device',
+      label: t('chat.manusDevice'),
+      value: device.value,
+      select: device.select,
+      options: device.options.map(option => {
+        const details = describeManusDevice(option.title);
+        return {
+          value: option.value,
+          label: option.label,
+          description: details.description,
+          title: option.title,
+          leading: details.leading,
+        };
+      }),
       name: selected?.label ?? device.currentName, fullName: selected?.title,
     });
   }
@@ -199,45 +289,91 @@ export function ChatModelConfigurationPicker({
   const providerDefaultModel = selectedProvider?.providerDefaultModelId;
   const defaultOption = nativeDefault ?? (providerDefaultModel && modelRows.some(option => option.value === providerDefaultModel)
     && !modelRows.some(option => option.value === providerDefaultOption) ? { value: providerDefaultOption } : undefined);
-  const modelRow = (option: ChoiceOption, secondary?: string): ChoiceOption => ({
+  const modelRow = (option: ChoiceOption, secondary?: string, secondaryNode?: ReactNode): ChoiceOption => ({
     ...option,
     description: secondary,
+    descriptionNode: secondaryNode,
     action: favoritesKey ? {
       label: t('chat.favoriteModel', { model: option.label }),
       pressed: favoriteIds.includes(option.value),
-      icon: <Star size={16} aria-hidden="true" />,
+      icon: <Star size={14} aria-hidden="true" />,
       run: () => toggleFavoriteModel(favoritesKey, option.value),
     } : undefined,
   });
-  const allModels = modelRows.map(option => modelRow(option, option.description));
+  const allModels = modelRows.map(option => modelRow(option, option.description, option.descriptionNode));
   if (defaultOption) {
-    allModels.unshift({ value: defaultOption.value, label: t('common.default'), description: t('chat.followProvider') });
+    allModels.unshift({
+      value: defaultOption.value,
+      label: t('common.default'),
+      description: t('chat.followProvider'),
+      inlineDescription: true,
+    });
   }
   const favoriteModels = favoriteIds.flatMap(id => {
     const option = modelRows.find(row => row.value === id);
-    return option ? [modelRow(option, id === modelId ? thoughtName : undefined)] : [];
+    if (!option) return [];
+    const activeThought = id === modelId ? thoughtName : undefined;
+    const isManusCustom = option.descriptionNode !== undefined;
+    const secondary = [activeThought, isManusCustom ? option.description : undefined].filter(Boolean).join(' · ') || undefined;
+    const secondaryNode = isManusCustom
+      ? renderManusModelDescription(option.description, activeThought)
+      : activeThought
+        ? renderManusModelDescription(undefined, activeThought)
+        : undefined;
+    return [modelRow(option, secondary, secondaryNode)];
   });
   const hasManusCustomModels = models.some(model => model.group === 'manus_custom');
   const modelGroups = hasManusCustomModels ? new Map(models.map(model => [model.modelId, model.group])) : undefined;
   const manusModelGroups = hasManusCustomModels ? (() => {
     const profileModels = modelRows
       .filter(option => modelGroups?.get(option.value) !== 'manus_custom')
-      .map(option => modelRow(option, option.description));
+      .map(option => modelRow(option, option.description, option.descriptionNode));
     if (defaultOption) {
-      profileModels.unshift({ value: defaultOption.value, label: t('common.default'), description: t('chat.followProvider') });
+      profileModels.unshift({
+        value: defaultOption.value,
+        label: t('common.default'),
+        description: t('chat.followProvider'),
+        inlineDescription: true,
+        spanFull: true,
+      });
     }
     const customModels = modelRows
       .filter(option => modelGroups?.get(option.value) === 'manus_custom')
-      .map(option => modelRow(option, option.description));
+      .map(option => modelRow(option, option.description, option.descriptionNode));
     return [
-      ...(profileModels.length ? [{ id: 'manus-profiles', label: t('chat.manusProfilesGroup'), options: profileModels }] : []),
-      { id: 'manus-custom', label: t('chat.manusCustomModelsGroup'), options: customModels },
+      ...(profileModels.length
+        ? [{ id: 'manus-profiles', label: t('chat.manusProfilesGroup'), layout: 'compact-grid' as const, options: profileModels }]
+        : []),
+      { id: 'manus-custom', label: t('chat.manusCustomModelsGroup'), count: customModels.length, options: customModels },
     ];
   })() : undefined;
-  const groups = active?.id === 'model' ? [
-    ...(favoriteModels.length ? [{ id: 'favorites', label: t('chat.favoriteModels'), options: favoriteModels }] : []),
-    ...(manusModelGroups ?? [{ id: 'models', label: t('chat.allModels'), options: allModels }]),
+  const groups: ChoiceGroup[] = active?.id === 'model' ? [
+    ...(favoriteModels.length
+      ? [{ id: 'favorites', label: t('chat.favoriteModels'), count: favoriteModels.length, options: favoriteModels }]
+      : []),
+    ...(manusModelGroups ?? [{ id: 'models', label: t('chat.allModels'), count: modelRows.length > 1 ? allModels.length : undefined, options: allModels }]),
   ] : active && !active.loading ? [{ id: active.id, options: active.options }] : [];
+
+  const spacious = hasManusCustomModels || sections.some(section => section.options.length >= 6);
+
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.chat-model-configuration-field:not(:disabled)'));
+    if (tabs.length < 2) return;
+    const index = tabs.findIndex(tab => tab === event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    let next: number;
+    switch (event.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      case 'ArrowLeft': next = (index - 1 + tabs.length) % tabs.length; break;
+      default: next = (index + 1) % tabs.length;
+    }
+    const targetTab = tabs[next];
+    targetTab?.focus();
+    targetTab?.click();
+  };
 
   return (
     <ChoicePicker
@@ -252,9 +388,10 @@ export function ChatModelConfigurationPicker({
       valueTitle={sections.map(section => section.fullName ?? section.name).filter(Boolean).join(' · ') || title}
       leading={selectedProvider?.icon_url ? <AIProviderIcon url={selectedProvider.icon_url} /> : <ConfigurationIcon kind="model" />}
       groups={groups}
+      activeSectionId={active?.id}
       disabled={disabled || (!active && !error)}
       optionsLocked={updating}
-      className="chat-model-configuration"
+      className={`chat-model-configuration${spacious ? ' chat-model-configuration--spacious' : ''}`}
       mobileTitle={title}
       closeLabel={t('common.close')}
       dismissOnSelection={false}
@@ -265,26 +402,34 @@ export function ChatModelConfigurationPicker({
         if (value !== active?.value) active?.select?.(value);
       }}
       menuHeader={
-        <div className="segmented-control chat-model-configuration-fields" role="group" aria-label={title}>
-          {sections.map(section => {
-            const valueId = `${fieldsId}-${section.id}`;
-            const fullName = section.fullName ?? section.name;
-            return (
-              <button key={section.id} type="button" className="segmented-control-option chat-model-configuration-field"
-                aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={fullName ? valueId : undefined}
-                title={fullName}
-                disabled={!canBrowse(section)} onClick={() => setField(section.id)}>
-                <span>{section.label}</span>
-                {section.name && <span className="chat-model-configuration-field-value" aria-hidden="true">{section.name}</span>}
-                {fullName && <span id={valueId} hidden>{fullName}</span>}
-              </button>
-            );
-          })}
+        <div className="chat-model-configuration-header">
+          <div
+            className="segmented-control chat-model-configuration-fields"
+            role="group"
+            aria-label={title}
+            onKeyDown={handleTabKeyDown}
+          >
+            {sections.map(section => {
+              const valueId = `${fieldsId}-${section.id}`;
+              const fullName = section.fullName ?? section.name;
+              return (
+                <button key={section.id} type="button" className="segmented-control-option chat-model-configuration-field"
+                  aria-label={section.label} aria-pressed={section.id === active?.id} aria-describedby={fullName ? valueId : undefined}
+                  title={fullName}
+                  disabled={!canBrowse(section)} onClick={() => setField(section.id)}>
+                  <span className="chat-model-configuration-field-label">{section.label}</span>
+                  {section.name && <span className="chat-model-configuration-field-value" aria-hidden="true">{section.name}</span>}
+                  {fullName && <span id={valueId} hidden>{fullName}</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
       }
       menuStatus={error ? <p className="chat-model-configuration-status" role="alert">{error}</p>
         : updating || active?.loading ? (
           <p className="chat-model-configuration-status" role="status">
+            <Loader2 size={14} className="chat-model-configuration-spinner" aria-hidden="true" />
             {t(updating ? 'chat.updatingModelConfiguration' : 'chat.loadingThoughtLevels')}
           </p>
         ) : undefined}

@@ -65,7 +65,6 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 	t.EnvironmentID = ws.EnvironmentID
 	target.AgentBindingVersion = ws.BindingVersion
 	target.AgentInstructionsAsset = entry.Config.InstructionsAsset
-	target.ManusProjectID = entry.Config.ManusProjectID
 	target.AgentRoot, err = h.agents.ResolveWorkdir(ctx, t.EnvironmentID, entry.Directory)
 	if err != nil {
 		return nil, err
@@ -88,6 +87,9 @@ func (h *Handler) resolveTimerTarget(ctx context.Context, task *model.ScheduledT
 	}
 	if t.ModelID == "" && t.AIProviderID == ws.DefaultAIProvider {
 		t.ModelID = ws.DefaultModel
+	}
+	if t.AIProviderID == ws.DefaultAIProvider {
+		target.ACPMode = entry.Config.DefaultACPMode
 	}
 	if t.AIProviderID == "" || t.ModelID == "" {
 		return nil, fmt.Errorf("timer requires an AI Provider and model or usable agent defaults")
@@ -230,7 +232,6 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 	j.EnvironmentID = model.ExecutionEnvironmentID(t.EnvironmentID)
 	j.AgentBindingVersion = entry.Target.AgentBindingVersion
 	j.AgentInstructionsAsset = entry.Target.AgentInstructionsAsset
-	j.ManusProjectID = entry.Target.ManusProjectID
 	if h.agents != nil {
 		if agent, err := h.agents.Get(t.AgentID); err == nil {
 			j.Agent = agent.Identity()
@@ -238,7 +239,7 @@ func (h *Handler) prepareTimerJob(ctx context.Context, entry *model.TimerEntry) 
 	}
 	j.ID, j.ScheduleID, j.CreationClientMessageID, j.CreationPayloadHash = id, entry.ScheduleID, entry.ID, entry.ID
 	j.Title = consts.ScheduleJobTitlePrefix + t.Name
-	j.InitialAIProviderID, j.FirstModelID = t.AIProviderID, t.ModelID
+	j.InitialAIProviderID, j.FirstModelID, j.InitialACPMode = t.AIProviderID, t.ModelID, entry.Target.ACPMode
 	if t.Kind == model.TimerGraph {
 		j.Mode = model.JobModeGraph
 	}
@@ -289,7 +290,7 @@ func (h *Handler) launchTimerJob(ctx context.Context, entry *model.TimerEntry, j
 	runner.holdPreparedExecution(release)
 	opts, err := h.prepareJobMessage(&model.JobMessageRequest{
 		Messages:       []model.RequestMessage{{Type: "text", Role: "user", Content: t.Prompt}},
-		AIProviderType: binding.AIProviderID, ModelID: t.ModelID, ClientMessageID: entry.ID, BypassCommand: true,
+		AIProviderType: binding.AIProviderID, ModelID: t.ModelID, ACPMode: entry.Target.ACPMode, ClientMessageID: entry.ID, BypassCommand: true,
 	})
 	if err != nil {
 		runner.ReleasePreparedExecution()
@@ -353,9 +354,8 @@ func (h *Handler) timerWorkflowProviders(ctx context.Context, cfg model.GraphCon
 			item.AgentID = agent.ID
 			if !pinned {
 				item.AgentInstructionsAsset = agent.InstructionsAsset
-				item.ManusProjectID = agent.ManusProjectID
 			}
-			item.AIProviderType, item.ModelID, item.ACPThoughtLevel = agent.DefaultAIProvider, agent.DefaultModel, agent.DefaultThoughtLevel
+			item.AIProviderType, item.ModelID, item.ACPMode, item.ACPThoughtLevel = agent.DefaultAIProvider, agent.DefaultModel, agent.DefaultACPMode, agent.DefaultThoughtLevel
 		}
 		if !pinned || item.AIProviderType != saved.AIProviderType {
 			binding, found, err := h.aiProviderCatalog.ResolveBinding(ctx, item.AIProviderType, "")

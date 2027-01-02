@@ -216,7 +216,6 @@ type Job struct {
 	AgentBindingVersion    uint64           `json:"agentBindingVersion,omitempty"`
 	Agent                  JobAgentIdentity `json:"agent,omitzero"`
 	AgentInstructionsAsset string           `json:"-"`
-	ManusProjectID         string           `json:"-"`
 	ScheduleID             string           `json:"scheduleId,omitempty"`
 	TimeoutMinutes         int              `json:"timeoutMinutes,omitempty"`
 	// Initial* preserves the configuration chosen when an interactive Job is
@@ -330,7 +329,6 @@ type SessionOverrides struct {
 	EnvironmentID              string
 	NodeAgentID                string
 	NodeAgentInstructionsAsset string
-	NodeManusProjectID         string
 	AIProviderType             string
 	AIProviderBinding          *AIProviderRuntimeBinding
 	ModelID                    string

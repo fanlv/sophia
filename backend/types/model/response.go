@@ -432,8 +432,8 @@ type AgentSummary struct {
 	UpdatedAt         int64  `json:"updatedAt"`
 
 	IsMain              bool   `json:"isMain"`
+	DefaultACPMode      string `json:"defaultAcpMode,omitempty"`
 	DefaultThoughtLevel string `json:"defaultThoughtLevel,omitempty"`
-	ManusProjectID      string `json:"manusProjectId,omitempty"`
 	AvatarURL           string `json:"avatarUrl,omitempty"`
 }
 

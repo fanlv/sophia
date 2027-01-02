@@ -1432,7 +1432,8 @@ struct JobChatView<HomeActions: View>: View {
             ? ChatModelConfigurationPicker.manusDevice(
                 selectedAIProvider, selection: $manusDevice, scope: manusDeviceScope,
                 currentID: usesSessionDevice ? chat.manusDeviceID : nil,
-                currentName: usesSessionDevice ? chat.replyIdentity.manusEnvironment : nil
+                currentName: usesSessionDevice ? chat.replyIdentity.manusEnvironment : nil,
+                defaultModeID: usesSessionDevice ? nil : defaultManusDeviceID
             ) : nil
         return Group {
             if providerCatalogRequest != nil, !aiProviderCatalogLoaded {
@@ -1749,6 +1750,12 @@ struct JobChatView<HomeActions: View>: View {
     private var manusDeviceScope: ManusDeviceSelection.Scope {
         .init(connectionGeneration: appModel.currentConnectionGeneration, environmentID: composerEnvironmentID,
               agentID: route.summary.agentId, jobID: route.summary.id)
+    }
+
+    private var defaultManusDeviceID: String? {
+        guard let selectedAIProvider, let defaultProvider = agent?.defaultAIProvider,
+              selectedAIProvider.id == defaultProvider || selectedAIProvider.type == defaultProvider else { return nil }
+        return agent?.defaultAcpMode
     }
 
     private var composerWorkdir: String? {
@@ -2088,8 +2095,11 @@ struct JobChatView<HomeActions: View>: View {
         let configuration = changesEnvironment ? selectedAIProvider.map {
             DraftAIProviderConfiguration(id: $0.id, modelID: composerModelID, thoughtLevelID: composerThoughtLevelID)
         } : nil
+        let usesSessionDevice = !changesEnvironment && chat.draftAIProvider == nil
         let deviceID = manusDevice.selectedID(in: manusDeviceScope)
-        let acpMode = !deviceID.isEmpty && selectedAIProvider?.manusDeviceID(deviceID) == deviceID ? deviceID : nil
+        let acpMode: String? = usesSessionDevice
+            ? (!deviceID.isEmpty && selectedAIProvider?.manusDeviceID(deviceID) == deviceID ? deviceID : nil)
+            : selectedAIProvider?.manusDeviceID(deviceID, defaultID: defaultManusDeviceID)
         guard chat.enqueueDraft(text: text, attachments: attachments, executionTarget: execution,
                                 providerConfiguration: configuration, acpMode: acpMode, reply: reply) != nil else { return }
         appModel.consumeImportedChatAttachments(submittedImports)

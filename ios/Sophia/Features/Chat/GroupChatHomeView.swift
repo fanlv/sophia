@@ -328,6 +328,11 @@ struct GroupChatHomeView<HomeActions: View>: View {
     private var manusDeviceScope: ManusDeviceSelection.Scope {
         .init(connectionGeneration: model.currentConnectionGeneration, environmentID: environmentID, agentID: target?.id)
     }
+    private func defaultManusDeviceID(for agent: AgentSummary?, provider: AIProviderSummary?) -> String? {
+        guard let agent, let provider, let defaultProvider = agent.defaultAIProvider,
+              provider.id == defaultProvider || provider.type == defaultProvider else { return nil }
+        return agent.defaultAcpMode
+    }
     private var destinationAgents: [AgentSummary] {
         if mentionedIDs.isEmpty { return target.map { [$0] } ?? [] }
         return agents.filter { mentionedIDs.contains($0.id) }
@@ -1776,7 +1781,8 @@ struct GroupChatHomeView<HomeActions: View>: View {
                                                                                             modelID: choices?.modelID, thoughtLevelID: $0)) },
                                     isLoading: isLinkingThoughtLevels),
                 device: reply == nil
-                    ? ChatModelConfigurationPicker.manusDevice(provider, selection: $manusDevice, scope: manusDeviceScope)
+                    ? ChatModelConfigurationPicker.manusDevice(provider, selection: $manusDevice, scope: manusDeviceScope,
+                                                               defaultModeID: defaultManusDeviceID(for: target, provider: provider))
                     : nil,
                 manusEnvironment: !changesEnvironment && replyProviderOverride == nil ? reply?.manusEnvironment : nil,
                 dismissKeyboard: { composerFocused = false }
@@ -2838,7 +2844,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
             let isPrimary = id == target?.id
             let config = isPrimary ? configuration
                 : launchConfiguration(for: agent, choices: choicesByAgent[mentioned.isEmpty ? "" : id])
-            let acpMode = isPrimary ? config.provider?.manusDeviceID(manusDevice.selectedID(in: manusDeviceScope)) : nil
+            let defaultModeID = defaultManusDeviceID(for: agent, provider: config.provider)
+            let acpMode = isPrimary
+                ? config.provider?.manusDeviceID(manusDevice.selectedID(in: manusDeviceScope), defaultID: defaultModeID)
+                : config.provider?.manusDeviceID("", defaultID: defaultModeID)
             return (agent: identity, directory: agent.flatMap { directory(for: $0, environment: targetEnvironment) } ?? "",
                     environmentID: targetEnvironment, overrideDirectory: override, version: agent?.bindingVersion,
                     configuration: config, acpMode: acpMode)

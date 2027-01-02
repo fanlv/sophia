@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, ChevronRight, CornerDownRight, Cpu, Folder, FolderOpen, ImagePlus,
-  Pencil, Plus, Server, SlidersHorizontal, Star, Trash2, UserRound, UserRoundCheck,
+  ArrowDown, ArrowUp, ChevronRight, Cloud, CornerDownRight, Cpu, Folder, FolderOpen, ImagePlus,
+  Monitor, Pencil, Plus, Server, SlidersHorizontal, Star, Trash2, UserRound, UserRoundCheck,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuthPrincipal } from '../../auth';
 import { useACPThoughtLevels } from '../../hooks/useACPThoughtLevels';
+import { formatManusDeviceOptions } from '../../hooks/useManusDevice';
 import { AIProviderPicker, ModelPicker, ThoughtLevelPicker } from '../AIProviderModelPicker';
 import { ChoicePicker } from '../ChoicePicker';
-import { requestJSON } from '../../api/requestJSON';
 import { AgentAvatar } from '../AgentAvatar';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { DirPicker } from '../DirPicker';
@@ -343,7 +343,7 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
     defaultModel: initial?.defaultModel,
   }));
   const [thoughtLevel, setThoughtLevel] = useState(initial?.defaultThoughtLevel || '');
-  const [projectId, setProjectId] = useState(initial?.manusProjectId || '');
+  const [acpMode, setAcpMode] = useState(initial?.defaultAcpMode || '');
   const [instructions, setInstructions] = useState(initial?.instructions || '');
   const [avatarDataUrl, setAvatarDataUrl] = useState<string>();
   const [readingAvatar, setReadingAvatar] = useState(false);
@@ -432,7 +432,7 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
     (prefs.defaultAIProvider || '') !== (initial?.defaultAIProvider || '') ||
     (prefs.defaultModel || '') !== (initial?.defaultModel || '') ||
     thoughtLevel !== (initial?.defaultThoughtLevel || '') ||
-    projectId !== (initial?.manusProjectId || '') ||
+    acpMode !== (initial?.defaultAcpMode || '') ||
     instructions !== (initial?.instructions || '') ||
     avatarDataUrl !== undefined;
 
@@ -465,6 +465,11 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
     environmentId === 'local' ? undefined : environmentId,
   );
   const thoughtOptions = (thought.state ?? cachedThought)?.availableThoughtLevels ?? [];
+  const manusEnvOptions = providerValue === 'manus' ? formatManusDeviceOptions(selectedAIProviderInfo?.modes) : [];
+  const selectedManusEnv = manusEnvOptions.find(option => option.value === acpMode);
+  const manusEnvLeading = selectedManusEnv?.label.includes(' • ')
+    ? <Monitor className="model-tag-leading-icon" aria-hidden="true" />
+    : <Cloud className="model-tag-leading-icon" aria-hidden="true" />;
 
   const canSave = canWrite && title.trim() && (environmentId === 'local' || workdir.trim()) && !saving && !readingAvatar;
   const avatarUrl = avatarDataUrl ?? initial?.avatarUrl;
@@ -497,8 +502,8 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
         workdir: workdir.trim(),
         defaultAIProvider: prefs.defaultAIProvider || '',
         defaultModel: prefs.defaultModel || '',
+        defaultAcpMode: providerValue === 'manus' ? acpMode : '',
         defaultThoughtLevel: thoughtLevel,
-        manusProjectId: projectId,
         instructions,
         avatarBase64: avatarDataUrl?.split(',', 2).at(1) ?? avatarDataUrl,
         expectedVersion: initial?.version,
@@ -596,7 +601,7 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
                   if (nextEnvironment === environmentId) return;
                   setEnvironmentId(nextEnvironment);
                   setCatalog(undefined);
-                  setProjectId('');
+                  setAcpMode('');
                   if (!dynamicWorkdir) setWorkdir('');
                   setPrefs({});
                   setThoughtLevel('');
@@ -639,6 +644,7 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
                   onChange={value => {
                     if (value === providerValue) return;
                     setPrefs({ defaultAIProvider: value || undefined });
+                    setAcpMode('');
                     setThoughtLevel('');
                   }}
                 />
@@ -676,8 +682,21 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
                 </div>
               )}
               {providerValue === 'manus' && (
-                <ManusProjectPicker key={environmentId} environmentId={environmentId} workdir={workdir}
-                  value={projectId} onChange={setProjectId} canWrite={canWrite} disabled={!canEdit} />
+                <div className="form-picker-field ws-form-manus-env">
+                  <label htmlFor="agent-manus-env">{t('chat.manusDevice')}</label>
+                  <ChoicePicker
+                    id="agent-manus-env"
+                    label={t('chat.manusDevice')}
+                    value={acpMode}
+                    valueTitle={selectedManusEnv?.title}
+                    leading={manusEnvLeading}
+                    options={manusEnvOptions}
+                    emptyLabel={t('settings.agent.formDefaultModelOption')}
+                    disabled={!canEditModel}
+                    onChange={setAcpMode}
+                  />
+                  <span className="ws-form-hint">{t('manus.envHint')}</span>
+                </div>
               )}
             </div>
             {catalogLoading && <p className="ws-form-hint" role="status">{t('chat.loadingProviderCatalog')}</p>}
@@ -726,56 +745,5 @@ function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, on
         />
       )}
     </>
-  );
-}
-
-function ManusProjectPicker({ environmentId, workdir, value, onChange, canWrite, disabled }: {
-  environmentId: string; workdir: string; value: string; onChange: (id: string) => void;
-  canWrite: boolean; disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{
-    workdir: string; refresh: number; options: { value: string; label: string }[]; error?: string;
-  }>();
-  const remoteDir = environmentId === 'local' ? '' : workdir.trim();
-  const current = result?.workdir === remoteDir && result.refresh === refresh ? result : undefined;
-  const loading = canWrite && !current;
-  useEffect(() => {
-    if (!canWrite) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      const query = new URLSearchParams({ environmentId, workdir: remoteDir });
-      void requestJSON<{ projects: { id: string; name: string }[] | null }>(`/api/v1/agent/manus-projects?${query}`, {
-        signal: controller.signal,
-      }).then(data => {
-        if (!controller.signal.aborted) setResult({
-          workdir: remoteDir, refresh,
-          options: (data.projects || []).map(p => ({ value: p.id, label: p.name || p.id })),
-        });
-      }).catch(error => {
-        if (!controller.signal.aborted) setResult({ workdir: remoteDir, refresh, options: [], error: String(error) });
-      });
-    }, 250);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [canWrite, environmentId, refresh, remoteDir]);
-
-  return (
-    <div className="form-picker-field ws-form-manus-project">
-      <label htmlFor="agent-manus-project">{t('manus.project')}</label>
-      <ChoicePicker id="agent-manus-project" label={t('manus.project')} value={value}
-        options={current?.options || []} onChange={onChange} disabled={disabled || loading}
-        emptyLabel={t('manus.defaultProject')} />
-      {loading && <span className="ws-form-hint" role="status">{t('common.loading')}</span>}
-      <span className="ws-form-hint">{t('manus.projectHint')}</span>
-      {current?.error && (
-        <>
-          <p className="ws-form-error" role="alert">{current.error}</p>
-          <button type="button" className="timer-button" disabled={disabled} onClick={() => setRefresh(n => n + 1)}>
-            {t('common.retry')}
-          </button>
-        </>
-      )}
-    </div>
   );
 }

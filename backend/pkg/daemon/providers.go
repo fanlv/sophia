@@ -62,14 +62,14 @@ func (r Runner) probeProviders(ctx context.Context, result []ProviderInfo) {
 		wg.Go(func() {
 			def, err := r.providerRuntime(Request{Provider: info.ID})
 			key := "daemon-probe:" + info.ID
-			if err == nil {
-				err = acp.RegisterAIProviderRuntime(key, def)
-			}
-			if err == nil {
-				info.Models, info.ThoughtLevels, err = probe.DiscoverSession(ctx, key, dir)
-			}
-			if err != nil {
-				info.Error = err.Error()
+				if err == nil {
+					err = acp.RegisterAIProviderRuntime(key, def)
+				}
+				if err == nil {
+					info.Models, info.Modes, info.ThoughtLevels, err = probe.DiscoverSession(ctx, key, dir)
+				}
+				if err != nil {
+					info.Error = err.Error()
 			}
 		})
 	}

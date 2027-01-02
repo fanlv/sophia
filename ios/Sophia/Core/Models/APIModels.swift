@@ -787,7 +787,7 @@ struct AgentSummary: Codable, Identifiable, Hashable, Sendable {
     var bindingVersion: UInt64? = nil
     var workdirTemplate: String? = nil
     var workdirError: String? = nil
-    var manusProjectId: String? = nil
+    var defaultAcpMode: String? = nil
 
     var isMainAgent: Bool { isMain == true }
 
@@ -963,15 +963,7 @@ struct SaveAgentRequest: Encodable, Sendable {
     let instructions: String
     let avatarBase64: String?
     var environmentId: String? = nil
-    var manusProjectId: String? = nil
-}
-
-struct ManusProjects: Decodable, Sendable {
-    struct Project: Decodable, Identifiable, Sendable {
-        let id: String
-        let name: String
-    }
-    let projects: [Project]?
+    var defaultAcpMode: String? = nil
 }
 
 struct ManusSessionState: Decodable, Sendable {
@@ -1206,9 +1198,39 @@ struct AIProviderSummary: Codable, Identifiable, Hashable, Sendable {
     }
 
     var modes: Modes? = nil
-    func manusDeviceID(_ selected: String) -> String? {
-        guard id == "manus", let modes, !modes.availableModes.isEmpty else { return nil }
-        return modes.availableModes.contains(where: { $0.id == selected }) ? selected : modes.currentModeId
+    func manusDeviceID(_ selected: String, defaultID: String? = nil) -> String? {
+        let trimmedDefault = defaultID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedDefault = trimmedDefault?.isEmpty == false ? trimmedDefault : nil
+        guard id == "manus", let modes, !modes.availableModes.isEmpty else {
+            return id == "manus" ? normalizedDefault : nil
+        }
+        if modes.availableModes.contains(where: { $0.id == selected }) { return selected }
+        if let normalizedDefault, modes.availableModes.contains(where: { $0.id == normalizedDefault }) {
+            return normalizedDefault
+        }
+        return modes.currentModeId
+    }
+
+    static func formatManusDeviceName(_ rawName: String) -> (title: String, detail: String?) {
+        let separator = " · "
+        let desktopPrefix = "Desktop\(separator)"
+        let cloudPrefix = "Cloud Computer\(separator)"
+        if rawName.hasPrefix(desktopPrefix) {
+            let device = rawName.dropFirst(desktopPrefix.count)
+            if let divider = device.range(of: separator) {
+                let host = String(device[..<divider.lowerBound])
+                let path = String(device[divider.upperBound...])
+                if let folder = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last {
+                    return ("\(host) • \(folder)", path)
+                }
+                return (host, path.isEmpty ? nil : path)
+            }
+            return (String(device), nil)
+        }
+        if rawName.hasPrefix(cloudPrefix) {
+            return (String(rawName.dropFirst(cloudPrefix.count)), nil)
+        }
+        return (rawName, nil)
     }
 
     let aiProviderId: String

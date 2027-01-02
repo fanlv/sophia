@@ -64,7 +64,6 @@ func manusToolName(raw json.RawMessage) string {
 type ManusConfirmationHandler func(context.Context, model.ManusConfirmation) (model.ManusDecision, error)
 
 type ManusTurn struct {
-	ProjectID   string                             `json:"projectId,omitempty"`
 	Interactive bool                               `json:"interactive"`
 	Outputs     []string                           `json:"outputs,omitempty"`
 	MainModelID string                             `json:"mainModelId,omitempty"`
@@ -80,16 +79,6 @@ func (m *ManusTurn) IsSync(text string, files []PromptFile) bool {
 	}
 	fields := strings.Fields(text)
 	return len(fields) == 2 && fields[0] == "/manus" && fields[1] == "sync"
-}
-
-func (c *Conn) ManusProjects(ctx context.Context) ([]model.ManusProject, error) {
-	if !c.SupportsPromptExtension(ManusTaskMeta) {
-		return nil, errors.New("upgrade manus-acp on this execution environment to list projects")
-	}
-	resp, err := acpsdk.SendRequest[struct {
-		Projects []model.ManusProject `json:"projects"`
-	}](c.conn, ctx, "_manus/projects", struct{}{})
-	return resp.Projects, manusRPCError(err)
 }
 
 func (c *sdkClient) confirmManus(ctx context.Context, raw json.RawMessage) (any, *acpsdk.RequestError) {

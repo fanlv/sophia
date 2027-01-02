@@ -378,10 +378,7 @@
     "minute": "m"
   },
   "manus": {
-    "project": "Manus project",
-    "defaultProject": "Use adapter default",
-    "load": "Load projects",
-    "projectHint": "New tasks use the selected project’s files and instructions. Existing tasks keep their original project.",
+    "envHint": "New tasks default to the selected Manus ENV; you can change it in model configuration before sending.",
     "plan": "Plan",
     "question": "Manus needs your input",
     "terminalExecute": "Review command",

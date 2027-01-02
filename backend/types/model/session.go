@@ -36,7 +36,6 @@ type Session struct {
 	// NodeAgentID identifies the Agent selected by a Graph node. The Job owns the session.
 	NodeAgentID                string `json:"node_agent_id,omitempty"`
 	NodeAgentInstructionsAsset string `json:"node_agent_instructions_asset,omitempty"`
-	NodeManusProjectID         string `json:"node_manus_project_id,omitempty"`
 	ManusEnvironment           string `json:"manus_environment,omitempty"`
 	// The most recent plan survives reconnects. Pending approvals only exist during a live turn.
 	ManusPlan []ManusPlanEntry `json:"manus_plan,omitempty"`

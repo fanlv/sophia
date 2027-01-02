@@ -52,7 +52,7 @@ func (a Entry) Summary() model.AgentSummary {
 		DefaultAIProvider: a.Config.DefaultAIProvider, DefaultModel: a.Config.DefaultModel,
 		Color: a.Config.Color, Favorite: a.Config.Favorite, SortOrder: a.Config.SortOrder,
 		CreatedAt: a.Config.CreatedAt.UnixMilli(), UpdatedAt: a.Config.UpdatedAt.UnixMilli(),
-		ManusProjectID: a.Config.ManusProjectID,
+		DefaultACPMode: a.Config.DefaultACPMode,
 		IsMain:         a.IsMain, DefaultThoughtLevel: a.Config.DefaultThoughtLevel, AvatarURL: a.avatarURL(),
 	}
 }
@@ -543,24 +543,25 @@ func (s *Service) apply(entry *Entry, req model.AgentSettingsRequest) error {
 		return fmt.Errorf("%w: name is required", ErrInvalid)
 	}
 	setString(&config.Description, req.Description)
-	setString(&config.ManusProjectID, req.ManusProjectID)
-	if len(config.ManusProjectID) > 256 || strings.ContainsAny(config.ManusProjectID, " \r\n\t/") {
-		return fmt.Errorf("%w: invalid Manus project ID", ErrInvalid)
-	}
 	previousProvider := config.DefaultAIProvider
 	previousModel := config.DefaultModel
 	setString(&config.DefaultAIProvider, req.DefaultAIProvider)
 	if config.DefaultAIProvider != previousProvider {
 		config.DefaultModel = ""
+		config.DefaultACPMode = ""
 		config.DefaultThoughtLevel = ""
 	}
 	setString(&config.DefaultModel, req.DefaultModel)
 	if config.DefaultModel != previousModel {
 		config.DefaultThoughtLevel = ""
 	}
+	setString(&config.DefaultACPMode, req.DefaultACPMode)
+	if len(config.DefaultACPMode) > 512 || strings.ContainsAny(config.DefaultACPMode, "\r\n\x00") {
+		return fmt.Errorf("%w: invalid default ACP mode", ErrInvalid)
+	}
 	setString(&config.DefaultThoughtLevel, req.DefaultThoughtLevel)
-	if config.DefaultAIProvider == "" && (config.DefaultModel != "" || config.DefaultThoughtLevel != "") {
-		return fmt.Errorf("%w: model and thought level require an AI Provider", ErrInvalid)
+	if config.DefaultAIProvider == "" && (config.DefaultModel != "" || config.DefaultACPMode != "" || config.DefaultThoughtLevel != "") {
+		return fmt.Errorf("%w: model, mode, and thought level require an AI Provider", ErrInvalid)
 	}
 	if req.Workdir != nil || req.EnvironmentID != nil {
 		current := entry.Directory
