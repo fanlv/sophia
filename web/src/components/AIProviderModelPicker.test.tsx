@@ -5,7 +5,7 @@ import type { AIProviderInfo, ModelInfoACP } from '../types';
 import { ChatModelConfigurationPicker, ModelPicker } from './AIProviderModelPicker';
 
 const manusProvider: AIProviderInfo[] = [
-  { ai_provider_id: 'manus', type: 'manus', display_name: 'Manus' },
+  { ai_provider_id: 'manus', type: 'manus', display_name: 'Manus', model_id: 'max', icon_url: '', available: true },
 ];
 
 const groupedManusModels: ModelInfoACP[] = [
@@ -39,7 +39,7 @@ describe('AIProviderModelPicker Manus model groups', () => {
     expect(screen.getByText(/Manus 档位（自动路由）|Manus profiles \(auto-routed\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Manus 指定模型|Manus custom models/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('option', { name: /Claude Sonnet 4\.6/i }));
+    await user.click(screen.getByRole('button', { name: 'Claude Sonnet 4.6' }));
     expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-4-6');
   });
 
@@ -80,7 +80,7 @@ describe('AIProviderModelPicker Manus model groups', () => {
     expect(screen.getByText(/Manus 档位（自动路由）|Manus profiles \(auto-routed\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Manus 指定模型|Manus custom models/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('option', { name: /Claude Sonnet 4\.6/i }));
+    await user.click(screen.getByRole('button', { name: 'Claude Sonnet 4.6' }));
     expect(onChange).toHaveBeenCalledWith('claude-sonnet-4-6');
   });
 });
