@@ -230,7 +230,9 @@ export function GroupChatHome({ active, onOpenConversation, onOpenSessionJob, re
   const confirmedIds = useMemo(() => new Set(rows.flatMap(row =>
     row.role === MessageRoleEnum.USER ? [row.id] : [])), [rows]);
   const timelineRows = useMemo<(GroupMessage | LocalMessage)[]>(() => [
-    ...visibleRows, ...localMessages.filter(row => !confirmedIds.has(row.id)),
+    ...visibleRows.filter(row => row.role === MessageRoleEnum.USER || row.state === 'streaming' ||
+      row.content.trim() !== '' || (row.activity?.length ?? 0) > 0 || !!row.error),
+    ...localMessages.filter(row => !confirmedIds.has(row.id)),
   ], [visibleRows, localMessages, confirmedIds]);
   const userMessages = useMemo(() => rows.filter((row) => row.role === MessageRoleEnum.USER).map((row) => ({
     id: groupChatRowID(row), content: row.content, createdAt: row.timestamp,

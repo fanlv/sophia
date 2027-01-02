@@ -56,6 +56,7 @@ struct UsageIndicator: View {
     let title: String
     var value: String? = nil
     var caption: String? = nil
+    var showsPercentage = true
     var lines: [String] = []
     var kind: Kind = .window
     let identifier: String
@@ -130,14 +131,25 @@ struct UsageIndicator: View {
             if kind == .resetCredit {
                 if style == .composer {
                     Image(systemName: "ticket")
-                    Text("重置卡 \(label)")
                 } else {
                     Text(title)
                 }
             } else {
-                let accountColor = used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success
-                UsageRing(percent: used, color: style == .account ? accountColor : fillColor, diameter: 18) { EmptyView() }
-                Text(label).foregroundStyle(SophiaTheme.secondaryText)
+                let labelInRing = style == .composer && percent != nil && label.count <= 3
+                if percent != nil {
+                    let accountColor = used >= 100 ? SophiaTheme.failed : used >= 80 ? SophiaTheme.warning : SophiaTheme.success
+                    UsageRing(percent: used, color: style == .account ? accountColor : fillColor, diameter: labelInRing ? 20 : 18) {
+                        if labelInRing {
+                            Text(label)
+                                .font(.chat(.tiny, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                    }
+                }
+                if !labelInRing {
+                    Text(label).foregroundStyle(SophiaTheme.secondaryText)
+                }
                 if let caption {
                     Text(caption)
                         .fontWeight(style == .composer ? .semibold : .regular)
@@ -181,7 +193,7 @@ struct UsageIndicator: View {
 
     private var bar: some View {
         let name = Text(label)
-        let percentage = percent.map {
+        let percentage = (showsPercentage ? percent : nil).map {
             Text(AIProviderUsageFormat.usedLabel(AIProviderUsageFormat.percent($0, locale: locale), locale: locale))
                 .font(.sophia(.compact, weight: .semibold))
                 .foregroundStyle(SophiaTheme.primaryText)
@@ -224,6 +236,8 @@ struct CodexUsageIndicators: View {
     var onActivate: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
+
+    private var showsQuotaProgress: Bool { !AIProviderUsageFormat.isCodexEnterprisePlan(usage.planType) }
 
     var body: some View {
         if style == .account {
@@ -286,19 +300,23 @@ struct CodexUsageIndicators: View {
         let compact = style == .composer || style == .account
         let label = compact ? window.durationLabel : AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: locale)
         let title = label.isEmpty ? "额度窗口".localized(in: locale) : label
-        let amount = AIProviderUsageFormat.percent(window.usedPercent, locale: locale)
-        let used = AIProviderUsageFormat.usedLabel(amount, locale: locale)
-        let remaining = AppLanguage.localizedFormat("剩余 %@", AIProviderUsageFormat.percent(100 - window.usedPercent, locale: locale))
+        let percent = showsQuotaProgress ? window.usedPercent : nil
+        let amount = percent.map { AIProviderUsageFormat.percent($0, locale: locale) }
+        let used = amount.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
+        let remaining = percent.map {
+            AppLanguage.localizedFormat("剩余 %@", AIProviderUsageFormat.percent(100 - $0, locale: locale))
+        }
         let reset = window.resetTimestamp.map {
             let date = AIProviderUsageFormat.quotaDate($0, includesDate: window.limitWindowSeconds >= 86_400)
             return String(format: "%@ 重置".localized(in: locale), locale: locale, date)
         }
         return UsageIndicator(
             label: label.isEmpty ? "—" : label,
-            percent: window.usedPercent,
+            percent: style == .bar ? window.usedPercent : percent,
             title: title,
             value: used,
             caption: compact ? amount : reset,
+            showsPercentage: showsQuotaProgress,
             lines: [used, style == .account ? remaining : nil, reset].compactMap { $0 },
             identifier: "\(identifierPrefix)-\(key)",
             style: style, onActivate: onActivate
@@ -306,10 +324,9 @@ struct CodexUsageIndicators: View {
     }
 
     private func spendIndicator(_ spend: CodexAIProviderSpendLimit) -> some View {
-        let display = CodexSpendDisplay(spend, locale: locale, wholeUnitsInSummary: style == .composer)
+        let display = CodexSpendDisplay(spend, locale: locale, showsPercentage: showsQuotaProgress, wholeUnitsInSummary: style == .composer)
         let used = display.percentLabel.map { AIProviderUsageFormat.usedLabel($0, locale: locale) }
-        let hasAmount = AIProviderUsageFormat.codexSpendUsed(spend) != nil
-        let unavailable = used == nil && !hasAmount ? "暂未提供用量".localized(in: locale) : nil
+        let unavailable = used == nil && display.summary == nil ? "暂未提供用量".localized(in: locale) : nil
         let label = spend.reached == true ? display.title : ""
         let caption = display.summary ?? unavailable
         let value = [used, caption].compactMap { $0 }.joined(separator: " · ")

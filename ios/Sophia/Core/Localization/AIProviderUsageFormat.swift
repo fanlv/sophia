@@ -29,11 +29,16 @@ enum AIProviderUsageFormat {
         return value.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
     }
 
+    static func isCodexEnterprisePlan(_ value: String?) -> Bool {
+        guard let planType = trimmed(value)?.lowercased() else { return false }
+        return planType == "ent26" || planType == "enterprise" || planType.hasPrefix("enterprise_")
+    }
+
     static func codexPlan(_ value: String?, locale: Locale = AppLanguage.currentLocale) -> String? {
-        guard let planType = trimmed(value)?.lowercased() else { return nil }
-        if planType == "ent26" || planType == "enterprise" || planType.hasPrefix("enterprise_") {
+        if isCodexEnterprisePlan(value) {
             return "企业版".localized(in: locale)
         }
+        guard let planType = trimmed(value)?.lowercased() else { return nil }
         if planType == "team" || planType == "business" || planType.hasPrefix("self_serve_business_") {
             return "商业版".localized(in: locale)
         }
@@ -127,10 +132,12 @@ struct CodexSpendDisplay {
     let percentLabel: String?
     let lines: [String]
 
-    init(_ spend: CodexAIProviderSpendLimit, locale: Locale, wholeUnitsInSummary: Bool = false) {
+    init(_ spend: CodexAIProviderSpendLimit, locale: Locale, showsPercentage: Bool, wholeUnitsInSummary: Bool = false) {
         title = (spend.reached == true ? "已达支出上限" : "个人支出额度").localized(in: locale)
         let used = AIProviderUsageFormat.codexSpendUsed(spend)
-        let percent: Double? = if let percentage = spend.usedPercent {
+        let percent: Double? = if !showsPercentage {
+            nil
+        } else if let percentage = spend.usedPercent {
             percentage
         } else if let used, let limit = spend.limit, limit > 0 {
             used / limit * 100

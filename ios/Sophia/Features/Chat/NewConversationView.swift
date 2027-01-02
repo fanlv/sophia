@@ -356,6 +356,7 @@ struct NewConversationView: View {
                 )
                 if model.can("stats.read") {
                     SystemResourcesCard(environmentID: environmentID, placement: .composer)
+                        .layoutValue(key: ChatComposerToolbarControl.self, value: .resources)
                 }
             } actions: {
                 ChatComposerAttachmentButton(

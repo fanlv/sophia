@@ -80,7 +80,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     body: JSON.stringify({ sessionId: sessionID, modelId: 'e2e-model', type: aiProviderType, workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
   }))
 
-  const usageAfterActions = '.chat-input-actions:has(.system-stats-rings) + .chat-input-options > [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
+  const usageAfterActions = '.chat-input-actions:has(.system-stats-summary) + .chat-input-options > [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
   const attachmentAfterHistory = '.chat-input-actions > :has(> .history-btn) ~ .upload-btn'
   const sendAfterActions = `${attachmentAfterHistory} + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))

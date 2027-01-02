@@ -1426,7 +1426,9 @@ enum ChatTimelineRow: Identifiable {
             rows.append(.message(message, showThinking: expanded, showReplyFooter: showReplyFooter))
         }
         if !tools.isEmpty { rows.append(.tools(tools)) }
-        if let summary, lastReplyID == nil { rows.append(.message(summary, showThinking: false)) }
+        if let summary, lastReplyID == nil, firstActivity != nil || (isRunning && !summary.isFinished) {
+            rows.append(.message(summary, showThinking: false))
+        }
         return process
     }
 }

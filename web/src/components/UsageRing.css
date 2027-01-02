@@ -111,7 +111,9 @@
 }
 
 .ai-provider-usage-inline[data-provider='codex'] .usage-ring-caption {
-  overflow-wrap: anywhere;
+  color: var(--fg);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .usage-ring-tip {
@@ -199,12 +201,12 @@
 }
 
 @media (pointer: coarse) {
-  .usage-tip-anchor:has(.usage-ring) {
+  .usage-tip-anchor:has(.usage-ring, .codex-composer-credits) {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .ai-provider-usage-inline .usage-tip-anchor:has(.usage-quota-bar, .codex-composer-credits) {
+  .ai-provider-usage-inline .usage-tip-anchor:has(.usage-quota-bar) {
     min-height: 44px;
   }
 }

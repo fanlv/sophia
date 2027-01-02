@@ -940,7 +940,10 @@ struct GroupChatHomeView<HomeActions: View>: View {
         let compactMessages = presentation.compactMessages
         let trailingPadding = compactMessages && showsMessageNavigator ? ChatUserMessageNavigator.handleWidth + 2 : horizontalPadding
         let width = max(0, viewportSize.width - horizontalPadding - trailingPadding)
-        let rows = visibleRows
+        let rows = visibleRows.filter { row in
+            row.role == "user" || row.state == "streaming" || row.content.contains { !$0.isWhitespace }
+                || row.activity?.isEmpty == false || row.error?.isEmpty == false
+        }
         let turns = compactMessages ? GroupChatCompactTurn.grouping(rows) : []
         return ScrollViewReader { reader in
             ScrollView {
@@ -1535,6 +1538,7 @@ struct GroupChatHomeView<HomeActions: View>: View {
             .disabled(isSending)
             if model.can("stats.read") {
                 SystemResourcesCard(environmentID: statsEnvironmentID, placement: .composer)
+                    .layoutValue(key: ChatComposerToolbarControl.self, value: .resources)
             }
         } actions: {
             ChatComposerAttachmentButton(

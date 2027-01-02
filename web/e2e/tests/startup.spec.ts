@@ -500,12 +500,18 @@ test('single-session composer switches Codex accounts and sends with preset conf
     primary_window: window(12, 18_000), secondary_window: window(34, 604_800),
     spend_limit: { unit: 'usd', limit: 100, used: 25 },
   }
+  const enterpriseUsage = {
+    plan_type: 'ent26', email: account.email, reset_credits: 2,
+    primary_window: window(24, 18_000), secondary_window: window(16, 604_800),
+    spend_limit: { unit: 'usd', limit: 100, used: 61, used_percent: 61 },
+  }
+  let activeCodexUsage = codexUsage
   let codeBuddyUsageReady = true
   await page.route(url => url.pathname === '/api/v1/ai-provider/usage', route => {
     const type = new URL(route.request().url()).searchParams.get('type')
     return route.fulfill({ json: {
       code: 0,
-      codex: type === 'codex' ? codexUsage : undefined,
+      codex: type === 'codex' ? activeCodexUsage : undefined,
       codebuddy: type === 'codebuddy' && codeBuddyUsageReady ? { cost: 25, quota: 100 } : undefined,
     } })
   })
@@ -514,14 +520,14 @@ test('single-session composer switches Codex accounts and sends with preset conf
     current: { account: currentAccount, managed_id: currentAccount.id },
   } }))
   await page.route('**/api/v1/ai-provider/codex/accounts/current/usage?*', route =>
-    route.fulfill({ json: { code: 0, usage: codexUsage } }))
+    route.fulfill({ json: { code: 0, usage: activeCodexUsage } }))
   await page.route(`**/api/v1/ai-provider/codex/accounts/${account.id}/usage?*`, route =>
-    route.fulfill({ json: { code: 0, usage: {
-      plan_type: 'pro', email: account.email, reset_credits: 2,
-      primary_window: window(24, 18_000), secondary_window: window(16, 604_800),
-    } } }))
+    route.fulfill({ json: { code: 0, usage: enterpriseUsage } }))
   const activatePath = `/api/v1/ai-provider/codex/accounts/${account.id}/activate`
-  await page.route(`**${activatePath}`, route => route.fulfill({ json: { code: 0 } }))
+  await page.route(`**${activatePath}`, route => {
+    activeCodexUsage = enterpriseUsage
+    return route.fulfill({ json: { code: 0 } })
+  })
   await page.route('**/api/v1/config/message-presets/global', route =>
     route.fulfill({ json: { code: 0, revision: 'test-presets', config: { messages: [preset, textOnly] } } }))
   const messagePath = `/api/v1/job/${e2eHandoffJobID}/message`
@@ -536,6 +542,14 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(modelPicker).toContainText('Codex · Original Model')
   await expect(footer.locator('.codex-spending')).toHaveText(/^\$25 \/ \$100\s*25%$/)
   await expect(footer.locator('.codex-spending .usage-ring')).toHaveText('25%')
+  for (const [period, amount] of [['5h', '12%'], ['7d', '34%']]) {
+    const quota = footer.getByRole('button', { name: `${period} · ${amount} used` })
+    await expect(quota.locator('svg text')).toHaveText(period)
+    await expect(quota.locator('.usage-ring-caption')).toHaveText(amount)
+  }
+  const resetCredits = footer.getByRole('button', { name: 'Banked resets · 0' })
+  await expect(resetCredits.locator('svg')).toBeVisible()
+  await expect(resetCredits).toHaveText('')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
   for (const name of [/5h.*12% used/, /7d.*34% used/, /Banked resets · 0/, /Personal spending limit/]) {
     await footer.getByRole('button', { name }).click()
@@ -549,12 +563,17 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await expect(codexDialog.locator('[aria-current="true"]')).toHaveText(/Everyday.*current@example.com.*Plus/)
   await expect(codexDialog.getByText('5h 12%', { exact: true })).toBeVisible()
   await expect(codexDialog.getByText('Banked resets · 0', { exact: true })).toBeVisible()
-  await expect(codexDialog.getByRole('button', { name: /Alternate Codex account.*Pro/ })).toBeVisible()
+  await expect(codexDialog.getByRole('button', { name: /Alternate Codex account.*Enterprise/ })).toBeVisible()
   await expect(codexDialog.getByText('Banked resets · 2', { exact: true })).toBeVisible()
+  await expect(codexDialog.getByText('$61.00 / $100.00', { exact: true })).toBeVisible()
+  await expect(codexDialog.getByText(/(?:24|16|61)%/)).toHaveCount(0)
   const activated = page.waitForRequest(request => new URL(request.url()).pathname === activatePath && request.method() === 'POST')
   await codexDialog.getByRole('button', { name: account.name }).click()
   expect((await activated).postDataJSON()).toMatchObject({ revision: 'stored', live_revision: 'active' })
   await expect(codexDialog).toBeHidden()
+  await expect(footer.getByRole('button', { name: 'Switch Codex account' })).toHaveText('Enterprise')
+  await expect(footer.locator('.codex-spending')).toHaveText('$61 / $100')
+  await expect(footer.locator('.usage-ring')).toHaveCount(0)
 
   const composer = chat.getByTestId('chat-input')
   await composer.fill('Existing draft')
@@ -1186,7 +1205,7 @@ test('sidebar tools stay available while switching pages and jobs', async ({ pag
   await expect(dialog).toBeHidden()
   await trigger.click()
   await expect(dialog).toBeVisible()
-  await expect(dialog.locator('.system-stats-rings, .connection-indicator')).toHaveCount(0)
+  await expect(dialog.locator('.system-stats-summary, .connection-indicator')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(trigger).toBeFocused()

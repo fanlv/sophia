@@ -1,8 +1,8 @@
 import { expect, test } from '../fixtures/test'
 
-test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
+test.use({ viewport: { width: 430, height: 852 }, isMobile: true, hasTouch: true })
 
-test('opens the live machine resources sheet from each composer ring', async ({ page }) => {
+test('opens the live machine resources sheet from each composer metric', async ({ page }) => {
   const gib = 1024 ** 3
   const disk = { path: '/', usagePercent: 81, usedBytes: 415 * gib, totalBytes: 512 * gib, availableBytes: 97 * gib }
   const externalPath = '/Volumes/SSK/Archives/DevelopmentWorkspaces/ProjectBackups'
@@ -24,13 +24,14 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   const panel = page.getByRole('dialog', { name: 'Machine resources' })
   const cpu = panel.getByRole('meter', { name: 'CPU' })
   const diskPath = panel.getByText(externalPath, { exact: true })
-  const rings = trigger.locator('.usage-ring')
-  await expect(rings).toHaveCount(3)
-  await expect(trigger.locator('.usage-ring-caption')).toHaveText(['18%', '55%', '104G'])
+  const metrics = trigger.locator('.system-stats-summary-metric')
+  const readings = metrics.locator('> span')
+  await expect(readings).toHaveText(['18%', '55%', '104G'])
+  await expect(trigger.locator('.usage-ring')).toHaveCount(0)
   for (let index = 0; index < 3; index += 1) {
-    const ring = rings.nth(index)
-    await expect(ring).toHaveCSS('flex-direction', 'row')
-    await ring.tap()
+    const metric = metrics.nth(index)
+    await expect(metric.locator('meter')).toBeVisible()
+    await metric.tap()
     await expect(panel).toBeVisible()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     await expect(cpu).toHaveAttribute('value', '18.4')
@@ -68,5 +69,5 @@ test('opens the live machine resources sheet from each composer ring', async ({ 
   )).toBe(true)
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
-  await expect(trigger.locator('.usage-ring-caption').first()).toHaveText('31%')
+  await expect(readings.first()).toHaveText('31%')
 })

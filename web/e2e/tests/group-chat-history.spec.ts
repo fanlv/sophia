@@ -171,10 +171,16 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     }
     const environmentName = 'Test execution environment with a long name for checking the composer on narrow screens'
     await page.route('**/api/v1/execution-environments', route => route.fulfill({
-      json: { environments: [{ id: 'fixture-environment', name: environmentName, status: 'online', canExecute: true }] },
+      json: { environments: [
+        { id: 'fixture-environment', name: environmentName, status: 'online', canExecute: true },
+        { id: 'short-environment', name: 'MacbookPro', status: 'online', canExecute: true },
+      ] },
     }))
-    await page.route('**/api/v1/ai-provider/list', route => route.fulfill({
+    await page.route(url => url.pathname === '/api/v1/ai-provider/list', route => route.fulfill({
       json: { code: 0, job_enable: true, ai_provider_list: [provider] },
+    }))
+    await page.route(/\/api\/v1\/execution-environments\/(fixture-environment|short-environment)\/metrics$/, route => route.fulfill({
+      json: { hostname: 'Test Mac', cpu: null, memory: null, disk: null, errors: [] },
     }))
     await page.route('**/api/v1/ai-provider/config', route => route.fulfill({
       json: { code: 0, thoughtLevels: route.request().postDataJSON().model === 'quick' ? provider.thoughtLevels : {
@@ -201,6 +207,7 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     const history = footer.getByRole('button', { name: 'Presets and history', exact: true })
     const send = footer.getByRole('button', { name: 'Send', exact: true })
     const actions = footer.locator('.chat-input-actions')
+    const resourceReadings = actions.locator('.system-stats-summary-metric > span')
     const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
     await expect(footer.getByRole('button', { name: '5h · 20% used · 80% left', exact: true })).toBeVisible()
     const wideWidth = 480
@@ -244,7 +251,10 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
         expect(frames[index].left - frames[index - 1].right).toBeCloseTo(gap, 0)
       }
       expect(gap).toBeGreaterThanOrEqual(0)
-      if (width === wideWidth) wideGap = gap
+      if (width === wideWidth) {
+        wideGap = gap
+        await expect(resourceReadings.first()).toBeVisible()
+      }
       if (width === narrowWidth) expect(gap).toBeLessThan(wideGap)
       const [refreshBox, sendBox] = await Promise.all([refresh.boundingBox(), send.boundingBox()])
       expect(refreshBox!.y).toBeGreaterThanOrEqual(sendBox!.y + sendBox!.height)
@@ -291,15 +301,29 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     await page.getByRole('button', { name: new RegExp(environmentName) }).tap()
     const environmentLabel = environmentPicker.locator('.choice-picker-name')
     await expect(environmentLabel).toHaveText(environmentName)
-    await expect(environmentLabel).toHaveCSS('text-overflow', 'clip')
+    await expect(environmentLabel).toHaveCSS('white-space', 'nowrap')
+    await expect(environmentPicker).toHaveAttribute('title', environmentName)
     expect(await environmentLabel.evaluate(label => {
       const range = document.createRange()
       range.selectNodeContents(label)
-      return range.getClientRects().length > 1 && label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight
+      const baselines = new Set(Array.from(range.getClientRects(), rect => rect.top))
+      return baselines.size === 1 && label.scrollWidth > label.clientWidth
     })).toBe(true)
-    await send.scrollIntoViewIfNeeded()
+    await expect(resourceReadings.first()).toBeHidden()
+    await expect(actions.locator('.system-stats-summary-metric > svg').first()).toBeVisible()
     await expect(send).toBeInViewport({ ratio: 1 })
-    expect(await actions.evaluate(row => row.scrollLeft)).toBeGreaterThan(0)
+    expect(await actions.evaluate(row => row.scrollWidth)).toBe(await actions.evaluate(row => row.clientWidth))
+
+    await page.setViewportSize({ ...viewport, width: 240 })
+    await expect(send).toBeInViewport({ ratio: 1 })
+    expect(await actions.evaluate(row => row.scrollWidth)).toBe(await actions.evaluate(row => row.clientWidth))
+
+    await page.setViewportSize({ ...viewport, width: wideWidth })
+    await expect(resourceReadings.first()).toBeHidden()
+    await environmentPicker.tap()
+    await page.getByRole('button', { name: /MacbookPro/ }).tap()
+    await expect(environmentLabel).toHaveText('MacbookPro')
+    await expect(resourceReadings.first()).toBeVisible()
 
     await expect(messageNavigator.locator('span')).toHaveCount(2)
     await messageNavigator.tap()

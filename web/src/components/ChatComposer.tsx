@@ -1,5 +1,5 @@
 import { LoaderCircle, RotateCw } from 'lucide-react';
-import { useRef, type ComponentProps, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type ComponentProps, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
 import type { ComposerMentionRange } from '../utils/fileMentions';
@@ -7,7 +7,7 @@ import { AIProviderUsageCard } from './AIProviderUsageCard';
 import { AttachmentIcon, SendIcon } from './ComposerIcons';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { ComposerBackdrop } from './SlashCompletion';
-import { SystemStatsRings } from './stats/SystemStatsRings';
+import { SystemStatsSummary } from './stats/SystemStatsSummary';
 import { UsageErrorTip } from './UsageRing';
 import './ChatInput.css';
 
@@ -82,13 +82,42 @@ export function ChatComposerToolbar({
 }: ChatComposerToolbarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
+  const actionRow = useRef<HTMLDivElement>(null);
   const uploadLabel = attachmentLabel ?? t('groupChat.attachment');
+
+  useLayoutEffect(() => {
+    const row = actionRow.current;
+    if (!row) return;
+
+    const updateLayout = () => {
+      // Measure the full labels at their natural widths in either layout.
+      row.toggleAttribute('data-measuring', true);
+      const widths = Array.from(row.children, control => control.getBoundingClientRect().width).filter(width => width > 0);
+      row.removeAttribute('data-measuring');
+      const occupied = widths.reduce((total, width) => total + width, 0);
+      const minimumGap = 4;
+      row.style.setProperty('--composer-action-count', String(Math.max(1, widths.length)));
+      row.toggleAttribute('data-compact-resources', row.clientWidth - occupied < (widths.length - 1) * minimumGap);
+    };
+
+    updateLayout();
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(updateLayout);
+    resize?.observe(row);
+    const content = new MutationObserver(updateLayout);
+    content.observe(row, { childList: true, characterData: true, subtree: true });
+    document.fonts?.addEventListener('loadingdone', updateLayout);
+    return () => {
+      resize?.disconnect();
+      content.disconnect();
+      document.fonts?.removeEventListener('loadingdone', updateLayout);
+    };
+  }, []);
 
   return (
     <div className="chat-input-footer chat-composer-toolbar" data-testid="chat-input-footer">
-      <div className="chat-input-actions">
+      <div className="chat-input-actions" ref={actionRow}>
         {environment}
-        {canReadStats && <SystemStatsRings environmentId={statsEnvironmentId} />}
+        {canReadStats && <SystemStatsSummary environmentId={statsEnvironmentId} />}
         <MessagePresetHistoryMenu {...history} />
         {onSelectAttachments && (
           <>

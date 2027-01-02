@@ -31,13 +31,6 @@
   font-size: var(--text-caption);
 }
 
-.codex-composer-credits {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-
 .ai-provider-usage-inline .usage-ring-label-outside .usage-ring-label {
   color: var(--fg);
   font-size: var(--text-caption);
@@ -46,4 +39,11 @@
 .ai-provider-usage-inline .usage-ring-label-outside > svg {
   width: 1rem;
   height: 1rem;
+}
+
+@media (pointer: coarse) {
+  .usage-tip-anchor:has(> .codex-window-label, > .codex-spending) {
+    min-width: var(--touch-target-size);
+    min-height: var(--touch-target-size);
+  }
 }

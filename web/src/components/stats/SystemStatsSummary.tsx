@@ -9,8 +9,7 @@ import { copyToClipboard } from '../../utils/clipboard';
 import { showToast } from '../../utils/toast';
 import { PanelDialog } from '../PanelDialog';
 import { RefreshButton } from '../RefreshButton';
-import { UsageRingGraphic } from '../UsageRing';
-import './SystemStatsRings.css';
+import './SystemStatsSummary.css';
 
 interface ResourceMetric {
   label: string;
@@ -25,7 +24,7 @@ function usageTone(usage = 0) {
   return usage >= 90 ? 'pct-hi' : usage >= 75 ? 'pct-mid' : 'pct-lo';
 }
 
-export function SystemStatsRings({ environmentId }: { environmentId: string | null }) {
+export function SystemStatsSummary({ environmentId }: { environmentId: string | null }) {
   const { t, i18n } = useTranslation();
   const { data, errors, loading, refresh } = useSystemStats(environmentId);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -91,7 +90,7 @@ export function SystemStatsRings({ environmentId }: { environmentId: string | nu
     <>
       <button
         type="button"
-        className="system-stats-rings"
+        className="system-stats-summary"
         aria-label={title}
         aria-description={accessibilityDescription.join(' · ')}
         aria-haspopup="dialog"
@@ -102,8 +101,12 @@ export function SystemStatsRings({ environmentId }: { environmentId: string | nu
         }}
       >
         {summary.map(({ label, icon: Icon, usage, caption }) => (
-          <UsageRingGraphic key={label} icon={<Icon />} percent={usage} tone={usageTone(usage)}
-            caption={caption ?? '—'} />
+          <span className="system-stats-summary-metric" key={label} aria-hidden="true">
+            <Icon strokeWidth={1.7} />
+            <span>{caption ?? '—'}</span>
+            <meter className="system-stats-meter" max={100} value={Math.max(0, Math.min(100, usage ?? 0))}
+              data-tone={usageTone(usage)} />
+          </span>
         ))}
         {errorDetail && <span className="usage-inline-error" aria-hidden="true">!</span>}
       </button>
@@ -128,7 +131,7 @@ export function SystemStatsRings({ environmentId }: { environmentId: string | nu
                   </div>
                   <strong>{usageLabel(usage) ?? '—'}</strong>
                 </div>
-                {usage != null && <meter aria-label={path ? `${label} · ${path}` : label} max={100}
+                {usage != null && <meter className="system-stats-meter" aria-label={path ? `${label} · ${path}` : label} max={100}
                   value={Math.max(0, Math.min(100, usage))} data-tone={usageTone(usage)} />}
                 <div className="system-stats-metric-detail">
                   {detail && <span>{detail}</span>}

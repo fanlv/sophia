@@ -2,7 +2,7 @@ import { Ticket } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  codexSpendUsed, formatCodexSpendAmount, formatCodexWindowLabel, formatQuotaDate, formatResetAt, formatWindowLabel,
+  codexSpendUsed, formatCodexSpendAmount, formatCodexWindowLabel, formatQuotaDate, formatResetAt, formatWindowLabel, isCodexEnterprisePlan,
   type CodexSpendLimit, type CodexUsage,
 } from '../utils/aiProviderUsage';
 import { HoverTip, UsageBar, UsageRingGraphic } from './UsageRing';
@@ -33,6 +33,7 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
   const credits = t('settings.codexAccounts.resetCardSummary', { count: usage.reset_credits });
   const expiries = usage.reset_credit_expiries ?? [];
   const openAccounts = display === 'composer' ? props.openAccounts : undefined;
+  const showQuotaProgress = !isCodexEnterprisePlan(usage.plan_type);
 
   return <>
     {[usage.primary_window, usage.secondary_window].map((window, index) => {
@@ -40,33 +41,37 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
       const label = display !== 'bar' && window.limit_window_seconds > 0
         ? formatWindowLabel(window.limit_window_seconds)
         : formatCodexWindowLabel(window.limit_window_seconds, t);
-      const amount = percentLabel(window.used_percent, i18n.resolvedLanguage);
-      const used = t('aiProviderUsage.usedAmount', { amount });
-      const remaining = t('aiProviderUsage.remainingAmount', { amount: percentLabel(100 - window.used_percent, i18n.resolvedLanguage) });
+      const amount = showQuotaProgress ? percentLabel(window.used_percent, i18n.resolvedLanguage) : undefined;
+      const used = amount && t('aiProviderUsage.usedAmount', { amount });
+      const remaining = showQuotaProgress
+        ? t('aiProviderUsage.remainingAmount', { amount: percentLabel(100 - window.used_percent, i18n.resolvedLanguage) })
+        : undefined;
       const reset = window.reset_at > 0 || window.reset_after_seconds > 0
         ? t('aiProviderUsage.resetAt', { time: formatResetAt(window) })
         : undefined;
       const description = [label, used, remaining, reset].filter(Boolean).join(' · ');
       if (display === 'bar') return <HoverTip key={index} ariaLabel={description} tip={<>
-          <span className="usage-tip-line usage-tip-head">{label} · {used}</span>
+          <span className="usage-tip-line usage-tip-head">{label}{used && ` · ${used}`}</span>
           {reset && <span className="usage-tip-line">{reset}</span>}
         </>}>
         <UsageBar label={label} value={remaining} percent={window.used_percent} caption={[used, reset].filter(Boolean).join(' · ')} />
       </HoverTip>;
       const accountTone = window.used_percent >= 100 ? 'pct-hi' : window.used_percent >= 80 ? 'pct-mid' : 'pct-lo';
-      const ring = <UsageRingGraphic percent={window.used_percent} labelOutside
+      const labelInRing = display === 'composer' && label.length <= 3;
+      const showAmount = display !== 'composer' || props.showPercentages;
+      const indicator = amount ? <UsageRingGraphic percent={window.used_percent}
         tone={display === 'account' ? accountTone : undefined}
-        label={display === 'composer' && !props.showPercentages ? label : `${label} ${amount}`} />;
+        label={labelInRing || !showAmount ? label : `${label} ${amount}`}
+        labelOutside={!labelInRing}
+        caption={labelInRing && showAmount ? amount : undefined} />
+        : <span className="usage-lane-label codex-window-label">{label}</span>;
       return openAccounts
-        ? <CodexUsageTrigger key={index} label={description} openAccounts={openAccounts}>{ring}</CodexUsageTrigger>
-        : <HoverTip key={index} ariaLabel={description} tip={description}>{ring}</HoverTip>;
+        ? <CodexUsageTrigger key={index} label={description} openAccounts={openAccounts}>{indicator}</CodexUsageTrigger>
+        : <HoverTip key={index} ariaLabel={description} tip={description}>{indicator}</HoverTip>;
     })}
     {showResetCredits && openAccounts && (
       <CodexUsageTrigger label={credits} openAccounts={openAccounts}>
-        <span className="codex-composer-credits">
-          <Ticket size={14} aria-hidden="true" />
-          {t('settings.codexAccounts.resetCards')} {usage.reset_credits}
-        </span>
+        <Ticket className="codex-composer-credits" size={14} aria-hidden="true" />
       </CodexUsageTrigger>
     )}
     {showResetCredits && display === 'account' && (
@@ -78,19 +83,22 @@ export function CodexUsageIndicators(props: CodexUsageIndicatorsProps) {
     )}
     {usage.spend_limit && <CodexSpendIndicator
       spend={usage.spend_limit}
+      showPercentage={showQuotaProgress}
       openAccounts={openAccounts}
     />}
   </>;
 }
 
-function CodexSpendIndicator({ spend, openAccounts }: { spend: CodexSpendLimit; openAccounts?: () => void }) {
+function CodexSpendIndicator({ spend, showPercentage, openAccounts }: {
+  spend: CodexSpendLimit; showPercentage: boolean; openAccounts?: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const used = codexSpendUsed(spend);
   const percent = spend.used_percent ?? (used != null && spend.limit != null && spend.limit > 0
     ? used / spend.limit * 100
     : spend.reached ? 100 : undefined);
-  const percentText = percent == null ? undefined : percentLabel(percent, locale);
+  const percentText = showPercentage && percent != null ? percentLabel(percent, locale) : undefined;
   const remaining = spend.remaining ?? (spend.limit != null && used != null ? Math.max(0, spend.limit - used) : undefined);
   const remainingLine = remaining == null ? undefined
     : t('aiProviderUsage.remainingAmount', { amount: formatCodexSpendAmount(remaining, spend.unit, locale, t) });

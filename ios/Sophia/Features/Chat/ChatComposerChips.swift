@@ -56,6 +56,7 @@ struct ChatExecutionEnvironmentControls: View {
             canSelect: { $0.canExecute != false && $0.status == "online" },
             identifier: identifier
         )
+        .layoutValue(key: ChatComposerToolbarControl.self, value: .environment)
     }
 }
 
@@ -691,7 +692,6 @@ struct ChatComposerReferences: Equatable {
 }
 
 struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: View>: View {
-    @State private var availableWidth: CGFloat?
     @ViewBuilder let machine: Machine
     @ViewBuilder let actions: Actions
     @ViewBuilder let send: Send
@@ -700,16 +700,11 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
     var body: some View {
         VStack(spacing: 0) {
             Divider().overlay(SophiaTheme.divider.opacity(0.7)).padding(.horizontal, 12)
-            ScrollView(.horizontal) {
-                ChatComposerToolbarLayout(availableWidth: availableWidth) {
-                    machine
-                    actions
-                    send
-                }
+            ChatComposerToolbarLayout {
+                machine
+                actions
+                send
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .defaultScrollAnchor(.trailing)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
             details
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
@@ -719,39 +714,63 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
     }
 }
 
+enum ChatComposerToolbarControl: LayoutValueKey {
+    case action, environment, resources
+
+    static let defaultValue = Self.action
+}
+
 private struct ChatComposerToolbarLayout: Layout {
-    let availableWidth: CGFloat?
     private let maximumInset: CGFloat = 6
+    private let minimumReadingGap: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let (layout, width, inset) = row(for: availableWidth, subviews: subviews)
-        var layoutCache = layout.makeCache(subviews: subviews)
-        let size = layout.sizeThatFits(
-            proposal: ProposedViewSize(width: width - 2 * inset, height: proposal.height), subviews: subviews, cache: &layoutCache
-        )
-        return CGSize(width: width, height: size.height)
+        let row = row(for: proposal.width, subviews: subviews)
+        return CGSize(width: row.width, height: row.sizes.map(\.height).max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (layout, _, inset) = row(for: bounds.width, subviews: subviews)
-        let content = bounds.insetBy(dx: inset, dy: 0)
-        var layoutCache = layout.makeCache(subviews: subviews)
-        layout.placeSubviews(in: content, proposal: ProposedViewSize(content.size), subviews: subviews, cache: &layoutCache)
+        let row = row(for: bounds.width, subviews: subviews)
+        var x = bounds.minX + row.inset
+        for (subview, size) in zip(subviews, row.sizes) {
+            subview.place(at: CGPoint(x: x + size.width / 2, y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(size))
+            x += size.width + row.gap
+        }
     }
 
-    private func row(for availableWidth: CGFloat?, subviews: Subviews) -> (AnyLayout, CGFloat, CGFloat) {
-        let idealWidth = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
-        var width = availableWidth ?? idealWidth + 2 * maximumInset
-        if width < idealWidth {
-            let minimum = ProposedViewSize(width: 0, height: nil)
-            let minimumWidth = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(minimum).width }
-            width = max(width, minimumWidth)
+    private func row(for availableWidth: CGFloat?, subviews: Subviews) -> (width: CGFloat, sizes: [CGSize], inset: CGFloat, gap: CGFloat) {
+        var sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let idealWidth = sizes.reduce(CGFloat.zero) { $0 + $1.width }
+        let width = availableWidth ?? (idealWidth + 2 * maximumInset)
+        let gapCount = CGFloat(max(0, subviews.count - 1))
+        var occupied = idealWidth
+
+        if width - occupied < gapCount * minimumReadingGap,
+           let resources = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == .resources }) {
+            let compact = subviews[resources].sizeThatFits(ProposedViewSize(width: 0, height: nil))
+            occupied += compact.width - sizes[resources].width
+            sizes[resources] = compact
         }
-        let freeSpace = max(0, width - idealWidth)
-        let inset = min(maximumInset, freeSpace / 2)
-        let gapCount = CGFloat(max(1, subviews.count - 1))
-        let gap = (freeSpace - 2 * inset) / gapCount
-        return (AnyLayout(HStackLayout(spacing: gap)), width, inset)
+        if occupied > width,
+           let environment = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == .environment }) {
+            let remaining = max(0, width - (occupied - sizes[environment].width))
+            let fitted = subviews[environment].sizeThatFits(ProposedViewSize(width: remaining, height: nil))
+            occupied += fitted.width - sizes[environment].width
+            sizes[environment] = fitted
+        }
+        if occupied > width {
+            let actions = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] == .action }
+            let actionWidth = actions.reduce(CGFloat.zero) { $0 + sizes[$1].width }
+            let scale = max(0, 1 - (occupied - width) / max(1, actionWidth))
+            for index in actions { sizes[index].width *= scale }
+            occupied = sizes.reduce(CGFloat.zero) { $0 + $1.width }
+        }
+
+        let freeSpace = max(0, width - occupied)
+        let inset = min(maximumInset, max(0, freeSpace - gapCount * minimumReadingGap) / 2)
+        let gap = (freeSpace - 2 * inset) / max(1, gapCount)
+        return (width, sizes, inset, gap)
     }
 }
 
@@ -767,7 +786,7 @@ struct ChatComposerActionIcon: View {
             .foregroundStyle(foreground)
             .frame(width: 32, height: 32)
             .background(background, in: .rect(cornerRadius: chatComposerCornerRadius))
-            .frame(width: 44, height: 44)
+            .frame(minWidth: 0, idealWidth: 44, maxWidth: 44, minHeight: 44, maxHeight: 44)
             .contentShape(Rectangle())
     }
 }
@@ -1225,7 +1244,7 @@ struct ComposerMetadataChip: View {
                 .font(.chat(isPicker ? .detail : .compact, weight: .medium))
                 .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: true)
-                .truncationMode(.middle)
+                .truncationMode(isPicker ? .tail : .middle)
         }
         .foregroundStyle(isPicker ? SophiaTheme.primaryText : SophiaTheme.secondaryText)
         .padding(.horizontal, isPicker ? 4 : 0)
@@ -1834,15 +1853,20 @@ final class AIProviderUsageSummaryStore: ObservableObject {
         switch provider {
         case .codex:
             guard let value = usage.codex else { return [] }
+            let showsQuotaProgress = !AIProviderUsageFormat.isCodexEnterprisePlan(value.planType)
             var badges: [SophiaUsageBadge] = []
             if let plan = AIProviderUsageFormat.codexPlan(value.planType) {
                 badges.append(SophiaUsageBadge(id: "codex.plan", text: plan))
             }
             if let spend = value.spendLimit {
-                badges.append(CodexSpendDisplay(spend, locale: AppLanguage.currentLocale).badge)
+                badges.append(CodexSpendDisplay(spend, locale: AppLanguage.currentLocale, showsPercentage: showsQuotaProgress).badge)
             }
-            if let window = value.primaryWindow { badges.append(windowBadge(id: "codex.primary", window: window)) }
-            if let window = value.secondaryWindow { badges.append(windowBadge(id: "codex.secondary", window: window)) }
+            for (id, window) in [("codex.primary", value.primaryWindow), ("codex.secondary", value.secondaryWindow)] {
+                guard let window else { continue }
+                badges.append(showsQuotaProgress
+                    ? windowBadge(id: id, window: window)
+                    : SophiaUsageBadge(id: id, text: AIProviderUsageFormat.codexWindowLabel(window.limitWindowSeconds, locale: AppLanguage.currentLocale)))
+            }
             if !value.hasQuotaDetails {
                 badges.append(SophiaUsageBadge(id: "codex.unavailable", text: "暂未提供用量".localizedForApp))
             }

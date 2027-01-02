@@ -185,26 +185,62 @@
 }
 
 .chat-input-actions {
+  --composer-action-slot: calc(100% / var(--composer-action-count, 6));
+  --composer-action-width: min(var(--inline-control-height), var(--composer-action-slot));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-inline: contain;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .chat-input-actions > .execution-environment-picker-composer {
-  min-width: min-content;
+  min-width: var(--composer-action-width);
 }
 
 .chat-input-actions > .execution-environment-picker-composer > .model-tag {
-  width: 100%;
+  width: max-content;
+  min-width: min(100%, var(--inline-control-height));
   max-width: 100%;
 }
 
-.chat-input-actions .execution-environment-picker-composer .choice-picker-name {
-  /* Keep words readable when this row scrolls. */
-  overflow-wrap: break-word;
+.chat-input-actions > :is(.chat-btn, .chat-history-trigger) {
+  flex: none;
+  width: var(--composer-action-width);
+}
+
+.chat-input-actions > .chat-history-trigger > .chat-btn {
+  width: 100%;
+}
+
+.chat-input-actions > [role='alert'] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-input-actions[data-measuring] {
+  --composer-action-width: var(--inline-control-height);
+}
+
+.chat-input-actions[data-measuring] > .execution-environment-picker-composer {
+  flex: none;
+  max-width: none;
+}
+
+.chat-input-actions[data-compact-resources]:not([data-measuring]) > .system-stats-summary {
+  gap: 4px;
+  min-width: var(--composer-action-width);
+  max-width: var(--composer-action-slot);
+  padding-inline: 2px;
+}
+
+.chat-input-actions[data-compact-resources]:not([data-measuring]) .system-stats-summary-metric {
+  min-width: 0;
+  padding-block-end: 0;
+}
+
+.chat-input-actions[data-compact-resources]:not([data-measuring]) .system-stats-summary-metric > :not(svg) {
+  display: none;
 }
 
 .chat-input-options > .chat-model-configuration > .model-tag {
@@ -240,9 +276,7 @@
   max-width: 50%;
 }
 
-.chat-input-actions .system-stats-rings {
-  column-gap: var(--composer-button-gap);
-  padding-inline: 2px;
+.chat-input-actions .system-stats-summary {
   outline-offset: -2px;
 }
 

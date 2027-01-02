@@ -1352,6 +1352,7 @@ struct JobChatView<HomeActions: View>: View {
                     }
                     if appModel.can("stats.read") {
                         SystemResourcesCard(environmentID: targetEnvironmentID, placement: .composer)
+                            .layoutValue(key: ChatComposerToolbarControl.self, value: .resources)
                     }
                 } actions: {
                     ChatComposerAttachmentButton(

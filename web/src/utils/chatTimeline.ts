@@ -127,7 +127,9 @@ function appendProcessRows(
       rows.push({ message: reply, showThinking: expanded, showReplyFooter, roundElapsed: isLastReply ? roundElapsed : undefined });
     }
   }
-  if (summary && !lastReply) rows.push({ message: summary, showThinking: false });
+  if (summary && !lastReply && (firstActivity || (isRunning && summary.status === MessageStatusEnum.Started))) {
+    rows.push({ message: summary, showThinking: false });
+  }
   return process;
 }
 

@@ -92,9 +92,14 @@ export function prettifyPlan(plan?: string): string {
   return (plan ?? '').split('_').filter(Boolean).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
-export function codexPlanLabel(planType: string | undefined, t: TFunction): string {
+export function isCodexEnterprisePlan(planType: string | undefined): boolean {
   const plan = planType?.trim().toLowerCase() ?? '';
-  if (plan === 'ent26' || plan === 'enterprise' || plan.startsWith('enterprise_')) return t('aiProviderUsage.codexEnterprise');
+  return plan === 'ent26' || plan === 'enterprise' || plan.startsWith('enterprise_');
+}
+
+export function codexPlanLabel(planType: string | undefined, t: TFunction): string {
+  if (isCodexEnterprisePlan(planType)) return t('aiProviderUsage.codexEnterprise');
+  const plan = planType?.trim().toLowerCase() ?? '';
   if (plan === 'team' || plan === 'business' || plan.startsWith('self_serve_business_')) return t('aiProviderUsage.codexBusiness');
   if (plan === 'education' || plan === 'edu' || plan.startsWith('edu_')) return t('aiProviderUsage.codexEducation');
   return prettifyPlan(plan);

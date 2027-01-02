@@ -164,11 +164,14 @@ export function ExecutionEnvironmentPicker({
 
   const title = label ?? t('executionEnvironments.title');
   const isPlaceholder = !value && placeholder !== undefined;
+  const valueLabel = isPlaceholder ? placeholder : !value ? defaultName : undefined;
+  const valueTitle = composer ? (valueLabel ?? options.find(option => option.value === selectedValue)?.label) : undefined;
   return (
     <ChoicePicker id={id} label={title} mobileTitle={title} value={selectedValue} options={options}
       className={['execution-environment-picker', compact && 'execution-environment-picker-compact',
         isPlaceholder && 'execution-environment-picker-placeholder', composer && 'execution-environment-picker-composer', className].filter(Boolean).join(' ')}
-      valueLabel={isPlaceholder ? placeholder : !value ? defaultName : undefined}
+      valueLabel={valueLabel}
+      valueTitle={valueTitle}
       leading={!isPlaceholder && <ExecutionEnvironmentIcon id={displayedId} environment={selected} />}
       trailing={!composer && selected ? <ExecutionEnvironmentStatus status={selected.status} language={language} /> : undefined}
       disabled={disabled} preferBelow={!composer}

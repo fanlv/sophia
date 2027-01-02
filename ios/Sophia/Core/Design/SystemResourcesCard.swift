@@ -161,27 +161,34 @@ struct SystemResourcesCard: View {
             sophiaDismissKeyboard()
             isDetailsExpanded = true
         } label: {
-            HStack(spacing: placement == .composer ? 2 : 4) {
-                ForEach(metrics, id: \.icon) { metric in
-                    let usage = metric.usage ?? 0
-                    HStack(spacing: 1) {
-                        UsageRing(percent: usage, color: usageColor(usage), diameter: placement == .composer ? 14 : 20) {
-                            Image(systemName: metric.icon)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 10, height: 10)
-                                .foregroundStyle(SophiaTheme.secondaryText)
+            Group {
+                if placement == .composer {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(metrics, id: \.icon) { metric in
+                                composerMetric(metric)
+                            }
                         }
-                        if placement == .composer {
-                            Text(verbatim: metric.caption ?? "—")
-                                .font(.chat(.compact, weight: .medium))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .foregroundStyle(SophiaTheme.secondaryText)
+                        .fixedSize(horizontal: true, vertical: false)
+                        HStack(spacing: 3) {
+                            ForEach(metrics, id: \.icon) { metric in
+                                summaryIcon(metric.icon, size: 11)
+                            }
                         }
                     }
+                } else {
+                    HStack(spacing: 4) {
+                        ForEach(metrics, id: \.icon) { metric in
+                            let usage = metric.usage ?? 0
+                            UsageRing(percent: usage, color: usageColor(usage), diameter: 20) {
+                                summaryIcon(metric.icon, size: 10)
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
+            .padding(.horizontal, placement == .composer ? 2 : 0)
             .frame(minWidth: 44, minHeight: 44)
             .overlay(alignment: .topTrailing) {
                 if collectionError != nil {
@@ -196,12 +203,43 @@ struct SystemResourcesCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel(collectionError == nil ? Text("机器资源") : Text("机器资源采集失败"))
         .accessibilityValue(metrics.map { "\($0.title) \($0.accessibilityValue ?? $0.caption ?? unavailableText)" }.joined(separator: " · "))
         .accessibilityHint("查看用量详情")
         .accessibilityIdentifier("stats-system-summary")
         .sheet(isPresented: $isDetailsExpanded) { resourcePanel }
+    }
+
+    private func summaryIcon(_ icon: String, size: CGFloat) -> some View {
+        Image(systemName: icon)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(SophiaTheme.secondaryText)
+    }
+
+    private func composerMetric(_ metric: SummaryMetric) -> some View {
+        let usage = metric.usage ?? 0
+        return HStack(spacing: 3) {
+            summaryIcon(metric.icon, size: 11)
+            Text(verbatim: metric.caption ?? "—")
+                .font(.chat(.compact, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundStyle(SophiaTheme.primaryText)
+        }
+        .padding(.bottom, 5)
+        .overlay(alignment: .bottom) {
+            GeometryReader { geometry in
+                Capsule().fill(SophiaTheme.divider)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(usageColor(usage))
+                            .frame(width: geometry.size.width * min(100, max(0, usage)) / 100)
+                    }
+            }
+            .frame(height: 2)
+            .accessibilityHidden(true)
+        }
     }
 
     private var resourcePanel: some View {
