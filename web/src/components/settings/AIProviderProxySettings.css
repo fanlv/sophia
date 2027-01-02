@@ -551,7 +551,19 @@
   grid-column: 1 / -1;
 }
 
-.ai-provider-proxy-form label {
+.ai-provider-proxy-external-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ai-provider-proxy-external-form label {
+  flex: 1 1 16rem;
+}
+
+.ai-provider-proxy-form label,
+.ai-provider-proxy-external-form label {
   display: grid;
   gap: 4px;
   min-width: 0;

@@ -38,7 +38,9 @@ async function readResponseError(res: Response) {
 
 export function AgentsSettings() {
   const { t } = useTranslation();
-  const canWrite = useAuthPrincipal()?.permissions.includes('config.write') === true;
+  const principal = useAuthPrincipal();
+  const canWrite = principal?.permissions.includes('config.write') === true;
+  const canReadProviders = principal?.permissions.includes('ai-provider.read') === true;
   const [agents, setAgents] = useState<AgentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [formState, setFormState] = useState<{ mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; ws: AgentSettings }>({ mode: 'closed' });
@@ -89,11 +91,16 @@ export function AgentsSettings() {
 
   useEffect(() => {
     void refresh();
-    fetch('/api/v1/ai-provider/list')
-      .then((r) => r.json())
-      .then((d) => setAIProviders((d?.ai_provider_list || []).filter((aiProvider: AIProviderInfo) => aiProvider.available === true)))
-      .catch(() => setAIProviders([]));
   }, [refresh]);
+
+  useEffect(() => {
+    if (!canReadProviders) return;
+    const controller = new AbortController();
+    void fetchAIProviderList('local', controller.signal).then(({ aiProviders }) => {
+      if (!controller.signal.aborted) setAIProviders(aiProviders);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [canReadProviders]);
 
   const handleFavorite = useCallback(async (ws: AgentItem) => {
     if (organizing) return;
@@ -277,7 +284,7 @@ export function AgentsSettings() {
         <AgentFormModal
           mode={formState.mode}
           initial={formState.mode === 'edit' ? formState.ws : undefined}
-          aiProviders={aiProviders}
+          canReadProviders={canReadProviders}
           canWrite={canWrite}
           onClose={() => setFormState({ mode: 'closed' })}
           onSaved={() => { setFormState({ mode: 'closed' }); void refresh(); }}
@@ -303,18 +310,24 @@ export function AgentsSettings() {
 interface FormProps {
   mode: 'create' | 'edit';
   initial?: AgentSettings;
-  aiProviders: AIProviderInfo[];
+  canReadProviders: boolean;
   canWrite: boolean;
   onClose: () => void;
   onSaved: () => void;
 }
 
-function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, onClose, onSaved }: FormProps) {
+function isProviderValidating(provider: AIProviderInfo) {
+  return provider.availability === 'pending_validation' || provider.availability === 'validating';
+}
+
+function AgentFormModal({ mode, initial, canReadProviders, canWrite, onClose, onSaved }: FormProps) {
   const { t } = useTranslation();
   const [environmentId, setEnvironmentId] = useState(initial?.environmentId || 'local');
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
-  const [remoteProviders, setRemoteProviders] = useState<{ id: string; items: AIProviderInfo[] }>();
-  const aiProviders = environmentId === 'local' ? localProviders : remoteProviders?.id === environmentId ? remoteProviders.items : [];
+  const [catalog, setCatalog] = useState<{
+    environmentId: string; items: AIProviderInfo[]; jobEnable?: boolean; validating?: boolean; error?: string;
+  }>();
+  const [catalogRefresh, setCatalogRefresh] = useState(0);
   const [title, setTitle] = useState(initial?.title || '');
   const [description, setDescription] = useState(initial?.description || '');
   const initialWorkdir = initial?.workdirTemplate ?? initial?.workdir ?? '';
@@ -344,13 +357,26 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
   }, []);
 
   useEffect(() => {
-    if (environmentId === 'local') return;
-    let cancelled = false;
-    void fetchAIProviderList(environmentId)
-      .then(value => { if (!cancelled) setRemoteProviders({ id: environmentId, items: value.aiProviders }); })
-      .catch(reason => { if (!cancelled) setError(String(reason)); });
-    return () => { cancelled = true; };
-  }, [environmentId]);
+    if (!canReadProviders) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const load = async (attempt: number) => {
+      try {
+        const { aiProviders, jobEnable } = await fetchAIProviderList(environmentId, controller.signal);
+        if (controller.signal.aborted) return;
+        const validating = attempt < 15 && aiProviders.some(isProviderValidating);
+        setCatalog({ environmentId, items: aiProviders, jobEnable, validating });
+        if (validating) timer = window.setTimeout(() => void load(attempt + 1), 2000);
+      } catch (error) {
+        if (!controller.signal.aborted) setCatalog({ environmentId, items: [], error: String(error) });
+      }
+    };
+    void load(1);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [canReadProviders, catalogRefresh, environmentId]);
 
   // Prefill the workdir picker for new agents with the backend's
   // canonical default (FileManager UserHomeDir → $HOME → temp dir). Skipped in
@@ -417,19 +443,28 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
 
   const isMain = initial?.isMain === true;
 
-  const selectedAIProviderInfo = prefs.defaultAIProvider
-    ? aiProviders.find((a) => a.ai_provider_id === prefs.defaultAIProvider || a.type === prefs.defaultAIProvider)
-    : undefined;
+  const activeCatalog = canReadProviders && catalog?.environmentId === environmentId ? catalog : undefined;
+  const availableProviders = activeCatalog?.items.filter(provider => provider.available) ?? [];
+  const selectedAIProviderInfo = activeCatalog?.items.find(provider =>
+    provider.ai_provider_id === prefs.defaultAIProvider || provider.type === prefs.defaultAIProvider);
   const availableModels = selectedAIProviderInfo?.models?.availableModels || [];
   const providerValue = selectedAIProviderInfo?.ai_provider_id || prefs.defaultAIProvider || '';
   const modelValue = prefs.defaultModel || '';
   const canEdit = canWrite && !saving;
+  const catalogLoading = canReadProviders && (!activeCatalog || activeCatalog.validating);
+  const canEditProvider = canEdit && canReadProviders && (!catalogLoading || availableProviders.length > 0);
+  const canEditModel = canEditProvider && !(activeCatalog?.validating && selectedAIProviderInfo && isProviderValidating(selectedAIProviderInfo));
+  const providerDefaultModel = selectedAIProviderInfo?.providerDefaultModelId || '';
+  const thoughtModel = modelValue || providerDefaultModel;
+  const cachedThought = thoughtModel === providerDefaultModel ? selectedAIProviderInfo?.thoughtLevels ?? null : null;
   const thought = useACPThoughtLevels(
     selectedAIProviderInfo?.type || '',
-    prefs.defaultModel || selectedAIProviderInfo?.models?.currentModelId || selectedAIProviderInfo?.model_id || '',
-    canWrite && environmentId === 'local',
+    thoughtModel,
+    canWrite && !!activeCatalog?.jobEnable && selectedAIProviderInfo?.available === true,
+    cachedThought,
+    environmentId === 'local' ? undefined : environmentId,
   );
-  const thoughtOptions = (environmentId === 'local' ? thought.state : selectedAIProviderInfo?.thoughtLevels)?.availableThoughtLevels ?? [];
+  const thoughtOptions = (thought.state ?? cachedThought)?.availableThoughtLevels ?? [];
 
   const canSave = canWrite && title.trim() && (environmentId === 'local' || workdir.trim()) && !saving && !readingAvatar;
   const avatarUrl = avatarDataUrl ?? initial?.avatarUrl;
@@ -558,7 +593,9 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
               <ExecutionEnvironmentPicker id="agent-environment" environments={environments} value={environmentId}
                 canSelect={item => item.id === 'local' || item.status === 'online'}
                 onChange={nextEnvironment => {
+                  if (nextEnvironment === environmentId) return;
                   setEnvironmentId(nextEnvironment);
+                  setCatalog(undefined);
                   setProjectId('');
                   if (!dynamicWorkdir) setWorkdir('');
                   setPrefs({});
@@ -595,9 +632,10 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                   id="agent-provider"
                   label={t('settings.agent.formDefaultAIProvider')}
                   value={providerValue}
-                  aiProviders={aiProviders}
+                  valueLabel={selectedAIProviderInfo?.display_name || undefined}
+                  aiProviders={availableProviders}
                   emptyLabel={t('settings.agent.formDefaultAIProviderOption')}
-                  disabled={!canEdit}
+                  disabled={!canEditProvider}
                   onChange={value => {
                     if (value === providerValue) return;
                     setPrefs({ defaultAIProvider: value || undefined });
@@ -605,7 +643,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                   }}
                 />
               </div>
-              {(availableModels.length > 0 || modelValue) && (
+              {(availableModels.length > 0 || modelValue || (providerValue && catalogLoading)) && (
                 <div className="form-picker-field">
                   <label htmlFor="agent-model">{t('settings.agent.formDefaultModel')}</label>
                   <ModelPicker
@@ -614,7 +652,7 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                     value={modelValue}
                     models={availableModels}
                     emptyLabel={t('settings.agent.formDefaultModelOption')}
-                    disabled={!canEdit}
+                    disabled={!canEditModel}
                     onChange={value => {
                       if (value === modelValue) return;
                       setPrefs({ ...prefs, defaultModel: value || undefined });
@@ -622,11 +660,6 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                     }}
                   />
                 </div>
-              )}
-              {(providerValue === 'manus' || projectId || aiProviders.some(p => p.ai_provider_id === 'manus' && p.available)) && (
-                <ManusProjectPicker key={environmentId} environmentId={environmentId} workdir={workdir}
-                  value={projectId} onChange={setProjectId} enabled={canEdit}
-                  autoLoad={providerValue === 'manus' || !!projectId} />
               )}
               {prefs.defaultAIProvider && (
                 <div className="form-picker-field">
@@ -637,12 +670,30 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
                     value={thoughtLevel}
                     levels={thoughtOptions}
                     emptyLabel={t('settings.agent.formDefaultModelOption')}
-                    disabled={!canEdit || thought.loading}
+                    disabled={!canEditModel || thought.loading}
                     onChange={setThoughtLevel}
                   />
                 </div>
               )}
+              {providerValue === 'manus' && (
+                <ManusProjectPicker key={environmentId} environmentId={environmentId} workdir={workdir}
+                  value={projectId} onChange={setProjectId} canWrite={canWrite} disabled={!canEdit} />
+              )}
             </div>
+            {catalogLoading && <p className="ws-form-hint" role="status">{t('chat.loadingProviderCatalog')}</p>}
+            {activeCatalog?.error ? (
+              <>
+                <p className="ws-form-error" role="alert">{activeCatalog.error}</p>
+                <button type="button" className="timer-button" onClick={() => {
+                  setCatalog(undefined);
+                  setCatalogRefresh(count => count + 1);
+                }}>{t('common.retry')}</button>
+              </>
+            ) : activeCatalog && !catalogLoading && !availableProviders.length && (
+              <p className="ws-form-hint">{t('sidebar.noAIProvidersAvailable')}</p>
+            )}
+            {selectedAIProviderInfo?.error && <p className="ws-form-error" role="alert">{selectedAIProviderInfo.error}</p>}
+            {thought.loading && <p className="ws-form-hint" role="status">{t('chat.loadingThoughtLevels')}</p>}
             <p className="ws-form-hint ws-form-defaults-hint" id="agent-defaults-hint">{t('settings.agent.formDefaultAIProviderHint')}</p>
             {thought.error && <p className="ws-form-error" role="alert">{thought.error}</p>}
           </fieldset>
@@ -678,16 +729,20 @@ function AgentFormModal({ mode, initial, aiProviders: localProviders, canWrite, 
   );
 }
 
-function ManusProjectPicker({ environmentId, workdir, value, onChange, enabled, autoLoad }: {
+function ManusProjectPicker({ environmentId, workdir, value, onChange, canWrite, disabled }: {
   environmentId: string; workdir: string; value: string; onChange: (id: string) => void;
-  enabled: boolean; autoLoad: boolean;
+  canWrite: boolean; disabled: boolean;
 }) {
   const { t } = useTranslation();
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{ options: { value: string; label: string }[]; error?: string }>();
+  const [result, setResult] = useState<{
+    workdir: string; refresh: number; options: { value: string; label: string }[]; error?: string;
+  }>();
   const remoteDir = environmentId === 'local' ? '' : workdir.trim();
+  const current = result?.workdir === remoteDir && result.refresh === refresh ? result : undefined;
+  const loading = canWrite && !current;
   useEffect(() => {
-    if (!enabled || (!autoLoad && !refresh)) return;
+    if (!canWrite) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       const query = new URLSearchParams({ environmentId, workdir: remoteDir });
@@ -695,28 +750,32 @@ function ManusProjectPicker({ environmentId, workdir, value, onChange, enabled, 
         signal: controller.signal,
       }).then(data => {
         if (!controller.signal.aborted) setResult({
+          workdir: remoteDir, refresh,
           options: (data.projects || []).map(p => ({ value: p.id, label: p.name || p.id })),
         });
       }).catch(error => {
-        if (!controller.signal.aborted) setResult({ options: [], error: String(error) });
+        if (!controller.signal.aborted) setResult({ workdir: remoteDir, refresh, options: [], error: String(error) });
       });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [autoLoad, enabled, environmentId, refresh, remoteDir]);
+  }, [canWrite, environmentId, refresh, remoteDir]);
 
   return (
-    <div className="form-picker-field">
+    <div className="form-picker-field ws-form-manus-project">
       <label htmlFor="agent-manus-project">{t('manus.project')}</label>
-      <div className="ws-form-workdir">
-        <ChoicePicker id="agent-manus-project" label={t('manus.project')} value={value}
-          options={result?.options || []} onChange={onChange} disabled={!enabled}
-          emptyLabel={t('manus.defaultProject')} />
-        <button type="button" className="timer-button" disabled={!enabled} onClick={() => setRefresh(n => n + 1)}>
-          {t('manus.load')}
-        </button>
-      </div>
+      <ChoicePicker id="agent-manus-project" label={t('manus.project')} value={value}
+        options={current?.options || []} onChange={onChange} disabled={disabled || loading}
+        emptyLabel={t('manus.defaultProject')} />
+      {loading && <span className="ws-form-hint" role="status">{t('common.loading')}</span>}
       <span className="ws-form-hint">{t('manus.projectHint')}</span>
-      {result?.error && <pre className="ws-form-error" role="alert">{result.error}</pre>}
+      {current?.error && (
+        <>
+          <p className="ws-form-error" role="alert">{current.error}</p>
+          <button type="button" className="timer-button" disabled={disabled} onClick={() => setRefresh(n => n + 1)}>
+            {t('common.retry')}
+          </button>
+        </>
+      )}
     </div>
   );
 }

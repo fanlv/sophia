@@ -252,8 +252,8 @@ func probeCore(ctx context.Context, core *coreProcess) (int, error) {
 	return int(time.Since(start).Milliseconds()), nil
 }
 
-func bridgeTCP(client net.Conn, address string) {
-	upstream, err := net.DialTimeout("tcp4", address, 3*time.Second)
+func bridgeTCP(client net.Conn, dial func() (net.Conn, error)) {
+	upstream, err := dial()
 	if err != nil {
 		writeUnavailable(client)
 		return
@@ -262,7 +262,9 @@ func bridgeTCP(client net.Conn, address string) {
 	var pump sync.WaitGroup
 	pump.Go(func() {
 		_, _ = io.Copy(upstream, client)
-		_ = upstream.(*net.TCPConn).CloseWrite()
+		if stream, ok := upstream.(interface{ CloseWrite() error }); ok {
+			_ = stream.CloseWrite()
+		}
 	})
 	_, _ = io.Copy(client, upstream)
 	_ = client.Close()

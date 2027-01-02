@@ -63,3 +63,5 @@ printf '%s\n' '{"key":"EXAMPLE_SETTING","enabled":false}' | sophia-cli settings 
 | 存储刷新、清理和历史清理预览 | `POST /system/storage/{refresh,cleanup,history-cleanup/preview,history-cleanup}` |
 | 日志查看、清空及重启 Web | `GET /logs/list`，`POST /logs/clear`，`POST /system/restart-web` |
 | Web 外观和字体、iOS 显示语言和已保存的服务地址 | 对应客户端的本地偏好 |
+
+「代理」页支持在选定执行环境使用已有的 HTTP 或 HTTPS 代理，例如 `http://127.0.0.1:7897`。`127.0.0.1` 指该环境本身。代理操作接口的 `set-external` 接受 `url` 字段，校验连接后启用地址。`stop-external` 停用并保留保存的地址。「代理配置」中勾选的功能使用当前启用的代理。

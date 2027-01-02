@@ -4638,6 +4638,7 @@
     "Manus 项目" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manus project"}}}},
     "使用适配器默认设置" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use adapter default"}}}},
     "加载项目" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Load projects"}}}},
+    "正在加载项目…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Loading projects…"}}}},
     "新任务沿用所选项目的资料和指令，已有任务保持原绑定。" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "New tasks use the selected project’s files and instructions. Existing tasks keep their original project."}}}},
     "Manus 需要你的回答" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manus needs your input"}}}},
     "确认执行命令" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review command"}}}},
@@ -4701,6 +4702,18 @@
     },
     "代理地址": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Proxy address" } } }
+    },
+    "已有代理": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Existing proxy" } } }
+    },
+    "保存并启用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save and enable" } } }
+    },
+    "127.0.0.1 指当前所选的执行环境。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "127.0.0.1 refers to the selected execution environment." } } }
+    },
+    "更新所选执行环境的 Sophia 后即可填写已有代理地址。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Update Sophia in the selected execution environment to enter an existing proxy address." } } }
     },
     "%@ 的更多操作": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "More actions for %@" } } }

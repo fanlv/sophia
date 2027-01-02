@@ -56,6 +56,8 @@ struct AIProviderProxySettingsView: View {
     @State private var subscriptionName = ""
     @State private var subscriptionURL = ""
     @State private var importOperation: String?
+    @State private var externalDraft: String?
+    @State private var externalOperation: String?
     @FocusState private var focusesSubscriptionName: Bool
     @State private var sortByDelay = true
     @State private var collapsedSubscriptions: Set<String> = []
@@ -83,6 +85,7 @@ struct AIProviderProxySettingsView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 if let status {
+                    externalProxyCard(status.externalProxy)
                     coreCard(status)
                     if !busy, let operation { operationProgress(operation) }
                     subscriptionsCard(status)
@@ -137,6 +140,49 @@ struct AIProviderProxySettingsView: View {
         }
     }
 
+    private func externalProxyCard(_ proxy: AIProviderExternalProxyStatus?) -> some View {
+        let state: AIProviderProxyState = proxy?.error != nil ? .error : proxy?.enabled == true ? .ready : .disabled
+        let label = state == .ready ? "使用中" : state.label
+        return AIProviderSettingsCard {
+            proxyHeader(proxyHeading("已有代理", systemImage: "link", status: proxy == nil ? nil : label,
+                                     color: state.color, version: nil), action: Group {
+                if proxy?.enabled == true {
+                    proxyButton("停用代理", id: "proxy-stop-external", disabled: busy) { perform(.init(kind: "stop-external")) }
+                }
+            }) {}
+            if let proxy {
+                let draft = Binding(get: { externalDraft ?? proxy.address ?? "" }, set: { externalDraft = $0 })
+                let address = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                let canSave = !busy && !address.isEmpty && (!proxy.enabled || proxy.error != nil || proxy.address != address)
+                proxyField("代理地址") {
+                    TextField("代理地址", text: draft, prompt: Text(verbatim: "http://127.0.0.1:7897"))
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .disabled(busy)
+                        .accessibilityIdentifier("proxy-external-address")
+                        .onSubmit { if canSave { saveExternalProxy(address) } }
+                }
+                aiProviderSettingsHint("127.0.0.1 指当前所选的执行环境。")
+                proxyButton("保存并启用", id: "proxy-save-external", disabled: !canSave, prominent: true) {
+                    saveExternalProxy(address)
+                }
+                let operationError = operation?.kind == "set-external" || operation?.kind == "stop-external" ? operation?.error : nil
+                let errors = Set([proxy.error, operationError].compactMap { $0 })
+                ForEach(errors.sorted(), id: \.self) {
+                    proxyError($0, model: model, title: "操作失败", id: "proxy-external-error")
+                }
+            } else {
+                aiProviderSettingsHint("更新所选执行环境的 Sophia 后即可填写已有代理地址。")
+            }
+        }
+    }
+
+    private func saveExternalProxy(_ address: String) {
+        sophiaDismissKeyboard()
+        perform(.init(kind: "set-external", url: address))
+    }
+
     private func coreCard(_ status: AIProviderProxyStatus) -> some View {
         let canStart = status.status != .ready && status.version != nil &&
             status.nodeName != nil && !status.selectionOutdated
@@ -148,11 +194,12 @@ struct AIProviderProxySettingsView: View {
                     coreMenu(status, canStart: canStart)
                 }
             }
-            if status.nodeName != nil || status.address != nil {
+            let address = status.externalProxy?.enabled == true ? nil : status.address
+            if status.nodeName != nil || address != nil {
                 VStack(alignment: .leading, spacing: 5) {
                     aiProviderSettingsDivider()
                     if let name = status.nodeName { proxyFact("当前节点", value: name) }
-                    if let address = status.address { proxyFact("代理地址", value: address, monospaced: true) }
+                    if let address { proxyFact("代理地址", value: address, monospaced: true) }
                 }
             }
             if status.version != nil, let version = status.availableVersion {
@@ -165,7 +212,10 @@ struct AIProviderProxySettingsView: View {
                     .font(.sophia(.detail))
                     .foregroundStyle(SophiaTheme.warning)
             }
-            let operationError = showsImport && operation?.kind == "add" ? nil : operation?.error
+            let operationError: String? = switch operation?.kind {
+            case "add" where showsImport, "set-external", "stop-external": nil
+            default: operation?.error
+            }
             let errors = Set([loadError, status.error, operationError].compactMap { $0 })
             ForEach(errors.sorted(), id: \.self) {
                 proxyError($0, model: model, title: "操作失败")
@@ -537,6 +587,10 @@ struct AIProviderProxySettingsView: View {
             if next.operation?.id == importOperation, next.operation?.phase == "done" { closeImport() }
             self.importOperation = nil
         }
+        if let externalOperation, next.operation?.id != externalOperation || next.operation?.active != true {
+            if next.operation?.id == externalOperation, next.operation?.phase == "done" { externalDraft = nil }
+            self.externalOperation = nil
+        }
     }
 
     private func perform(_ action: AIProviderProxyAction) {
@@ -555,6 +609,7 @@ struct AIProviderProxySettingsView: View {
                 let next = try await action(model.apiClient())
                 guard !Task.isCancelled, connection == model.currentConnectionGeneration else { return }
                 if kind == "add" { importOperation = next.operation?.id }
+                if kind == "set-external" { externalOperation = next.operation?.id }
                 apply(next)
                 etag = nil
                 loadError = nil
@@ -773,15 +828,17 @@ private func proxyHeader<Title: View, Action: View, Overflow: View>(_ title: Tit
     }
 }
 
-private func proxyHeading(_ title: String, systemImage: String, status: String, color: Color, version: String?) -> some View {
-    let state = HStack(spacing: 5) {
-        Circle()
-            .fill(color)
-            .frame(width: 6, height: 6)
-            .accessibilityHidden(true)
-        Text(status.localizedForApp)
-            .font(.sophia(.detail, weight: .semibold))
-            .foregroundStyle(color)
+private func proxyHeading(_ title: String, systemImage: String, status: String?, color: Color, version: String?) -> some View {
+    let state = status.map { status in
+        HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
+            Text(status.localizedForApp)
+                .font(.sophia(.detail, weight: .semibold))
+                .foregroundStyle(color)
+        }
     }
     let versionText = version.map { version in
         Text(verbatim: version)
@@ -801,14 +858,16 @@ private func proxyHeading(_ title: String, systemImage: String, status: String, 
                 .font(.sophia(.control, weight: .semibold))
                 .foregroundStyle(SophiaTheme.primaryText)
                 .accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    state
-                    versionText
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    state
-                    versionText
+            if status != nil || version != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        state
+                        versionText
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        state
+                        versionText
+                    }
                 }
             }
         }

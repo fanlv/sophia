@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link2 } from 'lucide-react';
 import {
   deleteProxySubscription, fetchAIProviderProxy, fetchProxyCatalog, fetchProxyRoutes,
   saveProxyRoute, startProxyOperation,
@@ -432,11 +433,14 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [url, setURL] = useState('');
+  const [externalDraft, setExternalDraft] = useState<string>();
   const [sortByDelay, setSortByDelay] = useState(true);
   const [dialog, setDialog] = useState<Dialog>();
   const formID = useId();
+  const externalHintID = useId();
   const request = useRef<{ controller: AbortController; mutation?: Mutation } | null>(null);
   const importOperation = useRef<string | undefined>(undefined);
+  const externalOperation = useRef<string | undefined>(undefined);
   const operation = status?.operation;
   const active = isActive(operation);
   const busy = pending !== undefined || active;
@@ -469,6 +473,11 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
       if (importOperation.current && (next.operation?.id !== importOperation.current || !isActive(next.operation))) {
         if (next.operation?.id === importOperation.current && next.operation.phase === 'done') closeImport();
         importOperation.current = undefined;
+      }
+      if (mutation === 'set-external') externalOperation.current = next.operation?.id;
+      if (externalOperation.current && (next.operation?.id !== externalOperation.current || !isActive(next.operation))) {
+        if (next.operation?.id === externalOperation.current && next.operation.phase === 'done') setExternalDraft(undefined);
+        externalOperation.current = undefined;
       }
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -511,6 +520,16 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
   const progressOperation = !pending || (pending === 'delete' && active) ? operation : undefined;
   const errors = new Set([loadError, status?.error, operation?.error, actionError?.detail]
     .filter((detail): detail is string => Boolean(detail)));
+  const external = status?.external_proxy;
+  const externalURL = (externalDraft ?? external?.address ?? '').trim();
+  const canSaveExternal = !busy && externalURL !== '' &&
+    (!external?.enabled || external.error || external.address !== externalURL);
+  const externalErrors = new Set([
+    external?.error,
+    (operation?.kind === 'set-external' || operation?.kind === 'stop-external') && operation.error,
+    (actionError?.kind === 'set-external' || actionError?.kind === 'stop-external') && actionError.detail,
+  ].filter((detail): detail is string => Boolean(detail)));
+  for (const detail of externalErrors) errors.delete(detail);
   const formErrors = new Set([
     operation?.kind === 'add' && operation.error, actionError?.kind === 'add' && actionError.detail,
   ].filter((detail): detail is string => Boolean(detail)));
@@ -522,6 +541,38 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
   return (
     <div className="ai-provider-proxy-settings">
       {busy && progress}
+      {status && (
+        <section className="ai-provider-proxy-card">
+          <ProxyCardHeading title={t('external.title')}
+            status={external?.error ? t('status.error') : external?.enabled ? t('inUse') : undefined}
+            tone={external?.error ? 'red' : 'green'} icon={<Link2 aria-hidden="true" />} />
+          {external ? (
+            <>
+              <form className="ai-provider-proxy-external-form" onSubmit={event => {
+                event.preventDefault();
+                if (canSaveExternal) act({ kind: 'set-external', url: externalURL });
+              }}>
+                <label>{t('address')}
+                  <input className="settings-input" type="url" placeholder="http://127.0.0.1:7897"
+                    value={externalDraft ?? external.address ?? ''} disabled={busy} required
+                    autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={externalHintID}
+                    onChange={event => setExternalDraft(event.target.value)} />
+                </label>
+                <div className="ai-provider-proxy-actions">
+                  <button type="submit" className="ai-provider-proxy-primary" disabled={!canSaveExternal}>{t('external.save')}</button>
+                  {external.enabled && (
+                    <button type="button" disabled={busy} onClick={() => act({ kind: 'stop-external' })}>{t('stop')}</button>
+                  )}
+                </div>
+              </form>
+              <p id={externalHintID} className="ai-provider-proxy-muted">{t('external.hint')}</p>
+              {[...externalErrors].map(detail => (
+                <pre className="ai-provider-proxy-error" key={detail} role="alert">{detail}</pre>
+              ))}
+            </>
+          ) : <p className="ai-provider-proxy-muted">{t('external.update')}</p>}
+        </section>
+      )}
       <section className="ai-provider-proxy-card">
         <div className="ai-provider-proxy-card-header">
           <ProxyCardHeading title="Mihomo"
@@ -555,10 +606,10 @@ export function AIProviderProxySettings({ environmentId }: { environmentId?: str
             </div>
           )}
         </div>
-        {(status?.node_name || status?.address) && (
+        {(status?.node_name || (status?.address && !external?.enabled)) && (
           <dl className="ai-provider-proxy-card-body ai-provider-proxy-facts">
             {status.node_name && <div><dt>{t('currentNode')}</dt><dd>{status.node_name}</dd></div>}
-            {status.address && <div><dt>{t('address')}</dt><dd><code>{status.address}</code></dd></div>}
+            {status.address && !external?.enabled && <div><dt>{t('address')}</dt><dd><code>{status.address}</code></dd></div>}
           </dl>
         )}
         {installed && status?.available_version && (

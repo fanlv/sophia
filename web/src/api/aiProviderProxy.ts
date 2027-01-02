@@ -52,6 +52,7 @@ export interface ProxySubscription {
 }
 
 export interface AIProviderProxyStatus extends AIProviderProxySummary {
+  external_proxy?: { address?: string; enabled: boolean; error?: string };
   version?: string;
   available_version?: string;
   selection_outdated: boolean;
@@ -63,7 +64,8 @@ export interface AIProviderProxyStatus extends AIProviderProxySummary {
 }
 
 export interface ProxyAction {
-  kind: 'install' | 'check-update' | 'update' | 'uninstall' | 'add' | 'refresh' | 'test' | 'select' | 'start' | 'stop';
+  kind: 'install' | 'check-update' | 'update' | 'uninstall' | 'add' | 'refresh' | 'test' | 'select' | 'start' | 'stop'
+    | 'set-external' | 'stop-external';
   name?: string;
   url?: string;
   subscription_id?: string;

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +43,7 @@ type Service struct {
 	release         coreRelease
 	listener        net.Listener
 	core            *coreProcess
+	externalProxy   *url.URL
 	draining        bool
 	connectionCount int
 	idle            chan struct{}
@@ -66,15 +68,22 @@ func newService(ctx context.Context, repo repository.AIProviderProxyRepo, err er
 		return s
 	}
 	s.restoreRequests = make(chan struct{}, 1)
-	if s.state.Port > 0 {
-		s.mu.Lock()
+	s.mu.Lock()
+	if s.state.ExternalEnabled {
+		var err error
+		s.externalProxy, err = parseExternalProxy(s.state.ExternalAddress)
+		if err != nil {
+			s.runtimeError = err.Error()
+		}
+	}
+	if s.state.Port > 0 || s.externalProxy != nil {
 		_, err := s.listenLocked()
 		if err != nil {
 			s.runtimeError = err.Error()
 		}
-		s.mu.Unlock()
 	}
-	if s.state.Enabled {
+	s.mu.Unlock()
+	if s.state.Enabled && !s.state.ExternalEnabled {
 		s.requestRestore()
 	}
 	go s.restoreLoop()
@@ -96,7 +105,23 @@ func (s *Service) Summary() model.AIProviderProxySummary {
 }
 
 func (s *Service) summaryLocked() model.AIProviderProxySummary {
-	summary := model.AIProviderProxySummary{Status: "disabled", Enabled: s.state.Enabled, Error: s.runtimeError}
+	if !s.state.ExternalEnabled {
+		return s.mihomoSummaryLocked()
+	}
+	summary := model.AIProviderProxySummary{Status: "ready", Enabled: true, Error: s.runtimeError}
+	if s.externalProxy == nil || s.listener == nil || s.runtimeError != "" {
+		summary.Status = "error"
+	} else {
+		summary.Address = "http://" + s.listener.Addr().String()
+	}
+	return summary
+}
+
+func (s *Service) mihomoSummaryLocked() model.AIProviderProxySummary {
+	summary := model.AIProviderProxySummary{Status: "disabled", Enabled: s.state.Enabled}
+	if !s.state.ExternalEnabled {
+		summary.Error = s.runtimeError
+	}
 	if s.state.Port != 0 {
 		summary.Address = fmt.Sprintf("http://127.0.0.1:%d", s.state.Port)
 	}
@@ -108,7 +133,7 @@ func (s *Service) summaryLocked() model.AIProviderProxySummary {
 		summary.Status, summary.Error = "error", s.initError.Error()
 	case s.draining:
 		summary.Status = "maintenance"
-	case s.runtimeError != "":
+	case summary.Error != "":
 		summary.Status = "error"
 	case s.core != nil:
 		summary.Status = "ready"
@@ -134,8 +159,12 @@ func (s *Service) EnvAddress() string {
 func (s *Service) Status() model.AIProviderProxyStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	external := &model.AIProviderExternalProxyStatus{Address: s.state.ExternalAddress, Enabled: s.state.ExternalEnabled}
+	if external.Enabled {
+		external.Error = s.runtimeError
+	}
 	status := model.AIProviderProxyStatus{
-		AIProviderProxySummary: s.summaryLocked(), Version: s.state.Version,
+		AIProviderProxySummary: s.mihomoSummaryLocked(), ExternalProxy: external, Version: s.state.Version,
 		Subscriptions: make([]model.AIProviderProxySubscriptionStatus, 0, len(s.state.Subscriptions)),
 	}
 	if versionPatch(s.release.version) > versionPatch(s.state.Version) {
@@ -184,7 +213,11 @@ func (s *Service) Start(action Action) error {
 		if action.NodeID == "" {
 			return errors.New("node ID is required")
 		}
-	case "install", "check-update", "update", "uninstall", "refresh", "test", "start", "stop":
+	case "set-external":
+		if _, err := parseExternalProxy(action.URL); err != nil {
+			return err
+		}
+	case "install", "check-update", "update", "uninstall", "refresh", "test", "start", "stop", "stop-external":
 	default:
 		return errors.New("unknown proxy operation")
 	}
@@ -256,6 +289,10 @@ func (s *Service) run(ctx context.Context, action Action) error {
 		return s.selectNode(ctx, action.NodeID)
 	case "stop":
 		return s.stop()
+	case "set-external":
+		return s.setExternalProxy(ctx, action.URL)
+	case "stop-external":
+		return s.stopExternalProxy()
 	case "check-update":
 		return s.checkUpdate(ctx)
 	case "install", "update":
@@ -349,6 +386,12 @@ func (s *Service) accept(listener net.Listener) {
 func (s *Service) serve(conn net.Conn) {
 	defer conn.Close()
 	s.mu.Lock()
+	if s.externalProxy != nil {
+		proxy, port := s.externalProxy, conn.LocalAddr().(*net.TCPAddr).Port
+		s.mu.Unlock()
+		bridgeTCP(conn, func() (net.Conn, error) { return dialExternalProxy(s.ctx, proxy, port) })
+		return
+	}
 	core := s.core
 	if core == nil || s.draining {
 		s.mu.Unlock()
@@ -362,7 +405,7 @@ func (s *Service) serve(conn net.Conn) {
 	core.connections++
 	s.mu.Unlock()
 
-	bridgeTCP(conn, core.address)
+	bridgeTCP(conn, func() (net.Conn, error) { return net.DialTimeout("tcp4", core.address, 3*time.Second) })
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -427,7 +470,7 @@ func (s *Service) restore() {
 	lastError := ""
 	for {
 		s.mu.Lock()
-		if s.ctx.Err() != nil || !s.state.Enabled || s.core != nil {
+		if s.ctx.Err() != nil || !s.state.Enabled || s.state.ExternalEnabled || s.core != nil {
 			s.mu.Unlock()
 			return
 		}
@@ -521,6 +564,7 @@ func (s *Service) selectNode(ctx context.Context, nodeID string) error {
 	}
 	next := s.state
 	next.Port, next.Enabled, next.Selection = port, true, selection
+	next.ExternalEnabled = false
 	if err := s.saveLocked(next); err != nil {
 		core.stop()
 		if !alreadyListening {
@@ -529,6 +573,7 @@ func (s *Service) selectNode(ctx context.Context, nodeID string) error {
 		}
 		return err
 	}
+	s.externalProxy = nil
 	s.swapLocked(core)
 	return nil
 }
@@ -536,6 +581,9 @@ func (s *Service) selectNode(ctx context.Context, nodeID string) error {
 func (s *Service) stop() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.state.ExternalEnabled {
+		return nil
+	}
 	next := s.state
 	next.Enabled = false
 	if err := s.saveLocked(next); err != nil {
@@ -677,7 +725,7 @@ func (s *Service) uninstall(ctx context.Context) error {
 	next.Version, next.Enabled = "", false
 	err := s.saveLocked(next)
 	core := s.core
-	if err == nil {
+	if err == nil && !next.ExternalEnabled {
 		s.swapLocked(nil)
 	}
 	s.mu.Unlock()

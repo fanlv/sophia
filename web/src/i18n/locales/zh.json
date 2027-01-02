@@ -838,6 +838,12 @@
         "hook": "通知 Hook"
       },
       "loading": "正在加载代理设置…",
+      "external": {
+        "title": "已有代理",
+        "save": "保存并启用",
+        "hint": "127.0.0.1 指当前所选的执行环境。",
+        "update": "更新所选执行环境的 Sophia 后即可填写已有代理地址。"
+      },
       "install": "安装 Mihomo",
       "checkUpdate": "检查更新",
       "update": "更新到 {{version}}",

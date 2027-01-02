@@ -858,6 +858,12 @@
         "hook": "Notification hook"
       },
       "loading": "Loading proxy settings…",
+      "external": {
+        "title": "Existing proxy",
+        "save": "Save and enable",
+        "hint": "127.0.0.1 refers to the selected execution environment.",
+        "update": "Update Sophia in the selected execution environment to enter an existing proxy address."
+      },
       "install": "Install Mihomo",
       "checkUpdate": "Check for updates",
       "update": "Update to {{version}}",

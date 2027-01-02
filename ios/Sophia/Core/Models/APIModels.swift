@@ -4278,6 +4278,7 @@ struct AIProviderProxyStatus: Decodable, Equatable, Sendable {
     let address: String?
     let nodeName: String?
     let error: String?
+    let externalProxy: AIProviderExternalProxyStatus?
     let version: String?
     let availableVersion: String?
     let selectionOutdated: Bool
@@ -4287,9 +4288,16 @@ struct AIProviderProxyStatus: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case status, enabled, address, error, version, subscriptions, operation
         case nodeName = "node_name"
+        case externalProxy = "external_proxy"
         case availableVersion = "available_version"
         case selectionOutdated = "selection_outdated"
     }
+}
+
+struct AIProviderExternalProxyStatus: Decodable, Equatable, Sendable {
+    let address: String?
+    let enabled: Bool
+    let error: String?
 }
 
 struct AIProviderProxyOperation: Decodable, Equatable, Sendable {

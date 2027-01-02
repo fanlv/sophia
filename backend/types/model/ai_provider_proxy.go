@@ -113,9 +113,16 @@ type AIProviderProxyOperation struct {
 	Error     string `json:"error,omitempty"`
 }
 
+type AIProviderExternalProxyStatus struct {
+	Address string `json:"address,omitempty"`
+	Enabled bool   `json:"enabled"`
+	Error   string `json:"error,omitempty"`
+}
+
 type AIProviderProxyStatus struct {
 	AIProviderProxySummary
 	Code              int                                 `json:"code"`
+	ExternalProxy     *AIProviderExternalProxyStatus      `json:"external_proxy,omitempty"`
 	Version           string                              `json:"version,omitempty"`
 	AvailableVersion  string                              `json:"available_version,omitempty"`
 	SelectionOutdated bool                                `json:"selection_outdated"`

@@ -69,7 +69,6 @@ struct AgentSettingsView: View {
         .sophiaSheet(isPresented: $isCreating) {
             AgentEditorView(
                 agent: nil,
-                aiProviders: aiProviders,
                 suggestedWorkdir: defaultWorkdir,
                 onSaved: applySavedAgent
             )
@@ -79,7 +78,6 @@ struct AgentSettingsView: View {
         .sophiaSheet(item: $editingAgent) { agent in
             AgentEditorView(
                 agent: agent,
-                aiProviders: aiProviders,
                 suggestedWorkdir: defaultWorkdir,
                 onSaved: applySavedAgent
             )
@@ -472,13 +470,38 @@ private struct MainAgentBadge: View {
 private struct AgentEditorView: View {
     private enum Field: Hashable { case name, description, workdir }
 
+    private struct ProviderCatalogRequest: Equatable {
+        let environmentID: String
+        let connectionRevision: UInt64
+        let refresh: Int
+    }
+
+    private struct ProviderCatalog {
+        let request: ProviderCatalogRequest
+        let response: AIProviderListResponse?
+        var validating = false
+        var error: String? = nil
+    }
+
+    private struct ThoughtLevelRequest: Equatable {
+        let catalog: ProviderCatalogRequest
+        let providerType: String
+        let modelID: String
+    }
+
+    private struct ManusProjectsRequest: Equatable {
+        let environmentID: String
+        let workdir: String
+        let connectionRevision: UInt64
+        let refresh: Int
+    }
+
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var focusedField: Field?
 
     let agent: AgentSummary?
-    let aiProviders: [AIProviderSummary]
     let suggestedWorkdir: String
     let onSaved: (AgentSummary) -> Void
 
@@ -488,34 +511,30 @@ private struct AgentEditorView: View {
     @State private var workdirPreview: (AgentWorkdirLookup, AgentWorkdirResolution)?
     @State private var environmentID: String
     @State private var environments: [ExecutionEnvironmentInfo] = []
-    @State private var remoteProviders: [AIProviderSummary] = []
+    @State private var providerCatalog: ProviderCatalog?
+    @State private var providerRefresh = 0
     @State private var defaultAIProviderID: String
     @State private var defaultModelID: String
     @State private var defaultThoughtLevel: String
     @State private var manusProjectID: String
-    @State private var manusProjects: [ManusProjects.Project] = []
+    @State private var manusResult: (request: ManusProjectsRequest, projects: [ManusProjects.Project], error: String?)?
     @State private var manusRefresh = 0
-    @State private var manusError: String?
     @State private var instructions: String
     @State private var avatarSelection: PhotosPickerItem?
     @State private var avatarData: Data?
     @State private var isLoadingAvatar = false
-    @State private var thoughtLevels: AIProviderThoughtLevelState?
-    @State private var isLoadingThoughtLevels = false
-    @State private var thoughtLevelError = ""
+    @State private var thoughtResult: (request: ThoughtLevelRequest, state: AIProviderThoughtLevelState?, error: String?)?
     @State private var picker: AgentEditorPicker?
     @State private var isSaving = false
     @State private var message: AIProviderSettingsMessage?
 
     init(
         agent: AgentDetails?,
-        aiProviders: [AIProviderSummary],
         suggestedWorkdir: String,
         onSaved: @escaping (AgentSummary) -> Void
     ) {
         let summary = agent?.summary
         self.agent = summary
-        self.aiProviders = aiProviders
         self.suggestedWorkdir = suggestedWorkdir
         self.onSaved = onSaved
         _title = State(initialValue: summary?.title ?? "")
@@ -532,12 +551,26 @@ private struct AgentEditorView: View {
     private var isEditing: Bool { agent != nil }
     private var canWrite: Bool { model.can("config.write") }
     private var canBrowseDirectories: Bool { model.can("file.read") }
-    private var availableProviders: [AIProviderSummary] { environmentID == "local" ? aiProviders : remoteProviders }
+    private var canReadProviders: Bool { model.can("ai-provider.read") }
+    private var providerRequest: ProviderCatalogRequest? {
+        guard canReadProviders else { return nil }
+        return ProviderCatalogRequest(environmentID: environmentID, connectionRevision: model.connectionRevision, refresh: providerRefresh)
+    }
+    private var currentCatalog: ProviderCatalog? {
+        guard let providerCatalog, providerCatalog.request == providerRequest else { return nil }
+        return providerCatalog
+    }
+    private var isLoadingProviders: Bool { canReadProviders && (currentCatalog == nil || currentCatalog?.validating == true) }
+    private var availableProviders: [AIProviderSummary] { currentCatalog?.response?.aiProviderList.filter(\.available) ?? [] }
     private var selectedEnvironment: ExecutionEnvironmentInfo? { environments.first { $0.id == environmentID } }
     private var selectedAIProvider: AIProviderSummary? {
-        availableProviders.first { $0.aiProviderId == defaultAIProviderID || $0.type == defaultAIProviderID }
+        currentCatalog?.response?.aiProviderList.first { $0.aiProviderId == defaultAIProviderID || $0.type == defaultAIProviderID }
     }
-    private var canSelectAIProviderDefaults: Bool { model.can("ai-provider.read") && !availableProviders.isEmpty }
+    private var canSelectAIProviderDefaults: Bool { canReadProviders && (!isLoadingProviders || !availableProviders.isEmpty) }
+    private var canSelectModelDefaults: Bool {
+        canSelectAIProviderDefaults && !(currentCatalog?.validating == true && selectedAIProvider?.isValidationPending == true
+            && selectedAIProvider?.available == false)
+    }
     private var availableModels: [AIProviderModel] { selectedAIProvider?.models?.availableModels ?? [] }
     private var agentModelSections: [SophiaChoiceSheet.Section] {
         let defaultOption = SophiaChoice(id: "", title: "使用 AI 提供商默认")
@@ -552,9 +585,33 @@ private struct AgentEditorView: View {
         }
         return [.init(title: nil, choices: [defaultOption] + mapped)]
     }
-    private var thoughtLevelModelID: String {
-        if !defaultModelID.isEmpty { return defaultModelID }
-        return selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId ?? ""
+    private var providerDefaultModelID: String {
+        selectedAIProvider?.models?.currentModelId ?? selectedAIProvider?.modelId ?? ""
+    }
+    private var thoughtRequest: ThoughtLevelRequest? {
+        let modelID = defaultModelID.isEmpty ? providerDefaultModelID : defaultModelID
+        guard canWrite, let catalog = currentCatalog, catalog.response?.jobEnable == true,
+              let provider = selectedAIProvider, provider.available, !modelID.isEmpty else { return nil }
+        return ThoughtLevelRequest(catalog: catalog.request, providerType: provider.type, modelID: modelID)
+    }
+    private var currentThoughtResult: (request: ThoughtLevelRequest, state: AIProviderThoughtLevelState?, error: String?)? {
+        guard let thoughtResult, thoughtResult.request == thoughtRequest else { return nil }
+        return thoughtResult
+    }
+    private var thoughtLevels: AIProviderThoughtLevelState? {
+        if let state = currentThoughtResult?.state { return state }
+        return defaultModelID.isEmpty || defaultModelID == providerDefaultModelID ? selectedAIProvider?.thoughtLevels : nil
+    }
+    private var isLoadingThoughtLevels: Bool { thoughtRequest != nil && currentThoughtResult == nil }
+    private var usesManus: Bool { (selectedAIProvider?.aiProviderId ?? defaultAIProviderID) == "manus" }
+    private var manusRequest: ManusProjectsRequest? {
+        guard canWrite, usesManus else { return nil }
+        return ManusProjectsRequest(environmentID: environmentID, workdir: environmentID == "local" ? "" : workdirInput,
+                                    connectionRevision: model.connectionRevision, refresh: manusRefresh)
+    }
+    private var currentManusResult: (request: ManusProjectsRequest, projects: [ManusProjects.Project], error: String?)? {
+        guard let manusResult, manusResult.request == manusRequest else { return nil }
+        return manusResult
     }
     private var avatarURL: String? {
         avatarData == nil ? agent?.avatarUrl : nil
@@ -648,32 +705,11 @@ private struct AgentEditorView: View {
             catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
             await loadSuggestedWorkdirIfNeeded()
         }
-        .task(id: environmentID) {
-            remoteProviders = []
-            guard environmentID != "local", model.can("ai-provider.read") else { return }
-            do {
-                let response = try await model.apiClient().aiProviders(environmentID: environmentID)
-                try Task.checkCancellation()
-                remoteProviders = response.aiProviderList
-            } catch is CancellationError { return }
-            catch { message = .failure(aiProviderSettingsErrorDetail(error)) }
+        .task(id: providerRequest) { [request = providerRequest] in
+            if let request { await loadProviderCatalog(request) }
         }
-        .task(id: [environmentID, environmentID == "local" ? "" : workdirInput, String(model.connectionRevision),
-                    defaultAIProviderID, String(manusRefresh)]) {
-            guard canWrite, defaultAIProviderID == "manus" || !manusProjectID.isEmpty || manusRefresh > 0 else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(250))
-                let response = try await model.apiClient().manusProjects(
-                    environmentID: environmentID, workdir: environmentID == "local" ? "" : workdirInput
-                )
-                try Task.checkCancellation()
-                manusProjects = response.projects ?? []
-                manusError = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                manusProjects = []
-                manusError = aiProviderSettingsErrorDetail(error)
-            }
+        .task(id: manusRequest) { [request = manusRequest] in
+            if let request { await loadManusProjects(request) }
         }
         .task(id: workdirLookup) {
             guard let lookup = workdirLookup else { return }
@@ -688,7 +724,9 @@ private struct AgentEditorView: View {
             }
         }
         .task(id: avatarSelection) { await loadAvatar(avatarSelection) }
-        .task(id: [environmentID, selectedAIProvider?.type ?? "", thoughtLevelModelID]) { await loadThoughtLevels() }
+        .task(id: thoughtRequest) { [request = thoughtRequest] in
+            if let request { await loadThoughtLevels(request) }
+        }
     }
 
     private var profileCard: some View {
@@ -742,11 +780,13 @@ private struct AgentEditorView: View {
             ExecutionEnvironmentPicker(
                 environments: environments,
                 selection: Binding(get: { environmentID }, set: { value in
+                    guard value != environmentID else { return }
                     environmentID = value
+                    providerCatalog = nil
+                    thoughtResult = nil
                     manusProjectID = ""
                     manusRefresh = 0
-                    manusProjects = []
-                    manusError = nil
+                    manusResult = nil
                     if !dynamicWorkdir { workdir = value == "local" ? suggestedWorkdir : "" }
                     defaultAIProviderID = ""
                     defaultModelID = ""
@@ -886,7 +926,7 @@ private struct AgentEditorView: View {
             .disabled(!canSelectAIProviderDefaults)
             .opacity(canSelectAIProviderDefaults ? 1 : 0.55)
 
-            if !defaultAIProviderID.isEmpty, !availableModels.isEmpty || selectedAIProvider == nil {
+            if !defaultModelID.isEmpty || !availableModels.isEmpty || (!defaultAIProviderID.isEmpty && isLoadingProviders) {
                 AIProviderSettingsSelectionRow(
                     title: "默认模型",
                     value: modelName(defaultModelID),
@@ -894,8 +934,8 @@ private struct AgentEditorView: View {
                     valueLineLimit: nil,
                     identifier: "agent-editor-model"
                 ) { picker = .model }
-                .disabled(!canSelectAIProviderDefaults)
-                .opacity(canSelectAIProviderDefaults ? 1 : 0.55)
+                .disabled(!canSelectModelDefaults)
+                .opacity(canSelectModelDefaults ? 1 : 0.55)
             }
 
             if !defaultAIProviderID.isEmpty {
@@ -906,33 +946,43 @@ private struct AgentEditorView: View {
                     placeholder: defaultThoughtLevel.isEmpty,
                     identifier: "agent-editor-thought-level"
                 ) { picker = .thoughtLevel }
-                .disabled(isLoadingThoughtLevels)
-                if !thoughtLevelError.isEmpty { aiProviderSettingsHint(thoughtLevelError) }
+                .disabled(!canSelectModelDefaults || isLoadingThoughtLevels)
+                if isLoadingThoughtLevels { aiProviderSettingsHint("正在刷新思考等级…") }
+                if let error = currentThoughtResult?.error { aiProviderSettingsHint(error).textSelection(.enabled) }
             }
 
-            if defaultAIProviderID == "manus" || !manusProjectID.isEmpty ||
-                availableProviders.contains(where: { $0.aiProviderId == "manus" && $0.available }) {
+            if usesManus {
                 AIProviderSettingsSelectionRow(
                     title: "Manus 项目",
-                    value: manusProjects.first { $0.id == manusProjectID }?.name
+                    value: currentManusResult?.projects.first { $0.id == manusProjectID }?.name
                         ?? (manusProjectID.isEmpty ? "使用适配器默认设置".localizedForApp : manusProjectID),
                     placeholder: manusProjectID.isEmpty,
                     identifier: "agent-editor-manus-project"
                 ) { picker = .manusProject }
-                .disabled(!canWrite)
-                if canWrite {
-                    Button("加载项目") { manusRefresh += 1 }
+                .disabled(!canWrite || currentManusResult == nil)
+                if canWrite && currentManusResult == nil { aiProviderSettingsHint("正在加载项目…") }
+                aiProviderSettingsHint("新任务沿用所选项目的资料和指令，已有任务保持原绑定。")
+                if let error = currentManusResult?.error {
+                    aiProviderSettingsHint(error).textSelection(.enabled)
+                    Button("重试") { manusRefresh += 1 }
                         .accessibilityIdentifier("agent-editor-manus-refresh")
                 }
-                aiProviderSettingsHint("新任务沿用所选项目的资料和指令，已有任务保持原绑定。")
-                if let manusError { aiProviderSettingsHint(manusError).textSelection(.enabled) }
             }
             aiProviderSettingsHint("发送消息前可以改选 AI 提供商、模型和思考级别。")
 
-            if !model.can("ai-provider.read") {
+            if !canReadProviders {
                 aiProviderSettingsHint("当前账号缺少 ai-provider.read 权限，无法选择默认 AI 提供商；已有值会保持不变。")
-            } else if aiProviders.isEmpty {
+            } else if isLoadingProviders {
+                aiProviderSettingsHint("正在加载 AI 提供商和模型…")
+            } else if let error = currentCatalog?.error {
+                aiProviderSettingsHint(error).textSelection(.enabled)
+                Button("重试") { providerRefresh += 1 }
+                    .accessibilityIdentifier("agent-editor-provider-retry")
+            } else if availableProviders.isEmpty {
                 aiProviderSettingsHint("当前没有可用的 AI 提供商。")
+            }
+            if let error = selectedAIProvider?.error, !error.isEmpty {
+                aiProviderSettingsHint(error).textSelection(.enabled)
             }
         }
     }
@@ -984,6 +1034,8 @@ private struct AgentEditorView: View {
                     get: { selectedAIProvider?.aiProviderId ?? defaultAIProviderID },
                     set: { selection in
                         guard selection != (selectedAIProvider?.aiProviderId ?? defaultAIProviderID) else { return }
+                        thoughtResult = nil
+                        manusResult = nil
                         defaultModelID = ""
                         defaultThoughtLevel = ""
                         defaultAIProviderID = selection
@@ -1000,7 +1052,9 @@ private struct AgentEditorView: View {
                 selection: Binding(
                     get: { defaultModelID },
                     set: { selection in
-                        if selection != defaultModelID { defaultThoughtLevel = "" }
+                        guard selection != defaultModelID else { return }
+                        thoughtResult = nil
+                        defaultThoughtLevel = ""
                         defaultModelID = selection
                     }
                 ),
@@ -1012,7 +1066,7 @@ private struct AgentEditorView: View {
             SophiaChoiceSheet(
                 title: "Manus 项目",
                 choices: [SophiaChoice(id: "", title: "使用适配器默认设置".localizedForApp)]
-                    + manusProjects.map { SophiaChoice(id: $0.id, title: $0.name, detail: $0.id) },
+                    + (currentManusResult?.projects ?? []).map { SophiaChoice(id: $0.id, title: $0.name.isEmpty ? $0.id : $0.name, detail: $0.id) },
                 selection: $manusProjectID,
                 accessibilityPrefix: "agent-editor-manus-project-choice"
             )
@@ -1099,26 +1153,48 @@ private struct AgentEditorView: View {
         }
     }
 
-    private func loadThoughtLevels() async {
-        thoughtLevels = nil
-        thoughtLevelError = ""
-        isLoadingThoughtLevels = false
-        guard canWrite, let provider = selectedAIProvider, !thoughtLevelModelID.isEmpty else { return }
-        if environmentID != "local" {
-            thoughtLevels = provider.thoughtLevels
-            return
-        }
-        isLoadingThoughtLevels = true
-        defer { if !Task.isCancelled { isLoadingThoughtLevels = false } }
+    private func loadProviderCatalog(_ request: ProviderCatalogRequest) async {
         do {
-            let response = try await model.relinkACPThoughtLevels(aiProviderType: provider.type, modelID: thoughtLevelModelID)
-            try Task.checkCancellation()
-            thoughtLevels = response
-        } catch is CancellationError {
-            return
+            for attempt in 1...15 {
+                let response = try await model.aiProviderList(environmentID: request.environmentID)
+                guard !Task.isCancelled, request == providerRequest else { return }
+                let validating = attempt < 15 && response.aiProviderList.contains {
+                    $0.availability == "pending_validation" || $0.availability == "validating"
+                }
+                providerCatalog = ProviderCatalog(request: request, response: response, validating: validating)
+                guard validating else { return }
+                try await Task.sleep(for: .seconds(2))
+            }
         } catch {
-            guard !Task.isCancelled else { return }
-            thoughtLevelError = aiProviderSettingsErrorDetail(error)
+            guard !Task.isCancelled, request == providerRequest else { return }
+            providerCatalog = ProviderCatalog(request: request, response: nil, error: aiProviderSettingsErrorDetail(error))
+        }
+    }
+
+    private func loadThoughtLevels(_ request: ThoughtLevelRequest) async {
+        do {
+            let state = try await model.relinkACPThoughtLevels(
+                aiProviderType: request.providerType,
+                modelID: request.modelID,
+                environmentID: request.catalog.environmentID == "local" ? nil : request.catalog.environmentID
+            )
+            guard !Task.isCancelled, request == thoughtRequest else { return }
+            thoughtResult = (request, state, nil)
+        } catch {
+            guard !Task.isCancelled, request == thoughtRequest else { return }
+            thoughtResult = (request, nil, aiProviderSettingsErrorDetail(error))
+        }
+    }
+
+    private func loadManusProjects(_ request: ManusProjectsRequest) async {
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let response = try await model.apiClient().manusProjects(environmentID: request.environmentID, workdir: request.workdir)
+            guard !Task.isCancelled, request == manusRequest else { return }
+            manusResult = (request, response.projects ?? [], nil)
+        } catch {
+            guard !Task.isCancelled, request == manusRequest else { return }
+            manusResult = (request, [], aiProviderSettingsErrorDetail(error))
         }
     }
 

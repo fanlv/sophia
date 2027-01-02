@@ -18,6 +18,8 @@ type AIProviderProxyState struct {
 	Version         string                                            `json:"version,omitempty"`
 	Port            int                                               `json:"port,omitempty"`
 	Enabled         bool                                              `json:"enabled,omitempty"`
+	ExternalAddress string                                            `json:"external_address,omitempty"`
+	ExternalEnabled bool                                              `json:"external_enabled,omitempty"`
 	Selection       *AIProviderProxySelection                         `json:"selection,omitempty"`
 	Subscriptions   []AIProviderProxySubscription                     `json:"subscriptions,omitempty"`
 	Routing         map[string]map[model.ProxyPurpose]model.ProxyMode `json:"routing,omitempty"`
