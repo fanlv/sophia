@@ -88,9 +88,6 @@ interface AntigravityWindow {
   withDate?: boolean;
 }
 
-/** Antigravity exposes two independent quota pools. A named, two-row meter is
- *  easier to scan than four adjacent rings: the model, window, percentage and
- *  pressure are all visible without opening the tooltip. */
 function AntigravityQuotaGroup({
   name,
   windows,
@@ -145,13 +142,7 @@ function AntigravityQuotaGroup({
   );
 }
 
-/** Horizontal percent pill for one named quota lane. Cursor labels its lanes
- *  with words (plan total / Auto / API / Grok Bot) instead of the short window
- *  durations the rings were built for, and a word does not fit inside a 20px
- *  ring. The pill shows the lane name and its percentage directly — the used
- *  share tints the pill from the left — so nothing needs hovering to be read;
- *  the reset time still lives in the shared tooltip. */
-function UsageLanePill({
+function UsageLane({
   label,
   usedPercent,
   tip,
@@ -503,7 +494,7 @@ function AIProviderQuotaCard({ provider, environmentId, environmentName, refresh
           ].map(({ label, value, withDate, emphasis }) => {
             if (!value) return null;
             return (
-              <UsageLanePill
+              <UsageLane
                 key={label}
                 label={label}
                 usedPercent={value.used_percent}

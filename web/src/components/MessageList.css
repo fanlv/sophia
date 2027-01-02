@@ -70,6 +70,11 @@
   border-top: 1px solid var(--border);
 }
 
+.chat-handoff--provider::before,
+.chat-handoff--provider::after {
+  flex-basis: 0;
+}
+
 .chat-handoff-endpoint {
   display: inline-flex;
   align-items: center;
@@ -83,9 +88,15 @@
   white-space: nowrap;
 }
 
+.chat-handoff--provider .chat-handoff-endpoint {
+  min-width: min-content;
+}
+
+.chat-handoff-label {
+  overflow-wrap: anywhere;
+}
+
 .chat-handoff-session-id {
-  flex: none;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 

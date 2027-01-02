@@ -1,9 +1,9 @@
 .ai-provider-usage-inline {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
+  gap: 2px;
+  white-space: nowrap;
   font-size: var(--text-caption);
   color: var(--muted);
 }
@@ -12,14 +12,31 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
+  gap: 6px;
   min-width: 0;
-  flex: 1;
 }
 
-.usage-readings > .usage-tip-anchor:has(.codex-spending) {
-  flex: 1 1 8rem;
-  justify-content: flex-start;
+.usage-readings:has(.codex-composer-credits) {
+  gap: 3px;
+}
+
+.usage-readings > .usage-tip-anchor:has(> .codex-composer-credits) {
+  min-width: var(--inline-control-height);
+  min-height: var(--inline-control-height);
+}
+
+.usage-readings > * {
+  max-width: 100%;
+}
+
+.usage-readings .usage-ring-label-outside .usage-ring-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ai-provider-usage-inline > .refresh-button,
+.ai-provider-usage-inline > .refresh-button:hover {
+  --button-background: transparent;
 }
 
 .ai-provider-usage-inline > .refresh-button,
@@ -32,20 +49,15 @@
 .ai-provider-usage-inline > .usage-retry {
   padding-inline: 8px;
   border: 0;
-  background: var(--accent-soft);
+  background: transparent;
   color: var(--accent-deep);
   cursor: pointer;
   font: inherit;
 }
 
+.ai-provider-usage-inline > .refresh-button:hover:not(:disabled),
 .ai-provider-usage-inline > .usage-retry:hover {
-  background: var(--surface-hover);
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .ai-provider-usage-inline > .refresh-button::before {
-    inset: calc(var(--chat-action-inset) - 1px) -1px;
-  }
+  color: var(--accent-hover);
 }
 
 .ai-provider-usage-inline .usage-inline-metric {
@@ -83,22 +95,9 @@
 }
 
 .ai-provider-usage-inline .usage-provider-quota {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 2px;
-  min-width: 108px;
-  padding: 5px 7px 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--elevated) 58%, var(--surface));
-  transition: border-color var(--motion-fast), background var(--motion-fast);
-  white-space: nowrap;
-}
-
-.ai-provider-usage-inline .usage-tip-anchor:hover .usage-provider-quota,
-.ai-provider-usage-inline .usage-tip-anchor:focus-visible .usage-provider-quota {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
-  background: color-mix(in srgb, var(--elevated) 76%, var(--surface));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .ai-provider-usage-inline .usage-provider-quota-head {
@@ -123,7 +122,7 @@
 
 .ai-provider-usage-inline .usage-window-row {
   display: grid;
-  grid-template-columns: 2.5ch 4ch minmax(8px, 1fr);
+  grid-template-columns: auto auto 24px;
   align-items: center;
   gap: 3px;
   min-width: 0;
@@ -162,51 +161,30 @@
   transition: width 0.35s ease;
 }
 
-.ai-provider-usage-inline .usage-window-fill.pct-lo { background: var(--success); }
-.ai-provider-usage-inline .usage-window-fill.pct-mid { background: var(--warn); }
-.ai-provider-usage-inline .usage-window-fill.pct-hi { background: var(--danger); }
+.ai-provider-usage-inline :is(.usage-window-fill, .usage-lane-fill).pct-lo { background: var(--success); }
+.ai-provider-usage-inline :is(.usage-window-fill, .usage-lane-fill).pct-mid { background: var(--warn); }
+.ai-provider-usage-inline :is(.usage-window-fill, .usage-lane-fill).pct-hi { background: var(--danger); }
 
-/* Cursor's word-labelled quota lanes (plan total / Auto / API / Grok Bot). Each
- * lane is a pill instead of a ring: the label and percentage read without
- * hovering, and the used share tints the pill from the left. */
-.ai-provider-usage-inline .usage-tip-anchor:has(.usage-lane) {
-  border-radius: 999px;
-}
-
+/* Cursor's named limits use the same compact meter as the other windows. */
 .ai-provider-usage-inline .usage-lane {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-height: 22px;
-  padding: 2px 7px;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--elevated) 55%, var(--surface));
-  white-space: nowrap;
   font-size: 10px;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
-  transition: border-color var(--motion-fast), background var(--motion-fast);
 }
 
-.ai-provider-usage-inline .usage-tip-anchor:hover .usage-lane,
-.ai-provider-usage-inline .usage-tip-anchor:focus-visible .usage-lane {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
-}
-
-/* Used share, drawn behind the label and percentage. */
 .ai-provider-usage-inline .usage-lane-fill {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: auto auto 0 0;
+  height: 2px;
+  border-radius: 2px;
   min-width: 3px;
   transition: width 0.35s ease;
 }
-
-.ai-provider-usage-inline .usage-lane-fill.pct-lo { background: color-mix(in srgb, var(--success) 20%, transparent); }
-.ai-provider-usage-inline .usage-lane-fill.pct-mid { background: color-mix(in srgb, var(--warn) 22%, transparent); }
-.ai-provider-usage-inline .usage-lane-fill.pct-hi { background: color-mix(in srgb, var(--danger) 22%, transparent); }
 
 .ai-provider-usage-inline .usage-lane-label {
   position: relative;
@@ -275,9 +253,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 20px;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--accent-soft);
+  padding: 0 2px;
   color: var(--accent-deep);
   font-size: 10px;
   font-weight: 650;
@@ -300,10 +276,13 @@
 
 .usage-inline-switch .usage-inline-plan {
   gap: 4px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
 }
 
 .usage-inline-switch:hover .usage-inline-plan {
-  background: var(--elevated);
+  color: var(--accent-hover);
 }
 
 .usage-inline-switch:focus-visible {
@@ -319,8 +298,6 @@
 }
 
 .usage-readings > .usage-tip-anchor:has(.usage-quota-bar) {
-  flex: 1 1 auto;
-  max-width: 18rem;
   text-align: start;
 }
 

@@ -705,13 +705,18 @@ struct ChatComposerToolbar<Machine: View, Actions: View, Send: View, Details: Vi
                 actions
                 send
             }
+            .environment(\.resizesComposerActions, true)
+            .padding(.horizontal, 4)
             details
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .background(SophiaTheme.elevated.opacity(0.48))
+                .padding(.horizontal, 4)
         }
         .clipShape(.rect(bottomLeadingRadius: chatComposerCornerRadius, bottomTrailingRadius: chatComposerCornerRadius))
     }
+}
+
+private extension EnvironmentValues {
+    @Entry var resizesComposerActions = false
 }
 
 enum ChatComposerToolbarControl: LayoutValueKey {
@@ -721,8 +726,8 @@ enum ChatComposerToolbarControl: LayoutValueKey {
 }
 
 private struct ChatComposerToolbarLayout: Layout {
-    private let maximumInset: CGFloat = 6
-    private let minimumReadingGap: CGFloat = 4
+    static let actionSize: ClosedRange<CGFloat> = 34...48
+    private let spacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let row = row(for: proposal.width, subviews: subviews)
@@ -731,63 +736,81 @@ private struct ChatComposerToolbarLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let row = row(for: bounds.width, subviews: subviews)
-        var x = bounds.minX + row.inset
-        for (subview, size) in zip(subviews, row.sizes) {
-            subview.place(at: CGPoint(x: x + size.width / 2, y: bounds.midY), anchor: .center,
-                          proposal: ProposedViewSize(size))
-            x += size.width + row.gap
+        var x = bounds.minX
+        for index in subviews.indices {
+            if index == row.firstAction { x += row.freeSpace }
+            let size = row.sizes[index]
+            subviews[index].place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                                  proposal: ProposedViewSize(size))
+            x += size.width + spacing
         }
     }
 
-    private func row(for availableWidth: CGFloat?, subviews: Subviews) -> (width: CGFloat, sizes: [CGSize], inset: CGFloat, gap: CGFloat) {
+    private func row(
+        for availableWidth: CGFloat?, subviews: Subviews
+    ) -> (width: CGFloat, sizes: [CGSize], freeSpace: CGFloat, firstAction: Int?) {
         var sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let idealWidth = sizes.reduce(CGFloat.zero) { $0 + $1.width }
-        let width = availableWidth ?? (idealWidth + 2 * maximumInset)
-        let gapCount = CGFloat(max(0, subviews.count - 1))
-        var occupied = idealWidth
-
-        if width - occupied < gapCount * minimumReadingGap,
-           let resources = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == .resources }) {
-            let compact = subviews[resources].sizeThatFits(ProposedViewSize(width: 0, height: nil))
-            occupied += compact.width - sizes[resources].width
-            sizes[resources] = compact
-        }
-        if occupied > width,
-           let environment = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == .environment }) {
-            let remaining = max(0, width - (occupied - sizes[environment].width))
-            let fitted = subviews[environment].sizeThatFits(ProposedViewSize(width: remaining, height: nil))
-            occupied += fitted.width - sizes[environment].width
-            sizes[environment] = fitted
-        }
-        if occupied > width {
-            let actions = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] == .action }
-            let actionWidth = actions.reduce(CGFloat.zero) { $0 + sizes[$1].width }
-            let scale = max(0, 1 - (occupied - width) / max(1, actionWidth))
-            for index in actions { sizes[index].width *= scale }
-            occupied = sizes.reduce(CGFloat.zero) { $0 + $1.width }
+        let gaps = CGFloat(max(0, subviews.count - 1)) * spacing
+        let idealWidth = sizes.reduce(gaps) { $0 + $1.width }
+        let width = availableWidth.flatMap { $0.isFinite ? $0 : nil } ?? idealWidth
+        let contentWidth = max(0, width - gaps)
+        let actions = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] == .action }
+        let context = subviews.indices.filter { subviews[$0][ChatComposerToolbarControl.self] != .action }
+        let contextWidth = context.reduce(CGFloat.zero) { $0 + sizes[$1].width }
+        let minimumContextWidth = context.reduce(CGFloat.zero) { $0 + subviews[$1].sizeThatFits(.zero).width }
+        let actionCount = CGFloat(max(1, actions.count))
+        let preferredSize = max(Self.actionSize.lowerBound, (contentWidth - contextWidth) / actionCount)
+        let maximumSize = (contentWidth - minimumContextWidth) / actionCount
+        let buttonSize = max(0, min(Self.actionSize.upperBound, preferredSize, maximumSize))
+        for index in actions {
+            sizes[index] = CGSize(width: buttonSize, height: buttonSize)
         }
 
-        let freeSpace = max(0, width - occupied)
-        let inset = min(maximumInset, max(0, freeSpace - gapCount * minimumReadingGap) / 2)
-        let gap = (freeSpace - 2 * inset) / max(1, gapCount)
-        return (width, sizes, inset, gap)
+        var occupied = contextWidth + CGFloat(actions.count) * buttonSize
+        for role in [ChatComposerToolbarControl.resources, .environment] where occupied > contentWidth {
+            guard let index = subviews.firstIndex(where: { $0[ChatComposerToolbarControl.self] == role }) else { continue }
+            let remaining = max(0, contentWidth - (occupied - sizes[index].width))
+            let fitted = subviews[index].sizeThatFits(ProposedViewSize(width: remaining, height: nil))
+            occupied += fitted.width - sizes[index].width
+            sizes[index] = fitted
+        }
+        return (width, sizes, max(0, contentWidth - occupied), actions.first)
     }
 }
 
 struct ChatComposerActionIcon: View {
+    @Environment(\.resizesComposerActions) private var resizes
+
     let icon: String
     var foreground = SophiaTheme.secondaryText
-    var background = Color.clear
     var weight: UIFont.Weight = .semibold
+    var alignment: Alignment = .center
+    var loading = false
+
+    static func send(disabled: Bool, loading: Bool = false) -> Self {
+        Self(icon: "arrow.up", foreground: disabled ? SophiaTheme.secondaryText : SophiaTheme.accentDeep,
+             weight: .bold, loading: loading)
+    }
+
+    static var stop: Self {
+        Self(icon: "pause.fill", foreground: SophiaTheme.chatStop, weight: .bold)
+    }
 
     var body: some View {
-        Image(systemName: icon)
-            .font(.chat(.regular, weight: weight))
-            .foregroundStyle(foreground)
-            .frame(width: 32, height: 32)
-            .background(background, in: .rect(cornerRadius: chatComposerCornerRadius))
-            .frame(minWidth: 0, idealWidth: 44, maxWidth: 44, minHeight: 44, maxHeight: 44)
-            .contentShape(Rectangle())
+        let maximumSize = resizes ? ChatComposerToolbarLayout.actionSize.upperBound : 44
+        return Group {
+            if loading {
+                ProgressView().controlSize(.small).tint(foreground)
+            } else {
+                Image(systemName: icon)
+                    .font(.chat(.regular, weight: weight))
+                    .foregroundStyle(foreground)
+            }
+        }
+        .frame(width: 24, height: 24)
+        .frame(minWidth: 0, idealWidth: 44, maxWidth: maximumSize,
+               minHeight: resizes ? 0 : 44, idealHeight: 44, maxHeight: maximumSize, alignment: alignment)
+        .contentShape(Rectangle())
     }
 }
 
@@ -952,17 +975,20 @@ struct ChatModelConfigurationPicker: View {
             field = .model
             isPresented = true
         } label: {
-            HStack(spacing: 5) {
-                HStack(spacing: 4) {
-                    AIProviderIdentityIcon(iconUrl: providerIconURL)
-                        .id(providerIconURL)
-                    Text(verbatim: providerName)
-                        .fontWeight(.semibold)
-                }
-                ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
-                    Text(verbatim: detail)
-                        .foregroundStyle(SophiaTheme.secondaryText)
-                        .layoutPriority(1)
+            HStack(spacing: 3) {
+                AIProviderIdentityIcon(iconUrl: providerIconURL)
+                    .id(providerIconURL)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 3) {
+                        Text(verbatim: providerName).fontWeight(.semibold)
+                        ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
+                            Text(verbatim: detail).foregroundStyle(SophiaTheme.secondaryText)
+                        }
+                    }
+                    Text(verbatim: ([providerName] + details).joined(separator: " "))
+                        .font(.chat(.compact, weight: .medium))
+                    Text(verbatim: details.isEmpty ? providerName : details.joined(separator: " "))
+                        .truncationMode(details.count > 1 ? .middle : .tail)
                 }
                 if activeField != nil {
                     Image(systemName: "chevron.down")
@@ -974,7 +1000,7 @@ struct ChatModelConfigurationPicker: View {
             .lineLimit(1)
             .foregroundStyle(SophiaTheme.primaryText)
             .padding(.vertical, 4)
-            .frame(minHeight: 44, alignment: .leading)
+            .frame(minWidth: 88, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1262,6 +1288,7 @@ struct ChatComposerDurationChip: View {
 
     var body: some View {
         ComposerMetadataChip(icon: "clock", text: label, accessibilityLabel: "耗时，\(label)")
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -1271,6 +1298,7 @@ struct ChatComposerTokenChip: View {
 
     var body: some View {
         ComposerMetadataChip(icon: tokenCountSourceIcon, text: tokenCountLabel, accessibilityLabel: tokenCountAccessibilityLabel)
+            .fixedSize(horizontal: true, vertical: false)
     }
 
     private var tokenCountLabel: String {
@@ -2092,19 +2120,12 @@ struct AIProviderUsageStrip<Configuration: View>: View {
 
     var body: some View {
         let codex = provider == .codex ? usage?.codex : nil
-        WrappingHStack(spacing: 8, rowSpacing: 0, rowAlignment: .center) {
+        WrappingHStack(spacing: 4, rowSpacing: 0, rowAlignment: .center) {
             configuration
             if let provider, loadedScope == usageScope, showsUsage || requestError != nil {
-                usageContent(for: provider)
-                if provider == .claude, let value = usage?.claude {
-                    additionalClaudeUsage(value)
-                } else if provider == .antigravity, let value = usage?.antigravity,
-                          value.claude5h != nil || value.claudeWeekly != nil,
-                          value.gemini5h != nil || value.geminiWeekly != nil {
-                    antigravityQuotaGroup(name: "Gemini", windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)])
+                WrappingHStack(spacing: 2, rowSpacing: 0, rowAlignment: .center) {
+                    usageContent(for: provider)
                 }
-                if let requestError { usageErrorButton(requestError) }
-                if showsUsage { refreshButton }
             }
         }
         .task(id: identity) {
@@ -2189,11 +2210,7 @@ struct AIProviderUsageStrip<Configuration: View>: View {
 
     private var refreshButton: some View {
         Button { refreshRevision &+= 1 } label: {
-            if loading {
-                ProgressView().controlSize(.small).frame(width: 44, height: 44)
-            } else {
-                ChatComposerActionIcon(icon: "arrow.clockwise")
-            }
+            ChatComposerActionIcon(icon: "arrow.clockwise", alignment: .leading, loading: loading)
         }
         .buttonStyle(.plain)
         .disabled(loading)
@@ -2229,9 +2246,18 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         case .codex:
             codexContent(usage?.codex)
         case .claude:
-            if let value = usage?.claude { claudeContent(value) }
+            if let value = usage?.claude {
+                claudeContent(value)
+                additionalClaudeUsage(value)
+            }
         case .antigravity:
-            if let value = usage?.antigravity { antigravityContent(value) }
+            if let value = usage?.antigravity {
+                antigravityContent(value)
+                if value.claude5h != nil || value.claudeWeekly != nil,
+                   value.gemini5h != nil || value.geminiWeekly != nil {
+                    antigravityQuotaGroup(name: "Gemini", windows: [("5h", value.gemini5h), ("7d", value.geminiWeekly)])
+                }
+            }
         case .kimi:
             if let value = usage?.kimi { kimiContent(value) }
         case .qoder:
@@ -2241,6 +2267,8 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         case .codebuddy:
             if let value = usage?.codebuddy { codebuddyContent(value) }
         }
+        if let requestError { usageErrorButton(requestError) }
+        if showsUsage { refreshButton }
     }
 
     private func codexContent(_ value: CodexAIProviderUsage?) -> some View {
@@ -2478,9 +2506,9 @@ struct AIProviderUsageStrip<Configuration: View>: View {
         }
         .font(.chat(.detail, weight: .semibold))
         .foregroundStyle(tinted ? SophiaTheme.accentDeep : SophiaTheme.secondaryText)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 5)
-        .background(tinted ? SophiaTheme.planBadgeBackground : SophiaTheme.elevated, in: .rect(cornerRadius: chatComposerCornerRadius))
+        .padding(.horizontal, tinted ? 7 : 0)
+        .padding(.vertical, tinted ? 5 : 0)
+        .background(tinted ? SophiaTheme.planBadgeBackground : Color.clear, in: .rect(cornerRadius: chatComposerCornerRadius))
         .accessibilityLabel("\("套餐".localizedForApp) \(value)")
     }
 

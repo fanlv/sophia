@@ -80,13 +80,13 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
     body: JSON.stringify({ sessionId: sessionID, modelId: 'e2e-model', type: aiProviderType, workdir: '/tmp', messages: [{ id: 'attachment-message', role: 'user', content: '检查这个文件', fileAttachments: [historyAttachment], startedAt: Date.now() }] }),
   }))
 
-  const usageAfterActions = '.chat-input-actions:has(.system-stats-summary) + .chat-input-options > [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
+  const usageAfterConfiguration = '.chat-input-context + .chat-input-options > [data-testid="ai-provider-usage-card"]:has(> .refresh-button)'
   const attachmentAfterHistory = '.chat-input-actions > :has(> .history-btn) ~ .upload-btn'
   const sendAfterActions = `${attachmentAfterHistory} + .send-btn`
   await page.addInitScript(() => localStorage.setItem('quartet-language', 'en'))
   await page.goto('/')
   const groupComposer = page.locator('.group-chat-composer')
-  const groupUsage = groupComposer.locator(usageAfterActions)
+  const groupUsage = groupComposer.locator(usageAfterConfiguration)
   await expect(groupUsage.getByTestId('codebuddy-usage')).toBeVisible()
   await expect(groupUsage).not.toContainText('v1.0.0')
   await expect(groupComposer.locator(sendAfterActions)).toBeVisible()
@@ -107,7 +107,7 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await homeModel.click()
   await expect(homeComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  const homeUsage = homeComposer.locator(usageAfterActions)
+  const homeUsage = homeComposer.locator(usageAfterConfiguration)
   await expect(homeUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(homeUsage).not.toContainText('v1.0.0')
   await expect(homeComposer.locator(sendAfterActions)).toHaveAttribute('data-testid', 'home-send-button')
@@ -143,10 +143,12 @@ test('uploads an ordinary file, sends its metadata, renders it, and restores it 
   await chatModel.click()
   await expect(chatComposer.locator('.configuration-picker-menu').getByRole('button', { name: 'E2E Model', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  const chatUsage = chatComposer.locator(usageAfterActions)
+  const chatUsage = chatComposer.locator(usageAfterConfiguration)
   await expect(chatUsage.getByTestId('codebuddy-usage')).toHaveText(/¥25\s*\/\s*¥100/)
   await expect(chatUsage).not.toContainText('v1.0.0')
   await expect(chatComposer.locator(`${attachmentAfterHistory} + .stop-btn + .send-btn`)).toHaveAttribute('data-testid', 'chat-send-button')
+  await expect(chatComposer.locator('.stop-btn svg.lucide-pause')).toBeVisible()
+  await expect(chatComposer.locator('.send-btn svg.lucide-arrow-up')).toBeVisible()
 
   const fileLink = page.getByRole('link', { name: /quartet-e2e-notes.txt/i })
   await expect(fileLink).toHaveAttribute('download', 'quartet-e2e-notes.txt')

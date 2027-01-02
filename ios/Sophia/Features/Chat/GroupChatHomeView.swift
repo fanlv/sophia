@@ -1541,6 +1541,16 @@ struct GroupChatHomeView<HomeActions: View>: View {
                     .layoutValue(key: ChatComposerToolbarControl.self, value: .resources)
             }
         } actions: {
+            ChatComposerHistoryButton(identifier: "group-chat-message-history") {
+                composerFocused = false
+                loadSentMessageHistory()
+                showsMessageLibrary = true
+            }
+            .disabled(isImportingAttachments || isSending)
+
+            ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                .disabled(isSending)
+
             ChatComposerAttachmentButton(
                 hasAttachments: !draftAttachments.all.isEmpty,
                 dismissKeyboard: { composerFocused = false },
@@ -1550,33 +1560,12 @@ struct GroupChatHomeView<HomeActions: View>: View {
                 identifier: "group-chat-attachment"
             )
             .disabled(isSending)
-
-            ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
-                .disabled(isSending)
-
-            ChatComposerHistoryButton(identifier: "group-chat-message-history") {
-                composerFocused = false
-                loadSentMessageHistory()
-                showsMessageLibrary = true
-            }
-            .disabled(isImportingAttachments || isSending)
         } send: {
             Button {
                 composerFocused = false
                 Task { await send() }
             } label: {
-                if isSending {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 44, height: 44)
-                } else {
-                    ChatComposerActionIcon(
-                        icon: "arrow.up",
-                        foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                        background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
-                        weight: .bold
-                    )
-                }
+                ChatComposerActionIcon.send(disabled: sendDisabled, loading: isSending)
             }
             .buttonStyle(.plain)
             .disabled(sendDisabled)

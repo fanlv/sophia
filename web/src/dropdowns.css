@@ -617,20 +617,20 @@ button.model-dropdown-item:focus-visible {
   }
 
   /* The painted surface stays compact inside the full touch target. */
-  :is(.chat-input-options, .chat-input-actions) .model-tag,
-  :is(.chat-input-options, .chat-input-actions) .model-tag:hover:not(:disabled, .disabled) {
+  .chat-input-context .model-tag,
+  .chat-input-context .model-tag:hover:not(:disabled, .disabled) {
     background: transparent;
     border: 0;
   }
 
-  :is(.chat-input-options, .chat-input-actions) .model-tag {
+  .chat-input-context .model-tag {
     position: relative;
     isolation: isolate;
     gap: 4px;
     padding: 0 6px;
   }
 
-  :is(.chat-input-options, .chat-input-actions) button.model-tag {
+  .chat-input-context button.model-tag {
     min-width: var(--inline-control-height);
   }
 
@@ -639,7 +639,7 @@ button.model-dropdown-item:focus-visible {
     cursor: default;
   }
 
-  :is(.chat-input-options, .chat-input-actions) .model-tag::before {
+  .chat-input-context .execution-environment-picker-composer > .model-tag::before {
     content: '';
     position: absolute;
     z-index: -1;
@@ -653,15 +653,15 @@ button.model-dropdown-item:focus-visible {
     transition: background-color var(--motion-fast);
   }
 
-  :is(.chat-input-options, .chat-input-actions) button.model-tag:not(:disabled):is(:hover, [aria-expanded='true'])::before {
+  .execution-environment-picker-composer > button.model-tag:not(:disabled):is(:hover, [aria-expanded='true'])::before {
     background: var(--surface-hover);
   }
 
-  :is(.chat-input-options, .chat-input-actions) button.model-tag:focus-visible {
+  .execution-environment-picker-composer > button.model-tag:focus-visible {
     outline: none;
   }
 
-  :is(.chat-input-options, .chat-input-actions) button.model-tag:focus-visible::before {
+  .execution-environment-picker-composer > button.model-tag:focus-visible::before {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }

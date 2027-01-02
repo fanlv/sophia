@@ -359,6 +359,14 @@ struct NewConversationView: View {
                         .layoutValue(key: ChatComposerToolbarControl.self, value: .resources)
                 }
             } actions: {
+                ChatComposerHistoryButton(identifier: "new-task-message-history") {
+                    composerFocused = false
+                    loadSentMessageHistory()
+                    showsMessageLibrary = true
+                }
+
+                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
+
                 ChatComposerAttachmentButton(
                     hasAttachments: !uploads.isEmpty,
                     dismissKeyboard: { composerFocused = false },
@@ -367,31 +375,12 @@ struct NewConversationView: View {
                     presentError: present,
                     identifier: "new-task-attachment-menu"
                 )
-
-                ChatVoiceInputButton(draft: $message, dismissKeyboard: { composerFocused = false })
-
-                ChatComposerHistoryButton(identifier: "new-task-message-history") {
-                    composerFocused = false
-                    loadSentMessageHistory()
-                    showsMessageLibrary = true
-                }
             } send: {
                 Button {
                     composerFocused = false
                     Task { await create() }
                 } label: {
-                    if creating {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 44, height: 44)
-                    } else {
-                        ChatComposerActionIcon(
-                            icon: "arrow.up",
-                            foreground: cannotCreate ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                            background: cannotCreate ? SophiaTheme.elevated : SophiaTheme.accent,
-                            weight: .bold
-                        )
-                    }
+                    ChatComposerActionIcon.send(disabled: cannotCreate, loading: creating)
                 }
                 .buttonStyle(.plain)
                 .disabled(cannotCreate)

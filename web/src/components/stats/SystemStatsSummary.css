@@ -1,9 +1,10 @@
 .system-stats-summary {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  gap: 6px;
+  gap: 4px;
   min-height: 32px;
   padding: 0 4px;
   border: 0;
@@ -13,9 +14,16 @@
   cursor: pointer;
 }
 
-.system-stats-summary:hover,
-.system-stats-summary[aria-expanded='true'] {
-  background: var(--elevated);
+.system-stats-summary > .usage-inline-error {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.system-stats-summary:is(:hover, [aria-expanded='true']) .system-stats-summary-metric > svg {
+  color: var(--accent-deep);
 }
 
 .system-stats-summary:focus-visible {
@@ -27,7 +35,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   padding-block-end: 5px;
   color: var(--fg);
   font-size: var(--text-caption);

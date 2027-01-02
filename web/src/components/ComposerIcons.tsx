@@ -39,14 +39,6 @@ export function AttachmentIcon() {
   );
 }
 
-export function SendIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-      <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-    </svg>
-  );
-}
-
 const activityPaths = {
   read: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   edit: 'M4 16.5 15.6 4.9a2.5 2.5 0 0 1 3.5 3.5L7.5 20H4v-3.5ZM13.5 7l3.5 3.5',

@@ -1,10 +1,10 @@
-import { LoaderCircle, RotateCw } from 'lucide-react';
-import { useLayoutEffect, useRef, type ComponentProps, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
+import { ArrowUp, LoaderCircle, RotateCw } from 'lucide-react';
+import { useRef, type ComponentProps, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea';
 import type { ComposerMentionRange } from '../utils/fileMentions';
 import { AIProviderUsageCard } from './AIProviderUsageCard';
-import { AttachmentIcon, SendIcon } from './ComposerIcons';
+import { AttachmentIcon } from './ComposerIcons';
 import { MessagePresetHistoryMenu } from './MessagePresetHistoryMenu';
 import { ComposerBackdrop } from './SlashCompletion';
 import { SystemStatsSummary } from './stats/SystemStatsSummary';
@@ -82,82 +82,55 @@ export function ChatComposerToolbar({
 }: ChatComposerToolbarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
-  const actionRow = useRef<HTMLDivElement>(null);
   const uploadLabel = attachmentLabel ?? t('groupChat.attachment');
-
-  useLayoutEffect(() => {
-    const row = actionRow.current;
-    if (!row) return;
-
-    const updateLayout = () => {
-      // Measure the full labels at their natural widths in either layout.
-      row.toggleAttribute('data-measuring', true);
-      const widths = Array.from(row.children, control => control.getBoundingClientRect().width).filter(width => width > 0);
-      row.removeAttribute('data-measuring');
-      const occupied = widths.reduce((total, width) => total + width, 0);
-      const minimumGap = 4;
-      row.style.setProperty('--composer-action-count', String(Math.max(1, widths.length)));
-      row.toggleAttribute('data-compact-resources', row.clientWidth - occupied < (widths.length - 1) * minimumGap);
-    };
-
-    updateLayout();
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(updateLayout);
-    resize?.observe(row);
-    const content = new MutationObserver(updateLayout);
-    content.observe(row, { childList: true, characterData: true, subtree: true });
-    document.fonts?.addEventListener('loadingdone', updateLayout);
-    return () => {
-      resize?.disconnect();
-      content.disconnect();
-      document.fonts?.removeEventListener('loadingdone', updateLayout);
-    };
-  }, []);
 
   return (
     <div className="chat-input-footer chat-composer-toolbar" data-testid="chat-input-footer">
-      <div className="chat-input-actions" ref={actionRow}>
+      <div className="chat-input-context">
         {environment}
         {canReadStats && <SystemStatsSummary environmentId={statsEnvironmentId} />}
-        <MessagePresetHistoryMenu {...history} />
-        {onSelectAttachments && (
-          <>
-            <input
-              ref={input}
-              type="file"
-              hidden
-              multiple
-              disabled={attachmentsDisabled}
-              onChange={(event) => {
-                void onSelectAttachments(event.currentTarget.files);
-                event.currentTarget.value = '';
-              }}
-            />
+        <div className="chat-input-actions">
+          <MessagePresetHistoryMenu {...history} />
+          {onSelectAttachments && (
+            <>
+              <input
+                ref={input}
+                type="file"
+                hidden
+                multiple
+                disabled={attachmentsDisabled}
+                onChange={(event) => {
+                  void onSelectAttachments(event.currentTarget.files);
+                  event.currentTarget.value = '';
+                }}
+              />
+              <button
+                className="chat-btn upload-btn"
+                type="button"
+                disabled={attachmentsDisabled}
+                aria-label={uploadLabel}
+                title={uploadLabel}
+                onClick={() => input.current?.click()}
+              >
+                <AttachmentIcon />
+              </button>
+            </>
+          )}
+          {actions}
+          {send && (
             <button
-              className="chat-btn upload-btn"
-              type="button"
-              disabled={attachmentsDisabled}
-              aria-label={uploadLabel}
-              title={uploadLabel}
-              onClick={() => input.current?.click()}
+              className="chat-btn send-btn"
+              type={send.onClick ? 'button' : 'submit'}
+              onClick={send.onClick}
+              disabled={send.disabled}
+              aria-label={send.label}
+              title={send.label}
+              data-testid={send.testId}
             >
-              <AttachmentIcon />
+              <ArrowUp size={18} strokeWidth={2.2} aria-hidden="true" />
             </button>
-          </>
-        )}
-        {actions}
-        {send && (
-          <button
-            className="chat-btn send-btn"
-            type={send.onClick ? 'button' : 'submit'}
-            onClick={send.onClick}
-            disabled={send.disabled}
-            aria-label={send.label}
-            title={send.label}
-            data-testid={send.testId}
-          >
-            <SendIcon />
-          </button>
-        )}
+          )}
+        </div>
       </div>
       <div className="chat-input-options" aria-busy={configurationPending}>
         {configuration}

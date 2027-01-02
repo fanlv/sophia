@@ -51,13 +51,10 @@ private struct ChatHandoffEndpoint: View {
         HStack(spacing: 4) {
             if let provider {
                 AIProviderIdentityIcon(iconUrl: provider.icon)
-                Text(verbatim: provider.name).lineLimit(1)
             }
-            if let shortSessionID {
-                Text(verbatim: provider == nil ? shortSessionID : "(\(shortSessionID))")
-                    .monospacedDigit()
-                    .fixedSize()
-            }
+            Text(verbatim: label)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -1228,8 +1225,7 @@ struct JobChatView<HomeActions: View>: View {
                         .accessibilityIdentifier("chat-only-composer")
                     if chat.visibleRunning {
                         Button { confirmsStop = true } label: {
-                            ChatComposerActionIcon(icon: "stop.fill", foreground: SophiaTheme.onAccent,
-                                                   background: SophiaTheme.chatStop, weight: .bold)
+                            ChatComposerActionIcon.stop
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("停止生成")
@@ -1241,8 +1237,7 @@ struct JobChatView<HomeActions: View>: View {
                             draft = ""
                             reply = nil
                         } label: {
-                            ChatComposerActionIcon(icon: "arrow.up", foreground: SophiaTheme.onAccent,
-                                                   background: disabled ? SophiaTheme.elevated : SophiaTheme.accent, weight: .bold)
+                            ChatComposerActionIcon.send(disabled: disabled)
                         }
                         .buttonStyle(.plain)
                         .disabled(disabled)
@@ -1355,6 +1350,16 @@ struct JobChatView<HomeActions: View>: View {
                             .layoutValue(key: ChatComposerToolbarControl.self, value: .resources)
                     }
                 } actions: {
+                    ChatComposerHistoryButton {
+                        composerFocused = false
+                        loadSentMessageHistory()
+                        showsMessageLibrary = true
+                    }
+                    .disabled(chat.loading || changingACPConfiguration)
+
+                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
+                        .id(route.summary.id)
+
                     ChatComposerAttachmentButton(
                         hasAttachments: hasPendingAttachment,
                         dismissKeyboard: { composerFocused = false },
@@ -1362,28 +1367,13 @@ struct JobChatView<HomeActions: View>: View {
                         importCount: $attachmentImportCount,
                         presentError: appModel.present
                     )
-
-                    ChatVoiceInputButton(draft: $draft, dismissKeyboard: { composerFocused = false })
-                        .id(route.summary.id)
-
-                    ChatComposerHistoryButton {
-                        composerFocused = false
-                        loadSentMessageHistory()
-                        showsMessageLibrary = true
-                    }
-                    .disabled(chat.loading || changingACPConfiguration)
                 } send: {
                     if chat.visibleRunning {
                         Button(role: .destructive) {
                             composerFocused = false
                             confirmsStop = true
                         } label: {
-                            ChatComposerActionIcon(
-                                icon: "stop.fill",
-                                foreground: SophiaTheme.onAccent,
-                                background: SophiaTheme.chatStop,
-                                weight: .bold
-                            )
+                            ChatComposerActionIcon.stop
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("停止生成")
@@ -1394,12 +1384,7 @@ struct JobChatView<HomeActions: View>: View {
                         composerFocused = false
                         enqueueDraft()
                     } label: {
-                        ChatComposerActionIcon(
-                            icon: "arrow.up",
-                            foreground: sendDisabled ? SophiaTheme.secondaryText : SophiaTheme.onAccent,
-                            background: sendDisabled ? SophiaTheme.elevated : SophiaTheme.accent,
-                            weight: .bold
-                        )
+                        ChatComposerActionIcon.send(disabled: sendDisabled)
                     }
                     .buttonStyle(.plain)
                     .disabled(sendDisabled)
@@ -1516,24 +1501,21 @@ struct JobChatView<HomeActions: View>: View {
         let from = handoffEndpoint(sessionID: sessions?.from, fallbackProviderID: providers?.fromAIProviderId)
         let to = handoffEndpoint(sessionID: sessions?.to, fallbackProviderID: providers?.toAIProviderId)
         let description = sessions == nil ? "从 %@ 切换到 %@" : "Session 从 %@ 切换到 %@"
-        return handoffDivider {
-            from
-            Image(systemName: "arrow.right").fixedSize()
-            to.foregroundStyle(SophiaTheme.primaryText)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(AppLanguage.localizedFormat(description, from.label, to.label))
-        .accessibilityIdentifier(sessions == nil ? "chat-provider-handoff" : "chat-session-switch")
-    }
-
-    private func handoffDivider<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             Rectangle().fill(SophiaTheme.divider).frame(height: 1)
-            content()
+            HStack(spacing: 8) {
+                from
+                Image(systemName: "arrow.right").fixedSize()
+                to.foregroundStyle(SophiaTheme.primaryText)
+            }
+            .layoutPriority(1)
             Rectangle().fill(SophiaTheme.divider).frame(height: 1)
         }
         .font(.chat(.detail))
         .foregroundStyle(SophiaTheme.secondaryText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLanguage.localizedFormat(description, from.label, to.label))
+        .accessibilityIdentifier(sessions == nil ? "chat-provider-handoff" : "chat-session-switch")
     }
 
     private func environmentHandoffDivider(_ handoff: ExecutionEnvironmentHandoff) -> some View {

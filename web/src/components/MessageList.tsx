@@ -142,11 +142,11 @@ function providerHandoffEndpoint(
     fullLabel: label(sessionId),
     content: (
       <span className="chat-handoff-endpoint" aria-hidden="true">
-        {name && <>
-          <AIProviderIdentityIcon {...provider} shareInfo={shareInfo} className="chat-handoff-icon" />
-          <span className="chat-handoff-name">{name}</span>
-        </>}
-        {shortId && <span className="chat-handoff-session-id">{name ? `(${shortId})` : shortId}</span>}
+        {name && <AIProviderIdentityIcon {...provider} shareInfo={shareInfo} className="chat-handoff-icon" />}
+        <span className="chat-handoff-label">
+          {name}{name && shortId && ' '}
+          {shortId && <span className="chat-handoff-session-id">{name ? `(${shortId})` : shortId}</span>}
+        </span>
       </span>
     ),
   };
@@ -671,7 +671,7 @@ export function MessageList({
               if (!from.label || !to.label) return null;
               const description = sessions ? 'chat.sessionSwitchDescription' : 'chat.providerHandoff';
               return (
-                <div className="chat-handoff" key={`handoff:${id}`} role="img"
+                <div className="chat-handoff chat-handoff--provider" key={`handoff:${id}`} role="img"
                   data-testid={sessions ? 'session-switch' : 'provider-handoff'}
                   aria-label={t(description, { from: from.label, to: to.label })}
                   title={t(description, { from: from.fullLabel, to: to.fullLabel })}>

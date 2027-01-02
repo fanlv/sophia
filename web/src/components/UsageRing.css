@@ -105,12 +105,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ai-provider-usage-inline[data-provider='codex'] .usage-ring {
+.ai-provider-usage-inline .usage-ring {
   flex-direction: row;
   text-align: start;
 }
 
-.ai-provider-usage-inline[data-provider='codex'] .usage-ring-caption {
+.ai-provider-usage-inline .usage-ring-caption {
   color: var(--fg);
   font-weight: 600;
   white-space: nowrap;

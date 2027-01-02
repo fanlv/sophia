@@ -1,3 +1,4 @@
+import { Pause } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, KeyboardEvent } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -624,9 +625,7 @@ export function ChatInput({
           actions={isLoading && onStop && (
             <button type="button" className="chat-btn stop-btn" onClick={onStop} disabled={controlsDisabled || !onStop}
               title={hasQueued ? t('chat.stopAndPauseQueue') : t('chat.stopGeneration')} data-testid="chat-stop-button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="2" />
-              </svg>
+              <Pause size={18} fill="currentColor" aria-hidden="true" />
             </button>
           )}
           canReadStats={canReadStats}

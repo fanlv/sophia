@@ -1628,7 +1628,7 @@ final class SophiaUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["AI 提供商版本 v1.0.0"].exists)
         XCTAssertFalse(app.buttons["刷新 AI 提供商用量"].exists)
 
-        let identifiers = [environmentID, "stats-system-summary", attachmentID, "chat-voice-input", historyID]
+        let identifiers = [environmentID, "stats-system-summary", historyID, "chat-voice-input", attachmentID]
             + (stopID.map { [$0] } ?? []) + [sendID]
         let controls = identifiers.map { app.buttons[$0] }
         let row = controls[0].frame
@@ -1638,13 +1638,14 @@ final class SophiaUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(control.frame.minX, app.frame.minX, identifier)
             XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX, identifier)
         }
-        let frames = controls.map(\.frame)
-        let gaps = zip(frames, frames.dropFirst()).map { previous, next in next.minX - previous.maxX }
-        if let gap = gaps.first {
-            for actual in gaps {
-                XCTAssertGreaterThanOrEqual(actual, -1)
-                XCTAssertEqual(actual, gap, accuracy: 2)
-            }
+        let frames = controls.dropFirst(2).map(\.frame)
+        for frame in frames {
+            XCTAssertEqual(frame.width, frame.height, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(frame.width, 33)
+            XCTAssertLessThanOrEqual(frame.width, 49)
+        }
+        for (previous, next) in zip(frames, frames.dropFirst()) {
+            XCTAssertEqual(next.minX - previous.maxX, 4, accuracy: 1)
         }
         let trailingInset = editor.frame.maxX - app.buttons[sendID].frame.maxX
         XCTAssertGreaterThanOrEqual(trailingInset, -1)

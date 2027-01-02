@@ -207,12 +207,14 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     const history = footer.getByRole('button', { name: 'Presets and history', exact: true })
     const send = footer.getByRole('button', { name: 'Send', exact: true })
     const actions = footer.locator('.chat-input-actions')
-    const resourceReadings = actions.locator('.system-stats-summary-metric > span')
+    const contextStrip = footer.locator('.chat-input-context')
+    const resourceReadings = contextStrip.locator('.system-stats-summary-metric > span')
+    const usage = footer.getByTestId('ai-provider-usage-card')
     const messageNavigator = page.getByRole('button', { name: 'Jump to a user message', exact: true })
     await expect(footer.getByRole('button', { name: '5h · 20% used · 80% left', exact: true })).toBeVisible()
-    const wideWidth = 480
+    const wideWidth = 640
     const narrowWidth = 320
-    let wideGap = 0
+    const actionWidths: number[] = []
     for (const width of [wideWidth, viewport.width, narrowWidth]) {
       if (page.viewportSize()?.width !== width) await page.setViewportSize({ ...viewport, width })
       await expect(timeline).toHaveCSS('width', `${width}px`)
@@ -232,34 +234,39 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       await expect(panel).toBeInViewport()
       await page.keyboard.press('Escape')
       await expect(trigger).toBeFocused()
-      for (const button of [refresh, history, send]) {
-        await expect(button).toHaveCSS('width', '44px')
-        await expect(button).toHaveCSS('height', '44px')
-      }
+      await expect(refresh).toHaveCSS('width', '44px')
+      await expect(refresh).toHaveCSS('height', '44px')
       await expect(history).toHaveText('')
-      const usage = footer.getByTestId('ai-provider-usage-card')
-      await expect(usage.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
       const controls = actions.getByRole('button')
-      await expect(controls).toHaveCount(5)
+      await expect(controls).toHaveCount(3)
       const frames = await controls.evaluateAll(buttons => buttons.map(button => {
-        const { left, right, top, height } = button.getBoundingClientRect()
-        return { left, right, centerY: top + height / 2 }
+        const { left, right, top, width, height } = button.getBoundingClientRect()
+        return { left, right, width, height, centerY: top + height / 2 }
       }))
+      actionWidths.push(frames[0].width)
       const gap = frames[1].left - frames[0].right
+      for (const frame of frames) expect(frame.width).toBeCloseTo(frame.height, 1)
       for (let index = 1; index < frames.length; index += 1) {
         expect(frames[index].centerY).toBeCloseTo(frames[0].centerY, 0)
         expect(frames[index].left - frames[index - 1].right).toBeCloseTo(gap, 0)
       }
       expect(gap).toBeGreaterThanOrEqual(0)
+      expect(gap).toBeLessThanOrEqual(4)
+      if (width === wideWidth) await expect(resourceReadings.first()).toBeVisible()
+      if (width === narrowWidth) await expect(resourceReadings.first()).toBeHidden()
+      await expect(refresh).toBeInViewport({ ratio: 1 })
+      await expect(send).toBeInViewport({ ratio: 1 })
+      const [contextBox, configurationBox, usageBox] = await Promise.all([
+        contextStrip.boundingBox(), trigger.boundingBox(), usage.boundingBox(),
+      ])
+      expect(configurationBox!.y).toBeGreaterThanOrEqual(contextBox!.y + contextBox!.height)
       if (width === wideWidth) {
-        wideGap = gap
-        await expect(resourceReadings.first()).toBeVisible()
+        expect(usageBox!.y + usageBox!.height / 2).toBeCloseTo(configurationBox!.y + configurationBox!.height / 2, 0)
       }
-      if (width === narrowWidth) expect(gap).toBeLessThan(wideGap)
-      const [refreshBox, sendBox] = await Promise.all([refresh.boundingBox(), send.boundingBox()])
-      expect(refreshBox!.y).toBeGreaterThanOrEqual(sendBox!.y + sendBox!.height)
+      if (width === narrowWidth) expect(usageBox!.y).toBeGreaterThanOrEqual(configurationBox!.y + configurationBox!.height)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
+    expect(actionWidths.at(-1)!).toBeLessThan(actionWidths[0])
 
     await page.locator('html').evaluate(node => { node.style.fontSize = '200%' })
     await trigger.tap()
@@ -310,7 +317,12 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
       return baselines.size === 1 && label.scrollWidth > label.clientWidth
     })).toBe(true)
     await expect(resourceReadings.first()).toBeHidden()
-    await expect(actions.locator('.system-stats-summary-metric > svg').first()).toBeVisible()
+    await expect(contextStrip.locator('.system-stats-summary-metric > svg').first()).toBeVisible()
+    const meters = contextStrip.locator('.system-stats-summary-metric > meter')
+    await expect(meters).toHaveCount(3)
+    for (const meter of await meters.all()) await expect(meter).toBeVisible()
+    const [historyBox, uploadBox] = await Promise.all([history.boundingBox(), actions.locator('.upload-btn').boundingBox()])
+    expect(uploadBox!.x - historyBox!.x - historyBox!.width).toBeCloseTo(2, 0)
     await expect(send).toBeInViewport({ ratio: 1 })
     expect(await actions.evaluate(row => row.scrollWidth)).toBe(await actions.evaluate(row => row.clientWidth))
 
@@ -319,7 +331,6 @@ test('mobile chat configuration keeps touch targets and adapts to large text', a
     expect(await actions.evaluate(row => row.scrollWidth)).toBe(await actions.evaluate(row => row.clientWidth))
 
     await page.setViewportSize({ ...viewport, width: wideWidth })
-    await expect(resourceReadings.first()).toBeHidden()
     await environmentPicker.tap()
     await page.getByRole('button', { name: /MacbookPro/ }).tap()
     await expect(environmentLabel).toHaveText('MacbookPro')

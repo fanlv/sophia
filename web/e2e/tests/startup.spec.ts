@@ -550,6 +550,19 @@ test('single-session composer switches Codex accounts and sends with preset conf
   const resetCredits = footer.getByRole('button', { name: 'Banked resets · 0' })
   await expect(resetCredits.locator('svg')).toBeVisible()
   await expect(resetCredits).toHaveText('')
+  const context = footer.locator('.chat-input-context')
+  const options = footer.locator('.chat-input-options')
+  const [contextBox, optionsBox] = await Promise.all([context.boundingBox(), options.boundingBox()])
+  expect(optionsBox!.y).toBeGreaterThanOrEqual(contextBox!.y + contextBox!.height)
+  const controls = context.locator('.system-stats-summary, .model-tag, .chat-btn')
+  const centers = await controls.evaluateAll(items => items.map(item => {
+    const bounds = item.getBoundingClientRect()
+    return bounds.top + bounds.height / 2
+  }))
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+  const planBadge = footer.locator('.usage-inline-switch > .usage-inline-plan')
+  await expect(planBadge).toHaveText('Plus')
+  await expect(planBadge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   const codexDialog = page.getByRole('dialog', { name: 'Switch Codex account' })
   for (const name of [/5h.*12% used/, /7d.*34% used/, /Banked resets · 0/, /Personal spending limit/]) {
     await footer.getByRole('button', { name }).click()
@@ -571,8 +584,15 @@ test('single-session composer switches Codex accounts and sends with preset conf
   await codexDialog.getByRole('button', { name: account.name }).click()
   expect((await activated).postDataJSON()).toMatchObject({ revision: 'stored', live_revision: 'active' })
   await expect(codexDialog).toBeHidden()
-  await expect(footer.getByRole('button', { name: 'Switch Codex account' })).toHaveText('Enterprise')
+  await expect(planBadge).toHaveText('Enterprise')
+  await expect(planBadge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(footer.locator('.codex-spending')).toHaveText('$61 / $100')
+  const [planBox, spendBox] = await Promise.all([
+    footer.locator('.usage-inline-switch').boundingBox(),
+    footer.locator('.codex-spending').boundingBox(),
+  ])
+  expect(spendBox!.x).toBeGreaterThanOrEqual(planBox!.x + planBox!.width)
+  expect(spendBox!.y + spendBox!.height / 2).toBeCloseTo(planBox!.y + planBox!.height / 2, 0)
   await expect(footer.locator('.usage-ring')).toHaveCount(0)
 
   const composer = chat.getByTestId('chat-input')

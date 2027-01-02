@@ -164,15 +164,15 @@ struct SystemResourcesCard: View {
             Group {
                 if placement == .composer {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 4) {
                             ForEach(metrics, id: \.icon) { metric in
-                                composerMetric(metric)
+                                composerMetric(metric, showsReading: true)
                             }
                         }
                         .fixedSize(horizontal: true, vertical: false)
-                        HStack(spacing: 3) {
+                        HStack(spacing: 4) {
                             ForEach(metrics, id: \.icon) { metric in
-                                summaryIcon(metric.icon, size: 11)
+                                composerMetric(metric, showsReading: false)
                             }
                         }
                     }
@@ -188,7 +188,7 @@ struct SystemResourcesCard: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .padding(.horizontal, placement == .composer ? 2 : 0)
+            .padding(.horizontal, placement == .composer ? 4 : 0)
             .frame(minWidth: 44, minHeight: 44)
             .overlay(alignment: .topTrailing) {
                 if collectionError != nil {
@@ -218,16 +218,19 @@ struct SystemResourcesCard: View {
             .foregroundStyle(SophiaTheme.secondaryText)
     }
 
-    private func composerMetric(_ metric: SummaryMetric) -> some View {
+    private func composerMetric(_ metric: SummaryMetric, showsReading: Bool) -> some View {
         let usage = metric.usage ?? 0
-        return HStack(spacing: 3) {
+        return HStack(spacing: 2) {
             summaryIcon(metric.icon, size: 11)
-            Text(verbatim: metric.caption ?? "—")
-                .font(.chat(.compact, weight: .medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .foregroundStyle(SophiaTheme.primaryText)
+            if showsReading {
+                Text(verbatim: metric.caption ?? "—")
+                    .font(.chat(.compact, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .foregroundStyle(SophiaTheme.primaryText)
+            }
         }
+        .frame(minWidth: 11, maxWidth: showsReading ? nil : .infinity)
         .padding(.bottom, 5)
         .overlay(alignment: .bottom) {
             GeometryReader { geometry in

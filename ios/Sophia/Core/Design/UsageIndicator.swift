@@ -130,7 +130,7 @@ struct UsageIndicator: View {
         HStack(spacing: 4) {
             if kind == .resetCredit {
                 if style == .composer {
-                    Image(systemName: "ticket")
+                    ChatComposerActionIcon(icon: "ticket")
                 } else {
                     Text(title)
                 }
